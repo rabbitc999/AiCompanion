@@ -182,6 +182,9 @@ class ChatActivity : AppCompatActivity() {
         binding.btnSessions.setOnClickListener { showConversations() }
         binding.btnMemory.setOnClickListener { openMain(R.id.memoryFragment) }
         binding.btnSoul.setOnClickListener { openMain(R.id.soulFragment) }
+        binding.btnRelation.setOnClickListener { openRelation() }
+        // 点头像也能进关系页（用户要求的第二个入口）
+        binding.avatar.setOnClickListener { openRelation() }
         binding.btnBackground.setOnClickListener { showBackgroundPicker() }
         binding.btnGroupSettings.setOnClickListener { showGroupMenu() }
         binding.btnClearAttachment.setOnClickListener {
@@ -209,6 +212,7 @@ class ChatActivity : AppCompatActivity() {
             binding.btnGroupSettings.isVisible = true
             binding.btnMemory.isVisible = false
             binding.btnSoul.isVisible = false
+            binding.btnRelation.isVisible = false
             binding.btnRetry.isVisible = false
             binding.inputBox.hint = "在群里说点什么，@ 可以点名…"
             observeGroup()
@@ -842,6 +846,20 @@ class ChatActivity : AppCompatActivity() {
     }
 
     // ---------- 跳转主界面二级页 ----------
+
+    /**
+     * 打开关系页（曲线 / 改类型 / 手调好感度 / 锁定）。
+     *
+     * 两个入口：工具条的关系图标、聊天页顶栏的头像。
+     * 群聊没有关系档案——那种情况下图标是隐藏的，头像是拼合图，点了给个提示而不是静默无反应。
+     */
+    private fun openRelation() {
+        if (intent.getBooleanExtra(EXTRA_IS_GROUP, false) || companionId <= 0) {
+            android.widget.Toast.makeText(this, "群聊没有关系档案", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(com.rabbitc.aicompanion.ui.relation.RelationActivity.intent(this, companionId))
+    }
 
     private fun openMain(destinationId: Int) {
         startActivity(MainActivity.intentTo(this, destinationId))
