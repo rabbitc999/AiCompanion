@@ -357,3 +357,21 @@ interface AiProviderDao {
     @Query("DELETE FROM ai_providers WHERE id = :id")
     suspend fun delete(id: Long)
 }
+
+/** 好感度变化记录：只存变化，不存每轮快照。 */
+@Dao
+interface RelationPointDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(point: RelationPointEntity): Long
+
+    /** 某角色的完整历史，按时间正序（画曲线直接能用）。 */
+    @Query("SELECT * FROM relation_history WHERE companionId = :companionId ORDER BY at ASC")
+    suspend fun getByCompanion(companionId: Long): List<RelationPointEntity>
+
+    @Query("SELECT * FROM relation_history WHERE companionId = :companionId ORDER BY at DESC LIMIT :limit")
+    suspend fun getRecent(companionId: Long, limit: Int): List<RelationPointEntity>
+
+    @Query("DELETE FROM relation_history WHERE companionId = :companionId")
+    suspend fun clearFor(companionId: Long)
+}

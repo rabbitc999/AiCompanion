@@ -65,6 +65,12 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 关系页：关系类型 / 好感度曲线 / 锁定开关 -->
+        <activity
+            android:name=".ui.relation.RelationActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- 分享 AI 角色（局域网）：和「多端同步」一个思路，独立全屏页 -->
         <activity
             android:name=".ui.share.ShareActivity"

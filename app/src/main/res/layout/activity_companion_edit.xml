@@ -135,21 +135,87 @@
 
             <TextView
                 style="@style/QqFormLabel.Section"
-                android:text="关系阶段" />
+                android:text="你们的关系" />
 
             <TextView
                 style="@style/QqMuted"
                 android:layout_width="match_parent"
                 android:layout_marginBottom="@dimen/gap_8"
-                android:text="也可以留在「初识」，让它在聊天中随互动自动推进" />
+                android:text="关系类型只是称谓，不看性别——谁当基友、谁当闺蜜都行。聊天时 Ta 会按好感度把握分寸。" />
 
             <com.google.android.material.chip.ChipGroup
-                android:id="@+id/stageGroup"
+                android:id="@+id/relationKindGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 app:chipSpacingHorizontal="@dimen/gap_6"
                 app:chipSpacingVertical="@dimen/gap_6"
                 app:singleSelection="true" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_12"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    style="@style/QqBody"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="好感度" />
+
+                <TextView
+                    android:id="@+id/affinityValue"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:text="30" />
+            </LinearLayout>
+
+            <com.google.android.material.slider.Slider
+                android:id="@+id/affinitySlider"
+                style="@style/QqSlider"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:stepSize="1"
+                android:value="30"
+                android:valueFrom="-100"
+                android:valueTo="100" />
+
+            <TextView
+                android:id="@+id/affinityTier"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:text="-100 仇人 … 0 陌生人 … 45 亲近 … 90 挚爱" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="锁定关系（不让 Ta 自己改）" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:text="锁上之后 Ta 不能再改关系类型和好感度，只有你能改" />
+                </LinearLayout>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/relationLockSwitch"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+            </LinearLayout>
 
             <!-- ===== 性格标签 ===== -->
             <TextView
@@ -273,6 +339,22 @@
                 style="@style/QqMuted"
                 android:layout_width="match_parent"
                 android:layout_marginBottom="@dimen/gap_8" />
+
+            <EditText
+                android:id="@+id/docInput"
+                style="@style/QqInput"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:gravity="top|start"
+                android:hint="写 Ta 的背景、说话习惯、和你之间的约定…"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textCapSentences"
+                android:lineSpacingExtra="3dp"
+                android:maxLength="20000"
+                android:minLines="6"
+                android:maxLines="14"
+                android:scrollbars="vertical" />
 
             <LinearLayout
                 android:layout_width="match_parent"

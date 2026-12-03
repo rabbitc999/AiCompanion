@@ -26,6 +26,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.MainActivity
+import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.AppSettingsEntity
@@ -146,6 +147,16 @@ class ChatActivity : AppCompatActivity() {
         db = AppDatabase.get(this)
 
         MetroInsets.padHead(binding.headBar)
+        // 副标题显示「关系类型 · 档位 好感度」，点一下进关系页看曲线。
+        // 群聊不接（群没有关系档案），toast 提示一下，免得用户以为点了没反应。
+        binding.subtitle.setOnClickListener {
+            val id = companionId
+            if (intent.getBooleanExtra(EXTRA_IS_GROUP, false) || id <= 0) {
+                android.widget.Toast.makeText(this, "群聊没有关系档案", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(com.rabbitc.aicompanion.ui.relation.RelationActivity.intent(this, id))
+            }
+        }
         // 底部同时避让导航栏与输入法：键盘弹起时输入框贴在键盘上
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
@@ -284,7 +295,17 @@ class ChatActivity : AppCompatActivity() {
         binding.title.text = c?.name ?: "聊天"
         binding.subtitle.text = when {
             c == null -> "还没有角色"
-            else -> "${c.relationshipStage}"
+            else -> {
+                // 显示「关系类型 · 档位 好感度」，点一下进关系页看曲线
+                val p = com.rabbitc.aicompanion.core.relation.RelationCodec.read(c.personalityJson)
+                val profile = if (c.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    p
+                } else {
+                    com.rabbitc.aicompanion.core.relation.RelationCodec
+                        .legacyStageFrom(c.relationshipStage)
+                }
+                profile.summary()
+            }
         }
         binding.emptyHint.isVisible = messages.isEmpty() && !generation.generating
     }
@@ -833,6 +854,7 @@ class ChatActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
+    private const val EXTRA_IS_GROUP = "isGroup"
         private const val EXTRA_CONVERSATION_ID = "conversationId"
         private const val EXTRA_GROUP_CONVERSATION_ID = "groupConversationId"
         private const val KEY_BG = "chat_bg"
