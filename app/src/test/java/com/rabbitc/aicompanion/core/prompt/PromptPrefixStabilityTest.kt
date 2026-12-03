@@ -46,13 +46,23 @@ class PromptPrefixStabilityTest {
         val commonLen = low.zip(high).takeWhile { (a, b) -> a == b }.size
         val total = minOf(low.length, high.length)
 
-        // 差异必须出现在很靠后的位置（可变区），不能在前面
-        val ratio = commonLen.toDouble() / total
+        // 断言的是**分叉点落在哪里**，而不是比例。
+        //
+        // 比例会被「稳定区有多长」稀释：v1.2.1 把长文本和关系标记挪进可变区后，
+        // 稳定区变短，同样正确的结构从 97% 掉到 82%。比例阈值会误报。
+        // 真正要守住的是：分叉点必须正好在「好感度」那一行之前。
+        val diverged = low.substring(commonLen)
+        // 分叉点之后紧跟的就是数值本身（「- 好感度：」这几个字是双方共有的）
         assertTrue(
-            "好感度 30 与 70 的 prompt 前缀只重合 ${"%.1f".format(ratio * 100)}%，" +
-                "说明会变的内容还在前面（应 ≥ 85%）",
-            ratio >= 0.85,
+            "分叉点落错了：应紧接在「- 好感度：」之后，实际接的是「${diverged.take(20)}」",
+            diverged.startsWith("30/100"),
         )
+        // 分叉点之前必须完全不包含好感度数值
+        val prefix = low.substring(0, commonLen)
+        assertTrue("好感度 30 跑进了稳定区", !prefix.contains("好感度：30"))
+        assertTrue("好感度 70 跑进了稳定区", !high.substring(0, commonLen).contains("好感度：70"))
+        // 且分叉点必须落在「- 好感度：」这个锚点之后
+        assertTrue("稳定区里没出现好感度锚点", prefix.trimEnd().endsWith("- 好感度："))
     }
 
     @Test

@@ -160,11 +160,17 @@ object RelationCodec {
      * 必须排在 system prompt 的**最后**——放前面会让后面所有段落无法命中缓存。
      * 内容本身没变（模型照样能同时看到称谓和好感度），只是位置挪到末尾。
      */
-    fun volatilePartOfPrompt(profile: RelationProfile): String {
+    fun volatilePartOfPrompt(
+        profile: RelationProfile,
+        policy: RelationPolicy = RelationPolicy(),
+    ): String {
         val sb = StringBuilder()
         sb.append("\n【你此刻对对方的感觉】\n")
         sb.append("- 好感度：${profile.affinity}/100（${profile.tier.label}）\n")
         sb.append(toneHint(profile))
+        // 关系标记说明放在可变区末尾：它虽然内容稳定，但只在情绪真变化时才用得上，
+        // 放稳定区等于每轮都白带约 400 字符。挪到这里，锁定状态切换也不会让稳定区失效。
+        sb.append(directiveInstruction(policy))
         return sb.toString()
     }
 
@@ -179,18 +185,13 @@ object RelationCodec {
             return "（对方已经锁定了你们的关系，你不需要也不允许输出关系标记。）\n"
         }
         val sb = StringBuilder()
-        sb.append("关系标记（可选，客户端会读取并隐藏，用户看不到这一行）：\n")
-        sb.append("- 如果这一轮对方的话明显让你更有好感或更反感，在回复最后单独一行写：")
-        sb.append("<<REL:delta=3>>（-5 到 +5，- 表示反感）；\n")
+        sb.append("\n关系标记（可选，客户端读取后隐藏，用户看不到）：\n")
+        sb.append("- 情绪真的变了，在回复最后单独一行写 <<REL:delta=3>>（-5~+5）；\n")
         if (policy.allowKindChange) {
-            sb.append("- 如果你们的关系实质变了，可以同时改称谓：")
-            sb.append("<<REL:kind=BRO,delta=2,reason=一句话理由>>。")
-            sb.append("只能改成：")
-            sb.append(RelationKind.entries.joinToString("、") { it.name })
-            sb.append("；\n")
-            sb.append("- 改称谓必须有 reason，且要好感度够得上；好感度不够时改了也不会生效。\n")
+            sb.append("- 关系实质变了可同时改称谓：<<REL:kind=BRO,delta=2,reason=理由>>")
+            sb.append("（可用：${RelationKind.entries.joinToString("、") { it.name }}，需好感度够且给 reason）；\n")
         }
-        sb.append("- 大部分轮次**不需要**写这一行。只在情绪真的变化时用，滥用会被忽略。\n")
+        sb.append("- 大部分轮次不需要写，滥用会被忽略。\n")
         return sb.toString()
     }
 
