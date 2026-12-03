@@ -154,6 +154,7 @@ class RelationActivity : AppCompatActivity() {
         }
 
         renderKinds()
+        renderGenders()
         binding.lockSwitch.isChecked = locked
 
         renderHistory(history)
@@ -180,6 +181,59 @@ class RelationActivity : AppCompatActivity() {
                 changeKind(kind)
             }
             group.addView(chip)
+        }
+    }
+
+    /**
+     * 性别芯片。走 `chip_qq` 那套样式，和关系类型、互动风格一致。
+     * 性别**不影响能选哪些关系类型**——它只决定自称和称呼。
+     */
+    private fun renderGenders() {
+        val group = binding.genderGroup
+        group.removeAllViews()
+        val current = com.rabbitc.aicompanion.ui.avatar.Gender
+            .fromKey(profile.companionGender)
+        com.rabbitc.aicompanion.ui.avatar.Gender.entries.forEach { g ->
+            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = g.label
+            chip.isChecked = g == current
+            chip.setOnClickListener {
+                for (i in 0 until group.childCount) {
+                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                }
+                changeGender(g)
+            }
+            group.addView(chip)
+        }
+    }
+
+    /**
+     * 改性别：只改 `companionGender`，关系类型和好感度一律不动
+     * （和 changeKind 同一个原则：一次只改用户明确点的那一项）。
+     */
+    private fun changeGender(g: com.rabbitc.aicompanion.ui.avatar.Gender) {
+        val c = companion ?: return
+        profile = profile.copy(companionGender = g.name)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                val fresh = db.companionDao().getById(companionId) ?: c
+                val actual = if (fresh.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    RelationCodec.read(fresh.personalityJson)
+                } else {
+                    profile
+                }
+                db.companionDao().upsert(
+                    fresh.copy(
+                        personalityJson = RelationCodec.write(
+                            fresh.personalityJson,
+                            actual.copy(companionGender = g.name),
+                        ),
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            load()
         }
     }
 

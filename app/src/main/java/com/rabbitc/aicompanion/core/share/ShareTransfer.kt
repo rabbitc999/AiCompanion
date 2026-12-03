@@ -141,9 +141,19 @@ class ShareReceiver(
             for (sc in pkg.companions) {
                 val name = uniqueName(sc.name)
                 existingNames += name
+                // 对方带了性别就写进档案（没有就保持对方原始的 personalityJson 不动）
+                val pj = if (sc.gender.isBlank()) {
+                    sc.personalityJson
+                } else {
+                    com.rabbitc.aicompanion.core.relation.RelationCodec.write(
+                        sc.personalityJson,
+                        com.rabbitc.aicompanion.core.relation.RelationCodec
+                            .read(sc.personalityJson).copy(companionGender = sc.gender),
+                    )
+                }
                 val entity = CompanionEntity(
                     name = name,
-                    personalityJson = sc.personalityJson,
+                    personalityJson = pj,
                     relationshipStage = sc.relationshipStage,
                     // 关键：不带对方的服务绑定，用本机默认服务。API Key 因此完全不参与。
                     boundProviderId = 0,
@@ -172,7 +182,13 @@ class ShareReceiver(
                             val newId = db.companionDao().upsert(
                                 CompanionEntity(
                                     name = name,
-                                    personalityJson = m.personalityJson,
+                                    personalityJson = if (m.gender.isBlank()) m.personalityJson else
+                                        com.rabbitc.aicompanion.core.relation.RelationCodec.write(
+                                            m.personalityJson,
+                                            com.rabbitc.aicompanion.core.relation.RelationCodec
+                                                .read(m.personalityJson)
+                                                .copy(companionGender = m.gender),
+                                        ),
                                     relationshipStage = m.relationshipStage,
                                     boundProviderId = 0,
                                     avatarUri = saveAvatar(m.avatarBase64, m.avatarExt, "shared_"),

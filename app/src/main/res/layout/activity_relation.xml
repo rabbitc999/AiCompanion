@@ -146,6 +146,31 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- 性别：只影响自称与称呼，不影响关系类型 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="Ta 的性别" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="只影响自称和称呼你时的用字。关系类型不看性别——谁当基友、谁当闺蜜都行。" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/genderGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+            </LinearLayout>
+
             <!-- 关系类型 -->
             <LinearLayout
                 style="@style/QqCard"
