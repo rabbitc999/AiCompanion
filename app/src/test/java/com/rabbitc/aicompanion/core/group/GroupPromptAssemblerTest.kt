@@ -42,7 +42,7 @@ class GroupPromptAssemblerTest {
         // 我的立场卡注入
         assertTrue(prompt.contains("你在群里的立场"))
         // 纯挂名的只读成员不进「群成员」清单
-        val memberBlock = prompt.substringAfter("群成员：").substringBefore("本群规矩：")
+        val memberBlock = prompt.substringAfter("群成员").substringBefore("本群规矩：")
         assertFalse(memberBlock.contains("挂名"))
     }
 
