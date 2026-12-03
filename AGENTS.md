@@ -4,7 +4,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.0.1**（`versionCode 4`），远端 `main` 与本地一致；已发布 v1.0.0 / v1.0.1 两个 GitHub Release。
+> - 当前版本 **1.0.2**（`versionCode 5`），远端 `main` 与本地一致；已发布 v1.0.0 / v1.0.1 / v1.0.2。
 
 ---
 
@@ -40,15 +40,16 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 
 1. 界面只用 XML + ViewBinding，Kotlin 只做绑定与逻辑；**不新增 Compose**。
 2. 颜色只引用 `values/colors.xml` / `values/metro_colors.xml`，不硬编码色值。
-3. 头像一律 `ShapeableImageView` + `ShapeAppearance.Metro.Avatar`（`cornerSize 50%`）；**不要**用 `ImageView` + `clipToOutline`。
-4. 图标按钮背景统一 `@drawable/bg_icon_ripple`（10dp 圆角水波纹）。Material 默认的大圆圈 ripple 用户明确反对过。
-5. 滑杆统一 `QqSlider`：4dp 轨道 + 14dp 圆点，`tickVisible=false`、`haloRadius=0`、`trackStopIndicatorSize=0`、`labelBehavior=gone`。**别把底部那条横杠/白色大圆点加回来**（用户嫌它丑，曾两次要求去掉）。
-6. 聊天里的文字气泡 `TextView` **必须 `textIsSelectable="false"`**。设成 true 会吃掉长按事件，应用自己的「收藏 / 复制 / 重新生成 / 删除这条消息」菜单弹不出来，只会弹系统的复制翻译条。
-7. 调试入口一律 `BuildConfig.DEBUG` 包起来；release 包不能出现任何测试按钮。
-8. 不要把 `content://` URI 存进数据库或 SharedPreferences，文件先复制进 `filesDir`。
-9. 房间数据库改表必须写 `Migration` 并升 `version`，同时保留 `fallbackToDestructiveMigrationOnDowngrade()`。降级可以毁数据，升级不行。
-10. `UpdateChecker.REPO` 必须与 `git remote get-url origin` 一致（现在是 `rabbitc999/AiCompanion`）。仓库迁移、改名要一起改，否则检查更新永远 404、界面显示「还没有发布过发行版」。
-11. 请求体里的 `temperature` 必须在客户端夹到 `≤ 1.2`（`OpenAiCompatibleClient.MAX_TEMPERATURE`）。UI 滑块上限也是 1.2，**不要为了「更有创意」放开**，理由见 §4.2。
+3. **全应用锁竖屏**：每个 `<activity>` 都必须写 `android:screenOrientation="portrait"`（`<application>` 不支持该属性）。新增 Activity 漏了就会出现横屏版面，而所有布局都是按竖屏写的。
+4. 头像一律 `ShapeableImageView` + `ShapeAppearance.Metro.Avatar`（`cornerSize 50%`）；**不要**用 `ImageView` + `clipToOutline`。
+5. 图标按钮背景统一 `@drawable/bg_icon_ripple`（10dp 圆角水波纹）。Material 默认的大圆圈 ripple 用户明确反对过。
+6. 滑杆统一 `QqSlider`：4dp 轨道 + 14dp 圆点，`tickVisible=false`、`haloRadius=0`、`trackStopIndicatorSize=0`、`labelBehavior=gone`。**别把底部那条横杠/白色大圆点加回来**（用户嫌它丑，曾两次要求去掉）。
+7. 聊天里的文字气泡 `TextView` **必须 `textIsSelectable="false"`**。设成 true 会吃掉长按事件，应用自己的「收藏 / 复制 / 重新生成 / 删除这条消息」菜单弹不出来，只会弹系统的复制翻译条。
+8. 调试入口一律 `BuildConfig.DEBUG` 包起来；release 包不能出现任何测试按钮。
+9. 不要把 `content://` URI 存进数据库或 SharedPreferences，文件先复制进 `filesDir`。
+10. 房间数据库改表必须写 `Migration` 并升 `version`，同时保留 `fallbackToDestructiveMigrationOnDowngrade()`。降级可以毁数据，升级不行。
+11. `UpdateChecker.REPO` 必须与 `git remote get-url origin` 一致（现在是 `rabbitc999/AiCompanion`）。仓库迁移、改名要一起改，否则检查更新永远 404、界面显示「还没有发布过发行版」。
+12. 请求体里的 `temperature` 必须在客户端夹到 `≤ 1.2`（`OpenAiCompatibleClient.MAX_TEMPERATURE`）。UI 滑块上限也是 1.2，**不要为了「更有创意」放开**，理由见 §4.2。
 
 ---
 
@@ -240,6 +241,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 |:---|:---|
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
+| 12-03 | **v1.0.2**：全应用锁竖屏（4 个 Activity 加 `screenOrientation="portrait"`，转手机不再横过来） |
 | 12-03 | **v1.0.1**：「记忆」页改成整页一张卡片——角色筛选、自动学习开关、三个分页、列表与空态提示全部收进卡片内；记忆条目改为卡片内的浅灰次级块（`QqInnerCard`），避免白底叠白底；无角色时不再显示孤立的筛选分割线 |
 | 12-03 | **v1.0.0 首个正式版**：内置更新检查（GitHub releases/latest，一天一次、同版本只提示一次、可在设置页关闭）+ 设置页「更新」卡片 + `tools/release.py` 发版脚本；仓库初始化并推到 `rabbitc999/AiCompanion`；补 `.gitignore` / `README.md` / 本文件 |
 | 12-03 | 主动消息重写（15 分钟步进、模型生成开场白并写入会话、30 秒调试仅 debug）；release 签名回落保证数据不丢；输出质量修复（温度夹 1.2 + 惩罚项 + 表达规范 + 长文本截断 + 流式重试不拼接）；长按菜单修复（`textIsSelectable` 吃事件）+ 新增「删除这条消息」 |
