@@ -12,7 +12,9 @@
 
     <LinearLayout
         android:id="@+id/headBar"
-        style="@style/QqHeadBar">
+        style="@style/QqHeadBar"
+        android:clickable="true"
+        android:focusable="true">
 
         <ImageButton
             android:id="@+id/btnBack"

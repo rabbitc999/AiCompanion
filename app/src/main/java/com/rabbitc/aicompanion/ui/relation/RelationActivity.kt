@@ -60,10 +60,18 @@ class RelationActivity : AppCompatActivity() {
 
         companionId = intent.getLongExtra(EXTRA_COMPANION_ID, 0L)
         if (companionId <= 0) {
+            // 没有角色 id：说清楚再退，别留一片空白页让人不知道发生了什么
+            android.widget.Toast.makeText(this, "没有指定角色", android.widget.Toast.LENGTH_SHORT).show()
             finish()
             return
         }
+        // 返回：按钮本身 + **整个顶栏的空白区**都能点。
+        // 之前只有那个 40dp 的小图标能点，用户抱怨「进得来出不去」——
+        // 小图标在窄屏上很容易点偏，而点偏时页面毫无反应，看起来就像卡死了。
         binding.btnBack.setOnClickListener { finish() }
+        binding.headBar.setOnClickListener { finish() }
+        // 顶栏是个横向 LinearLayout，点标题文字也要能返回（默认文字不消费点击事件，会落到父容器）
+        binding.title.isClickable = false
 
         binding.btnPlus.setOnClickListener { manualAdjust(+Affinity.MAX_STEP) }
         binding.btnMinus.setOnClickListener { manualAdjust(-Affinity.MAX_STEP) }

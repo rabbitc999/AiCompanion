@@ -233,32 +233,51 @@
             <ImageButton
                 android:id="@+id/btnPickImage"
                 style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:contentDescription="发送图片"
                 android:src="@drawable/ic_image" />
 
             <ImageButton
                 android:id="@+id/btnEmoji"
                 style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:contentDescription="表情"
                 android:src="@drawable/ic_emoji" />
 
             <ImageButton
                 android:id="@+id/btnSessions"
                 style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:contentDescription="会话管理"
                 android:src="@drawable/ic_chat" />
 
             <ImageButton
                 android:id="@+id/btnMemory"
                 style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:contentDescription="记忆"
                 android:src="@drawable/ic_memory" />
 
             <ImageButton
                 android:id="@+id/btnSoul"
                 style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
                 android:contentDescription="灵魂画像"
                 android:src="@drawable/ic_insight" />
+
+
+            <ImageButton
+                android:id="@+id/btnRelation"
+                style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:contentDescription="关系与好感度"
+                android:src="@drawable/ic_heart" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

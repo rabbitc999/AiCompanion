@@ -108,12 +108,15 @@ class AffinityCurveView @JvmOverloads constructor(
             return
         }
 
-        val stepX = (chartRight - chartLeft) / (points.size - 1).toFloat()
+        // 平滑插值：用 Catmull-Rom 把散点连成连续曲线。
+        // 直接 lineTo 会是一段段折线，尖角明显；用户要的是「关系是连续的」那种观感。
+        val sampled = CurveInterpolator.interpolatePoints(points, CurveInterpolator.SAMPLES_PER_SEGMENT)
         val path = Path()
         val fillPath = Path()
-        points.forEachIndexed { i, p ->
-            val px = chartLeft + stepX * i
-            val py = y(p.value)
+        val width = chartRight - chartLeft
+        sampled.forEachIndexed { i, pt ->
+            val px = chartLeft + width * pt[0]
+            val py = y(pt[1].toInt())
             if (i == 0) {
                 path.moveTo(px, py)
                 fillPath.moveTo(px, chartBottom)
@@ -141,11 +144,12 @@ class AffinityCurveView @JvmOverloads constructor(
 
         canvas.drawPath(path, linePaint)
 
-        // 端点：起点空心、终点实心加一圈白，强调「现在」
-        canvas.drawCircle(chartLeft, y(points.first().value), dp(3f), dotPaint.apply { alpha = 120 })
+        // 端点：起点半透明、终点实心加一圈白，强调「现在」
+        val startY = y(sampled.first()[1].toInt())
+        val endY = y(sampled.last()[1].toInt())
+        canvas.drawCircle(chartLeft, startY, dp(3f), dotPaint.apply { alpha = 120 })
         dotPaint.alpha = 255
         val endX = chartRight
-        val endY = y(points.last().value)
         val halo = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = ContextCompat.getColor(context, R.color.qq_card)

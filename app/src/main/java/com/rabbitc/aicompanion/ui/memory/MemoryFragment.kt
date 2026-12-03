@@ -54,7 +54,7 @@ class MemoryFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         MetroInsets.padHead(binding.headBar)
-        binding.btnBack.setOnClickListener { findNavController().navigateUp() }
+        binding.btnBack.setOnClickListener { goBack() }
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
 
@@ -185,5 +185,18 @@ class MemoryFragment : Fragment() {
         super.onDestroyView()
         binding.list.adapter = null
         _binding = null
+    }
+
+    /**
+     * 返回上一页。
+     *
+     * 从聊天页进来时是 `MainActivity.intentTo()` 新起的任务，**回退栈是空的**，
+     * `navigateUp()` 什么都不做 → 页面看起来卡死，退不回聊天。
+     * 所以回退栈空就 finish 这一页（自然露出下面的聊天页）；底部栏入口仍然走正常回退。
+     */
+    private fun goBack() {
+        val nav = runCatching { findNavController() }.getOrNull()
+        if (nav != null && nav.navigateUp()) return
+        requireActivity().finish()
     }
 }
