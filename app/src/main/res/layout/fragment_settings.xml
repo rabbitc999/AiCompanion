@@ -251,7 +251,9 @@
                         android:layout_weight="1"
                         android:text="你不在的时候让群慢慢继续聊" />
 
-                    <com.google.android.material.switchmaterial.SwitchMaterial
+                    <!-- 和「主动消息」「自动检查更新」统一用 MaterialSwitch：
+                         SwitchMaterial 是旧控件，画出来是「大黑圆点 + 无主色轨道」，和别处不一致 -->
+                    <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/groupProactiveSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />

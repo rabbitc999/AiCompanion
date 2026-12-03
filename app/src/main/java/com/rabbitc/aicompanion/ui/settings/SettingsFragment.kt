@@ -246,6 +246,15 @@ class SettingsFragment : Fragment() {
                     }
                 }
                 launch {
+                    // 群聊离线推进：开关打开后要把「安静多久 / 免打扰时段」露出来。
+                    // 之前这里**根本没订阅**，groupProactiveBox 在 layout 里写的是 gone，
+                    // 于是开关能打开但下面的配置永远不出现——用户点开也看不到设置。
+                    vm.groupProactiveEnabled.collect {
+                        binding.groupProactiveSwitch.isChecked = it
+                        binding.groupProactiveBox.isVisible = it
+                    }
+                }
+                launch {
                     vm.idleMinutes.collect {
                         idleMinutes = it
                         binding.idleSlider.value = it.toFloat().coerceIn(15f, 2880f)
