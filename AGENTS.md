@@ -252,7 +252,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **群聊没有「自动继续接话」**：一轮结束就停，用户要自己再发一句；离线推进（`GroupProactiveWorker`）负责「你不在时慢慢聊」。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
-- 单元测试 12 个文件 148 个用例（含关系 `RelationProfile` 18 / `RelationRules` 16 / `AffinityCurve` 11 / `RelationEndToEnd` 8、SSE `SseChunkParsing` 12）（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
+- 单元测试 15 个文件 174 个用例（含关系 `RelationProfile` 18 / `RelationRules` 16 / `AffinityCurve` 11 / `RelationEndToEnd` 8、SSE `SseChunkParsing` 12、性别与头像 `GenderAndAvatar` 15、关系提示词 `RelationPrompt` 7、改类型不动好感度 `RelationKindChange` 4）（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
 
 ---
 
@@ -590,6 +590,39 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 情侣要 ≥60、闺蜜 ≥40、仇人要好感度已经很低才允许。这条被
 `RelationEndToEndTest.ai cannot promote itself to lover too early` 钉死。
 
+### 12.2.1 性别（不参与关系）
+
+`Gender`（男/女/其他）存在 `personalityJson.companionGender` / `userGender`，**不占表列**。
+
+它只做三件事：角色自称、称呼用户时的「他/她/TA」、默认头像推荐哪一组。
+**绝不限制关系类型**——`GenderAndAvatarTest.every gender can pick every relation kind` 钉死了这条。
+
+用户自己的性别存在 SharedPreferences `local_ui.user_gender`（描述的是「我」，不属于某个角色）。
+
+### 12.2.2 头像预设
+
+`AvatarPresets` 共 10 张，全是程序化生成的矢量图（`tools/gen_avatars.py`）：
+偏男性 `avatar_m*` / 偏女性 `avatar_f*` / 中性 `avatar_n*`，每张不到 1KB。
+
+**原有 4 张插画（`avatar_1..4`）已按用户要求删除**——它们风格和其它图对不上，而且都偏女性向。
+
+- `avatarUri` 存 **key**（`"m2"`）；
+- **老数据存的是 `"0".."3"`（插画下标），插画删掉后 `resolve()` 会回落到按 id 取模，
+  绝不能返回 0**——否则老角色的头像会变成空白。这条被 `GenderAndAvatarTest` 钉死；
+- `forGender()` 只是**推荐**顺序，不是可选范围——滑动能选到全部。
+
+**芯片样式必须统一**：性别 / 关系类型 / 互动风格三组芯片都要走 `newChip()`（`chip_qq` 那套），
+不要手工 `Chip(context)` + `setChipBackgroundColorResource` ——那样画出来和其它芯片不一样。
+
+**改关系类型不许动好感度**（v1.1.6 修）：老角色载入时 `profile` 是 `legacyStageFrom(stage)` **推导**出来的，
+好感度是映射默认值。用户点一下类型如果把整份推导档案写回去，好感度就被重置成预设值了。
+`RelationActivity.changeKind()` 必须**重读库里的真实档案**、只 `copy(kind = ...)`。
+`RelationKindChangeTest` 4 个用例钉死了这条。
+
+**踩过的坑**：给角色编辑页加「扮演资料」输入框时，在 `onCreate` 里写了
+`binding.docInput.setText(longDoc)`——但那时角色还没加载，`longDoc` 必然是空串，
+于是「已导入 201 字」而框里空空。**内容回填必须放在加载完角色之后**。
+
 ### 12.3 AI 怎么表态：`<<REL:...>>` 哨兵
 
 模型在回复最后单独一行写：
@@ -690,7 +723,7 @@ TCP `28300` / UDP `28301`。**每台设备都同时广播自己和接收别人**
 | 12-03 | **v1.1.2 局域网分享 AI 角色**：`core/share/`（协议 / 数据模型 / UDP 发现 / TCP 收发 / 身份与打包）+ `ui/share/ShareActivity`；设置页入口「分享 AI 角色」。可给自己起名、自动发现同 Wi-Fi 设备（头像+名称）、手动填 IP 兜底；分享角色与群聊设定（含成员与立场卡），**不传聊天记录、不传 API Key**（`boundProviderId` 落库硬置 0），重名自动加后缀不覆盖。`tools/share_peer.py` 提供电脑端 listen / discover / push。两个模拟器经 `adb forward` 实测互通：5554 → 5556 传「阿砚」人格 JSON 完全一致、5556 → 电脑端方向也通；新增 15 个协议与安全边界单测（共 86 个） |
 | 12-03 | **v1.1.3 设置页整理**：卡片间距统一（`QqCard` 的 marginBottom 用 `card_space=12dp`，移除各卡片自写的 marginTop，实测 11 张卡片间隙全部一致）；「我的头像」移到设置页第一张卡片 |
 | 12-03 | **v1.1.5 示例角色**：`core/companion/SampleCompanions.kt` 提供 6 个风格互不重叠的现成人设（沈砚 / 阿糖 / 老陆 / 白桃 / K / 小满），角色页空态加「添加 6 个示例角色」+「自己创建一个」两个按钮；走正常 DAO 落库，重名自动加序号。真机实测 6 个角色全部建好、标签与长文本正确 |
-| 12-03 | **v1.1.6 关系系统 + SSE 修复**：`core/relation/`（`RelationKind` 10 种关系类型不看性别、`Affinity` -100~100 七档、`RelationRules` AI 改关系的边界、`AffinityCurve` 曲线）；AI 用 `<<REL:kind=...,delta=...,reason=...>>` 表态，**用户锁定后一点都改不动**，单轮最多 ±5，不许一步从陌生人变情侣；schema 6 新增 `relation_history` 表画「从认识到现在」曲线；新增 `RelationActivity`（曲线 / 改类型 / ±5 手调 / 锁定开关 / 变化列表），聊天页顶栏点关系可进；角色编辑页把「关系阶段」换成关系类型芯片 + 好感度滑块 + 锁定开关 + 可直接编辑的扮演资料框。**同时修 SSE 解析失败**：坏分片不再中断整条流，`parseChunk` 兜底非标准 delta；新增 53 个关系单测 + 12 个 SSE 容错单测（共 148 个）。真机实测：沈砚按人设回复「（抬眼看了下）你好。有事？」 |
+| 12-03 | **v1.1.6 关系系统 + SSE 修复 + 性别头像**：`core/relation/`（`RelationKind` 10 种关系类型不看性别、`Affinity` -100~100 七档、`RelationRules` AI 改关系的边界、`AffinityCurve` 曲线）；AI 用 `<<REL:kind=...,delta=...,reason=...>>` 表态，**用户锁定后一点都改不动**，单轮最多 ±5，不许一步从陌生人变情侣；schema 6 新增 `relation_history` 表画「从认识到现在」曲线；新增 `RelationActivity`（曲线 / 改类型 / ±5 手调 / 锁定开关 / 变化列表），聊天页顶栏点关系可进；角色编辑页把「关系阶段」换成关系类型芯片 + 好感度滑块 + 锁定开关 + 可直接编辑的扮演资料框。**同时修 SSE 解析失败**：坏分片不再中断整条流，`parseChunk` 兜底非标准 delta；新增 53 个关系单测 + 12 个 SSE 容错单测（共 148 个）。真机实测：沈砚按人设回复「（抬眼看了下）你好。有事？」。另含性别（男/女/其他，不限制关系类型）与 10 张矢量头像预设，并修「扮演资料显示已导入 N 字但框里为空」（输入框在 onCreate 就被置空，加载完角色没回填） |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |

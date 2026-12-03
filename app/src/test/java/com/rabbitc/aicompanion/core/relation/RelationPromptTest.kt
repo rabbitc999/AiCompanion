@@ -1,0 +1,97 @@
+package com.rabbitc.aicompanion.core.relation
+
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 提示词里必须同时带上：**性别、关系、好感度**。
+ *
+ * 用户的原话是「AI 提示词一个带有性别，关系和好感度」。
+ * 这三条分散成三段时，模型经常只记住关系称谓、忘掉好感度，
+ * 于是出现「自称是情侣但说话像个陌生人」。所以做成一张档案卡一起给。
+ */
+class RelationPromptTest {
+
+    private fun prompt(profile: RelationProfile, stage: String = "初识"): String {
+        val json = RelationCodec.write("""{"styles":["温柔"]}""", profile)
+        val companion = CompanionEntity(
+            id = 1,
+            name = "小雪",
+            personalityJson = json,
+            relationshipStage = stage,
+        )
+        return PromptAssembler.buildSystemPrompt(companion, emptyList(), emptyList())
+    }
+
+    @Test
+    fun `prompt carries gender relation and affinity together`() {
+        val text = prompt(
+            RelationProfile(
+                kind = RelationKind.BESTIE,
+                affinity = 62,
+                companionGender = "FEMALE",
+                userGender = "MALE",
+            ),
+        )
+        // 三条都在
+        assertTrue("缺性别", text.contains("你的性别") && text.contains("女"))
+        assertTrue("缺对方性别", text.contains("对方的性别") && text.contains("男"))
+        assertTrue("缺关系称谓", text.contains("闺蜜"))
+        assertTrue("缺好感度数值", text.contains("62"))
+        // 而且聚在同一张档案卡里，而不是散在好几段
+        assertTrue("缺关系档案标题", text.contains("【关系档案】"))
+    }
+
+    @Test
+    fun `affinity and relation carry separate meanings`() {
+        val text = prompt(RelationProfile(RelationKind.LOVER, 20))
+        // 称谓是情侣但好感度低——提示里要说明以好感度为准
+        assertTrue(text.contains("情侣"))
+        assertTrue("要解释冲突时以好感度为准", text.contains("以好感度为准"))
+    }
+
+    @Test
+    fun `low affinity makes tone cold even for lover`() {
+        val low = prompt(RelationProfile(RelationKind.LOVER, 5))
+        assertTrue("低好感度应该是冷淡口径", low.contains("冷淡") || low.contains("保持距离"))
+    }
+
+    @Test
+    fun `high affinity makes tone warm even for friend`() {
+        val high = prompt(RelationProfile(RelationKind.FRIEND, 95))
+        assertTrue("高好感度应该是深关系口径", high.contains("毫不保留") || high.contains("非常深"))
+    }
+
+    @Test
+    fun `unspecified gender is stated as not set rather than omitted`() {
+        val text = prompt(RelationProfile(RelationKind.FRIEND, 50))
+        // 明确写「未设定」，比什么都不说更不容易让模型瞎猜
+        assertTrue(text.contains("未设定"))
+    }
+
+    @Test
+    fun `locked relation hides the directive instruction`() {
+        val locked = PromptAssembler.buildSystemPrompt(
+            CompanionEntity(
+                id = 1,
+                name = "小雪",
+                personalityJson = RelationCodec.write("{}", RelationProfile(RelationKind.FRIEND, 50)),
+            ),
+            emptyList(),
+            emptyList(),
+            relationLocked = true,
+        )
+        assertFalse("锁定时不该告诉模型它能改关系", locked.contains("<<REL:"))
+        assertTrue(locked.contains("锁定"))
+    }
+
+    @Test
+    fun `unlocked relation teaches the sentinel format`() {
+        val text = prompt(RelationProfile(RelationKind.FRIEND, 50))
+        assertTrue("要教模型怎么写哨兵", text.contains("<<REL:"))
+        assertTrue("要给出合法类型名", text.contains("BESTIE") || text.contains("LOVER"))
+    }
+}

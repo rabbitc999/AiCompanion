@@ -57,73 +57,44 @@
             <!-- ===== 基础信息 ===== -->
             <TextView
                 style="@style/QqFormLabel.Section"
+                android:text="性别" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:text="只影响自称、称呼和默认头像推荐。关系类型不看性别——谁当基友、谁当闺蜜都行。" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/genderGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6"
+                app:singleSelection="true" />
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:layout_marginTop="@dimen/gap_16"
                 android:text="形象" />
 
             <TextView
                 style="@style/QqMuted"
                 android:layout_width="match_parent"
                 android:layout_marginBottom="@dimen/gap_8"
-                android:text="点选一个作为它在聊天里的头像（圆角矩形）；不选就按角色自动分配" />
+                android:text="按性别筛出了一组推荐，也可以左右滑动选别的；不选就按角色自动分配" />
 
-            <LinearLayout
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:scrollbars="none">
 
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/avatarOption0"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginEnd="@dimen/gap_12"
-                    android:contentDescription="头像 1"
-                    android:scaleType="centerCrop"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/avatarOption1"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginEnd="@dimen/gap_12"
-                    android:contentDescription="头像 2"
-                    android:scaleType="centerCrop"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/avatarOption2"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginEnd="@dimen/gap_12"
-                    android:contentDescription="头像 3"
-                    android:scaleType="centerCrop"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
-
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/avatarOption3"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:contentDescription="头像 4"
-                    android:scaleType="centerCrop"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
-
-                <!-- 上传自己的图片 -->
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/avatarOption4"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginStart="@dimen/gap_2"
-                    android:contentDescription="上传头像"
-                    android:padding="14dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_add"
-                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar"
-                    app:strokeColor="@color/qq_line"
-                    app:strokeWidth="1dp"
-                    app:tint="@color/qq_muted" />
-            </LinearLayout>
-
-            <TextView
-                style="@style/QqFormLabel.Section"
-                android:text="名字" />
+                <LinearLayout
+                    android:id="@+id/avatarRowList"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <EditText
                 android:id="@+id/nameInput"

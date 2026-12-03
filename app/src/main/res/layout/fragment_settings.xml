@@ -162,6 +162,29 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- 我的性别：只影响角色对「我」的称呼，不影响任何关系类型 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="我的性别" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="角色称呼你时会用对应的字。关系类型不看性别——谁当基友、谁当闺蜜都行。" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/userGenderGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+            </LinearLayout>
+
             <!-- 主动消息 -->
             <LinearLayout
                 style="@style/QqCard">

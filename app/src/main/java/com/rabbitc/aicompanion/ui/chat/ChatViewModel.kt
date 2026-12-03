@@ -251,7 +251,12 @@ class ChatViewModel(
             db.soulInsightDao().getEnabled(companion.id)
         } else emptyList()
         val recent = db.messageDao().getRecent(conversationId, 20).filter { it.id != userMsgId }.takeLast(20)
-        val system = PromptAssembler.buildSystemPrompt(companion, memories, insights)
+        val system = PromptAssembler.buildSystemPrompt(
+            companion,
+            memories,
+            insights,
+            relationLocked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
+        )
         val messages = mutableListOf(ChatMessage("system", system))
         recent.forEach { messages.add(ChatMessage(it.role, it.content)) }
         messages.add(ChatMessage("user", input, imageUrls))

@@ -151,18 +151,24 @@ class RelationActivity : AppCompatActivity() {
         renderHistory(history)
     }
 
+    /**
+     * 关系类型芯片。走 `chip_qq` 那套样式（和角色编辑页、互动风格一致），
+     * 不要手工 `Chip(this)` + `setChipBackgroundColorResource`——那样画出来不一样。
+     */
     private fun renderKinds() {
         val group: ChipGroup = binding.kindGroup
         group.removeAllViews()
         RelationKind.entries.forEach { kind ->
-            val chip = Chip(this)
+            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
+            chip.id = View.generateViewId()
             chip.text = kind.label
-            chip.isCheckable = true
             chip.isChecked = kind == profile.kind
-            chip.setChipBackgroundColorResource(R.color.qq_blue_soft)
-            chip.isChipIconVisible = false
             chip.setOnClickListener {
                 if (kind == profile.kind) return@setOnClickListener
+                // 单选：把同组其他芯片取消
+                for (i in 0 until group.childCount) {
+                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                }
                 changeKind(kind)
             }
             group.addView(chip)
@@ -172,6 +178,15 @@ class RelationActivity : AppCompatActivity() {
     /**
      * 用户改类型：**不受 AI 那套跨度限制**（那是防 AI 乱来的，用户自己说了算），
      * 但会记一笔历史，这样曲线和「最近的变化」里能看出来是什么时候改的。
+     *
+     * **只改类型，绝不碰好感度。**
+     *
+     * 这里有个必须防的坑：老角色（personalityJson 里还没有关系档案）载入时，
+     * `profile` 是按 `legacyStageFrom(stage)` **推导**出来的——好感度是映射出来的
+     * 默认值（85/70/45/30），不是用户真实持有的值。如果照抄这个 profile 写回去，
+     * 用户只是点了一下关系类型，好感度就被「重置成预设值」了。
+     *
+     * 所以这里显式以**当前库里的实际档案**为基准，只替换 kind。
      */
     private fun changeKind(kind: RelationKind) {
         val c = companion ?: return
@@ -179,17 +194,29 @@ class RelationActivity : AppCompatActivity() {
         profile = profile.copy(kind = kind)
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
+                // 重新读一次库：用**真实**的档案当基准，而不是 UI 里那份可能来自推导的 profile
+                val fresh = db.companionDao().getById(companionId) ?: c
+                val actual = if (fresh.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    RelationCodec.read(fresh.personalityJson)
+                } else {
+                    // 老数据：先把推导值**固化落库一次**，之后它才算真实值
+                    profile
+                }
+                // 只换类型，其余字段（好感度 / 扮演资料 / 性别）原样保留
+                val updated = actual.copy(kind = kind)
+
                 db.companionDao().upsert(
-                    c.copy(
-                        personalityJson = RelationCodec.write(c.personalityJson, profile),
-                        relationshipStage = stageFromAffinity(profile.affinity),
+                    fresh.copy(
+                        personalityJson = RelationCodec.write(fresh.personalityJson, updated),
+                        // 阶段字段跟好感度走，别跟类型走
+                        relationshipStage = stageFromAffinity(updated.affinity),
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
                 db.relationPointDao().insert(
                     RelationPointEntity(
                         companionId = companionId,
-                        value = profile.affinity,
+                        value = updated.affinity,
                         delta = 0,
                         note = "关系改为「${kind.label}」（原「${old.label}」）",
                     ),

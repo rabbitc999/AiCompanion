@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 头像预设（程序化生成，见 tools/gen_avatars.py）。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+
+    <path
+        android:fillColor="#E9E4FA"
+        android:pathData="M48,0A48,48 0,1 1,48 96A48,48 0,1 1,48 0Z" />
+    <path
+        android:fillColor="#F0C3A4"
+        android:pathData="M48,20m-15,0a15,17 0,1 1,30 0a15,17 0,1 1,-30 0" />
+    <path
+        android:fillColor="#F0C3A4"
+        android:pathData="M44,50h8v10h-8z" />
+    <path
+        android:fillColor="#A99BD1"
+        android:pathData="M20,96C20,76 31,64 48,64C65,64 76,76 76,96Z" />
+    <path
+        android:fillColor="#5C3A2E"
+        android:pathData="M48,2m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+    <path
+        android:fillColor="#5C3A2E"
+        android:pathData="M33,22C33,12 39,7 48,7C57,7 63,12 63,22C61,15 55,12 48,12C41,12 35,15 33,22Z" />
+</vector>

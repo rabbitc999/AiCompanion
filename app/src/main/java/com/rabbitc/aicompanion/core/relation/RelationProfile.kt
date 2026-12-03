@@ -102,6 +102,10 @@ data class RelationProfile(
     val affinity: Int = Affinity.DEFAULT,
     /** 用户自己写的「扮演资料」：背景、口吻约定、世界观，整段注入 system。 */
     val roleplay: String = "",
+    /** 角色性别。只是一条设定——**不影响能选哪些关系类型**。 */
+    val companionGender: String = "",
+    /** 用户性别。同上；角色叫对方时可以据此选「他/她/TA」。 */
+    val userGender: String = "",
 ) {
     val tier: AffinityTier get() = AffinityTier.of(affinity)
 
@@ -114,6 +118,8 @@ data class RelationProfile(
         const val KEY_KIND = "relationKind"
         const val KEY_AFFINITY = "affinity"
         const val KEY_ROLEPLAY = "roleplay"
+        const val KEY_COMPANION_GENDER = "companionGender"
+        const val KEY_USER_GENDER = "userGender"
 
         /** 扮演资料的长度上限，和长文本一样截断注入，别整篇塞进 prompt。 */
         const val ROLEPLAY_LIMIT = 4000

@@ -17,6 +17,8 @@ import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import com.rabbitc.aicompanion.core.relation.RelationProfile
+import android.widget.LinearLayout
+import com.rabbitc.aicompanion.ui.avatar.Gender
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -63,6 +65,8 @@ class CompanionEditActivity : AppCompatActivity() {
 
     /** 选中的头像预设下标；null 表示交给角色 id 自动分配。 */
     private var avatarRef: String? = null
+    /** 角色性别。只影响自称/称呼与默认头像组，不影响可选的关系类型。 */
+    private var gender: Gender = Gender.OTHER
 
     private var providers: List<AiProviderEntity> = emptyList()
 
@@ -104,8 +108,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
-        // 直接编辑设定：输入框是唯一真相，longDoc 跟着它走
-        binding.docInput.setText(longDoc)
+        // 输入框是真源之一：用户改了它就同步回 longDoc。
+        // 注意这里**不要** setText(longDoc)——onCreate 时角色还没加载，longDoc 必然是空串，
+        // 真正的内容回填在 loadCompanion() 里做。
         binding.docInput.doAfterTextChanged { text ->
             val value = text?.toString().orEmpty()
             if (value != longDoc) {
@@ -123,7 +128,8 @@ class CompanionEditActivity : AppCompatActivity() {
 
         CompanionsViewModel.SLIDERS.forEach { sliders[it] = 50 }
         buildSliders()
-        buildAvatarPicker()
+        fillGenders()
+        buildAvatars()
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
 
@@ -147,6 +153,13 @@ class CompanionEditActivity : AppCompatActivity() {
             }
             providerId = c.boundProviderId
             avatarRef = c.avatarUri
+            val loaded = RelationCodec.read(c.personalityJson)
+            gender = if (loaded.companionGender.isBlank()) {
+                // 老数据没存性别：按头像预设猜一个，让头像组落在合理的一边
+                Gender.fromAvatar(c.avatarUri)
+            } else {
+                Gender.fromKey(loaded.companionGender)
+            }
             val p = PromptAssembler.parsePersonality(c.personalityJson)
             styles += p.styles
             dynamics += p.dynamics
@@ -156,6 +169,10 @@ class CompanionEditActivity : AppCompatActivity() {
                 sliders[if (k == "占有欲") "占有强度" else k] = v
             }
             longDoc = p.longDoc
+            // 必须回填到输入框：docInput 在 onCreate 时被初始化成空串（那时还没加载角色），
+            // 只赋值 longDoc 不改 UI，就会出现「已导入 203 字但框里什么都没有」。
+            binding.docInput.setText(longDoc)
+            binding.docInput.setSelection(binding.docInput.text?.length ?: 0)
             binding.customNote.setText(p.customNote)
         }
 
@@ -203,19 +220,25 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 关系类型芯片。全部可选——类型不看性别，所以不加任何性别过滤。 */
+    /**
+     * 关系类型芯片。
+     *
+     * 走 [newChip]（`chip_qq` 那套样式）而不是手工 new Chip——
+     * 手工建的和「互动风格」那些芯片长得不一样（用户明确要求统一）。
+     * 全部可选，不加任何性别过滤。
+     */
     private fun fillRelationKinds() {
         binding.relationKindGroup.removeAllViews()
         RelationKind.entries.forEach { kind ->
-            val chip = Chip(this)
-            chip.text = kind.label
-            chip.isCheckable = true
+            val chip = newChip(binding.relationKindGroup, kind.label)
             chip.isChecked = kind == relation.kind
-            chip.setChipBackgroundColorResource(R.color.qq_blue_soft)
-            chip.isChipIconVisible = false
             chip.setOnClickListener {
                 relation = relation.copy(kind = kind)
-                binding.relationKindGroup.check(chip.id)
+                // 单选：把同组其他的都取消
+                for (i in 0 until binding.relationKindGroup.childCount) {
+                    (binding.relationKindGroup.getChildAt(i) as? Chip)?.isChecked =
+                        binding.relationKindGroup.getChildAt(i) === chip
+                }
             }
             binding.relationKindGroup.addView(chip)
         }
@@ -338,55 +361,116 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 形象（预设 + 上传） ----------
+    // ---------- 形象（按性别筛选的预设 + 上传） ----------
 
-    private fun presetViews() = listOf(
-        binding.avatarOption0,
-        binding.avatarOption1,
-        binding.avatarOption2,
-        binding.avatarOption3,
-    )
+    /**
+     * 当前展示的候选头像。性别只决定**先给你看哪一组**，不限制能选什么——
+     * 用户想给男生角色用一张偏女性的头像也完全可以。
+     */
+    private fun visiblePresets(): List<AvatarPresets.Preset> =
+        if (gender == Gender.OTHER) AvatarPresets.all else AvatarPresets.forGender(gender)
 
-    private fun buildAvatarPicker() {
-        presetViews().forEachIndexed { index, view ->
-            view.setImageResource(AvatarPresets.at(index))
-            view.setOnClickListener {
-                avatarRef = index.toString()
+    private fun buildAvatars() {
+        val row = binding.avatarRowList
+        row.removeAllViews()
+        val size = dp(52)
+        val gap = dp(10)
+
+        visiblePresets().forEach { preset ->
+            val iv = com.google.android.material.imageview.ShapeableImageView(this)
+            iv.layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = gap }
+            iv.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            iv.setShapeAppearanceModel(
+                com.google.android.material.shape.ShapeAppearanceModel.builder(
+                    this, R.style.ShapeAppearance_Metro_Avatar, 0,
+                ).build(),
+            )
+            iv.setImageResource(preset.res)
+            iv.contentDescription = "${preset.gender.label}性头像"
+            iv.setOnClickListener {
+                avatarRef = preset.key
                 renderAvatarSelection()
             }
+            row.addView(iv)
         }
-        // 第五格：上传自己的图片（已有自定义图时点它可重新上传）
-        binding.avatarOption4.setOnClickListener {
+
+        // 最后一格：上传自己的图片（沿用 FILE_PREFIX 那套）
+        val upload = com.google.android.material.imageview.ShapeableImageView(this)
+        upload.layoutParams = LinearLayout.LayoutParams(size, size)
+        upload.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        upload.setShapeAppearanceModel(
+            com.google.android.material.shape.ShapeAppearanceModel.builder(
+                this, R.style.ShapeAppearance_Metro_Avatar, 0,
+            ).build(),
+        )
+        upload.contentDescription = "上传头像"
+        upload.setOnClickListener {
             avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
+        row.addView(upload)
+
+        renderAvatarSelection()
     }
 
     private fun renderAvatarSelection() {
-        val stroke = 3f * resources.displayMetrics.density
+        val row = binding.avatarRowList
+        val stroke = (3f * resources.displayMetrics.density)
+        val thin = 1f * resources.displayMetrics.density
         val blue = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.qq_blue))
         val line = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.qq_line))
-        val selected = avatarRef?.toIntOrNull()
 
-        presetViews().forEachIndexed { index, view ->
-            view.strokeWidth = if (selected == index) stroke else 0f
+        val presets = visiblePresets()
+        presets.forEachIndexed { index, preset ->
+            val view = row.getChildAt(index) as? com.google.android.material.imageview.ShapeableImageView
+                ?: return@forEachIndexed
+            val selected = avatarRef == preset.key
+            view.strokeWidth = if (selected) stroke else 0f
             view.strokeColor = blue
-            view.setImageResource(AvatarPresets.at(index))
+            view.imageTintList = null
         }
 
-        // 上传格：有自定义图就显示图片，否则显示「＋」
+        // 上传格是最后一个
+        val uploadIndex = presets.size
+        val upload = row.getChildAt(uploadIndex) as? com.google.android.material.imageview.ShapeableImageView
+            ?: return
         val custom = avatarRef?.takeIf { it.startsWith(AvatarLoader.FILE_PREFIX) }
         val bitmap = AvatarLoader.customBitmap(custom)
         if (bitmap != null) {
-            binding.avatarOption4.setImageBitmap(bitmap)
-            binding.avatarOption4.imageTintList = null
+            upload.setImageBitmap(bitmap)
+            upload.imageTintList = null
         } else {
-            binding.avatarOption4.setImageResource(R.drawable.ic_add)
-            binding.avatarOption4.imageTintList =
-                android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.qq_muted))
+            upload.setImageResource(R.drawable.ic_add)
+            upload.imageTintList = android.content.res.ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.qq_muted),
+            )
         }
-        binding.avatarOption4.strokeWidth = if (custom != null) stroke else 1f * resources.displayMetrics.density
-        binding.avatarOption4.strokeColor = if (custom != null) blue else line
+        upload.strokeWidth = if (custom != null) stroke else thin
+        upload.strokeColor = if (custom != null) blue else line
     }
+
+    /**
+     * 性别芯片：和上面的关系类型、下面的互动风格同一套样式（[newChip]）。
+     * 选中后重新铺一遍头像行（换推荐的组），已选的头像保持不变。
+     */
+    private fun fillGenders() {
+        binding.genderGroup.removeAllViews()
+        Gender.entries.forEach { g ->
+            val chip = newChip(binding.genderGroup, g.label)
+            chip.isChecked = g == gender
+            chip.setOnClickListener {
+                if (gender == g) return@setOnClickListener
+                gender = g
+                for (i in 0 until binding.genderGroup.childCount) {
+                    (binding.genderGroup.getChildAt(i) as? Chip)?.isChecked =
+                        binding.genderGroup.getChildAt(i) === chip
+                }
+                buildAvatars()
+            }
+            binding.genderGroup.addView(chip)
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun updateSaveState() {
         binding.btnSave.isEnabled = binding.nameInput.text.isNotBlank()
@@ -429,7 +513,10 @@ class CompanionEditActivity : AppCompatActivity() {
                 CompanionEntity(
                     name = name,
                     avatarUri = avatarRef,
-                    personalityJson = RelationCodec.write(payload, relation.copy(roleplay = relation.roleplay)),
+                    personalityJson = RelationCodec.write(
+                        payload,
+                        relation.copy(companionGender = gender.name),
+                    ),
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                 )
@@ -437,7 +524,10 @@ class CompanionEditActivity : AppCompatActivity() {
                 current.copy(
                     name = name,
                     avatarUri = avatarRef ?: current.avatarUri,
-                    personalityJson = RelationCodec.write(payload, relation),
+                    personalityJson = RelationCodec.write(
+                        payload,
+                        relation.copy(companionGender = gender.name),
+                    ),
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                     updatedAt = System.currentTimeMillis(),
