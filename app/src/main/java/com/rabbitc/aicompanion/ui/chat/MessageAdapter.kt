@@ -26,6 +26,7 @@ import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
  */
 class MessageAdapter(
     private val onLongPress: (MessageEntity) -> Unit,
+    private val onOpenImage: (String) -> Unit,
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
 
     /** 当前角色 id，用于挑选头像。set 时重绘列表。 */
@@ -34,6 +35,14 @@ class MessageAdapter(
             if (field == value) return
             field = value
             notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
+        }
+
+    /** 附件 id → 本地文件路径。消息里存的是附件 id（不是路径），靠这张表还原成真图。 */
+    var attachmentPaths: Map<Long, String> = emptyMap()
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount)
         }
 
     /** 当前角色的头像引用（预设下标或 file: 路径）；为空时按 [companionId] 自动分配。 */
@@ -73,6 +82,7 @@ class MessageAdapter(
             val isUser = msg.role == "user"
             bindAvatar()
 
+            val hasText = msg.content.isNotBlank()
             b.content.text = msg.content
             b.content.setTextColor(
                 ContextCompat.getColor(
@@ -83,16 +93,33 @@ class MessageAdapter(
             b.bubble.setBackgroundResource(
                 if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_ai,
             )
-            b.favIcon.isVisible = msg.favorite
+            // 只发图不打字时，整块文字气泡都不该出现
+            b.bubble.isVisible = hasText
+            b.favIcon.isVisible = msg.favorite && hasText
 
             // 用户消息整体靠右，角色消息整体靠左
             b.root.gravity = if (isUser) Gravity.END else Gravity.START
             b.avatarAi.isVisible = !isUser
             b.avatarUser.isVisible = isUser
 
-            val images = msg.attachmentIds.split(",").filter { it.isNotBlank() }
-            b.attachHint.isVisible = images.isNotEmpty()
-            if (images.isNotEmpty()) b.attachHint.text = "🖼️ ${images.size} 张图片"
+            val images = msg.attachmentIds.split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+                .mapNotNull { attachmentPaths[it] }
+                .filter { it.isNotBlank() }
+            if (images.isEmpty()) {
+                b.imageGrid.isVisible = false
+            } else {
+                val maxWidth = ImageMessages.dp(b.root.context, 210)
+                ImageMessages.render(
+                    container = b.imageGrid,
+                    paths = images,
+                    maxWidthPx = maxWidth,
+                    onOpen = onOpenImage,
+                    onLongPress = {
+                        if (msg.id > 0) onLongPress(msg)
+                    },
+                )
+            }
 
             b.bubbleContainer.setOnLongClickListener {
                 // 流式临时消息（id = -1）不参与操作

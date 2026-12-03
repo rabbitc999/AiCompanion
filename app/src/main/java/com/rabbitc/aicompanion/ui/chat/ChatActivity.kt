@@ -67,7 +67,10 @@ class ChatActivity : AppCompatActivity() {
         )[ChatViewModel::class.java]
     }
 
-    private val adapter = MessageAdapter { showMessageActions(it) }
+    private val adapter = MessageAdapter(
+        onLongPress = { showMessageActions(it) },
+        onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
+    )
 
     private var messages: List<MessageEntity> = emptyList()
     private var generation = ChatViewModel.GenerationState()
@@ -170,6 +173,10 @@ class ChatActivity : AppCompatActivity() {
                         renderGeneration()
                         renderMessages()
                     }
+                }
+                launch {
+                    // 消息里存的是附件 id，这里拿到 id → 路径映射后才能把图片真的画出来
+                    vm.attachments.collect { adapter.attachmentPaths = it }
                 }
                 launch {
                     vm.pendingAttachments.collect {
