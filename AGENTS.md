@@ -3,7 +3,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.1.8**（`versionCode 16`），已发布 v1.0.0 ~ v1.1.8（1.1.4 跳过）。
+> - 当前版本 **1.1.9**（`versionCode 17`），已发布 v1.0.0 ~ v1.1.9（1.1.4 跳过）。
 
 ---
 
@@ -79,6 +79,27 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 - 改语气/风格：改 `buildSystemPrompt()`，不要在各个调用点拼字符串。
 - 长文本 `LONG_DOC_CONTEXT_LIMIT = 6000`：存储上限 2 万字（`CompanionsViewModel.LONG_DOC_LIMIT`），只注入前 6000 字。整篇塞进去既贵又容易带偏文风。
 - 记忆只在 `enabled && confirmed` 时才注入；画像全部注入但措辞标注「概率性，仅供参考」。
+
+### 4.1.1 system prompt 的段序 = 缓存前缀（省钱的关键）
+
+DeepSeek 按「输入前缀匹配」算缓存，命中价只要未命中的 **1/50**。
+所以 `buildSystemPrompt()` 的段序**不是随便排的**：
+
+```
+稳定区（同一角色每次请求都一致）
+  身份 → 关系称谓/扮演资料 → 风格 → 规范 → 画图 → 边界
+可变区（必须排在最后）
+  好感度 + 档位语气 → 记忆 → 画像
+```
+
+**踩过的坑**：好感度原本排在第 2 段，AI 每改一次分，后面所有段落全部失效，
+按未命中价重新计费。真实账单里 3,550 万未命中 tokens 花了全天 **64%** 的钱。
+
+改成「会变的放最后」之后实测：未命中 3,798 → 2,211/次（↓42%），
+单次费用 ¥0.0059 → ¥0.0042（↓29%），prompt 前缀重合度 97.4%。
+
+`PromptPrefixStabilityTest` 10 个用例钉死了段序（含「好感度必须出现在全文 60% 之后」）。
+**加新内容到 system prompt 时，先想清楚它会不会变——会变就放最后。**
 
 ### 4.2 输出质量：这是个已经踩过的坑，别退回去
 
@@ -254,7 +275,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **群聊没有「自动继续接话」**：一轮结束就停，用户要自己再发一句；离线推进（`GroupProactiveWorker`）负责「你不在时慢慢聊」。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
-- 单元测试 18 个文件 195 个用例（含关系 `RelationProfile` 18 / `RelationRules` 16 / `AffinityCurve` 11 / `RelationEndToEnd` 8、SSE `SseChunkParsing` 12、性别与头像 `GenderAndAvatar` 15、关系提示词 `RelationPrompt` 7、改类型不动好感度 `RelationKindChange` 4、曲线插值 `CurveInterpolator` 9、画图提示词 `ImageCapabilityPrompt` 5、分享性别兼容 `ShareGenderCompat` 7）（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
+- 单元测试 20 个文件 219 个用例（含关系 `RelationProfile` 18 / `RelationRules` 16 / `AffinityCurve` 11 / `RelationEndToEnd` 8、SSE `SseChunkParsing` 12、性别与头像 `GenderAndAvatar` 15、关系提示词 `RelationPrompt` 7、改类型不动好感度 `RelationKindChange` 4、曲线插值 `CurveInterpolator` 9、画图提示词 `ImageCapabilityPrompt` 5、分享性别兼容 `ShareGenderCompat` 7、缓存前缀 `PromptPrefixStability` 10、群聊预算 `GroupBudget` 14）（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
 
 ---
 
@@ -404,6 +425,19 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 配平：**必须保持 user/assistant 交替**，连续多条 `user` 要合并或插空 assistant（部分中转站会 400）。
 
 上下文预算：最近 **30 条**原文 + 一段群摘要（`conversations.summary`，每 10 轮增量更新一次，复用现有摘要逻辑）。50 轮全塞进去必然爆 token。
+
+### 11.6.1 群聊的花钱提示（`GroupBudget`）
+
+**群聊发一句话 ≠ 一次调用**：一次发言开一整轮，最多调用 `成员数 × callsPerMember` 次（4 人 = 5 次，
+是单聊的 5 倍）。用户按私聊的直觉发一句，实际花 5 句话的钱。
+
+`core/group/GroupBudget.kt` 负责估算，`ChatActivity.sendGroupWithBudgetNotice()` 在**发送前**提示：
+
+- 首次发送提示一次，可勾「不再提示」（SharedPreferences `local_ui.group_budget_asked`）；
+- 累计用量 `Usage` 接近上限（默认 300 次）时每次都问，不给「不再提示」。
+
+**踩过的坑**：`speakerCount()` 一开始写成「members ∩ allCompanions」，两张表是独立异步流，
+刚进群时交集为 0，弹窗显示「1 位成员」这种一眼假的信息。现在直接数 `group_members` 行数。
 
 ### 11.7 停止条件（三道闸，缺一不可）
 
@@ -728,6 +762,7 @@ TCP `28300` / UDP `28301`。**每台设备都同时广播自己和接收别人**
 | 12-03 | **v1.1.6 关系系统 + SSE 修复 + 性别头像**：`core/relation/`（`RelationKind` 10 种关系类型不看性别、`Affinity` -100~100 七档、`RelationRules` AI 改关系的边界、`AffinityCurve` 曲线）；AI 用 `<<REL:kind=...,delta=...,reason=...>>` 表态，**用户锁定后一点都改不动**，单轮最多 ±5，不许一步从陌生人变情侣；schema 6 新增 `relation_history` 表画「从认识到现在」曲线；新增 `RelationActivity`（曲线 / 改类型 / ±5 手调 / 锁定开关 / 变化列表），聊天页顶栏点关系可进；角色编辑页把「关系阶段」换成关系类型芯片 + 好感度滑块 + 锁定开关 + 可直接编辑的扮演资料框。**同时修 SSE 解析失败**：坏分片不再中断整条流，`parseChunk` 兜底非标准 delta；新增 53 个关系单测 + 12 个 SSE 容错单测（共 148 个）。真机实测：沈砚按人设回复「（抬眼看了下）你好。有事？」。另含性别（男/女/其他，不限制关系类型）与 10 张矢量头像预设，并修「扮演资料显示已导入 N 字但框里为空」（输入框在 onCreate 就被置空，加载完角色没回填） |
 | 12-03 | **v1.1.7 关系入口 + 平滑曲线 + 返回修复**：关系页新增两个入口（聊天页工具条心形图标、点顶栏头像）；`CurveInterpolator` 用 Catmull-Rom 样条把好感度折线改成平滑连续曲线（经过每个原点、逐点夹回 ±100 不越界、保留急跌）；修「从聊天页进记忆/灵魂画像退不回来」——`navigateUp()` 在空回退栈上什么都不做，现在空了就 finish；关系页顶栏空白区也可返回；强化提示词里的画图能力段（明令禁止说「我不能画图」，给最小 SVG 模板）；新增曲线插值 9 + 画图提示词 5 个单测（共 188 个） |
 | 12-03 | **v1.1.8 关系档案收尾 + 返回修复**：关系页新增「Ta 的性别」卡片；分享包新增 `gender` 字段（带默认值，与旧版本双向兼容），落库时写回 personalityJson；**修「从聊天页进记忆/灵魂画像退不回聊天」**——根因三个：① `MainActivity.intentTo()` 用 `CLEAR_TOP` 把上层聊天页销毁了，改 `REORDER_TO_FRONT`；② `consumeNavTarget()` 走 `navigate()` 会压栈，所以「回退栈空」这个判据是错的；③ 来源标记在 `consumeNavTarget()`（内部 removeExtra）之后才读，永远 false。现在用 `MainActivity.isOpenedFromOutside` 判来源，且**先读再删**；新增分享兼容性 7 个单测（共 195 个） |
+| 12-03 | **v1.1.9 省钱版**：system prompt 段序重排（好感度从第 2 段挪到末尾），修复缓存前缀每轮被打穿的问题——实测未命中 3,798→2,211/次（↓42%）、单次费用 ↓29%、前缀重合 97.4%；新增 `GroupBudget` 与群聊发送前的预算提示（首次可勾不再提示，接近累计上限必问）；新增 24 个单测（`PromptPrefixStability` 10 + `GroupBudget` 14），共 219 个 |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |

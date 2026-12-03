@@ -25,6 +25,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.MainActivity
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
@@ -56,6 +57,9 @@ import java.util.Locale
  * + 消息区（背景可切换）+ 输入区（输入框 / 发送 / 停止 / 底部工具条）。
  */
 class ChatActivity : AppCompatActivity() {
+
+    /** 群聊预算提示是否已经问过（勾了「不再提示」就不再打扰）。 */
+    private val budgetAskedKey = "group_budget_asked"
 
     private lateinit var binding: ActivityChatBinding
     private lateinit var db: AppDatabase
@@ -116,7 +120,10 @@ class ChatActivity : AppCompatActivity() {
         if (isGroup) {
             lifecycleScope.launch {
                 val id = groupVm.addImage(this@ChatActivity, uri)
-                if (id > 0L) groupVm.send(binding.inputBox.text.toString(), listOf(id))
+                if (id > 0L) {
+                // 发图同样会触发一轮，先问预算
+                sendGroupWithBudgetNotice(binding.inputBox.text.toString(), listOf(id))
+            }
                 else Toast.makeText(this@ChatActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
             }
         } else {
@@ -171,7 +178,11 @@ class ChatActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSend.setOnClickListener {
             val text = binding.inputBox.text.toString()
-            if (isGroup) groupVm.send(text) else vm.send(text)
+            if (isGroup) {
+                sendGroupWithBudgetNotice(text)
+            } else {
+                vm.send(text)
+            }
             binding.inputBox.setText("")
         }
         binding.btnStop.setOnClickListener { if (isGroup) groupVm.stop() else vm.stop() }
@@ -853,6 +864,75 @@ class ChatActivity : AppCompatActivity() {
      * 两个入口：工具条的关系图标、聊天页顶栏的头像。
      * 群聊没有关系档案——那种情况下图标是隐藏的，头像是拼合图，点了给个提示而不是静默无反应。
      */
+    /**
+     * 群聊发送前的预算提示。
+     *
+     * 用户原话：「群聊的预算，要不然在此之前提示一下」。
+     *
+     * 为什么必须提示：**群聊发一句 ≠ 一次模型调用**。
+     * 一次发言会开一整轮编排，最多调用 `成员数 × 3` 次模型
+     * （3 人 = 9 次），每次平均 5 万 tokens。用户按私聊的直觉发一句，
+     * 实际花的是私聊 9 句的钱——不说清楚很容易把额度跑掉。
+     *
+     * 两种时机提示：
+     * 1. **首次发送**：让他知道这个机制，可以勾「不再提示」；
+     * 2. **累计用量接近上限**：必须确认，防止连发把额度耗尽。
+     */
+    private fun sendGroupWithBudgetNotice(text: String, attachmentIds: List<Long> = emptyList()) {
+        if (text.isBlank() && attachmentIds.isEmpty()) return
+        val est = groupVm.estimate()
+        val usage = groupVm.budget.value
+        val prefs = getSharedPreferences("local_ui", MODE_PRIVATE)
+        val asked = prefs.getBoolean(budgetAskedKey, false)
+
+        // 累计用量快用完：每次都问，不给「不再提示」的选项
+        val nearlyOut = usage.remaining <= est.effectiveCalls
+        if (nearlyOut) {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("本群额度快用完了")
+                .setMessage(
+                    "本群已用掉 ${usage.callsUsed} / ${usage.callLimit} 次模型调用" +
+                        "（约 ¥${"%.2f".format(GroupBudget.estimateCost(usage.callsUsed))}）。\n\n" +
+                        "再发这一条，预计还会调用 ${est.effectiveCalls} 次" +
+                        "（约 ¥${"%.2f".format(est.estimatedCost)}）。\n\n" +
+                        "要继续吗？",
+                )
+                .setPositiveButton("继续") { _, _ ->
+                    groupVm.resetBudget()
+                    groupVm.send(text, attachmentIds)
+                }
+                .setNegativeButton("取消", null)
+                .show()
+            return
+        }
+
+        // 已经提示过就不再打扰
+        if (asked) {
+            groupVm.send(text, attachmentIds)
+            return
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("群聊会消耗多次调用")
+            .setMessage(
+                "群聊里发一句话，会触发所有成员依次发言，最多 ${est.effectiveCalls} 次模型调用\n" +
+                    "（${est.memberCount} 位成员，每次约 5 万 tokens）。\n\n" +
+                    "按当前用量估算，这一条约 ¥${"%.2f".format(est.estimatedCost)}，\n" +
+                    "实际取决于成员数量和对话长度。\n\n" +
+                    "可以在群设置里调低「轮数上限」来控制成本。",
+            )
+            .setPositiveButton("知道了，发送") { _, _ ->
+                prefs.edit().putBoolean(budgetAskedKey, true).apply()
+                groupVm.send(text, attachmentIds)
+            }
+            .setNegativeButton("取消", null)
+            .setNeutralButton("不再提示") { _, _ ->
+                prefs.edit().putBoolean(budgetAskedKey, true).apply()
+                groupVm.send(text, attachmentIds)
+            }
+            .show()
+    }
+
     private fun openRelation() {
         if (intent.getBooleanExtra(EXTRA_IS_GROUP, false) || companionId <= 0) {
             android.widget.Toast.makeText(this, "群聊没有关系档案", android.widget.Toast.LENGTH_SHORT).show()

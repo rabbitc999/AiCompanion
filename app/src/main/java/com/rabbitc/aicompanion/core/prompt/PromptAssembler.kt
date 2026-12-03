@@ -66,7 +66,7 @@ object PromptAssembler {
         companion: CompanionEntity,
         relationLocked: Boolean,
         userGender: String = "",
-    ): String {
+    ): RelationProfile {
         val raw = companion.personalityJson
         val hasProfile = ARG_PROFILE_KEYS.any { raw.contains("\"$it\"") }
         val profile = if (hasProfile) {
@@ -75,18 +75,34 @@ object PromptAssembler {
             RelationCodec.legacyStageFrom(companion.relationshipStage)
         }
         // 用户性别优先用设置页存的（描述的是「我」，不属于某个角色）
-        val withUserGender = if (userGender.isNotBlank()) {
-            profile.copy(userGender = userGender)
-        } else {
-            profile
-        }
-        return RelationCodec.describeForPrompt(withUserGender) +
-            RelationCodec.directiveInstruction(RelationPolicy(locked = relationLocked))
+        return if (userGender.isNotBlank()) profile.copy(userGender = userGender) else profile
     }
 
     /** personalityJson 里「有关系档案」的标志键。 */
     private val ARG_PROFILE_KEYS = listOf(RelationProfile.KEY_KIND, RelationProfile.KEY_AFFINITY)
 
+    /**
+     * 组装 system prompt。
+     *
+     * **段序是刻意安排的，不要随意调整**：DeepSeek 按「输入前缀匹配」算缓存命中，
+     * 命中价只有未命中的 1/50。所以口径是——**不变的放前面，会变的放最后**。
+     *
+     * ```
+     * 稳定区（同一角色的每次请求都一致，能命中前缀缓存）
+     *   1. 身份
+     *   2. 关系档案（性别 / 称谓 / 扮演资料）
+     *   3. 互动风格 / 关系动态 / 情绪特征 / 对话表达 / 性格强度 / 补充设定 / 长文本
+     *   4. 表达规范
+     *   5. 画图能力
+     *   6. 边界
+     * 可变区（排在最后，变了也只影响自己）
+     *   7. 好感度数值 + 档位语气 ← 每轮都可能被 AI 改
+     *   8. 长期记忆 / 画像          ← 用户确认后才会变
+     * ```
+     *
+     * 原来的写法把「好感度」放在第 2 段，AI 每改一次分，后面全部重算。
+     * 实测一天的用量里，3,550 万「缓存未命中」tokens 花了 64% 的钱。
+     */
     fun buildSystemPrompt(
         companion: CompanionEntity,
         memories: List<MemoryEntity>,
@@ -97,11 +113,16 @@ object PromptAssembler {
         userGender: String = "",
     ): String {
         val p = parsePersonality(companion.personalityJson)
+        val relation = relationBlock(companion, relationLocked, userGender)
+
+        // ---------- 稳定区 ----------
         val sb = StringBuilder()
         sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
-        // 关系档案（类型 + 好感度 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串——
-        // 口径的唯一出口在 core/relation/，改规则只改那一处。
-        sb.append(relationBlock(companion, relationLocked, userGender))
+        // 关系档案（类型 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串
+        sb.append(RelationCodec.stablePartOfPrompt(relation))
+        // 「你可以改关系」的说明：属于稳定内容（锁定状态不变就一直一样），留在稳定区。
+        // 不写这段模型永远不会输出 <<REL:>>，功能等于没做。
+        sb.append(RelationCodec.directiveInstruction(RelationPolicy(locked = relationLocked)))
         if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
         if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
         if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
@@ -156,6 +177,10 @@ object PromptAssembler {
         sb.append("- 普通闲聊**不要**输出代码块，也不要为了展示而画图。\n")
         sb.append("边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；")
         sb.append("调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n")
+
+        // ---------- 可变区（必须排在最后）----------
+        // 好感度每轮都可能被 AI 改，放前面会让整个前缀失效。
+        sb.append(RelationCodec.volatilePartOfPrompt(relation))
         if (memories.isNotEmpty()) {
             sb.append("\n你长期记得的关于用户的信息：\n")
             memories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
