@@ -3,7 +3,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.1.1**（`versionCode 9`），已发布 v1.0.0 ~ v1.1.1。
+> - 当前版本 **1.1.2**（`versionCode 10`），已发布 v1.0.0 ~ v1.1.2。
 
 ---
 
@@ -232,6 +232,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 | 全屏 | `ChatActivity` 聊天 | 流式、停止、重新生成、消息菜单、背景、表情、会话管理、AI 画的 SVG/HTML 图（点开全屏、存 PNG、存源文件） |
 | 全屏 | `CompanionEditActivity` 角色编辑 | 形象、标签、滑块、长文本导入、矛盾提示、人格预览、绑定服务 |
 | 全屏 | `ProviderEditActivity` 服务编辑 | baseUrl/模型/温度/流式/视觉/思考模式/Key |
+| 全屏 | `ShareActivity` 分享 AI 角色 | 起名 + 分享 ID、UDP 自动发现、手动填 IP、勾选角色/群、安全提示与发送确认 |
 
 ---
 
@@ -247,7 +248,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **群聊没有「自动继续接话」**：一轮结束就停，用户要自己再发一句；离线推进（`GroupProactiveWorker`）负责「你不在时慢慢聊」。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
-- 单元测试 8 个文件 71 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
+- 单元测试 9 个文件 86 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
 
 ---
 
@@ -550,7 +551,59 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 
 ---
 
-## 12. 变更记录（压缩）
+## 13. 局域网分享（`core/share/`）
+
+把角色 / 群聊设定直发给同一 Wi-Fi 下的另一台设备。灵感来自 MetroAndroid 的多端同步，
+但**只做单向推送**（不做双向互换），因为分享的语义是「把这份给你」，不是「互相合并」。
+
+### 13.1 协议（`ShareProtocol.kt`）
+
+```
+帧 = [4 字节小端长度][payload]，payload[0] 是类型（与 MetroAndroid 的 SyncProtocol 同一套习惯）
+
+0x01 DISCOVERY   UDP   AIC_DISCOVER|<tcp端口>|<设备名>|<分享ID>
+0x02 HELLO       发送→接收  [2字节名][2字节ID]
+0x03 PUSH        发送→接收  [4字节长][JSON]
+0x04 RESULT      接收→发送  [1字节成功][2字节消息]
+```
+
+TCP `28300` / UDP `28301`。**每台设备都同时广播自己和接收别人**，所以两端角色对称，
+两台手机各自打开分享页就能互相看见，不需要谁先当「服务端」。
+
+### 13.2 安全边界（写死在协议与数据模型里，不是靠调用方自觉）
+
+| 承诺 | 落在哪 |
+|:---|:---|
+| 不传 API Key | `SharedCompanion` **没有** `boundProviderId` 字段；落库时硬写 `boundProviderId = 0` |
+| 不传服务表 | `ai_providers` 整张表不参与序列化 |
+| 不传消息 | `SharePacker.pack()` 只读 `companions` / `conversations` / `group_members`，**从不碰 messages** |
+| 防畸形包 | `MAX_FRAME = 16MB`；版本号高于本机就拒绝 |
+| 防自己发自己 | `shareId` 相同直接拒收 |
+
+这些都有单测钉死（`ShareProtocolTest` 里「shared companion never carries provider binding」
+「share package has no message field at all」等），改 `SharePackage` 时会先挂。
+
+### 13.3 踩过的坑
+
+1. **`android.util.Base64` 在 JVM 单测里是空实现**（not mocked），头像编解码测试必挂。换 `java.util.Base64`（API 26 起可用，minSdk 正好 26）。
+2. **`apply()` 是 suspend，`handle()` 是普通线程**：要用 `runBlocking` 桥。但别在 `run`/`apply` 的作用域里直接 `runBlocking`，容易把异常吞掉。
+3. **群成员兜底创建时漏接 `upsert` 的返回值**：`run { ... upsert(...) }` 返回的是 `Unit` 而不是 id，
+   于是 `group_members` 写入整段失败——表现是「角色建出来了、群没建出来」，而且接口还回了成功。
+   现在显式 `val newId = upsert(...)` 并写回 `nameToId`。
+4. **adb 拉库时 `-wal` 要一起读**：只拷 `.db` 或只拷到一个新名字而不带 `-wal`，sqlite3 会读到「有表结构但没数据」的假象，
+   误判成「落库失败」。
+5. **模拟器之间广播是隔离的**（各自 10.0.2.x）：用 `adb -s <目标> forward tcp:28300 tcp:28300`，
+   另一端手动连 `10.0.2.2:28300` 即可打通。
+
+### 13.4 电脑端（`tools/share_peer.py`）
+
+- `listen`：收手机发来的包，落成 `tools/out/shares/*.json`，并做**安全自检**（包里出现 `provider` / `apikey` / `messages` 字样就报警）；
+- `discover`：广播发现局域网设备（会解析 `ipconfig` 算各网卡广播地址）；
+- `push <ip>`：反向推一个示例包给手机，用来验协议。
+
+---
+
+## 14. 变更记录（压缩）
 
 | 日期 | 内容 |
 |:---|:---|
@@ -559,6 +612,7 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 | 12-03 | **真机 UI 修复**：群聊消息行改为「头像 → 气泡」固定顺序 + `gravity` 切左右（此前成员发言时头像跑到气泡右边）；去掉气泡容器写死的 44dp 双边 margin（真机 394dp 下会把头像压扁成竖线）；头像宽高在代码里钉成 36dp 正方形。已在真机 2607DRA18C（1280×2772 / 520dpi）上验证：机器人头像 x 39..156、气泡 182..1053、我的气泡 1025..1241 |
 | 12-03 | **v1.1.0**：AI 群聊（建群 / 多角色轮流 / 互相点名 / 群设置 / 拼合头像 / 离线推进）、群聊可发图片（按服务「支持视觉」自动看图或降级文字）、群聊背景（独立于单聊）、**建群时即可填写「角色扮演 / 世界观」**（也可在群聊 ⋮ 菜单改）、群聊消息行进真机修错位；同时修好 Android Studio 的 Gradle 发行版解析（见 §7）。单测 71 个 |
 | 12-03 | **v1.1.1**：修群聊「0 人」——成员列表与角色表是两个独立异步流，谁先到谁先算，members 先到时会把人全过滤掉（顶栏 0 人、群头像也拼不出）。现在两边都调 `rebindGroupMembers()` 重算；人数口径统一成「N 个 AI + 我」，群聊页与会话列表一致（3 个 AI → 「4 人」）。另修设置页群聊离线推进开关样式（`SwitchMaterial` → `MaterialSwitch`）与其配置区从不显示（Fragment 漏订阅 `groupProactiveEnabled`） |
+| 12-03 | **v1.1.2 局域网分享 AI 角色**：`core/share/`（协议 / 数据模型 / UDP 发现 / TCP 收发 / 身份与打包）+ `ui/share/ShareActivity`；设置页入口「分享 AI 角色」。可给自己起名、自动发现同 Wi-Fi 设备（头像+名称）、手动填 IP 兜底；分享角色与群聊设定（含成员与立场卡），**不传聊天记录、不传 API Key**（`boundProviderId` 落库硬置 0），重名自动加后缀不覆盖。`tools/share_peer.py` 提供电脑端 listen / discover / push。两个模拟器经 `adb forward` 实测互通：5554 → 5556 传「阿砚」人格 JSON 完全一致、5556 → 电脑端方向也通；新增 15 个协议与安全边界单测（共 86 个） |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |
