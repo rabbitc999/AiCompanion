@@ -78,6 +78,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="com.rabbitc.aicompanion.action.DEBUG_INSTALL" />
+                <action android:name="com.rabbitc.aicompanion.action.DEBUG_CREATE_COMPANIONS" />
             </intent-filter>
         </receiver>
     </application>

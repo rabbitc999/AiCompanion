@@ -43,15 +43,42 @@ class CompanionsFragment : Fragment() {
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
         binding.btnAdd.setOnClickListener { openEditor(0L) }
+        binding.btnCreateFirst.setOnClickListener { openEditor(0L) }
+        binding.btnSampleCompanions.setOnClickListener { confirmAddSamples() }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.companions.collect {
                     adapter.submitList(it)
-                    binding.emptyHint.isVisible = it.isEmpty()
+                    binding.emptyBox.isVisible = it.isEmpty()
                 }
             }
         }
+    }
+
+    /** 铺示例角色前先说清楚会加什么人，避免用户点完一脸问号。 */
+    private fun confirmAddSamples() {
+        val names = com.rabbitc.aicompanion.core.companion.SampleCompanions.all
+            .joinToString("、") { it.name }
+        MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Companion_Dialog)
+            .setTitle("添加示例角色？")
+            .setMessage(
+                "会添加 6 个风格不一样的角色：\n\n$names\n\n" +
+                    "每个人设都可以之后再改。重名会自动加序号，不会覆盖你已有的角色。",
+            )
+            .setPositiveButton("添加") { _, _ ->
+                vm.addSamples { created ->
+                    if (isAdded) {
+                        android.widget.Toast.makeText(
+                            requireContext(),
+                            "已添加 ${created.size} 个角色",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun openEditor(companionId: Long) {
