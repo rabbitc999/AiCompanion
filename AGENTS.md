@@ -522,7 +522,10 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
     **压扁成一条竖线**（真机第一版就是这个）。现在的做法：头像宽高主在代码里钉成 36dp 正方形，只在朝向头像那一侧留 8dp。
 22. **`ConversationEntity.setting` 是群聊的「角色扮演 / 世界观」**：和 `topic` 分工不同——topic 是「这一轮聊什么」（一句话，标题栏显示），setting 是「这是什么世界」（整段注入 system，优先级高于性格标签）。空着就是不启用，老群聊升级上来行为不变。
 
-23. **「角色扮演」有两个入口，别只改一个**：建群页（`activity_group_edit.xml` 的 `settingInput`）和群聊 ⋮ 菜单（`ChatActivity.showGroupSettingEditor`）。
+23. **设置页的开关只能用 `MaterialSwitch`**：`SwitchMaterial` 是旧控件，画出来是「大黑圆点 + 无主色轨道」，和别的开关不是一个东西（用户截图指过）。现在全站 5 个开关都是 `materialswitch.MaterialSwitch`。
+24. **开关的「配置区」必须显式订阅状态**：`groupProactiveBox` 在 layout 里写的是 `gone`，而 Fragment 忘了 collect `vm.groupProactiveEnabled`，
+    于是「开关能打开，但下面的滑块永远不出现」。对照 `proactiveBox` 有一行 `binding.proactiveBox.isVisible = it`，群聊那块漏了。加开关时记得两边都写。
+25. **「角色扮演」有两个入口，别只改一个**：建群页（`activity_group_edit.xml` 的 `settingInput`）和群聊 ⋮ 菜单（`ChatActivity.showGroupSettingEditor`）。
     两条都写 `conversations.setting`；建群时通过 `ConversationEntity(setting = …)` 直接落库，改已有群走 `conversationDao.setSetting()`。
     加字段时两边一起改，否则会出现「建群时填了、进群就没了」或反之。
 
