@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 设置页：三个入口按钮一行 + 主动消息 + 数据安全 + 关于。 -->
+<!-- 设置页：记忆 / 画像 / 数据中心 三张入口卡片 + 我的头像 + 主动消息 + 数据安全 + 关于。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -32,28 +32,79 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- 三个入口：版面上的一行 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
+            <!-- 三个入口：各占一张卡片。
+                 原来是三个 chip 并排挤在一行，标题只有两个字、点哪儿都不明确；
+                 拆成卡片后每个入口都有标题 + 一句说明，和下面「分享 AI 角色 / 数据安全」同一套版式。 -->
 
-                <Button
-                    android:id="@+id/btnMemory"
-                    style="@style/QqChipButton"
-                    android:layout_marginEnd="@dimen/gap_8"
+            <!-- 记忆 -->
+            <LinearLayout
+                style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
                     android:text="记忆" />
 
-                <Button
-                    android:id="@+id/btnSoul"
-                    style="@style/QqChipButton"
-                    android:layout_marginEnd="@dimen/gap_8"
-                    android:text="画像" />
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="Ta 记住的关于你的事。候选需要你确认后才生效。" />
 
-                <Button
-                    android:id="@+id/btnDataCenter"
-                    style="@style/QqChipButton"
+                <TextView
+                    android:id="@+id/btnMemory"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开记忆"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 画像 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="灵魂画像" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="从聊天里总结出的 7 个维度，手动点「分析」才会跑。" />
+
+                <TextView
+                    android:id="@+id/btnSoul"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开画像"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 数据中心 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
                     android:text="数据中心" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="加密导出与导入备份（.aibackup）。密钥不会跟着备份走。" />
+
+                <TextView
+                    android:id="@+id/btnDataCenter"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开数据中心"
+                    android:textStyle="bold" />
             </LinearLayout>
 
             <!-- 我的头像 -->
@@ -365,35 +416,6 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 数据安全 -->
-            <LinearLayout style="@style/QqCard">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="数据安全" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:text="本地优先：角色配置、聊天记录、长期记忆与灵魂画像只保存在本机；API Key 由系统安全存储加密保存，不写入普通数据库字段。" />
-
-                <TextView
-                    android:id="@+id/clearedText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="@dimen/gap_8"
-                    android:text="已清除全部本地数据"
-                    android:textColor="@color/qq_success"
-                    android:textSize="13sp"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@+id/btnClearAll"
-                    style="@style/QqWideButton.Danger"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_10"
-                    android:text="清除全部本地数据" />
-            </LinearLayout>
 
             <!-- 更新 -->
             <LinearLayout style="@style/QqCard">
@@ -447,6 +469,36 @@
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:text="只向 GitHub 读一次最新版本号，不上传任何内容；启动时一天最多检查一次，关掉后不再发起请求。" />
+            </LinearLayout>
+
+            <!-- 数据安全 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="数据安全" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:text="本地优先：角色配置、聊天记录、长期记忆与灵魂画像只保存在本机；API Key 由系统安全存储加密保存，不写入普通数据库字段。" />
+
+                <TextView
+                    android:id="@+id/clearedText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="@dimen/gap_8"
+                    android:text="已清除全部本地数据"
+                    android:textColor="@color/qq_success"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/btnClearAll"
+                    style="@style/QqWideButton.Danger"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_10"
+                    android:text="清除全部本地数据" />
             </LinearLayout>
 
             <!-- 关于 -->

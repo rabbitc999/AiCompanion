@@ -2,7 +2,6 @@ package com.rabbitc.aicompanion.ui.chat
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -12,18 +11,21 @@ import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
-import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
 import java.io.File
 import java.io.FileOutputStream
 
 /**
  * 群头像拼合（AGENTS.md §11.9）。
  *
- * 第 0 张永远是用户自己的头像，后面是成员。拼法：
+ * **只拼 AI 成员的 1～4 张脸，不放用户自己的头像。**
+ * 早期版本把用户头像固定占第 0 格，结果 5 人群里 4 个 AI 只能露 3 张，
+ * 而且用户会觉得「这个群的头像里怎么有我」。群头像表达的是「里面有谁在聊」。
+ *
+ * 拼法（[MAX_TILES] = 4）：
  * - 1 张：整张；
  * - 2 张：左上 + 右下对角两块；
  * - 3 张：上一下二；
- * - 4 张：四宫格。
+ * - 4 张（含以上，取前 4 个）：四宫格。
  *
  * 输出 256×256 PNG 存 `filesDir/group_avatars/{conversationId}.png`，路径写回 `conversations.avatarPath`。
  * **列表里不要在 onBindViewHolder 里现场拼**：一律读缓存文件，解码走 [ImageMessages.load] 的降采样 + LruCache。
@@ -32,6 +34,9 @@ object GroupAvatar {
 
     private const val SIZE = 256
     private const val DIR = "group_avatars"
+
+    /** 最多拼几格（四宫格）。第 5 个及以后的成员不进头像。 */
+    const val MAX_TILES = 4
 
     fun file(context: Context, conversationId: Long): File =
         File(File(context.filesDir, DIR), "$conversationId.png")
@@ -44,12 +49,11 @@ object GroupAvatar {
      * 调用方比对签名，变了才重拼，避免每次进页面都重画 PNG。
      */
     fun signature(context: Context, members: List<CompanionEntity>): String =
-        (listOf("user:" + (UserAvatarStore.currentPath(context) ?: "default")) +
-            members.take(3).map { "${it.id}:${it.avatarUri.orEmpty()}" }).joinToString("|")
+        members.take(MAX_TILES).map { "${it.id}:${it.avatarUri.orEmpty()}" }.joinToString("|")
 
     /**
      * 重新拼一张，返回写入的路径。
-     * [members] 最多取前 3 个；连用户一共最多 4 格。
+     * [members] 最多取前 [MAX_TILES] 个。
      */
     fun rebuild(context: Context, conversationId: Long, members: List<CompanionEntity>): String? {
         if (members.isEmpty()) return null
@@ -65,10 +69,7 @@ object GroupAvatar {
 
     /** 在内存里拼一张（按显示尺寸，不需要落盘）。 */
     fun compose(context: Context, members: List<CompanionEntity>, size: Int = SIZE): Bitmap {
-        val tiles = buildList {
-            add(userTile(context, size))
-            members.take(3).forEach { add(companionTile(context, it, size)) }
-        }
+        val tiles = members.take(MAX_TILES).map { companionTile(context, it, size) }
         val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -146,14 +147,6 @@ object GroupAvatar {
             val top = (src.height - h) / 2
             Rect(0, top, src.width, top + h)
         }
-    }
-
-    private fun userTile(context: Context, size: Int): Bitmap? {
-        val custom = UserAvatarStore.currentPath(context)?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-        }
-        if (custom != null) return custom
-        return drawableBitmap(context, AvatarPresets.user, size)
     }
 
     private fun companionTile(context: Context, companion: CompanionEntity, size: Int): Bitmap? =
