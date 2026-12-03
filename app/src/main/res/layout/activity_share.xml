@@ -1,0 +1,316 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    分享 AI 角色（局域网）。独立全屏 Activity，和「多端同步」一个思路：
+    每台设备都同时在广播自己 + 接收别人，所以两端角色对称。
+    页面分段：我的身份 → 安全提示 → 附近的设备 → 手动连接 → 分享内容 → 发送 + 日志。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/qq_page_bg"
+    android:orientation="vertical">
+
+    <!-- ===== 标题栏 ===== -->
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="分享 AI 角色" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- ===== 我的身份 ===== -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="我的身份" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/myAvatar"
+                        android:layout_width="44dp"
+                        android:layout_height="44dp"
+                        android:layout_marginEnd="@dimen/gap_12"
+                        android:contentDescription="@null"
+                        android:scaleType="centerCrop"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+                    <EditText
+                        android:id="@+id/nameInput"
+                        style="@style/QqInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="给自己起个名字，对方能看到"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLength="20"
+                        android:maxLines="1" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/myIdText"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_6"
+                    android:text="" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_12"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="允许别人连进来接收" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/receiveSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/receiveHint"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="" />
+            </LinearLayout>
+
+            <!-- ===== 安全提示 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="安全说明" />
+
+                <TextView
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_6"
+                    android:text="分享走的是同一 Wi-Fi 下的局域网直连，不经过任何服务器。"
+                    android:textColor="@color/qq_text" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="✅ 会分享：角色名称、人格设定、头像、群聊设定（群名 / 话题 / 世界观 / 轮数 / 成员与立场）" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="❌ 不会分享：聊天记录、消息、收藏" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="❌ 不会分享：API Key 与 AI 服务的任何配置（对方收到后用自己的默认服务）"
+                    android:textColor="@color/qq_danger" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="同一个 Wi-Fi 下，打开本页的其他设备都能看到你，并能把内容发给你。请只在可信网络下使用。" />
+            </LinearLayout>
+
+            <!-- ===== 附近的设备 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="附近的设备" />
+
+                <TextView
+                    android:id="@+id/peerEmpty"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="正在搜索同一 Wi-Fi 下的设备…" />
+
+                <LinearLayout
+                    android:id="@+id/peerList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- ===== 手动连接 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="手动连接" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="设备列表里没出现对方时用。填对方在本页显示的 IP 与端口（模拟器之间也可以这样连）。" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/ipInput"
+                        style="@style/QqInput"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:hint="对方 IP"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLines="1" />
+
+                    <EditText
+                        android:id="@+id/portInput"
+                        style="@style/QqInput"
+                        android:layout_width="90dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/gap_8"
+                        android:hint="端口"
+                        android:importantForAutofill="no"
+                        android:inputType="number"
+                        android:maxLines="1" />
+
+                    <TextView
+                        android:id="@+id/btnConnectManual"
+                        style="@style/QqLinkText"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="@dimen/gap_8"
+                        android:text="连接" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ===== 分享内容 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="要分享的内容" />
+
+                <TextView
+                    android:id="@+id/pickHint"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="勾选后点下面的「发送给…」" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="角色"
+                    android:textColor="@color/qq_blue_dark" />
+
+                <LinearLayout
+                    android:id="@+id/companionPickList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:orientation="vertical" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_12"
+                    android:text="群聊（连同成员的角色设定一起带走）"
+                    android:textColor="@color/qq_blue_dark" />
+
+                <LinearLayout
+                    android:id="@+id/groupPickList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- ===== 日志 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="记录" />
+
+                <TextView
+                    android:id="@+id/logView"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:lineSpacingExtra="2dp"
+                    android:text="还没有记录" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- ===== 底部发送 ===== -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/gap_8">
+
+        <Button
+            android:id="@+id/btnSend"
+            style="@style/QqWideButton"
+            android:enabled="false"
+            android:text="选一个设备" />
+    </LinearLayout>
+</LinearLayout>

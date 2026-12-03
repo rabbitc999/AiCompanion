@@ -85,6 +85,9 @@ class SettingsFragment : Fragment() {
 
         binding.btnMemory.setOnClickListener { findNavController().navigate(R.id.memoryFragment) }
         binding.btnSoul.setOnClickListener { findNavController().navigate(R.id.soulFragment) }
+        binding.btnShare.setOnClickListener {
+            startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(requireContext()))
+        }
         binding.btnDataCenter.setOnClickListener { findNavController().navigate(R.id.dataCenterFragment) }
 
         binding.proactiveSwitch.setOnCheckedChangeListener { _, checked ->

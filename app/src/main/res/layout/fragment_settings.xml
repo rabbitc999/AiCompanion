@@ -341,6 +341,30 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- 局域网分享：单独一张卡，避免和「数据安全」混在一起 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="分享 AI 角色" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="同一个 Wi-Fi 下，把角色和群聊设定直接发给另一台设备。不传聊天记录，不传 API Key。" />
+
+                <TextView
+                    android:id="@+id/btnShare"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开分享页"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <!-- 数据安全 -->
             <LinearLayout style="@style/QqCard">
 
