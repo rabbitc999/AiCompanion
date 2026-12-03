@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 设置页：记忆 / 画像 / 数据中心 三张入口卡片 + 我的头像 + 主动消息 + 数据安全 + 关于。 -->
+<!-- 设置页：卡片间距一律交给 QqCard 样式的 marginBottom，这里不要写 layout_marginTop。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -36,81 +36,9 @@
                  原来是三个 chip 并排挤在一行，标题只有两个字、点哪儿都不明确；
                  拆成卡片后每个入口都有标题 + 一句说明，和下面「分享 AI 角色 / 数据安全」同一套版式。 -->
 
-            <!-- 记忆 -->
-            <LinearLayout
-                style="@style/QqCard">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="记忆" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="Ta 记住的关于你的事。候选需要你确认后才生效。" />
-
-                <TextView
-                    android:id="@+id/btnMemory"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:text="打开记忆"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- 画像 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="灵魂画像" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="从聊天里总结出的 7 个维度，手动点「分析」才会跑。" />
-
-                <TextView
-                    android:id="@+id/btnSoul"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:text="打开画像"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- 数据中心 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="数据中心" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="加密导出与导入备份（.aibackup）。密钥不会跟着备份走。" />
-
-                <TextView
-                    android:id="@+id/btnDataCenter"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:text="打开数据中心"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
             <!-- 我的头像 -->
             <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/gap_12">
+                style="@style/QqCard">
 
                 <TextView
                     style="@style/QqSectionTitle"
@@ -165,10 +93,78 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- 记忆 -->
+            <LinearLayout
+                style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="记忆" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="Ta 记住的关于你的事。候选需要你确认后才生效。" />
+
+                <TextView
+                    android:id="@+id/btnMemory"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开记忆"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 画像 -->
+            <LinearLayout
+                style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="灵魂画像" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="从聊天里总结出的 7 个维度，手动点「分析」才会跑。" />
+
+                <TextView
+                    android:id="@+id/btnSoul"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开画像"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 数据中心 -->
+            <LinearLayout
+                style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="数据中心" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="加密导出与导入备份（.aibackup）。密钥不会跟着备份走。" />
+
+                <TextView
+                    android:id="@+id/btnDataCenter"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="打开数据中心"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <!-- 主动消息 -->
             <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/gap_12">
+                style="@style/QqCard">
 
                 <TextView
                     style="@style/QqSectionTitle"
@@ -394,8 +390,7 @@
 
             <!-- 局域网分享：单独一张卡，避免和「数据安全」混在一起 -->
             <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/gap_12">
+                style="@style/QqCard">
 
                 <TextView
                     style="@style/QqSectionTitle"

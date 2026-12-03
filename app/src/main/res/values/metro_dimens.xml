@@ -9,6 +9,9 @@
     <dimen name="card_padding_top">12dp</dimen>
     <dimen name="card_padding_bottom">10dp</dimen>
     <dimen name="card_gap">10dp</dimen>
+    <!-- 相邻卡片之间的统一间距。QqCard 样式里的 marginBottom 和子元素显式写的
+         layout_marginTop 用的是同一个值，所以卡片无论写不写 marginTop，视觉间距都一致。 -->
+    <dimen name="card_space">12dp</dimen>
     <dimen name="card_radius">12dp</dimen>
 
     <!-- 标题栏 -->
