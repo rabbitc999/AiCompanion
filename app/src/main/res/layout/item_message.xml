@@ -61,13 +61,12 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/attachHint"
-            style="@style/QqMuted"
+        <!-- 图片：单张按比例铺满，多张排两列；只有图片没有文字时，上面的气泡会整个隐藏 -->
+        <LinearLayout
+            android:id="@+id/imageGrid"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:paddingTop="@dimen/gap_2"
-            android:textSize="11sp"
+            android:orientation="vertical"
             android:visibility="gone" />
     </LinearLayout>
 

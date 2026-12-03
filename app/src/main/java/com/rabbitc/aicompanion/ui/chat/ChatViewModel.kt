@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,6 +77,12 @@ class ChatViewModel(
                 else flowOf(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** 附件 id → 本地文件路径，消息气泡靠它把「1 张图片」换成真图。 */
+    val attachments: StateFlow<Map<Long, String>> =
+        db.attachmentDao().observeAll()
+            .map { list -> list.associate { it.id to it.localPath } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     data class GenerationState(
         val generating: Boolean = false,

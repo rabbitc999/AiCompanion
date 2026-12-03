@@ -215,6 +215,10 @@ interface SoulInsightDao {
 
 @Dao
 interface AttachmentDao {
+    /** 聊天页要用它把消息里的 attachmentIds 还原成本地文件路径。 */
+    @Query("SELECT * FROM attachments")
+    fun observeAll(): Flow<List<AttachmentEntity>>
+
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: Long): AttachmentEntity?
 
