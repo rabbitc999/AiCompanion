@@ -27,6 +27,7 @@ import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
 class MessageAdapter(
     private val onLongPress: (MessageEntity) -> Unit,
     private val onOpenImage: (String) -> Unit,
+    private val onOpenBlock: (RichContent.Block) -> Unit,
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
 
     /** 当前角色 id，用于挑选头像。set 时重绘列表。 */
@@ -70,7 +71,13 @@ class MessageAdapter(
         }
     }
 
-    inner class VH(private val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root) {
+    override fun onViewRecycled(holder: VH) {
+        // WebView 持有 Context，列表滚出屏幕不销毁会一直占内存
+        HtmlPreview.destroyChildren(holder.b.codeContainer)
+        super.onViewRecycled(holder)
+    }
+
+    inner class VH(val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root) {
 
         fun bindAvatar() {
             AvatarLoader.bind(b.avatarAi, companionId, companionAvatarRef)
@@ -82,8 +89,14 @@ class MessageAdapter(
             val isUser = msg.role == "user"
             bindAvatar()
 
-            val hasText = msg.content.isNotBlank()
-            b.content.text = msg.content
+            // 流式临时消息（id = -1）还没写完，围栏可能是半截，先原样当文字显示
+            val rich = if (msg.id > 0) {
+                RichContent.parse(msg.content)
+            } else {
+                RichContent.Parsed(msg.content, emptyList())
+            }
+            val hasText = rich.text.isNotBlank()
+            b.content.text = rich.text
             b.content.setTextColor(
                 ContextCompat.getColor(
                     b.root.context,
@@ -119,6 +132,14 @@ class MessageAdapter(
                         if (msg.id > 0) onLongPress(msg)
                     },
                 )
+            }
+
+            if (rich.blocks.isEmpty()) {
+                b.codeContainer.isVisible = false
+                HtmlPreview.destroyChildren(b.codeContainer)
+            } else {
+                val blockWidth = ImageMessages.dp(b.root.context, 220)
+                HtmlPreview.bind(b.codeContainer, rich.blocks, blockWidth, onOpenBlock)
             }
 
             b.bubbleContainer.setOnLongClickListener {

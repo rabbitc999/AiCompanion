@@ -4,7 +4,7 @@
 
 聊天记录、长期记忆、灵魂画像全部落在本机 Room 数据库；API Key 用 Android Keystore 加密，只存在本机。除了「你选的那家模型服务商」，没有任何第三方服务器参与。
 
-> 当前版本 **1.0.3**（`versionCode 6`），单人开发中的可用版本，尚未上架。
+> 当前版本 **1.0.4**（`versionCode 7`），单人开发中的可用版本，尚未上架。
 
 ## 功能
 
@@ -18,6 +18,9 @@
 - 气泡区分左右：用户蓝底白字靠右，角色白底黑字靠左，两侧都是**圆形头像**
 - 输入区工具条：发送图片（多选）、**表情面板（一行 6 个、整体居中）**、会话管理、记忆、灵魂画像
 - 聊天背景可换：5 套内置渐变 + 一张自己的照片（按屏幕宽度降采样后存 JPEG，不会把几 MB 原图读进内存）
+- **AI 会画图**：模型可以用 ` ```svg ` / ` ```html ` 直接输出图形，聊天里就地渲染成卡片（不只是代码）；点开全屏可以双指缩放
+- **动图**：HTML 里允许 `<script>` 与 CSS 动画，聊天里就是活的（数字在跳、方块在动），不是一张截图
+- **存图 / 存源文件**：全屏预览右下角「保存图片」把这张图渲染成 1440px 宽的 PNG 存进相册（`Pictures/陪伴Ta`），左下角「保存源文件」把 `.svg` / `.html` 原样存到 `Download/陪伴Ta`，可以拿去继续改
 
 ### 角色（人格系统）
 
@@ -214,6 +217,9 @@ streamChat() → OkHttp SSE → EventSourceListener
 - **`BackupManager`**：`collectEnvelope()` 按选项攒数据 → `writeEncrypted()` 出 `.aibackup`；`readEncrypted()` 校验魔数 `AIBK` 与格式版本；`preview()` 算冲突；`import()` 按策略落库。
 - **`ApiKeyVault`**：AndroidKeyStore 里按别名生成不可导出的 AES 密钥，密文与 IV 拼成 `ks:alias:iv:ct` 存库。
 - **`ProactiveWorker`**：读设置 → 判闲置与免打扰 → 让模型写开场白 → 追加到最新会话 → 发 `BigTextStyle` 通知；`triggerTest(30)` 是 debug 专用入口。
+- **`RichContent`**：把一条消息按 ``` 围栏拆成「文字段 + 代码块」，`svg/html/htm/xml` 四种语言标记为可渲染；未闭合的围栏按普通文字处理（流式输出到一半时不能把半张图当图渲染）。
+- **`HtmlPreview`**：每个可渲染块塞一个 WebView 渲染（JS 可跑，但不注入任何 `@JavascriptInterface`，脚本拿不到原生能力）；高度：SVG 按 `viewBox` 算比例、HTML 加载后读 `scrollHeight`；上面盖一层透明 View 接点击（不然滑动列表会误触打开全屏）；`showFullScreen()` 是全屏预览 + 双指缩放。
+- **`HtmlExport`**：`saveAsPng()` 把离屏 WebView 画到 Canvas 存相册——WebView 必须 attach 到窗口才会绘制（挂进弹窗 root 再 `translationX` 挪走），未 attach 的 View `post{}` 永远不执行（延迟改用 `Handler`），导出后按内容包围盒裁掉空白（`getBoundingClientRect` 给的是 `zoom` 之前的值，要自己乘系数）。
 - **`AvatarLoader` / `UserAvatarStore` / `SquareImages`**：预设下标与 `file:` 路径两种 ref、256px 裁剪保存、按屏幕宽度降采样解码，避免 OOM。
 
 ## 构建
@@ -316,6 +322,7 @@ adb shell uiautomator dump /sdcard/u.xml && adb shell cat /sdcard/u.xml
 - 温度上限 1.2 是经验值：DeepSeek 在 2.0 时会明显退化（词表乱拼、自我模仿上下文的乱码），不要为了「更有创意」调回去
 - 没有云同步、没有多设备；换机靠 `.aibackup` 手动导
 - 更新检查只读 GitHub 的 release 元信息，没有自建服务器；仓库改名或迁移要同步改 `UpdateChecker.REPO`
+- AI 画的图是**在 WebView 里现渲染**的：模型输出里带外链图片/字体会因为断网而空着，prompt 里已要求自包含；导出的 PNG 会剥掉 `<script>`（避免定格到随机一帧），动图只在应用里是活的
 
 ## 许可证
 

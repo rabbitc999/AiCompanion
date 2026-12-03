@@ -202,6 +202,10 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **免打扰跨零点**：`22 → 8` 这种区间不能写成 `hour in 22..8`（恒 false），要 `hour >= 22 || hour < 8`。
 - **`app_settings` 存布尔**：用 `getBool/setBool` 扩展（`true/false` 字符串），别直接 `get()` 后自己解析。
 - **多设备 adb 混用**：`adb install` 不带 `-s` 会失败或装错机器。
+- **WebView 吃掉触摸**：把 click 挂在包 WebView 的父容器上永远收不到；而「ACTION_DOWN 就 performClick」又会让滑动列表直接弹全屏。正解是盖一层透明 View 专门接点击（`HtmlPreview.bind`）。
+- **未 attach 的 WebView 画出来是全白**：导出 PNG 必须把离屏 WebView 挂进弹窗 root，再 `translationX = -20000` 挪出屏幕；顺带一个坑——未 attach 的 View `post{}` 只是排队等 attach，永远不跑，延迟要用 `Handler(Looper.getMainLooper())`。
+- **CSS `zoom` 之后 `getBoundingClientRect()` 还是旧值**：导出裁图要自己乘 zoom 系数，否则只截到左上角一块。
+- **WebView 里 `body{display:flex; align-items:center}` 配 `min-height:100vh`** 才是真的垂直居中；只写 `height:100%` 而 `html` 没高度会失效。
 - **`tools/gen_res.py` 的 BASE 是绝对路径**：脚本按「生成 vector 图标」用，路径写的是本机 `D:/Desktop/Workspace/Project/ai-companion/app/src/main/res`；换机器或改目录结构要同步改。
 
 ---
@@ -217,7 +221,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 | 二级 | `MemoryFragment` 记忆 | 分类筛选、确认启用、增删改 |
 | 二级 | `SoulFragment` 画像 | 7 维洞察、证据、版本历史、手动分析 |
 | 二级 | `DataCenterFragment` 数据中心 | 加密导出（范围可选）、导入预览、三策略 |
-| 全屏 | `ChatActivity` 聊天 | 流式、停止、重新生成、消息菜单、背景、表情、会话管理 |
+| 全屏 | `ChatActivity` 聊天 | 流式、停止、重新生成、消息菜单、背景、表情、会话管理、AI 画的 SVG/HTML 图（点开全屏、存 PNG、存源文件） |
 | 全屏 | `CompanionEditActivity` 角色编辑 | 形象、标签、滑块、长文本导入、矛盾提示、人格预览、绑定服务 |
 | 全屏 | `ProviderEditActivity` 服务编辑 | baseUrl/模型/温度/流式/视觉/思考模式/Key |
 
@@ -241,6 +245,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 |:---|:---|
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
+| 12-03 | **v1.0.4**：AI 可以输出 ` ```svg ` / ` ```html ` 直接在聊天里渲染成图（`RichContent` 拆围栏 → `HtmlPreview` WebView 渲染）；点开全屏可双指缩放、居中并自动放大到接近满屏；「保存图片」导出 1440px PNG（按内容包围盒裁掉空白）到相册、「保存源文件」存 `.svg` / `.html` 到 Downloads；允许模型用 CSS/JS 做动图；弹窗内容内边距统一 24dp、标题 17sp（原来文字贴着弹窗边缘、标题过大） |
 | 12-03 | **v1.0.3**：图片消息显示真图（`ImageMessages` 降采样解码 + LruCache、单图按比例、多图两列、点开全屏预览）；纯图片消息不再画空气泡；图片长按要显式往上传，否则菜单弹不出来 |
 | 12-03 | **v1.0.2**：全应用锁竖屏（4 个 Activity 加 `screenOrientation="portrait"`，转手机不再横过来） |
 | 12-03 | **v1.0.1**：「记忆」页改成整页一张卡片——角色筛选、自动学习开关、三个分页、列表与空态提示全部收进卡片内；记忆条目改为卡片内的浅灰次级块（`QqInnerCard`），避免白底叠白底；无角色时不再显示孤立的筛选分割线 |
