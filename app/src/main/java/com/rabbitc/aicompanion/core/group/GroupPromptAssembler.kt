@@ -38,7 +38,19 @@ object GroupPromptAssembler {
         val names: Map<Long, String> = emptyMap(),
         /** 群设定 / 角色扮演提示词：这个世界是什么样（场景、规矩、称呼）。 */
         val setting: String = "",
+        /**
+         * 成员 id → 这个人的**性格标签**（互动风格 + 情绪特征，最多 3 个）。
+         *
+         * 群聊里要给「别人是什么样的人」一点信息，否则模型不知道对方是谁，
+         * 只能对着名字瞎猜。但**只给标签，不给扮演资料**——
+         * 4 个成员每人几千字人设，每轮都带会把上下文挤爆（而且大部分与当前发言无关）。
+         * 当前发言者自己的完整人设由 system prompt 开头提供。
+         */
+        val memberTags: Map<Long, String> = emptyMap(),
     )
+
+    /** 成员列表里每人最多展示几个性格标签。 */
+    const val MEMBER_TAG_LIMIT = 3
 
     /** 人类在群里的显示名。 */
     const val HUMAN_NAME = "我"
@@ -65,13 +77,31 @@ object GroupPromptAssembler {
     }
 
     /** 「群里其他人」的一段描述（名字 —— 人设（群角色） + 立场卡）。 */
+    /**
+     * 从 personalityJson 里取出**性格标签**，给群成员列表用。
+     *
+     * 只取标签（互动风格 + 情绪特征），**绝不取 longDoc（扮演资料）**：
+     * 4 个成员各带几千字人设，每轮每个成员都要看一遍，上下文瞬间爆掉，
+     * 而且大部分内容与当前这一轮谁说话无关。
+     *
+     * 最多 3 个，太多标签反而模糊（"温柔活泼理性高冷"等于没有性格）。
+     */
+    fun memberTagsOf(personalityJson: String): String {
+        val p = PromptAssembler.parsePersonality(personalityJson)
+        val tags = (p.styles + p.emotions).distinct().take(MEMBER_TAG_LIMIT)
+        return tags.joinToString("、")
+    }
+
     fun describeMembers(profile: GroupProfile, selfId: Long?): String {
         val lines = profile.members
             .filter { GroupRole.joinsContext(it.role) || it.companionId == selfId }
             .map { m ->
                 val name = profile.names[m.companionId] ?: "成员"
                 val stance = m.stance.take(MEMBER_LINE_LIMIT)
-                "- $name（${GroupRole.label(m.role)}）$stance"
+                // 标签只给「别人是怎么样的人」，用来判断该跟谁抬杠、该接谁的话
+                val tags = profile.memberTags[m.companionId].orEmpty()
+                val tagPart = if (tags.isBlank()) "" else "[$tags] "
+                "- $name（${GroupRole.label(m.role)}）$tagPart$stance"
             }
         if (lines.isEmpty()) return "（群里暂时只有你和用户）"
         return lines.joinToString("\n")
@@ -83,6 +113,27 @@ object GroupPromptAssembler {
      * @param forceSpeak 全员沉默兜底时二次请求：要求这一轮必须说话
      * @param conflictHint 防互刷闸：点名的「换个角度」提示
      */
+    /**
+     * 群聊 system prompt。
+     *
+     * **段序是按缓存前缀刻意排的，不要随意调整**（DeepSeek 命中价 = 未命中的 1/50）：
+     *
+     * ```
+     * 稳定区（同一成员每次请求都一致）
+     *   ① 身份 + 性格信息 + 表达规范 + 画图 + 边界   ← PromptAssembler 的稳定区
+     *   ② 群聊信息：群名 / 世界观 / 成员名单 / 每个人立场 /
+     *              群话题 / 群摘要 / 群聊规矩 / 输出格式
+     * 可变区（放最后）
+     *   ⑤ 好感度 + 记忆 + 画像   ← 由 PromptAssembler 的可变区提供
+     *   ④ 这一轮的任务提示（冲突提示 / 强制发言）← 紧贴消息，最容易被遵守
+     * ```
+     *
+     * 改造前的写法是 `buildSystemPrompt()` 整段拼完再追加群聊信息，
+     * 于是好感度夹在中间、群聊信息堆在最后——好感度一变，群聊信息全部重算。
+     *
+     * 现在把 PromptAssembler 的两半拆开取：
+     * 稳定区（含群档案）在前，可变区（好感度）+ 本轮任务在后。
+     */
     fun buildSystemPrompt(
         speaker: CompanionEntity,
         members: List<GroupMemberEntity>,
@@ -93,9 +144,15 @@ object GroupPromptAssembler {
         memories: List<MemoryEntity> = emptyList(),
         insights: List<SoulInsightEntity> = emptyList(),
     ): String {
-        val base = PromptAssembler.buildSystemPrompt(speaker, memories, insights)
-        val sb = StringBuilder(base)
+        // ① 身份 + 性格 + 规范 + 画图 + 边界（稳定）
+        val stable = PromptAssembler.buildGroupStablePrompt(speaker)
+        // ⑤ 好感度（可变）
+        val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights)
+
+        val sb = StringBuilder(stable)
         val me = members.firstOrNull { it.companionId == speaker.id }
+
+        // ② 群聊信息（稳定区，接在角色设定之后、好感度之前）
         sb.append("\n\n【群聊场合】\n")
         sb.append("你现在在一个群聊里，不是在私聊。群里的人格是「公开版」：能开玩笑、会互怼，不黏人、不暧昧——")
         sb.append("这里的语气和私聊完全不同，不要对每个人用私聊那套专属亲密口吻。\n")
@@ -108,7 +165,7 @@ object GroupPromptAssembler {
         sb.append("群里其他人：${names.filterKeys { it != speaker.id }.values.joinToString("、").ifBlank { "（暂时只有你）" }}。")
         sb.append("不要对用户一个人连说好几轮；接完一句就把话头交给下面列出的别人。\n")
         if (profile.topic.isNotBlank()) sb.append("群话题：${profile.topic.take(TOPIC_LIMIT)}\n")
-        sb.append("群成员：\n")
+        sb.append("群成员（方括号里是他们的性格标签，用来判断该跟谁抬杠、该接谁的话）：\n")
         sb.append(describeMembers(profile, selfId = speaker.id)).append("\n")
         (me?.stance ?: "").takeIf { it.isNotBlank() }?.let {
             sb.append("你在群里的立场：${it.take(MEMBER_LINE_LIMIT)}。每次发言都要带着这个立场，不要变成谁都附和的老好人。\n")
@@ -125,11 +182,19 @@ object GroupPromptAssembler {
         sb.append("输出格式：只输出一个 JSON 对象，不要任何解释、不要代码块：\n")
         sb.append("{\"speak\": true, \"text\": \"正文\", \"next\": \"想接话的成员名字或空字符串\"}\n")
         sb.append("不想说话时就输出 {\"speak\": false, \"text\": \"\", \"next\": \"\"}。\n")
+
+        // ⑤ 好感度 / 记忆 / 画像（可变区，排在群聊信息之后）
+        sb.append(volatile)
+
+        // ④ 这一轮的任务提示（最靠近消息，最容易被遵守）
         if (conflictHint.isNotBlank()) {
-            sb.append("注意：$conflictHint\n")
+            sb.append("\n【这一轮注意】\n$conflictHint\n")
         }
         if (forceSpeak) {
-            sb.append("这一轮你必须回复（speak=true），而且正文里不得出现 @ 符号。\n")
+            sb.append(
+                "【这一轮必须开口】\n这一轮你必须回复（speak=true），而且正文里不得出现 @ 符号。" +
+                    "别用「嗯」「确实」这类空话敷衍，说一句有内容的话。\n",
+            )
         }
         return sb.toString().trim()
     }

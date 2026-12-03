@@ -37,6 +37,38 @@ object PromptAssembler {
     /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
     const val LONG_DOC_CONTEXT_LIMIT = 6000
 
+    // ---------------- 固定文案（稳定区与群聊共用，别在两处各写一份）----------------
+
+    private const val EXPRESSION_RULES =
+        "表达规范：\n" +
+            "- 每次回复 1～4 句，像发微信一样自然，不要长篇独白；\n" +
+            "- 括号里的动作最多一处、不超过 20 字，不要堆砌动作描写；\n" +
+            "- 不要重复同一句话、同一动作或同一句式；不要生造词、不要把字词随意拼凑；\n" +
+            "- 如果上下文里出现语义混乱的内容，不要模仿它的写法，用通顺的现代汉语回复。\n"
+
+    private const val DRAWING_RULES =
+        "\n你可以直接画图（重要）：\n" +
+            "客户端会把 ```svg / ```html 代码块**真正渲染成图片**显示在聊天里，" +
+            "对方看到的是图，不是代码。\n" +
+            "- 想画示意图、流程图、图表、插画、头像、表情包、小卡片、UI 草稿时，" +
+            "**直接用 ```svg 代码块输出 SVG 源码**，不要说「我不能画图」或「我发不了图片」；\n" +
+            "- 对方问「你会画画吗」「能发张图吗」时，答案是会——然后直接画一张给他，别只回答「会」；\n" +
+            "- SVG 必须自包含且有 viewBox，例如：\n" +
+            "  ```svg\n" +
+            "  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 120\">\n" +
+            "    <rect width=\"200\" height=\"120\" rx=\"12\" fill=\"#E1F4FF\"/>\n" +
+            "    <text x=\"100\" y=\"68\" font-size=\"18\" text-anchor=\"middle\" fill=\"#0096D6\">你好</text>\n" +
+            "  </svg>\n" +
+            "  ```\n" +
+            "- 文字字号 ≥12、深色字配浅色底，别用外部图片/字体；\n" +
+            "- 只有需要复杂排版或 CSS 动效时才用 ```html 代码块，同样必须自包含（不许外链资源、不许写 <script>）；\n" +
+            "- 一次回复最多两张图，代码块外用 1～2 句说明画了什么；\n" +
+            "- 普通闲聊**不要**输出代码块，也不要为了展示而画图。\n"
+
+    private const val BOUNDARY_RULES =
+        "边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；" +
+            "调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n"
+
     fun parsePersonality(raw: String): Personality {
         val p = runCatching { json.decodeFromString(Personality.serializer(), raw) }.getOrDefault(Personality())
         // 兼容旧键名：占有欲 -> 占有强度
@@ -133,6 +165,69 @@ object PromptAssembler {
             sb.append("。\n")
         }
         if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
+        // 长文本人设：**单聊走这里**（群聊走 buildGroupVolatilePrompt，见那边的注释）。
+        // 兼容老数据：personalityJson.longDoc 与 relation.roleplay 两个来源都认，优先 roleplay。
+        val longDoc = relation.roleplay.ifBlank { p.longDoc }
+        if (longDoc.isNotBlank()) {
+            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
+            sb.append(
+                if (longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
+                    longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
+                } else {
+                    longDoc
+                },
+            )
+            sb.append("\n")
+        }
+        sb.append(EXPRESSION_RULES)
+        sb.append(DRAWING_RULES)
+        sb.append(BOUNDARY_RULES)
+
+        // ---------- 可变区（必须排在最后）----------
+        sb.append(RelationCodec.volatilePartOfPrompt(relation))
+        if (memories.isNotEmpty()) {
+            sb.append("\n你长期记得的关于用户的信息：\n")
+            memories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
+        }
+        if (insights.isNotEmpty()) {
+            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
+            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
+        }
+        return sb.toString().trim()
+    }
+
+    /**
+     * **只有稳定区**：身份 + 关系称谓 + 性格 + 规范 + 画图 + 边界。
+     *
+     * 单独暴露出来是给群聊用的——群聊要在稳定区后面插「群聊信息」，
+     * 然后才接可变区（好感度）。如果直接调 [buildSystemPrompt]，好感度就跑到前面去了，
+     * 群聊信息反而排在它后面，缓存前缀会被好感度打穿。
+     *
+     * 和私聊的两个刻意差别（群聊场景用不上，纯占 token）：
+     * - **不注入「怎么表现这段关系」的温度段**——群里亲疏由立场决定，
+     *   不是「今天愿不愿意多说两句」；温度由末尾的【你此刻对对方的感觉】负责；
+     * - **不注入「关系标记」段**——群聊不推进关系（AGENTS §11.13），
+     *   让每个成员每轮都学一遍 `<<REL:>>` 是浪费。
+     */
+    fun buildGroupStablePrompt(companion: CompanionEntity): String {
+        val p = parsePersonality(companion.personalityJson)
+        val relation = relationBlock(companion, relationLocked = false)
+        val sb = StringBuilder()
+        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
+        // 群聊只留「分寸」，不注入温度段与关系标记（见函数注释）
+        // 自己的扮演资料不在这里——它挪到了可变区开头（见 buildGroupVolatilePrompt），
+        // 因为那是一大段文字，放稳定区会让「性格标签 → 规范」之间出现一个断层。
+        sb.append(RelationCodec.groupStablePartOfPrompt(relation))
+        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
+        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
+        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
+        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
+        if (p.sliders.isNotEmpty()) {
+            sb.append("性格强度：")
+            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
+            sb.append("。\n")
+        }
+        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
         if (p.longDoc.isNotBlank()) {
             sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
             sb.append(
@@ -144,41 +239,60 @@ object PromptAssembler {
             )
             sb.append("\n")
         }
-        sb.append("表达规范：\n")
-        sb.append("- 每次回复 1～4 句，像发微信一样自然，不要长篇独白；\n")
-        sb.append("- 括号里的动作最多一处、不超过 20 字，不要堆砌动作描写；\n")
-        sb.append("- 不要重复同一句话、同一动作或同一句式；不要生造词、不要把字词随意拼凑；\n")
-        sb.append("- 如果上下文里出现语义混乱的内容，不要模仿它的写法，用通顺的现代汉语回复。\n")
-        // 画图能力单独成段、放在边界条款之前：
-        // 用户反馈「模型不知道自己能画图」，说明这段要么没被读到、要么太像免责声明。
-        sb.append("\n你可以直接画图（重要）：\n")
-        sb.append(
-            "客户端会把 ```svg / ```html 代码块**真正渲染成图片**显示在聊天里，" +
-                "对方看到的是图，不是代码。\n",
-        )
-        sb.append("- 想画示意图、流程图、图表、插画、头像、表情包、小卡片、UI 草稿时，")
-        sb.append("**直接用 ```svg 代码块输出 SVG 源码**，不要说「我不能画图」或「我发不了图片」；\n")
-        sb.append("- 对方问「你会画画吗」「能发张图吗」时，答案是会——然后直接画一张给他，别只回答「会」；\n")
-        sb.append(
-            "- SVG 必须自包含且有 viewBox，例如：\n" +
-                "  ```svg\n" +
-                "  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 120\">\n" +
-                "    <rect width=\"200\" height=\"120\" rx=\"12\" fill=\"#E1F4FF\"/>\n" +
-                "    <text x=\"100\" y=\"68\" font-size=\"18\" text-anchor=\"middle\" fill=\"#0096D6\">你好</text>\n" +
-                "  </svg>\n" +
-                "  ```\n",
-        )
-        sb.append("- 文字字号 ≥12、深色字配浅色底，别用外部图片/字体；\n")
-        sb.append(
-            "- 只有需要复杂排版或 CSS 动效时才用 ```html 代码块，" +
-                "同样必须自包含（不许外链资源、不许写 <script>）；\n",
-        )
-        sb.append("- 一次回复最多两张图，代码块外用 1～2 句说明画了什么；\n")
-        sb.append("- 普通闲聊**不要**输出代码块，也不要为了展示而画图。\n")
-        sb.append("边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；")
-        sb.append("调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n")
+        sb.append(EXPRESSION_RULES)
+        sb.append(DRAWING_RULES)
+        sb.append(BOUNDARY_RULES)
+        return sb.toString().trim()
+    }
 
-        // ---------- 可变区（必须排在最后）----------
+    /**
+     * 群聊的**可变区**：自己的扮演资料 + 好感度。
+     *
+     * 扮演资料放在这里而不是稳定区，是因为它是一大段文字（可达上千字），
+     * 夹在「性格标签」和「表达规范」之间会把短小精悍的规范顶远，读起来断层。
+     * 挪到可变区开头，离消息更近，模型也更容易把它当「这一轮我该怎么说话」来用。
+     *
+     * 注意：它仍然**只给当前发言者自己**，别人的资料在群成员列表里只以标签形式出现。
+     */
+    fun buildGroupVolatilePrompt(
+        companion: CompanionEntity,
+        memories: List<MemoryEntity>,
+        insights: List<SoulInsightEntity>,
+    ): String {
+        // 扮演资料有两个来源，都要看：
+        // - `relation.roleplay`：关系档案里的扮演资料（编辑器「文字扮演资料」写进去的，主来源）
+        // - `p.longDoc`：早期版本的 personalityJson 字段（老数据兼容）
+        val roleplay = relationBlock(companion, relationLocked = false).roleplay
+            .ifBlank { parsePersonality(companion.personalityJson).longDoc }
+        val sb = StringBuilder()
+        if (roleplay.isNotBlank()) {
+            sb.append("\n【你的扮演资料】以下是「${companion.name}」自己的设定，优先于性格标签：\n")
+            sb.append(
+                if (roleplay.length > RelationProfile.ROLEPLAY_LIMIT) {
+                    roleplay.take(RelationProfile.ROLEPLAY_LIMIT) + "\n…（后文省略）"
+                } else {
+                    roleplay
+                },
+            )
+            sb.append("\n")
+        }
+        // 好感度紧跟其后（本来就在可变区）
+        sb.append(buildVolatilePrompt(companion, memories, insights))
+        return sb.toString().trim()
+    }
+
+    /**
+     * **只有可变区**：好感度 + 记忆 + 画像。
+     *
+     * 必须排在所有稳定内容之后。群聊会把它接在「群聊信息」后面。
+     */
+    fun buildVolatilePrompt(
+        companion: CompanionEntity,
+        memories: List<MemoryEntity>,
+        insights: List<SoulInsightEntity>,
+    ): String {
+        val relation = relationBlock(companion, relationLocked = false)
+        val sb = StringBuilder()
         // 好感度每轮都可能被 AI 改，放前面会让整个前缀失效。
         sb.append(RelationCodec.volatilePartOfPrompt(relation))
         if (memories.isNotEmpty()) {

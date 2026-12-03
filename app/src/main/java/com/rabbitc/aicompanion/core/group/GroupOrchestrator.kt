@@ -296,6 +296,10 @@ class GroupOrchestrator(
             members = members,
             names = names,
             setting = conversation.setting,
+            // 成员性格标签：只取标签，**不带扮演资料**（每人几千字会把上下文挤爆）
+            memberTags = companions.mapValues { (_, c) ->
+                GroupPromptAssembler.memberTagsOf(c.personalityJson)
+            },
         )
 
         var turnIndex = session.initialTurnIndex
