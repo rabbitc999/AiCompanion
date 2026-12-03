@@ -3,7 +3,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.1.5**（`versionCode 13`，1.1.4 跳过），已发布 v1.0.0 ~ v1.1.5。
+> - 当前版本 **1.1.6**（`versionCode 14`），已发布 v1.0.0 ~ v1.1.6（1.1.4 跳过）。
 
 ---
 
@@ -30,7 +30,7 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 - 包名 `com.rabbitc.aicompanion`，应用名「陪伴Ta」。本地优先的 AI 伴侣 App：捏角色 → 接 OpenAI 兼容接口 → 聊微信式的天。
 - `minSdk 26 / compileSdk 35 / AGP 8.7.3 / Kotlin 2.0.21 / Gradle 8.10.2`（wrapper 走腾讯镜像），单模块 `:app`，**没有 flavor**。
 - 全部 Kotlin + XML 布局 + ViewBinding，无 Compose（根脚本声明了 compose 插件但没用）。
-- 数据全在本机：Room 10 张表（schema version 5，有 1→2→3→4→5 迁移），API Key 走 AndroidKeyStore。
+- 数据全在本机：Room 11 张表（schema version 6，有 1→2→3→4→5→6 迁移），API Key 走 AndroidKeyStore。
 - 主代码约 9600 行 / 71 个 Kotlin 文件 / 29 个布局 —— 体量小，**改动前把相关文件读完是划算的**。
 
 ---
@@ -252,7 +252,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **群聊没有「自动继续接话」**：一轮结束就停，用户要自己再发一句；离线推进（`GroupProactiveWorker`）负责「你不在时慢慢聊」。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
-- 单元测试 9 个文件 86 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
+- 单元测试 12 个文件 148 个用例（含关系 `RelationProfile` 18 / `RelationRules` 16 / `AffinityCurve` 11 / `RelationEndToEnd` 8、SSE `SseChunkParsing` 12）（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、分享 `ShareProtocol` 15、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
 
 ---
 
@@ -555,6 +555,77 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 
 ---
 
+## 12. 关系系统（`core/relation/`）与 SSE 容错
+
+### 12.1 关系 = 类型 + 好感度（两件事分开建模）
+
+用户要的是「能说我们是闺蜜」+「能感觉到今天她有点生气」，这是两件事：
+
+| | 是什么 | 会不会变 | 存在哪 |
+|:--|:--|:--|:--|
+| **类型** `RelationKind` | 称谓：情侣/闺蜜/死党/基友/朋友/家人/师长/对手/仇人/陌生人 | 用户手动改，AI 也可改 | `personalityJson.relationKind` |
+| **好感度** | -100~100 的数值，映射到 7 个档位 | 每轮聊天 AI 可增减，用户可手调 | `personalityJson.affinity` |
+
+**关系不看性别**：基友不一定是男生，闺蜜不一定是女生。类型和角色性别是两条独立的轴，
+选类型时不许加任何性别过滤（`RelationProfileTest` 里有断言钉死）。
+
+**为什么不加表列**：`personalityJson` 本来就是「设定」的集合，关系档案也是设定的一部分。
+放一起能让分享 / 备份 / 编辑器复用同一条路径，也省一次 schema 迁移。
+读写一律走 `RelationCodec.write()`（读->改->写回），**不重写整个 JSON**，否则会把别人的字段弄丢。
+
+### 12.2 AI 改关系的边界（最容易改错）
+
+用户原话：「机器人可以修改自己的关系阶段和关系定义，用户可以设置不能修改」。
+
+落点是一个**用户可控的锁定开关**（`appSettings.relation_locked`），而不是砍掉模型的能力：
+
+| 情况 | 行为 |
+|:--|:--|
+| 未锁定 | AI 可以改类型、可以调好感度 |
+| **已锁定** | **类型和数值都不动**——用户说「不能修改」就是连数值也别改 |
+| 改类型 | 必须有 `reason`，且好感度要够得上 `RelationRules.minAffinityFor()` |
+| 好感度 | 一次最多 ±5（`Affinity.MAX_STEP`），从 -100 走到 +100 至少要 40 轮 |
+
+**防出戏是关键**：AI 不许一句话从陌生人变情侣。`canJumpTo()` 里，
+情侣要 ≥60、闺蜜 ≥40、仇人要好感度已经很低才允许。这条被
+`RelationEndToEndTest.ai cannot promote itself to lover too early` 钉死。
+
+### 12.3 AI 怎么表态：`<<REL:...>>` 哨兵
+
+模型在回复最后单独一行写：
+
+```
+<<REL:kind=BESTIE,delta=2,reason=聊到心里话了>>
+```
+
+- 用哨兵而不是 `response_format`：中转站不一定支持 JSON 模式；
+- **无论解析成功与否，哨兵都必须从正文里剥掉**（`parseAndStrip`）——它会显示在气泡里；
+- 提示词里要让模型知道可以写这行（`RelationCodec.directiveInstruction`），
+  不写这段模型永远不会输出，功能等于没做；
+- 锁定状态下**不注入这段说明**，模型根本不知道有这个能力。
+
+### 12.4 好感度曲线
+
+`relation_history` 表只记**变化**（value + delta + note），不记每轮快照。
+
+- 起点靠 `value - delta` 反推（`AffinityCurve.from`）——不补起点，曲线会看起来像「天生 33」；
+- 抽稀用「保端点 + 保每段极值」，直接按时间等分会把「一次吵架的急跌」采样抹平；
+- 纵轴**固定** -100..100，不做自适应：自适应会让「涨 3 分」和「涨 80 分」看起来一样陡。
+
+### 12.5 SSE 容错（v1.1.6 修）
+
+**现场问题**：手机上一聊就「SSE 解析失败」，正文其实已经收了一半。
+
+**根因**：`streamChat` 里对**任意一个** data 行解析失败就 `throw`，整条流中断。
+
+**现在**：坏分片跳过、记日志、流继续；只有「一片都没成功」才报错。`parseChunk` 能吃：
+纯文本报错、`{}` 心跳、被截断的 JSON、`error` 字段、以及 `delta` 结构不标准但 `content` 可信的分片
+（这条分支在真机的真实对话里被触发过，日志是「分片结构不标准，已按 content 字段兜底解析」）。
+
+`SseChunkParsingTest` 12 个用例钉死了这些形态。**改 `streamChat` 前先读它。**
+
+---
+
 ## 13. 局域网分享（`core/share/`）
 
 把角色 / 群聊设定直发给同一 Wi-Fi 下的另一台设备。灵感来自 MetroAndroid 的多端同步，
@@ -619,6 +690,7 @@ TCP `28300` / UDP `28301`。**每台设备都同时广播自己和接收别人**
 | 12-03 | **v1.1.2 局域网分享 AI 角色**：`core/share/`（协议 / 数据模型 / UDP 发现 / TCP 收发 / 身份与打包）+ `ui/share/ShareActivity`；设置页入口「分享 AI 角色」。可给自己起名、自动发现同 Wi-Fi 设备（头像+名称）、手动填 IP 兜底；分享角色与群聊设定（含成员与立场卡），**不传聊天记录、不传 API Key**（`boundProviderId` 落库硬置 0），重名自动加后缀不覆盖。`tools/share_peer.py` 提供电脑端 listen / discover / push。两个模拟器经 `adb forward` 实测互通：5554 → 5556 传「阿砚」人格 JSON 完全一致、5556 → 电脑端方向也通；新增 15 个协议与安全边界单测（共 86 个） |
 | 12-03 | **v1.1.3 设置页整理**：卡片间距统一（`QqCard` 的 marginBottom 用 `card_space=12dp`，移除各卡片自写的 marginTop，实测 11 张卡片间隙全部一致）；「我的头像」移到设置页第一张卡片 |
 | 12-03 | **v1.1.5 示例角色**：`core/companion/SampleCompanions.kt` 提供 6 个风格互不重叠的现成人设（沈砚 / 阿糖 / 老陆 / 白桃 / K / 小满），角色页空态加「添加 6 个示例角色」+「自己创建一个」两个按钮；走正常 DAO 落库，重名自动加序号。真机实测 6 个角色全部建好、标签与长文本正确 |
+| 12-03 | **v1.1.6 关系系统 + SSE 修复**：`core/relation/`（`RelationKind` 10 种关系类型不看性别、`Affinity` -100~100 七档、`RelationRules` AI 改关系的边界、`AffinityCurve` 曲线）；AI 用 `<<REL:kind=...,delta=...,reason=...>>` 表态，**用户锁定后一点都改不动**，单轮最多 ±5，不许一步从陌生人变情侣；schema 6 新增 `relation_history` 表画「从认识到现在」曲线；新增 `RelationActivity`（曲线 / 改类型 / ±5 手调 / 锁定开关 / 变化列表），聊天页顶栏点关系可进；角色编辑页把「关系阶段」换成关系类型芯片 + 好感度滑块 + 锁定开关 + 可直接编辑的扮演资料框。**同时修 SSE 解析失败**：坏分片不再中断整条流，`parseChunk` 兜底非标准 delta；新增 53 个关系单测 + 12 个 SSE 容错单测（共 148 个）。真机实测：沈砚按人设回复「（抬眼看了下）你好。有事？」 |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |

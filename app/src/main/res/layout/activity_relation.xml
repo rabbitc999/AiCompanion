@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    关系页：单个角色的关系档案 + 好感度曲线。
+    入口在聊天页顶栏（点关系那一行）与角色卡片。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/qq_page_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/QqHeadTitle"
+            android:text="关系" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 当前关系 -->
+            <LinearLayout style="@style/QqCard">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/avatar"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:layout_marginEnd="@dimen/gap_12"
+                        android:contentDescription="@null"
+                        android:scaleType="centerCrop"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/name"
+                            style="@style/QqSectionTitle"
+                            android:layout_width="match_parent"
+                            android:layout_marginBottom="0dp" />
+
+                        <TextView
+                            android:id="@+id/relationSummary"
+                            style="@style/QqMuted"
+                            android:layout_width="match_parent"
+                            android:layout_marginTop="2dp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/affinityBig"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="30"
+                        android:textColor="@color/qq_blue_dark"
+                        android:textSize="26sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- 手动加减 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_12"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <Button
+                        android:id="@+id/btnMinus"
+                        style="@style/QqWideButton.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="-5" />
+
+                    <Button
+                        android:id="@+id/btnPlus"
+                        style="@style/QqWideButton.Secondary"
+                        android:layout_width="0dp"
+                        android:layout_marginStart="@dimen/gap_8"
+                        android:layout_weight="1"
+                        android:text="+5" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 曲线 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="从认识到现在" />
+
+                <com.rabbitc.aicompanion.ui.relation.AffinityCurveView
+                    android:id="@+id/curve"
+                    android:layout_width="match_parent"
+                    android:layout_height="160dp"
+                    android:layout_marginTop="@dimen/gap_8" />
+
+                <TextView
+                    android:id="@+id/curveStats"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_8" />
+
+                <TextView
+                    android:id="@+id/curveEmpty"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="聊几句之后，这里会画出好感度的变化。"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 关系类型 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="你们是什么关系" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="类型只是称谓，不看性别。换类型不会改好感度，但太亲密的关系需要好感度够高才合情合理。" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/kindGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+            </LinearLayout>
+
+            <!-- 锁定 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/QqBody"
+                            android:layout_width="match_parent"
+                            android:text="锁定关系" />
+
+                        <TextView
+                            style="@style/QqMuted"
+                            android:layout_width="match_parent"
+                            android:text="打开后 Ta 不能自己改关系类型和好感度，只有你能改" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/lockSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 最近的变化 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="最近的变化" />
+
+                <LinearLayout
+                    android:id="@+id/historyList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/historyEmpty"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="还没有变化记录。" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

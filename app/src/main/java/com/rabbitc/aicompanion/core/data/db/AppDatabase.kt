@@ -19,12 +19,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AiProviderEntity::class,
         AppSettingsEntity::class,
         GroupMemberEntity::class,
+        RelationPointEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun companionDao(): CompanionDao
+
+    abstract fun relationPointDao(): RelationPointDao
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
     abstract fun groupMemberDao(): GroupMemberDao
@@ -108,7 +111,37 @@ abstract class AppDatabase : RoomDatabase() {
          *
          * 只有一列，带默认值，老群聊（[ConversationEntity.setting] 为 ""）行为完全不变。
          */
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        /**
+     * 5 -> 6：好感度曲线。只加一张表，老数据一行不动。
+     *
+     * 索引名必须和 Room 自动生成的一致（`index_<表>_<列>`），否则 schema 校验会在启动时崩。
+     */
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `relation_history` (
+                    `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    `companionId` INTEGER NOT NULL,
+                    `at` INTEGER NOT NULL,
+                    `value` INTEGER NOT NULL,
+                    `delta` INTEGER NOT NULL,
+                    `note` TEXT NOT NULL
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_relation_history_companionId` " +
+                    "ON `relation_history` (`companionId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_relation_history_at` " +
+                    "ON `relation_history` (`at`)",
+            )
+        }
+    }
+
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN setting TEXT NOT NULL DEFAULT ''")
             }
@@ -121,7 +154,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ai_companion.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                     .also { instance = it }

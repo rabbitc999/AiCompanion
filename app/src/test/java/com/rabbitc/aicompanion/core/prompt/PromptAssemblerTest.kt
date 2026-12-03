@@ -68,7 +68,11 @@ class PromptAssemblerTest {
         )
 
         assertTrue(prompt.contains("你是「小雪」"))
-        assertTrue(prompt.contains("当前关系阶段：亲密"))
+        // 老数据兼容：关系阶段「亲密」应被映射成一个合理的关系档案，而不是丢掉
+        assertTrue("关系档案没注入：$prompt", prompt.contains("你和对方的关系是"))
+        assertTrue("好感度没注入", prompt.contains("好感度"))
+        // 关系演化说明也要在（否则模型永远不会输出 <<REL:>>）
+        assertTrue("缺少 <<REL: 用法说明", prompt.contains("<<REL:"))
         assertTrue(prompt.contains("互动风格：温柔"))
         assertTrue(prompt.contains("黏人程度很高(90/100)"))
         assertTrue(prompt.contains("[偏好] 用户喜欢在深夜聊天"))

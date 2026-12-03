@@ -16,6 +16,12 @@ import com.rabbitc.aicompanion.core.data.db.getInt
 import com.rabbitc.aicompanion.core.data.db.setInt
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
+import com.rabbitc.aicompanion.core.relation.AffinityTier
+import com.rabbitc.aicompanion.core.relation.RelationCodec
+import com.rabbitc.aicompanion.core.relation.RelationDirective
+import com.rabbitc.aicompanion.core.relation.RelationPolicy
+import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
@@ -287,21 +293,59 @@ class ChatViewModel(
         db.conversationDao().touch(conversationId)
     }
 
-    /** 回复落库后的后台任务：自动关系阶段 + 记忆提取。 */
+    /**
+     * 把模型最后一条回复里的 `<<REL:...>>` 表态落到实处。
+     *
+     * 三条硬约束都在 [RelationRules.apply] 里（已单测钉死）：
+     * 用户锁定了关系就一点不改；改类型必须给理由；好感度一次最多 ±5。
+     */
+    private suspend fun applyRelationDirective(companion: CompanionEntity) {
+        val conversationId = selectedConversationId.value
+        val last = db.messageDao().getRecent(conversationId, 1).lastOrNull() ?: return
+        if (last.role != "assistant") return
+        val (_, directive) = RelationDirective.parseAndStrip(last.content)
+
+        val fresh = db.companionDao().getById(companion.id) ?: return
+        val current = RelationCodec.read(fresh.personalityJson)
+        val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
+        val (updated, note) = RelationRules.apply(current, directive, RelationPolicy(locked = locked))
+        if (updated == current) return
+
+        // 同步维护旧的 relationshipStage：还有别的地方（卡片副标题、分享包）在读它
+        val stage = when (updated.tier) {
+            AffinityTier.HOSTILE, AffinityTier.COLD, AffinityTier.STRANGER -> "初识"
+            AffinityTier.ACQUAINTED, AffinityTier.CLOSE -> "熟悉"
+            AffinityTier.INTIMATE -> "亲密"
+            AffinityTier.DEVOTED -> "稳定"
+        }
+        db.companionDao().upsert(
+            fresh.copy(
+                personalityJson = RelationCodec.write(fresh.personalityJson, updated),
+                relationshipStage = stage,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        // 记一笔，给「从认识到现在」的曲线用。只记数值变化，改称谓本身不进曲线。
+        val diff = updated.affinity - current.affinity
+        if (diff != 0) {
+            db.relationPointDao().insert(
+                RelationPointEntity(
+                    companionId = fresh.id,
+                    value = updated.affinity,
+                    delta = diff,
+                    note = note.take(60),
+                ),
+            )
+        }
+        android.util.Log.i("Relation", "关系演化：${current.summary()} -> ${updated.summary()}（$note）")
+    }
+
+    /** 回复落库后的后台任务：关系演化 + 记忆提取。 */
     private suspend fun afterReply(companion: CompanionEntity) {
-        // 关系阶段自动推进（只升不降）
-        val count = db.messageDao().countByCompanion(companion.id)
-        val target = when {
-            count >= 300 -> "稳定"
-            count >= 120 -> "亲密"
-            count >= 30 -> "熟悉"
-            else -> null
-        }
-        val order = listOf("初识", "熟悉", "亲密", "稳定")
-        val current = db.companionDao().getById(companion.id) ?: companion
-        if (target != null && order.indexOf(target) > order.indexOf(current.relationshipStage)) {
-            db.companionDao().upsert(current.copy(relationshipStage = target, updatedAt = System.currentTimeMillis()))
-        }
+        // 关系演化：模型在回复里用 <<REL:...>> 表态，这里解析并落库。
+        // 旧版是「按消息条数把 relationshipStage 往上推」，现在改成好感度数值——
+        // 注意群聊不参与（见 GroupChatEngine 的说明：群里的灌水不该推高私聊亲密度）。
+        applyRelationDirective(companion)
 
         // 自动记忆提取
         if (db.appSettingsDao().getBool("auto_memory_learn", true)) {

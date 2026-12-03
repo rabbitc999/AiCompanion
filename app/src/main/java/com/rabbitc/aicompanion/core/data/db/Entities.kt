@@ -23,6 +23,30 @@ data class CompanionEntity(
 )
 
 /**
+ * 好感度变化记录（画「从认识到现在」的曲线用）。
+ *
+ * 只记**变化**，不记每轮快照——一天聊 200 句只有几次数值变动，存快照纯浪费。
+ * 曲线起点由 [value] - [delta] 反推（见 `AffinityCurve.from`）。
+ */
+@Serializable
+@Entity(
+    tableName = "relation_history",
+    indices = [Index("companionId"), Index("at")],
+)
+data class RelationPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val companionId: Long,
+    /** 变化发生的时间。 */
+    val at: Long = System.currentTimeMillis(),
+    /** 变化后的值。 */
+    val value: Int,
+    /** 变化量（正=涨，负=跌）。 */
+    val delta: Int,
+    /** 为什么变：AI 的理由，或「手动调整」。 */
+    val note: String = "",
+)
+
+/**
  * 会话。
  *
  * [type] 区分单聊与群聊：群聊的 [companionId] 固定存 0（成员关系在 [GroupMemberEntity] 里），

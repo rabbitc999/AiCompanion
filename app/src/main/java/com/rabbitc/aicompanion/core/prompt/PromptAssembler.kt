@@ -2,6 +2,9 @@ package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.relation.RelationCodec
+import com.rabbitc.aicompanion.core.relation.RelationPolicy
+import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
@@ -51,15 +54,42 @@ object PromptAssembler {
         else -> "很高"
     }
 
+    /**
+     * 关系档案的 system 片段。
+     *
+     * 老数据兼容：升级上来的角色 personalityJson 里还没有关系档案，
+     * 这时按旧的 relationshipStage 映射一个合理起点，别让用户一升级就变回「陌生人」。
+     * 判断依据看 `relationKind` 这个键在不在——而不是看值等不等于 STRANGER，
+     * 因为用户**可能真的选**了陌生人。
+     */
+    private fun relationBlock(companion: CompanionEntity, relationLocked: Boolean): String {
+        val raw = companion.personalityJson
+        val hasProfile = ARG_PROFILE_KEYS.any { raw.contains("\"$it\"") }
+        val profile = if (hasProfile) {
+            RelationCodec.read(raw)
+        } else {
+            RelationCodec.legacyStageFrom(companion.relationshipStage)
+        }
+        return RelationCodec.describeForPrompt(profile) +
+            RelationCodec.directiveInstruction(RelationPolicy(locked = relationLocked))
+    }
+
+    /** personalityJson 里「有关系档案」的标志键。 */
+    private val ARG_PROFILE_KEYS = listOf(RelationProfile.KEY_KIND, RelationProfile.KEY_AFFINITY)
+
     fun buildSystemPrompt(
         companion: CompanionEntity,
         memories: List<MemoryEntity>,
         insights: List<SoulInsightEntity>,
+        /** 用户锁定了关系时，AI 就不该再收到「你可以改关系」的说明。 */
+        relationLocked: Boolean = false,
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val sb = StringBuilder()
         sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
-        sb.append("当前关系阶段：${companion.relationshipStage}。\n")
+        // 关系档案（类型 + 好感度 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串——
+        // 口径的唯一出口在 core/relation/，改规则只改那一处。
+        sb.append(relationBlock(companion, relationLocked))
         if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
         if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
         if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")

@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import android.util.Log
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -29,6 +33,7 @@ import java.util.concurrent.TimeUnit
 class OpenAiCompatibleClient(
     private val client: OkHttpClient = defaultHttpClient(),
 ) {
+    private val TAG = "AiClient"
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     sealed class StreamEvent {
@@ -81,6 +86,8 @@ class OpenAiCompatibleClient(
                 .build()
             val call = client.newCall(request)
             var retried = false
+            var skipped = 0
+            var okChunks = 0
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
@@ -95,12 +102,28 @@ class OpenAiCompatibleClient(
                     while (true) {
                         val line = source.readUtf8Line() ?: break
                         if (call.isCanceled()) throw AiException.Cancelled
+                        // 只处理 data 行；: 开头的是心跳注释，event/id/retry 与我们无关
                         if (!line.startsWith("data:")) continue
                         val payload = line.removePrefix("data:").trim()
                         if (payload == "[DONE]") break
-                        val chunk = runCatching { json.decodeFromString(ChatCompletionResponse.serializer(), payload) }
-                            .getOrElse { throw AiException.Parse("SSE 解析失败: ${it.message}", it) }
-                        val choice = chunk.choices.firstOrNull()
+                        if (payload.isEmpty()) continue
+
+                        // 单个分片解析失败**不能整条流中断**。
+                        // 中转站会往流里塞非标准的玩意儿：纯文本报错、keep-alive 空对象、
+                        // 被截断的半截 JSON、非 OpenAI 的 delta 结构。以前这里直接 throw，
+                        // 表现就是「手机上一聊就 SSE 解析失败」，而正文其实已经正常收了一半。
+                        // 现在的策略：跳过这一片、记下来，流继续；只有在「一片都没成功」且
+                        // 有解析失败时，才把失败报给用户（那才是真的协议不对）。
+                        val parsed = parseChunk(payload)
+                        if (parsed == null) {
+                            skipped++
+                            if (skipped <= 3) {
+                                Log.w(TAG, "SSE 分片解析失败（已跳过 #$skipped）: ${payload.take(200)}")
+                            }
+                            continue
+                        }
+                        okChunks++
+                        val choice = parsed.choices.firstOrNull()
                         choice?.delta?.reasoningContent?.takeIf { it.isNotEmpty() }?.let {
                             emit(StreamEvent.ReasoningDelta(it))
                         }
@@ -110,6 +133,13 @@ class OpenAiCompatibleClient(
                             emit(StreamEvent.Delta(deltaText))
                         }
                         if (choice?.finishReason != null) finishReason = choice.finishReason
+                    }
+                    // 一片都没解析成功、又有跳过：这才是真的协议不兼容
+                    if (okChunks == 0 && skipped > 0) {
+                        throw AiException.Parse("流式响应无法解析（$skipped 个分片全部失败），请检查服务地址与模型名")
+                    }
+                    if (skipped > 0) {
+                        Log.i(TAG, "本次流式共跳过 $skipped 个无法解析的分片，成功 $okChunks 个")
                     }
                 }
                 // 可重试的 HTTP 错误在此处回到外层循环重新发起请求，而不是直接结束流。
@@ -154,6 +184,57 @@ class OpenAiCompatibleClient(
         }
 
     private fun backoff(attempt: Int) = (500L shl attempt).coerceAtMost(4000L)
+
+    /**
+     * 宽容地解析一个 SSE 分片。
+     *
+     * 常见的非标准形态（都必须能吃下，不能因为一个分片就让整条流失败）：
+     * 1. `data: {"error":{...}}` —— 流中途报错；
+     * 2. `data: {}` / `data: {"choices":[]}` —— keep-alive 心跳；
+     * 3. 中转站直接吐纯文本（`data: 系统繁忙`）；
+     * 4. 被网络截断的半截 JSON；
+     * 5. `delta` 结构不标准，但 content 字段本身可信。
+     *
+     * 返回 null 表示「这一片没东西可用」，调用方跳过继续读。
+     */
+    private fun parseChunk(payload: String): ChatCompletionResponse? {
+        val trimmed = payload.trim()
+        // 纯文本 / 截断的 JSON 直接放弃（截断的 JSON 也以 { 开头但解析会失败）
+        if (!trimmed.startsWith("{")) return null
+
+        val obj = runCatching { json.parseToJsonElement(trimmed) }.getOrNull() as? JsonObject
+            ?: return null
+
+        // 流中途的服务端错误：记日志，这一片当空的
+        obj["error"]?.let {
+            Log.w(TAG, "流式响应里夹带了 error 字段: ${it.toString().take(300)}")
+            return null
+        }
+
+        // 正常路径：严格模型能解就直接用
+        runCatching { json.decodeFromString(ChatCompletionResponse.serializer(), trimmed) }
+            .getOrNull()
+            ?.let { return it }
+
+        // 兜底：很多中转站的 delta 结构不标准，但 content 本身可信，手工抠出来。
+        val choices = obj["choices"] as? JsonArray ?: return null
+        val first = choices.firstOrNull() as? JsonObject ?: return null
+        val delta = first["delta"] as? JsonObject
+        val content = delta?.get("content")?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val reasoning = delta?.get("reasoning_content")?.let { (it as? JsonPrimitive)?.contentOrNull }
+        val finish = first["finish_reason"]?.let { (it as? JsonPrimitive)?.contentOrNull }
+        if (content == null && reasoning == null && finish == null) return null
+
+        Log.d(TAG, "分片结构不标准，已按 content 字段兜底解析")
+        return ChatCompletionResponse(
+            choices = listOf(
+                ChatCompletionChoice(
+                    delta = ChoiceMessage(content = content.orEmpty(), reasoningContent = reasoning),
+                    finishReason = finish,
+                ),
+            ),
+        )
+    }
 
     companion object {
         /** 超过这个温度，模型很容易开始「语义乱序」式的退化输出。 */

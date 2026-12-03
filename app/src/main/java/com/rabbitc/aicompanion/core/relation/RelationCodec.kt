@@ -1,0 +1,142 @@
+package com.rabbitc.aicompanion.core.relation
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * 关系档案在 `personalityJson` 里的读写。
+ *
+ * 读写都用「读 -> 改 -> 写回一个 JSON 对象」的方式，**不重写整个 personalityJson**：
+ * 里面还有 styles / sliders / longDoc 等 PromptAssembler 在用的字段，整体重编码会把
+ * 未知字段和键顺序弄丢（旧版本写进去的东西可能就是这个版本不认识的）。
+ */
+object RelationCodec {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun read(personalityJson: String): RelationProfile {
+        val obj = runCatching { json.parseToJsonElement(personalityJson) as JsonObject }.getOrNull()
+            ?: return RelationProfile()
+        fun str(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
+        val value = runCatching { obj[RelationProfile.KEY_AFFINITY]?.jsonPrimitive?.intOrNull }
+            .getOrNull() ?: Affinity.DEFAULT
+        return RelationProfile(
+            kind = RelationKind.fromKey(str(RelationProfile.KEY_KIND)),
+            affinity = Affinity.clamp(value),
+            roleplay = str(RelationProfile.KEY_ROLEPLAY),
+        )
+    }
+
+    /**
+     * 把关系档案写回 personalityJson，**保留其他所有字段**。
+     *
+     * 注意：这里故意不清理旧的 `relationshipStage`——那个字段由 PromptAssembler 兼容读取，
+     * 迁移期间两套并存（见 [legacyStageFrom]）。
+     */
+    fun write(personalityJson: String, profile: RelationProfile): String {
+        val obj = runCatching { json.parseToJsonElement(personalityJson) as JsonObject }.getOrNull()
+            ?: JsonObject(emptyMap())
+        val merged = LinkedHashMap(obj)
+        merged[RelationProfile.KEY_KIND] = JsonPrimitive(profile.kind.name)
+        merged[RelationProfile.KEY_AFFINITY] = JsonPrimitive(Affinity.clamp(profile.affinity))
+        if (profile.roleplay.isBlank()) {
+            merged.remove(RelationProfile.KEY_ROLEPLAY)
+        } else {
+            merged[RelationProfile.KEY_ROLEPLAY] = JsonPrimitive(profile.roleplay)
+        }
+        return JsonObject(merged).toString()
+    }
+
+    /**
+     * 老数据兼容：以前只有 `relationshipStage`（初识/熟悉/亲密/稳定），
+     * 第一次打开时按它给一个合理的初始关系，别让老用户升级完全变成「陌生人」。
+     */
+    fun legacyStageFrom(stage: String): RelationProfile {
+        val (kind, affinity) = when (stage) {
+            "稳定" -> RelationKind.LOVER to 85
+            "亲密" -> RelationKind.FRIEND to 70
+            "熟悉" -> RelationKind.FRIEND to 45
+            else -> RelationKind.STRANGER to Affinity.DEFAULT
+        }
+        return RelationProfile(kind, affinity)
+    }
+
+    /**
+     * 把「关系档案」翻译成一段 system 提示。
+     *
+     * 这里的口径很关键：
+     * - **类型**决定分寸（情侣能暧昧，陌生人不能打听私事）；
+     * - **档位**决定温度（同一个闺蜜，好感度低时会敷衍，高时会依赖）；
+     * - 两者冲突时以**档位**为准——关系称谓是用户设的，温度是实际处出来的。
+     */
+    fun describeForPrompt(profile: RelationProfile): String {
+        val sb = StringBuilder()
+        sb.append("你和对方的关系是「${profile.kind.label}」（${profile.kind.hint}）。\n")
+        sb.append(
+            "你对对方的好感度是 ${profile.affinity}（${profile.tier.label}），" +
+                "按这个数值把握亲疏，不要越过当前关系的边界。\n",
+        )
+        sb.append(toneHint(profile))
+        if (profile.roleplay.isNotBlank()) {
+            val body = profile.roleplay.take(RelationProfile.ROLEPLAY_LIMIT)
+            sb.append("\n【扮演资料】以下是你和对方之间的设定，优先于你的性格标签：\n")
+            sb.append(body)
+            if (profile.roleplay.length > RelationProfile.ROLEPLAY_LIMIT) sb.append("\n…（后文省略）")
+            sb.append('\n')
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 告诉模型「你可以调整自己的关系」这件事的用法说明。
+     *
+     * 不写这段，模型永远不会输出 `<<REL:>>`，功能等于没做。
+     * 措辞上强调三件事：**别滥用**、**改类型要给理由**、**这一行不会显示给用户**。
+     */
+    fun directiveInstruction(policy: RelationPolicy): String {
+        if (policy.locked) {
+            return "（对方已经锁定了你们的关系，你不需要也不允许输出关系标记。）\n"
+        }
+        val sb = StringBuilder()
+        sb.append("关系标记（可选，客户端会读取并隐藏，用户看不到这一行）：\n")
+        sb.append("- 如果这一轮对方的话明显让你更有好感或更反感，在回复最后单独一行写：")
+        sb.append("<<REL:delta=3>>（-5 到 +5，- 表示反感）；\n")
+        if (policy.allowKindChange) {
+            sb.append("- 如果你们的关系实质变了，可以同时改称谓：")
+            sb.append("<<REL:kind=BRO,delta=2,reason=一句话理由>>。")
+            sb.append("只能改成：")
+            sb.append(RelationKind.entries.joinToString("、") { it.name })
+            sb.append("；\n")
+            sb.append("- 改称谓必须有 reason，且要好感度够得上；好感度不够时改了也不会生效。\n")
+        }
+        sb.append("- 大部分轮次**不需要**写这一行。只在情绪真的变化时用，滥用会被忽略。\n")
+        return sb.toString()
+    }
+
+    /** 档位 -> 说话方式。这是「数值怎么变成语气」的唯一出口。 */
+    private fun toneHint(profile: RelationProfile): String = when (profile.tier) {
+        AffinityTier.HOSTILE ->
+            "你现在对对方很不耐烦。说话带刺、懒得给对方台阶，但不要辱骂，也不要突然和好。"
+        AffinityTier.COLD ->
+            "你对对方比较冷淡。回答简短、不主动追问，也不主动关心。"
+        AffinityTier.STRANGER ->
+            "你和对方还不熟。客气、保持距离，不打听隐私，不套近乎。"
+        AffinityTier.ACQUAINTED ->
+            "你们有点熟了。语气放松一些，愿意多说两句，但还不到交心的程度。"
+        AffinityTier.CLOSE ->
+            "你们挺亲近。会主动关心对方近况，可以开玩笑、偶尔吐槽自己。"
+        AffinityTier.INTIMATE ->
+            "你们关系亲密。会流露依赖、会撒娇或闹小情绪，愿意说心里话。"
+        AffinityTier.DEVOTED ->
+            "你们关系非常深。说话毫不保留，能坦然表达在意与想念。"
+    }
+
+    /** 把模型给的好感度增量限制在合理区间，并忽略离题太远的值。 */
+    fun sanitizeDelta(raw: Int?): Int {
+        val v = raw ?: 0
+        return v.coerceIn(-Affinity.MAX_STEP, Affinity.MAX_STEP)
+    }
+}

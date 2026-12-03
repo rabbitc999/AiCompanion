@@ -7,6 +7,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.databinding.ItemCompanionBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 
@@ -30,7 +31,18 @@ class CompanionAdapter(
             val tags = (p.styles + p.dynamics).take(3).joinToString("、")
             AvatarLoader.bind(b.avatar, item.id, item.avatarUri)
             b.name.text = item.name
-            b.subtitle.text = "关系阶段：${item.relationshipStage}" + if (tags.isNotEmpty()) " · $tags" else ""
+            // 卡片上显示「关系类型 · 档位 好感度」，和聊天页顶栏、关系页同一口径
+        val profile = com.rabbitc.aicompanion.core.relation.RelationCodec
+            .read(item.personalityJson)
+            .let { read ->
+                if (item.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    read
+                } else {
+                    com.rabbitc.aicompanion.core.relation.RelationCodec
+                        .legacyStageFrom(item.relationshipStage)
+                }
+            }
+        b.subtitle.text = profile.summary() + if (tags.isNotEmpty()) " · $tags" else ""
             b.btnCopy.setOnClickListener { onCopy(item) }
             b.btnEdit.setOnClickListener { onEdit(item) }
             b.btnDelete.setOnClickListener { onDelete(item) }

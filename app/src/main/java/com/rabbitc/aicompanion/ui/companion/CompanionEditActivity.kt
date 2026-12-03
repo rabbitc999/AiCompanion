@@ -13,6 +13,10 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.rabbitc.aicompanion.core.relation.AffinityTier
+import com.rabbitc.aicompanion.core.relation.RelationCodec
+import com.rabbitc.aicompanion.core.relation.RelationKind
+import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -51,7 +55,9 @@ class CompanionEditActivity : AppCompatActivity() {
     private val expressions = mutableSetOf<String>()
     private val sliders = mutableMapOf<String, Int>()
 
-    private var stage: String = CompanionsViewModel.STAGES.first()
+    /** 关系档案：类型 + 好感度 + 扮演资料。保存时写进 personalityJson。 */
+    private var relation: RelationProfile = RelationProfile()
+    private var relationLocked: Boolean = false
     private var providerId: Long = 0L
     private var longDoc: String = ""
 
@@ -98,9 +104,19 @@ class CompanionEditActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
+        // 直接编辑设定：输入框是唯一真相，longDoc 跟着它走
+        binding.docInput.setText(longDoc)
+        binding.docInput.doAfterTextChanged { text ->
+            val value = text?.toString().orEmpty()
+            if (value != longDoc) {
+                longDoc = value.take(CompanionsViewModel.LONG_DOC_LIMIT)
+                renderDoc()
+            }
+        }
         binding.btnImportDoc.setOnClickListener { docPicker.launch(arrayOf("text/*", "application/json")) }
         binding.btnClearDoc.setOnClickListener {
             longDoc = ""
+            binding.docInput.setText("")
             renderDoc()
         }
         binding.nameInput.doAfterTextChanged { updateSaveState() }
@@ -121,7 +137,14 @@ class CompanionEditActivity : AppCompatActivity() {
 
         existing?.let { c ->
             binding.nameInput.setText(c.name)
-            stage = c.relationshipStage
+            relation = RelationCodec.read(c.personalityJson).let { read ->
+                // 老数据：personalityJson 里还没有关系档案时，按旧的 relationshipStage 推一个起点
+                if (c.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    read
+                } else {
+                    RelationCodec.legacyStageFrom(c.relationshipStage)
+                }
+            }
             providerId = c.boundProviderId
             avatarRef = c.avatarUri
             val p = PromptAssembler.parsePersonality(c.personalityJson)
@@ -152,7 +175,19 @@ class CompanionEditActivity : AppCompatActivity() {
         fillMulti(binding.dynamicsGroup, CompanionsViewModel.DYNAMICS_OPTIONS, dynamics)
         fillMulti(binding.emotionGroup, CompanionsViewModel.EMOTION_OPTIONS, emotions)
         fillMulti(binding.expressionGroup, CompanionsViewModel.EXPRESSION_OPTIONS, expressions)
-        fillSingle(binding.stageGroup, CompanionsViewModel.STAGES, stage) { stage = it }
+        fillRelationKinds()
+        binding.affinitySlider.value = relation.affinity.toFloat()
+        renderAffinity()
+        binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
+            if (fromUser) {
+                relation = relation.withAffinity(value.toInt())
+                renderAffinity()
+            }
+        }
+        binding.relationLockSwitch.isChecked = relationLocked
+        binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
+            relationLocked = checked
+        }
     }
 
     private fun fillMulti(group: ChipGroup, options: List<String>, checked: MutableSet<String>) {
@@ -166,6 +201,39 @@ class CompanionEditActivity : AppCompatActivity() {
             }
             group.addView(chip)
         }
+    }
+
+    /** 关系类型芯片。全部可选——类型不看性别，所以不加任何性别过滤。 */
+    private fun fillRelationKinds() {
+        binding.relationKindGroup.removeAllViews()
+        RelationKind.entries.forEach { kind ->
+            val chip = Chip(this)
+            chip.text = kind.label
+            chip.isCheckable = true
+            chip.isChecked = kind == relation.kind
+            chip.setChipBackgroundColorResource(R.color.qq_blue_soft)
+            chip.isChipIconVisible = false
+            chip.setOnClickListener {
+                relation = relation.copy(kind = kind)
+                binding.relationKindGroup.check(chip.id)
+            }
+            binding.relationKindGroup.addView(chip)
+        }
+    }
+
+    /** 好感度数值 + 档位提示。 */
+    private fun renderAffinity() {
+        val tier = AffinityTier.of(relation.affinity)
+        binding.affinityValue.text = "${relation.affinity} · ${tier.label}"
+        binding.affinityValue.setTextColor(
+            getColor(
+                when (tier) {
+                    AffinityTier.HOSTILE, AffinityTier.COLD -> R.color.qq_danger
+                    AffinityTier.STRANGER -> R.color.qq_muted
+                    else -> R.color.qq_blue_dark
+                },
+            ),
+        )
     }
 
     private fun fillSingle(group: ChipGroup, options: List<String>, current: String, onPick: (String) -> Unit) {
@@ -327,6 +395,19 @@ class CompanionEditActivity : AppCompatActivity() {
 
     // ---------- 保存 ----------
 
+    /**
+     * 好感度 -> 旧的关系阶段字段。
+     *
+     * relationshipStage 还有别的地方在读（角色卡片副标题、分享包、老版本备份），
+     * 所以每次改好感度都顺手同步一下，保证两边不会互相矛盾。
+     */
+    private fun stageFromAffinity(value: Int): String = when (AffinityTier.of(value)) {
+        AffinityTier.HOSTILE, AffinityTier.COLD, AffinityTier.STRANGER -> "初识"
+        AffinityTier.ACQUAINTED, AffinityTier.CLOSE -> "熟悉"
+        AffinityTier.INTIMATE -> "亲密"
+        AffinityTier.DEVOTED -> "稳定"
+    }
+
     private fun save() {
         val name = binding.nameInput.text.toString().trim()
         if (name.isEmpty()) return
@@ -348,16 +429,16 @@ class CompanionEditActivity : AppCompatActivity() {
                 CompanionEntity(
                     name = name,
                     avatarUri = avatarRef,
-                    personalityJson = payload,
-                    relationshipStage = stage,
+                    personalityJson = RelationCodec.write(payload, relation.copy(roleplay = relation.roleplay)),
+                    relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                 )
             } else {
                 current.copy(
                     name = name,
                     avatarUri = avatarRef ?: current.avatarUri,
-                    personalityJson = payload,
-                    relationshipStage = stage,
+                    personalityJson = RelationCodec.write(payload, relation),
+                    relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                     updatedAt = System.currentTimeMillis(),
                 )
