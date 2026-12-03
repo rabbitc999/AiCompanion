@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 角色卡片：名称 + 关系阶段/标签 + 复制 / 编辑 / 删除。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/QqCard">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/avatar"
+            android:layout_width="46dp"
+            android:layout_height="46dp"
+            android:layout_marginEnd="@dimen/gap_12"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/name"
+                style="@style/QqSectionTitle"
+                android:layout_marginBottom="0dp"
+                android:ellipsize="end"
+                android:maxLines="1" />
+
+            <TextView
+                android:id="@+id/subtitle"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:ellipsize="end"
+                android:maxLines="2"
+                android:paddingTop="@dimen/gap_4" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnCopy"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="复制角色"
+            android:src="@drawable/ic_copy"
+            android:tint="@color/qq_muted" />
+
+        <ImageButton
+            android:id="@+id/btnEdit"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="编辑角色"
+            android:src="@drawable/ic_edit"
+            android:tint="@color/qq_blue_dark" />
+
+        <ImageButton
+            android:id="@+id/btnDelete"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="删除角色"
+            android:src="@drawable/ic_delete"
+            android:tint="@color/qq_danger" />
+    </LinearLayout>
+</LinearLayout>

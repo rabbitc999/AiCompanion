@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 角色页：Metro 标题栏（右上角「＋」）+ 角色卡片列表。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/qq_page_bg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="角色" />
+
+        <ImageButton
+            android:id="@+id/btnAdd"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="创建角色"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/page_margin"
+            android:paddingTop="@dimen/page_margin"
+            android:paddingEnd="@dimen/page_margin"
+            android:paddingBottom="@dimen/page_margin"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:padding="@dimen/gap_16"
+            android:text="创建你的第一个角色，设定性格与相处方式"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

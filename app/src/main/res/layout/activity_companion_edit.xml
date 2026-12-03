@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    角色创建 / 编辑页（独立 Activity）。
+    长表单放在整屏滚动里，标题栏常驻「保存」，避免弹窗被固定高度挤压。
+    结构：基础信息 → 性格标签（四类）→ 强度滑块 → 补充设定 → 矛盾提示 → 文字扮演长文本 → 人格预览 → 绑定服务。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/qq_page_bg">
+
+    <!-- ===== 标题栏 ===== -->
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/QqHeadTitle"
+            android:text="创建角色" />
+
+        <TextView
+            android:id="@+id/btnSave"
+            style="@style/QqLinkText"
+            android:layout_width="wrap_content"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_2"
+            android:text="保存"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/gap_16"
+        android:paddingTop="@dimen/gap_4"
+        android:paddingEnd="@dimen/gap_16"
+        android:paddingBottom="@dimen/gap_24"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- ===== 基础信息 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="形象" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:text="点选一个作为它在聊天里的头像（圆角矩形）；不选就按角色自动分配" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/avatarOption0"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginEnd="@dimen/gap_12"
+                    android:contentDescription="头像 1"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/avatarOption1"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginEnd="@dimen/gap_12"
+                    android:contentDescription="头像 2"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/avatarOption2"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginEnd="@dimen/gap_12"
+                    android:contentDescription="头像 3"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/avatarOption3"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:contentDescription="头像 4"
+                    android:scaleType="centerCrop"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+                <!-- 上传自己的图片 -->
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/avatarOption4"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="@dimen/gap_2"
+                    android:contentDescription="上传头像"
+                    android:padding="14dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_add"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar"
+                    app:strokeColor="@color/qq_line"
+                    app:strokeWidth="1dp"
+                    app:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="名字" />
+
+            <EditText
+                android:id="@+id/nameInput"
+                style="@style/QqInput"
+                android:hint="例如：小满"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1" />
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="关系阶段" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:text="也可以留在「初识」，让它在聊天中随互动自动推进" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/stageGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6"
+                app:singleSelection="true" />
+
+            <!-- ===== 性格标签 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="互动风格" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/styleGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6" />
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="关系动态" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/dynamicsGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6" />
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="情绪特征" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/emotionGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6" />
+
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="对话表达" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/expressionGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6" />
+
+            <!-- ===== 强度滑块 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="性格强度" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_6"
+                android:text="0 为几乎不体现，100 为极致；填 50 表示中等" />
+
+            <LinearLayout
+                android:id="@+id/sliderContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <!-- ===== 补充设定 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="补充设定（可选）" />
+
+            <EditText
+                android:id="@+id/customNote"
+                style="@style/QqInput"
+                android:hint="口头禅、对用户的称呼、禁忌话题…"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine"
+                android:maxLines="4"
+                android:minHeight="72dp" />
+
+            <!-- ===== 矛盾提示 ===== -->
+            <LinearLayout
+                android:id="@+id/conflictBox"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_12"
+                android:background="@drawable/bg_warn"
+                android:orientation="vertical"
+                android:padding="@dimen/gap_12"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="⚠️ 检测到矛盾的性格组合，AI 可能出现「精神分裂」式的不一致表现："
+                    android:textColor="@color/qq_warn"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/conflictText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="@dimen/gap_4"
+                    android:textColor="@color/qq_warn"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="@dimen/gap_4"
+                    android:text="若是有意设计反差型角色，可忽略此提示。"
+                    android:textColor="@color/qq_muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- ===== 文字扮演长文本 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="文字扮演资料" />
+
+            <TextView
+                android:id="@+id/docHint"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnImportDoc"
+                    style="@style/QqWideButton.Secondary"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:text="从文件导入" />
+
+                <Button
+                    android:id="@+id/btnClearDoc"
+                    style="@style/QqWideButton.Secondary"
+                    android:layout_width="0dp"
+                    android:layout_marginStart="@dimen/gap_10"
+                    android:layout_weight="1"
+                    android:text="清空资料"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- ===== 人格预览 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="人格预览" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_card"
+                android:orientation="vertical"
+                android:padding="@dimen/gap_14">
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:layout_marginTop="0dp"
+                    android:layout_marginBottom="@dimen/gap_4"
+                    android:text="已选标签" />
+
+                <TextView
+                    android:id="@+id/previewTags"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:lineSpacingExtra="3dp" />
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:layout_marginTop="@dimen/gap_10"
+                    android:layout_marginBottom="@dimen/gap_4"
+                    android:text="示例回复" />
+
+                <TextView
+                    android:id="@+id/previewSample"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:lineSpacingExtra="3dp" />
+            </LinearLayout>
+
+            <!-- ===== 绑定服务 ===== -->
+            <TextView
+                style="@style/QqFormLabel.Section"
+                android:text="绑定 AI 服务" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:text="多模型路由：不同角色可以用不同的服务与模型；选「默认」则跟随全局默认服务" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/providerGroup"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6"
+                app:singleSelection="true" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

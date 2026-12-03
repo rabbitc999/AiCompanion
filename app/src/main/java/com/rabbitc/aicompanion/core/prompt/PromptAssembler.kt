@@ -1,0 +1,114 @@
+package com.rabbitc.aicompanion.core.prompt
+
+import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/**
+ * 本地 Prompt 组装器。
+ *
+ * 只有被选入上下文的内容才会发送给 AI 服务商：
+ * 系统提示（人格设定 + 关系阶段） + 相关长期记忆 + 最近消息 + 当前消息。
+ */
+object PromptAssembler {
+
+    @Serializable
+    data class Personality(
+        val styles: List<String> = emptyList(),      // 互动风格
+        val dynamics: List<String> = emptyList(),    // 关系动态
+        val emotions: List<String> = emptyList(),    // 情绪特征
+        val expressions: List<String> = emptyList(), // 对话表达
+        /** 滑块 0-100：主动程度 / 黏人程度 / 占有欲 / 毒舌程度 / 支配倾向 / 服从倾向。 */
+        val sliders: Map<String, Int> = emptyMap(),
+        val customNote: String = "",
+        /** 文字扮演资料：用户导入的长文本角色设定（小传 / 世界观 / 说话范例等）。 */
+        val longDoc: String = "",
+    )
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
+    const val LONG_DOC_CONTEXT_LIMIT = 6000
+
+    fun parsePersonality(raw: String): Personality {
+        val p = runCatching { json.decodeFromString(Personality.serializer(), raw) }.getOrDefault(Personality())
+        // 兼容旧键名：占有欲 -> 占有强度
+        if ("占有欲" in p.sliders && "占有强度" !in p.sliders) {
+            return p.copy(sliders = p.sliders.mapKeys { if (it.key == "占有欲") "占有强度" else it.key })
+        }
+        return p
+    }
+
+    fun sliderLabel(value: Int): String = when {
+        value <= 20 -> "较低"
+        value <= 40 -> "偏低"
+        value <= 60 -> "中等"
+        value <= 80 -> "较高"
+        else -> "很高"
+    }
+
+    fun buildSystemPrompt(
+        companion: CompanionEntity,
+        memories: List<MemoryEntity>,
+        insights: List<SoulInsightEntity>,
+    ): String {
+        val p = parsePersonality(companion.personalityJson)
+        val sb = StringBuilder()
+        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
+        sb.append("当前关系阶段：${companion.relationshipStage}。\n")
+        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
+        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
+        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
+        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
+        if (p.sliders.isNotEmpty()) {
+            sb.append("性格强度：")
+            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
+            sb.append("。\n")
+        }
+        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
+        if (p.longDoc.isNotBlank()) {
+            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
+            sb.append(
+                if (p.longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
+                    p.longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
+                } else {
+                    p.longDoc
+                },
+            )
+            sb.append("\n")
+        }
+        sb.append("表达规范：\n")
+        sb.append("- 每次回复 1～4 句，像发微信一样自然，不要长篇独白；\n")
+        sb.append("- 括号里的动作最多一处、不超过 20 字，不要堆砌动作描写；\n")
+        sb.append("- 不要重复同一句话、同一动作或同一句式；不要生造词、不要把字词随意拼凑；\n")
+        sb.append("- 如果上下文里出现语义混乱的内容，不要模仿它的写法，用通顺的现代汉语回复。\n")
+        sb.append("边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；")
+        sb.append("调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n")
+        if (memories.isNotEmpty()) {
+            sb.append("\n你长期记得的关于用户的信息：\n")
+            memories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
+        }
+        if (insights.isNotEmpty()) {
+            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
+            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
+        }
+        return sb.toString().trim()
+    }
+
+    fun buildMessages(
+        companion: CompanionEntity,
+        memories: List<MemoryEntity>,
+        insights: List<SoulInsightEntity>,
+        recentMessages: List<MessageEntity>,
+        currentInput: String,
+    ): List<ChatMessage> {
+        val messages = mutableListOf(ChatMessage("system", buildSystemPrompt(companion, memories, insights)))
+        recentMessages.forEach { messages.add(ChatMessage(it.role, it.content)) }
+        messages.add(ChatMessage("user", currentInput))
+        return messages
+    }
+}

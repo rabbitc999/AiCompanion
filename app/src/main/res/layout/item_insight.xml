@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 画像洞察卡片：维度 + 描述 + 版本/可信度/依据条数 + 两排操作。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/QqCard">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/dimension"
+            style="@style/QqSectionTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_marginBottom="0dp"
+            android:ellipsize="end"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/disabledTag"
+            style="@style/QqMiniTag"
+            android:text="已停用"
+            android:textColor="@color/qq_danger"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/description"
+        style="@style/QqBody"
+        android:layout_width="match_parent"
+        android:paddingTop="@dimen/gap_4"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/meta"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:paddingTop="@dimen/gap_6"
+        android:textSize="11sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/gap_4"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnEvidence"
+            style="@style/QqLinkText"
+            android:text="查看证据" />
+
+        <TextView
+            android:id="@+id/btnHistory"
+            style="@style/QqLinkText"
+            android:text="历史版本" />
+
+        <TextView
+            android:id="@+id/btnEditDesc"
+            style="@style/QqLinkText"
+            android:text="修改描述" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnToggle"
+            style="@style/QqLinkText"
+            android:text="停用" />
+
+        <TextView
+            android:id="@+id/btnInaccurate"
+            style="@style/QqLinkText.Muted"
+            android:text="标记不准确" />
+
+        <TextView
+            android:id="@+id/btnDelete"
+            style="@style/QqLinkText.Danger"
+            android:text="删除" />
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 记忆页：标题栏 + 角色筛选 + 自动学习开关 + 三个分页 + 记忆卡片列表。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/qq_page_bg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="记忆" />
+    </LinearLayout>
+
+    <!-- 顶部操作区：角色筛选 + 开关 + 分页合并成一张卡片 -->
+    <LinearLayout
+        style="@style/QqCard"
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginTop="@dimen/gap_8"
+        android:layout_marginEnd="@dimen/page_margin">
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/companionGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/gap_6"
+            android:background="@color/qq_line" />
+
+        <LinearLayout
+            style="@style/QqRow">
+
+            <TextView
+                style="@style/QqBody"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="自动学习记忆" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/autoLearnSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_2"
+            android:paddingBottom="@dimen/gap_4"
+            app:tabIndicatorColor="@color/qq_blue"
+            app:tabRippleColor="@android:color/transparent"
+            app:tabSelectedTextColor="@color/qq_blue_dark"
+            app:tabTextColor="@color/qq_muted" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/page_margin"
+            android:paddingTop="@dimen/page_margin"
+            android:paddingEnd="@dimen/page_margin"
+            android:paddingBottom="@dimen/page_margin"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:padding="@dimen/gap_16"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

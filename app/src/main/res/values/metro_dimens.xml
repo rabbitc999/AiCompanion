@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    MetroAndroid 同源设计令牌：间距 / 尺寸 / 字号（1px ≈ 1dp 换算自设计稿）。
+-->
+<resources>
+    <!-- 页面 / 卡片 -->
+    <dimen name="page_margin">12dp</dimen>
+    <dimen name="card_padding_h">14dp</dimen>
+    <dimen name="card_padding_top">12dp</dimen>
+    <dimen name="card_padding_bottom">10dp</dimen>
+    <dimen name="card_gap">10dp</dimen>
+    <dimen name="card_radius">12dp</dimen>
+
+    <!-- 标题栏 -->
+    <dimen name="head_padding_h">16dp</dimen>
+    <dimen name="head_padding_top">8dp</dimen>
+    <dimen name="head_padding_bottom">12dp</dimen>
+    <dimen name="head_min_height">56dp</dimen>
+    <dimen name="head_icon_size">40dp</dimen>
+    <dimen name="head_title_size">20sp</dimen>
+
+    <!-- 组件 -->
+    <dimen name="section_title_size">16sp</dimen>
+    <dimen name="section_title_gap">10dp</dimen>
+    <dimen name="list_row_min_height">44dp</dimen>
+    <dimen name="search_height">44dp</dimen>
+    <dimen name="search_radius">14dp</dimen>
+    <dimen name="field_line_padding">8dp</dimen>
+    <dimen name="chip_button_height">40dp</dimen>
+    <dimen name="chip_radius">10dp</dimen>
+    <dimen name="wide_button_height">44dp</dimen>
+    <dimen name="wide_button_radius">12dp</dimen>
+    <dimen name="tile_padding">10dp</dimen>
+    <dimen name="tile_radius">10dp</dimen>
+    <dimen name="bottom_nav_height">66dp</dimen>
+    <dimen name="mini_tag_radius">8dp</dimen>
+    <dimen name="link_text_height">40dp</dimen>
+    <dimen name="link_text_padding">6dp</dimen>
+
+    <!-- 通用间隙 -->
+    <dimen name="gap_2">2dp</dimen>
+    <dimen name="gap_4">4dp</dimen>
+    <dimen name="gap_6">6dp</dimen>
+    <dimen name="gap_8">8dp</dimen>
+    <dimen name="gap_10">10dp</dimen>
+    <dimen name="gap_12">12dp</dimen>
+    <dimen name="gap_14">14dp</dimen>
+    <dimen name="gap_16">16dp</dimen>
+    <dimen name="gap_18">18dp</dimen>
+    <dimen name="gap_24">24dp</dimen>
+</resources>
