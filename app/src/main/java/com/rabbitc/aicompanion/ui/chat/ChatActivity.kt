@@ -99,6 +99,9 @@ class ChatActivity : AppCompatActivity() {
     private var groupAvatars: Map<Long, Pair<Long, String?>> = emptyMap()
     private var groupMembers: List<Pair<Long, String>> = emptyList()
 
+    /** 群成员 id（按 group_members 顺序），用来在 companions 晚到时重算 [groupMembers]。 */
+    private var groupMemberRows: List<Long> = emptyList()
+
     private var messages: List<MessageEntity> = emptyList()
     private var generation = ChatViewModel.GenerationState()
     private var groupState = GroupChatViewModel.State()
@@ -318,19 +321,16 @@ class ChatActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    groupVm.allCompanions.collect { companions = it }
+                    groupVm.allCompanions.collect { list ->
+                        companions = list
+                        // 角色表晚到也要重算成员名：否则曾经出现过「0 人」（见 rebindGroupMembers 注释）
+                        rebindGroupMembers()
+                    }
                 }
                 launch {
-                    groupVm.members.collect {
-                        groupMembers = it.mapNotNull { m ->
-                            companions.firstOrNull { c -> c.id == m.companionId }?.let { c -> c.id to c.name }
-                        }
-                        groupAvatars = groupMembers.associate { (id, _) ->
-                            val c = companions.firstOrNull { it.id == id }
-                            id to (id to c?.avatarUri)
-                        }
-                        groupAdapter.notifyDataSetChanged()
-                        renderGroupHeader()
+                    groupVm.members.collect { rows ->
+                        groupMemberRows = rows.map { it.companionId }
+                        rebindGroupMembers()
                     }
                 }
                 launch {
@@ -355,14 +355,43 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 把「群成员 id」和「角色表」合成 [groupMembers]。
+     *
+     * 这两个流是**独立异步**的：members 先到、companions 还没到的时候，
+     * 如果只在 members 的回调里算，成员会被全部过滤掉 → 顶栏显示「0 人」、群头像也拼不出来。
+     * 所以两边谁变了都调这里重算一次。
+     */
+    private fun rebindGroupMembers() {
+        if (groupMemberRows.isEmpty()) {
+            groupMembers = emptyList()
+            groupAvatars = emptyMap()
+            groupAdapter.notifyDataSetChanged()
+            renderGroupHeader()
+            return
+        }
+        // 角色表还没到：先不动（等 allCompanions 到达时会再调一次）
+        if (companions.isEmpty()) return
+        groupMembers = groupMemberRows.mapNotNull { id ->
+            companions.firstOrNull { it.id == id }?.let { c -> c.id to c.name }
+        }
+        groupAvatars = groupMembers.associate { (id, _) ->
+            val c = companions.firstOrNull { it.id == id }
+            id to (id to c?.avatarUri)
+        }
+        groupAdapter.notifyDataSetChanged()
+        renderGroupHeader()
+    }
+
     private fun renderGroupHeader() {
         val conv = groupVm.conversation.value
         val count = groupMembers.size
         binding.title.text = conv?.title ?: "群聊"
         binding.subtitle.text = when {
             conv == null -> "群聊"
-            conv.topic.isNotBlank() -> "$count 人 · ${conv.topic}"
-            else -> "$count 人"
+            // 「N 人」= N 个 AI + 我。只有 AI 一个是「1 人」很怪，用户会以为是漏了谁。
+            conv.topic.isNotBlank() -> "${count + 1} 人 · ${conv.topic}"
+            else -> "${count + 1} 人"
         }
         val path = conv?.avatarPath.orEmpty()
         val bitmap = if (path.isNotBlank()) ImageMessages.load(path, 128) else null

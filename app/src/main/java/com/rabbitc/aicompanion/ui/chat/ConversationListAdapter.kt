@@ -53,7 +53,8 @@ class ConversationListAdapter(
                     } else {
                         b.avatar.setImageResource(com.rabbitc.aicompanion.ui.avatar.AvatarPresets.at(row.conversationId.toInt()))
                     }
-                    b.name.text = "${row.title}（${row.memberCount}）"
+                    // 人数口径要和群聊页一致：N 个 AI + 我 = N+1 人，否则列表「（3）」和进去后「4 人」对不上
+        b.name.text = "${row.title}（${row.memberCount + 1}）"
                     val who = row.lastSenderName?.takeIf { it.isNotBlank() }
                     b.preview.text = row.lastMessage
                         ?.replace('\n', ' ')
