@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.ui.companion
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import kotlinx.coroutines.Dispatchers
 import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -71,6 +72,18 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
             db.companionDao().upsert(
                 existing.copy(id = 0, name = copyName, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()),
             )
+        }
+    }
+
+    /** 一键铺示例角色；重名自动加序号，不覆盖已有角色。 */
+    fun addSamples(onDone: (List<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val created = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                com.rabbitc.aicompanion.core.companion.SampleCompanions.addAll(
+                    db.companionDao(),
+                )
+            }
+            onDone(created)
         }
     }
 
