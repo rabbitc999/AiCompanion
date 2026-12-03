@@ -22,7 +22,12 @@ data class CompanionEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
-/** 会话。 */
+/**
+ * 会话。
+ *
+ * [type] 区分单聊与群聊：群聊的 [companionId] 固定存 0（成员关系在 [GroupMemberEntity] 里），
+ * 单聊逻辑里所有 `companionId != 0` 的分支都不能误伤群聊。
+ */
 @Serializable
 @Entity(
     tableName = "conversations",
@@ -35,7 +40,36 @@ data class ConversationEntity(
     val summary: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-)
+    /** [TYPE_SINGLE] / [TYPE_GROUP] */
+    val type: String = TYPE_SINGLE,
+    /** 群话题 / 开场设定（单聊为空）。 */
+    val topic: String = "",
+    /** 机器人连续发言上限：默认 12，手动上限 50。 */
+    val maxRounds: Int = DEFAULT_MAX_ROUNDS,
+    /** 拼合群头像缓存路径（files/group_avatars/{conversationId}.png）。 */
+    val avatarPath: String = "",
+    /** 摘要更新到的人类发言轮数（每 10 轮增量更新一次群摘要）。 */
+    val summaryCursor: Int = 0,
+    /**
+     * 群设定 / 角色扮演提示词（单聊为空）。
+     *
+     * 和 [topic]（一句话话题）不同，这里是「这个世界是什么样」：场景、时间、规矩、
+     * 大家怎么称呼彼此、不能提什么。每次给成员组装 prompt 时整段注入，优先级高于人设标签。
+     */
+    val setting: String = "",
+) {
+    val isGroup: Boolean get() = type == TYPE_GROUP
+
+    companion object {
+        const val TYPE_SINGLE = "single"
+        const val TYPE_GROUP = "group"
+
+        /** 群聊默认轮数：12。**不要**改成 50，50 只是手动上限。 */
+        const val DEFAULT_MAX_ROUNDS = 12
+        const val MAX_ROUNDS_LIMIT = 50
+        const val MIN_MAX_ROUNDS = 3
+    }
+}
 
 /** 聊天消息。 */
 @Serializable
@@ -55,7 +89,69 @@ data class MessageEntity(
     /** 收藏消息。 */
     val favorite: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
+    /** 群聊发送者：0 = 人类（单聊恒为 0），其余是 companions.id。 */
+    val senderId: Long = 0,
+    /** 发送者名字**快照**：踢人或改名都不回填历史消息。 */
+    val senderName: String = "",
+    /** 本轮点到的成员 id 的 JSON 数组（存 id 不存名字，名字会改）。 */
+    val mentions: String = "",
+    /** 属于人类发言之后的第几轮（机器人发言条数）。 */
+    val turnIndex: Int = 0,
 )
+
+/** 群成员。 */
+@Serializable
+@Entity(
+    tableName = "group_members",
+    indices = [Index("conversationId"), Index("companionId")],
+)
+data class GroupMemberEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val conversationId: Long,
+    val companionId: Long,
+    /** [GroupRole.HOST] / [GroupRole.MEMBER] / [GroupRole.LURKER] / [GroupRole.READONLY] */
+    val role: String = GroupRole.MEMBER,
+    /** 立场卡：一句话「我在群里坚持什么、跟谁不对付」。防「互相客气」的唯一手段。 */
+    val stance: String = "",
+    val sortOrder: Int = 0,
+    val joinedAt: Long = System.currentTimeMillis(),
+)
+
+/** 群角色：决定主动参与、被 @ 时的响应、是否进上下文。 */
+object GroupRole {
+    const val HOST = "host"
+    const val MEMBER = "member"
+    const val LURKER = "lurker"
+    const val READONLY = "readonly"
+
+    val ALL = listOf(HOST, MEMBER, LURKER, READONLY)
+
+    val LABELS = mapOf(
+        HOST to "主持人",
+        MEMBER to "常驻",
+        LURKER to "潜水",
+        READONLY to "只读",
+    )
+
+    fun label(role: String): String = LABELS[role] ?: MEMBER
+
+    /** 没被 @ 时是否主动参与。 */
+    fun canSpeakSpontaneously(role: String): Boolean = role == HOST || role == MEMBER
+
+    /** 被 @ 时是否说话（只读角色被 @ 也不说）。 */
+    fun respondsToMention(role: String): Boolean = role != READONLY
+
+    /** 是否进别人的上下文（纯挂名的只读角色别的模型根本不知道它存在）。 */
+    fun joinsContext(role: String): Boolean = role != READONLY
+
+    /** 强制回复时的挑人权重：主持人最高。 */
+    fun forcePriority(role: String): Int = when (role) {
+        HOST -> 0
+        MEMBER -> 1
+        LURKER -> 2
+        else -> 3
+    }
+}
 
 /** 长期记忆。 */
 @Serializable

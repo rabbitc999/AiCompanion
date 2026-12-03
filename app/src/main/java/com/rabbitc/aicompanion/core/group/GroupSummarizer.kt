@@ -1,0 +1,51 @@
+package com.rabbitc.aicompanion.core.group
+
+import com.rabbitc.aicompanion.core.ai.AiServiceResolver
+import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * 群摘要滚动（AGENTS.md §11.6 / M4）。
+ *
+ * 50 轮全塞上下文必然爆 token，所以每 **10 轮人类发言** 用默认服务把「上一段没摘要过的对话」
+ * 压成一段 200 字以内的群摘要，写进 `conversations.summary`，并把游标推进到当前人类发言条数。
+ *
+ * - 失败静默（不阻断聊天），游标不动，下次再试；
+ * - 只用默认服务，不挑某个成员——摘要不属于任何角色。
+ */
+object GroupSummarizer {
+
+    const val CURSOR_STEP = 10
+    private const val SUMMARY_LIMIT = 200
+    private const val TAIL_LIMIT = 60
+
+    /** 到了 10 轮就更新一次；没到直接返回 false。 */
+    suspend fun rollIfDue(db: AppDatabase, resolver: AiServiceResolver, conversationId: Long): Boolean {
+        val conversation = db.conversationDao().getById(conversationId) ?: return false
+        if (!conversation.isGroup) return false
+        val userCount = db.messageDao().countUserMessages(conversationId)
+        if (userCount < conversation.summaryCursor + CURSOR_STEP) return false
+
+        val endpoint = resolver.resolveDefault()
+        val tail = db.messageDao().getRecentChatter(conversationId, TAIL_LIMIT).reversed()
+        if (tail.isEmpty()) return false
+        val transcript = tail.joinToString("\n") { m ->
+            val name = if (m.senderId == 0L) GroupPromptAssembler.HUMAN_NAME else m.senderName.ifBlank { "成员" }
+            "【$name】${m.content.take(120)}"
+        }
+        val system = "你在帮用户整理一个多角色群聊的摘要。输出一段不超过 $SUMMARY_LIMIT 字的中文摘要，" +
+            "只写事实：大家在聊什么、有哪几个观点在互相杠、有没有达成的结论。不要评价、不要分段、不要列表。"
+        var prompt = "已有摘要：\n${conversation.summary.ifBlank { "（还没有）" }}\n\n最近的对话：\n$transcript\n\n" +
+            "请把它合并成一段新的摘要。"
+        val client = OpenAiCompatibleClient()
+        val raw = withContext(Dispatchers.IO) {
+            client.completeChat(endpoint.copy(streaming = false, maxOutputTokens = 400), listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
+        }.trim()
+        if (raw.isBlank()) return false
+        db.conversationDao().setSummary(conversationId, raw.take(SUMMARY_LIMIT * 2), userCount)
+        return true
+    }
+}

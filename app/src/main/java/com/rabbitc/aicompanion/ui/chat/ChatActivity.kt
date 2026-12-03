@@ -29,6 +29,7 @@ import com.rabbitc.aicompanion.MainActivity
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.AppSettingsEntity
+import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
@@ -37,6 +38,7 @@ import com.rabbitc.aicompanion.databinding.DialogConversationsBinding
 import com.rabbitc.aicompanion.databinding.ItemConversationBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
+import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,6 +61,10 @@ class ChatActivity : AppCompatActivity() {
 
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
     private val conversationId: Long by lazy { intent.getLongExtra(EXTRA_CONVERSATION_ID, 0L) }
+    private val groupConversationId: Long by lazy { intent.getLongExtra(EXTRA_GROUP_CONVERSATION_ID, 0L) }
+
+    /** 群聊（AGENTS.md §11）：走独立的 ViewModel，不复用刚聊那套「一问一答」的状态。 */
+    private val isGroup: Boolean get() = groupConversationId > 0
 
     private val vm: ChatViewModel by lazy {
         ViewModelProvider(
@@ -67,20 +73,51 @@ class ChatActivity : AppCompatActivity() {
         )[ChatViewModel::class.java]
     }
 
+    private val groupVm: GroupChatViewModel by lazy {
+        ViewModelProvider(
+            this,
+            GroupChatViewModel.factory(this, groupConversationId),
+        )[GroupChatViewModel::class.java]
+    }
+
     private val adapter = MessageAdapter(
         onLongPress = { showMessageActions(it) },
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
     )
 
+    private val groupAdapter by lazy {
+        GroupChatAdapter(
+            companionAvatars = { groupAvatars },
+            onLongPress = { showGroupMessageActions(it) },
+            onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
+            onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
+        )
+    }
+
+    /** 群成员 id → (companionId, 头像引用)。 */
+    private var groupAvatars: Map<Long, Pair<Long, String?>> = emptyMap()
+    private var groupMembers: List<Pair<Long, String>> = emptyList()
+
     private var messages: List<MessageEntity> = emptyList()
     private var generation = ChatViewModel.GenerationState()
+    private var groupState = GroupChatViewModel.State()
     private var active: CompanionEntity? = null
     private var companions: List<CompanionEntity> = emptyList()
     private var conversations: List<ConversationEntity> = emptyList()
 
     private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri?.let { vm.addImageAttachment(this, it) }
+        if (uri == null) return@registerForActivityResult
+        // 群聊和单聊共用这个选择器，但落库走各自的路：群聊不进「待发附件」栏，选完立刻发出去
+        if (isGroup) {
+            lifecycleScope.launch {
+                val id = groupVm.addImage(this@ChatActivity, uri)
+                if (id > 0L) groupVm.send(binding.inputBox.text.toString(), listOf(id))
+                else Toast.makeText(this@ChatActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            vm.addImageAttachment(this, uri)
+        }
     }
 
     /** 选一张图当聊天背景。 */
@@ -115,31 +152,75 @@ class ChatActivity : AppCompatActivity() {
         }
 
         binding.messageList.layoutManager = LinearLayoutManager(this)
-        binding.messageList.adapter = adapter
+        binding.messageList.adapter = if (isGroup) groupAdapter else adapter
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSend.setOnClickListener {
-            vm.send(binding.inputBox.text.toString())
+            val text = binding.inputBox.text.toString()
+            if (isGroup) groupVm.send(text) else vm.send(text)
             binding.inputBox.setText("")
         }
-        binding.btnStop.setOnClickListener { vm.stop() }
+        binding.btnStop.setOnClickListener { if (isGroup) groupVm.stop() else vm.stop() }
         binding.btnErrorClose.setOnClickListener { vm.clearError() }
         binding.btnRetry.setOnClickListener { vm.retryLast() }
-        binding.btnPickImage.setOnClickListener {
-            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
+        binding.btnPickImage.setOnClickListener { sendOrPickImage() }
         binding.btnEmoji.setOnClickListener { showEmojiPicker() }
         binding.btnSessions.setOnClickListener { showConversations() }
         binding.btnMemory.setOnClickListener { openMain(R.id.memoryFragment) }
         binding.btnSoul.setOnClickListener { openMain(R.id.soulFragment) }
         binding.btnBackground.setOnClickListener { showBackgroundPicker() }
+        binding.btnGroupSettings.setOnClickListener { showGroupMenu() }
         binding.btnClearAttachment.setOnClickListener {
             vm.pendingAttachments.value.forEach { vm.removePendingAttachment(it.attachmentId) }
         }
-        binding.inputBox.doAfterTextChanged { updateSendState() }
+        binding.inputBox.doAfterTextChanged { text ->
+            // 群聊里输入 @ 就弹成员选择器。不靠按键事件（不同输入法/剪贴板行为不一致）：
+            // 每次文本变化都看「光标前是不是单独一个 @」，再用标记位保证一次 @ 只弹一次。
+            if (isGroup) {
+                val value = text?.toString().orEmpty()
+                val cursor = binding.inputBox.selectionStart.coerceIn(0, value.length)
+                val atJustTyped = cursor > 0 && value[cursor - 1] == '@' &&
+                    (cursor < 2 || value[cursor - 2].isWhitespace())
+                if (atJustTyped && !mentionShownForAt) {
+                    mentionShownForAt = true
+                    showMentionPicker()
+                } else if (!atJustTyped) {
+                    mentionShownForAt = false
+                }
+            }
+            updateSendState()
+        }
 
-        observe()
+        if (isGroup) {
+            binding.btnGroupSettings.isVisible = true
+            binding.btnMemory.isVisible = false
+            binding.btnSoul.isVisible = false
+            binding.btnRetry.isVisible = false
+            binding.inputBox.hint = "在群里说点什么，@ 可以点名…"
+            observeGroup()
+        } else {
+            observe()
+        }
         loadBackground()
+    }
+
+    /**
+     * 群聊 ⋮ 菜单：群设置（成员/轮数/话题）、角色扮演（世界观提示词）、群背景。
+     * 三个都是「群」层面的东西，塞进一个菜单比在标题栏再排三个图标清爽。
+     */
+    private fun showGroupMenu() {
+        val items = arrayOf("群设置（成员 / 轮数 / 话题）", "角色扮演（世界观设定）", "群聊背景")
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle(currentGroupTitle())
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> startActivity(GroupEditActivity.intent(this, groupConversationId))
+                    1 -> showGroupSettingEditor()
+                    else -> showBackgroundPicker()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun observe() {
@@ -176,8 +257,13 @@ class ChatActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    // 消息里存的是附件 id，这里拿到 id → 路径映射后才能把图片真的画出来
-                    vm.attachments.collect { adapter.attachmentPaths = it }
+                    // 消息里存的是附件 id，这里拿到 id → 路径映射后才能把图片真的画出来。
+                    // 群聊和单聊共用同一张附件表，所以两个 adapter 都要喂。
+                    vm.attachments.collect {
+                        adapter.attachmentPaths = it
+                        groupAdapter.attachmentPaths = it
+                        if (isGroup) renderGroupMessages()
+                    }
                 }
                 launch {
                     vm.pendingAttachments.collect {
@@ -221,25 +307,280 @@ class ChatActivity : AppCompatActivity() {
         updateSendState()
     }
 
+    /** 群聊：所有状态都来自 GroupChatViewModel；群设置改完回来在 onResume 里刷新标题。 */
+    private fun observeGroup() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    groupVm.messages.collect {
+                        messages = it
+                        renderGroupMessages()
+                    }
+                }
+                launch {
+                    groupVm.allCompanions.collect { companions = it }
+                }
+                launch {
+                    groupVm.members.collect {
+                        groupMembers = it.mapNotNull { m ->
+                            companions.firstOrNull { c -> c.id == m.companionId }?.let { c -> c.id to c.name }
+                        }
+                        groupAvatars = groupMembers.associate { (id, _) ->
+                            val c = companions.firstOrNull { it.id == id }
+                            id to (id to c?.avatarUri)
+                        }
+                        groupAdapter.notifyDataSetChanged()
+                        renderGroupHeader()
+                    }
+                }
+                launch {
+                    groupVm.state.collect {
+                        groupState = it
+                        renderGroupMessages()
+                        renderGroupGeneration()
+                    }
+                }
+                launch { groupVm.conversation.collect { renderGroupHeader() } }
+                launch {
+                    // 群聊里也会有图片消息：拿不到 id → 路径映射就画不出来（气泡是空的）。
+                    // 群聊用 GroupChatViewModel，所以这里要单独订阅一次，不能只靠单聊的 observe()。
+                    db.attachmentDao().observeAll().collect {
+                        val paths = it.associate { a -> a.id to a.localPath }
+                        groupAdapter.attachmentPaths = paths
+                        adapter.attachmentPaths = paths
+                        renderGroupMessages()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderGroupHeader() {
+        val conv = groupVm.conversation.value
+        val count = groupMembers.size
+        binding.title.text = conv?.title ?: "群聊"
+        binding.subtitle.text = when {
+            conv == null -> "群聊"
+            conv.topic.isNotBlank() -> "$count 人 · ${conv.topic}"
+            else -> "$count 人"
+        }
+        val path = conv?.avatarPath.orEmpty()
+        val bitmap = if (path.isNotBlank()) ImageMessages.load(path, 128) else null
+        val members = groupMembers.mapNotNull { (id, _) -> companions.firstOrNull { it.id == id } }
+        when {
+            bitmap != null -> binding.avatar.setImageBitmap(bitmap)
+            members.isNotEmpty() -> binding.avatar.setImageBitmap(GroupAvatar.compose(this, members, 128))
+        }
+        binding.emptyHint.isVisible = messages.isEmpty() && !groupState.running
+        binding.emptyHint.text = "在群里说一句，或者直接看他们聊"
+    }
+
+    private fun currentGroupTitle(): String = groupVm.conversation.value?.title ?: "群聊"
+
+    /**
+     * 角色扮演 / 世界观设定编辑器。
+     *
+     * 和「群话题」分工不同：话题是**这一轮聊什么**（一句话），世界观是**这是什么世界**
+     * （场景、时间、规矩、称呼、禁忌），整段注入每位成员的 prompt，优先级高于性格标签。
+     * 空着就是不启用——老群聊升级上来默认是空的，行为不变。
+     */
+    private fun showGroupSettingEditor() {
+        val conv = groupVm.conversation.value
+        val input = android.widget.EditText(this).apply {
+            setText(conv?.setting.orEmpty())
+            setHint(
+                "例：这是一个周一的早上，大家刚在办公室打卡。\n" +
+                    "称呼：彼此叫外号（阿砚叫「老砚」，老周叫「周哥」）。\n" +
+                    "规矩：谁提「加班」就得自罚一句自嘲；话题不能离开办公室。",
+            )
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            minLines = 6
+            maxLines = 12
+            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.qq_text))
+            setHintTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.qq_muted))
+            setBackgroundResource(R.drawable.bg_field)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            textSize = 14f
+        }
+        val wrap = android.widget.FrameLayout(this).apply {
+            val margin = (24 * resources.displayMetrics.density).toInt()
+            setPadding(margin, margin, margin, 0)
+            addView(
+                input,
+                android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("角色扮演 · 世界观设定")
+            .setMessage("写清楚这是个什么场景、大家怎么称呼、有什么规矩。留空则不启用。")
+            .setView(wrap)
+            .setPositiveButton("保存") { _, _ ->
+                val text = input.text?.toString().orEmpty().trim()
+                groupVm.updateSetting(text)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private var lastGroupRenderSize = 0
+    private var lastGroupRenderTail = 0L
+
+    private fun renderGroupMessages() {
+        val items = messages.toMutableList()
+        if (groupState.streamingId != 0L) {
+            // 正在流式的那条：id = -1 的临时消息，气泡显示已经解析出来的正文
+            items += MessageEntity(
+                id = -1,
+                conversationId = groupConversationId,
+                role = "assistant",
+                content = groupState.streamingText.ifBlank { "…" },
+                senderId = groupState.streamingId,
+                senderName = groupState.streamingName,
+            )
+        }
+        val tailId = items.lastOrNull()?.id ?: 0L
+        // 只有「来了新消息」或「正在流式」才自动滚到底；单纯重绘保持用户当前位置
+        val shouldStick = items.size > lastGroupRenderSize ||
+            groupState.streamingId != 0L ||
+            (tailId != lastGroupRenderTail && tailId > 0)
+        lastGroupRenderSize = items.size
+        lastGroupRenderTail = tailId
+        groupAdapter.submitList(items) {
+            if (items.isNotEmpty() && shouldStick) binding.messageList.scrollToPosition(items.size - 1)
+        }
+        binding.emptyHint.isVisible = items.isEmpty()
+    }
+
+    private fun renderGroupGeneration() {
+        val s = groupState
+        binding.errorRow.isVisible = s.error.isNotEmpty()
+        binding.errorText.text = s.error
+        binding.generatingBar.isVisible = s.running
+        binding.btnStop.isVisible = s.running
+        updateSendState()
+        if (s.thinking.isNotEmpty() && s.streamingId == 0L) {
+            binding.generatingBar.contentDescription =
+                s.thinking.values.joinToString("、") { "$it 正在输入…" }
+        }
+    }
+
+    private fun sendOrPickImage() {
+        // 群聊也支持发图了：选完直接发出去，成员那边按「服务是否支持视觉」决定能看到图还是只能看到文字提示
+        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    /** @ 选择器：复用表情面板的「一行 3 个居中」做法。 */
+    private fun showMentionPicker() {
+        if (groupMembers.isEmpty()) return
+        val density = resources.displayMetrics.density
+        val cellW = (100 * density).toInt()
+        val cellH = (44 * density).toInt()
+        val gap = (3 * density).toInt()
+
+        fun newCell(id: Long?, name: String): android.widget.TextView =
+            android.widget.TextView(this).apply {
+                text = "@$name"
+                textSize = 14f
+                gravity = android.view.Gravity.CENTER
+                setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.qq_blue_dark))
+                setBackgroundResource(R.drawable.bg_icon_ripple)
+                layoutParams = android.widget.LinearLayout.LayoutParams(cellW, cellH).apply {
+                    marginStart = gap
+                    marginEnd = gap
+                }
+                setOnClickListener {
+                    if (id != null) insertMention(name)
+                    dialogRef?.dismiss()
+                }
+            }
+
+        val column = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(0, gap, 0, gap)
+        }
+        groupMembers.chunked(MENTION_PER_ROW).forEach { chunk ->
+            val row = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+            }
+            chunk.forEach { (id, name) -> row.addView(newCell(id, name)) }
+            repeat(MENTION_PER_ROW - chunk.size) { row.addView(newCell(null, "").apply { alpha = 0f }) }
+            column.addView(row)
+        }
+        val dialog = MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("点谁")
+            .setView(column)
+            .setNegativeButton("关闭", null)
+            .create()
+        dialogRef = dialog
+        dialog.show()
+    }
+
+    private var dialogRef: androidx.appcompat.app.AlertDialog? = null
+
+    /** 这次单独的 `@` 是否已经弹过面板（防每次文本变化重复弹）。 */
+    private var mentionShownForAt = false
+
+    /** 把输入框末尾那个 `@` 换成 `@名字 `。 */
+    private fun insertMention(name: String) {
+        val box = binding.inputBox
+        val text = box.text.toString()
+        if (!text.endsWith("@")) return
+        box.setText(text.dropLast(1) + "@$name ")
+        box.setSelection(box.text.length)
+    }
+
+    /** 群聊长按菜单：收藏 / 复制 / 删除（不做「重新生成」——群里那条是这个人当时说的，重生成别人也听不到）。 */
+    private fun showGroupMessageActions(msg: MessageEntity) {
+        val labels = mutableListOf<String>()
+        val actions = mutableListOf<() -> Unit>()
+        if (msg.role != "system") {
+            labels += if (msg.favorite) "取消收藏" else "收藏"
+            actions += {
+                lifecycleScope.launch { groupVm.setFavorite(msg, !msg.favorite) }
+            }
+            labels += "复制"
+            actions += {
+                getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("message", msg.content))
+            }
+        }
+        labels += "删除这条消息"
+        actions += { lifecycleScope.launch { groupVm.deleteMessage(msg.id) } }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("消息操作")
+            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
+            .setNegativeButton("关闭", null)
+            .show()
+    }
+
     private fun updateSendState() {
-        val canSend = (binding.inputBox.text.isNotBlank() || vm.pendingAttachments.value.isNotEmpty()) &&
-            !generation.generating
+        // 群聊里「有人在说」时仍然允许发送：那是在插话（发送会先叫停当前这一轮再重开）
+        val canSend = (binding.inputBox.text.isNotBlank() || (!isGroup && vm.pendingAttachments.value.isNotEmpty())) &&
+            (if (isGroup) true else !generation.generating)
         binding.btnSend.isEnabled = canSend
         binding.btnSend.alpha = if (canSend) 1f else 0.35f
     }
 
     // ---------- 聊天背景 ----------
 
+    /** 群聊和单聊各自记一份背景：有人希望群里安静、私聊热闹。 */
+    private val backgroundKey: String get() = if (isGroup) KEY_BG_GROUP else KEY_BG
+
     private fun loadBackground() {
         lifecycleScope.launch {
-            val saved = db.appSettingsDao().get(KEY_BG)?.value?.toIntOrNull() ?: 0
+            val saved = db.appSettingsDao().get(backgroundKey)?.value?.toIntOrNull() ?: 0
             applyBackground(saved)
         }
     }
 
     private fun persistBackground(index: Int) {
         lifecycleScope.launch {
-            db.appSettingsDao().put(AppSettingsEntity(KEY_BG, index.toString()))
+            db.appSettingsDao().put(AppSettingsEntity(backgroundKey, index.toString()))
         }
     }
 
@@ -262,7 +603,7 @@ class ChatActivity : AppCompatActivity() {
             "默认（浅灰）", "蓝色渐变", "粉色渐变", "绿色渐变", "紫色渐变", "从相册选一张…",
         )
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("聊天背景")
+            .setTitle(if (isGroup) "群聊背景" else "聊天背景")
             .setItems(names) { _, which ->
                 if (which == CUSTOM_INDEX) {
                     bgPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -464,9 +805,14 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
         private const val EXTRA_CONVERSATION_ID = "conversationId"
+        private const val EXTRA_GROUP_CONVERSATION_ID = "groupConversationId"
         private const val KEY_BG = "chat_bg"
+
+    /** 群聊背景独立一份（用户可能想让群里安静、私聊热闹）。 */
+    private const val KEY_BG_GROUP = "group_chat_bg"
         private const val CUSTOM_INDEX = 5
         private const val EMOJI_PER_ROW = 6
+        private const val MENTION_PER_ROW = 3
 
         private val BACKGROUNDS = intArrayOf(
             R.color.qq_page_bg,
@@ -480,5 +826,10 @@ class ChatActivity : AppCompatActivity() {
             Intent(context, ChatActivity::class.java)
                 .putExtra(EXTRA_COMPANION_ID, companionId)
                 .putExtra(EXTRA_CONVERSATION_ID, conversationId)
+
+        /** 打开群聊：群会话走 groupConversationId，走 GroupChatViewModel。 */
+        fun intentGroup(context: Context, groupConversationId: Long): Intent =
+            Intent(context, ChatActivity::class.java)
+                .putExtra(EXTRA_GROUP_CONVERSATION_ID, groupConversationId)
     }
 }

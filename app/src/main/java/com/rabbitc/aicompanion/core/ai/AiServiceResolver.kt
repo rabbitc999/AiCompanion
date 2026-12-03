@@ -35,6 +35,7 @@ class AiServiceResolver(private val db: AppDatabase) {
             streaming = provider.streaming,
             apiKey = key,
             thinkingMode = provider.thinkingMode,
+            supportsVision = provider.supportsVision,
         )
     }
 }

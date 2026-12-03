@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    GroupChatAdapter 用的一种消息：成员发言、我自己、系统提示三种形态。
+
+    结构（改之前先看完）：
+        messageRow
+          ├─ avatarAi        36dp 固定宽高
+          ├─ avatarUser      36dp 固定宽高（默认 gone）
+          └─ bubbleContainer 名字 + 气泡 + 图片 + 代码块（wrap_content）
+    左右由代码切 messageRow 的 gravity（普通 LEFT/RIGHT，**不要用 END**，见 MessageAlignment）：
+        成员发言 gravity=START → 头像 → 气泡
+        自己发言 gravity=END   → 整体右移，气泡 → 头像
+    头像必须放在气泡**前面**；放后面会让成员发言时头像跑到气泡右侧（真机上踩过）。
+    bubbleContainer 不能用 weight：会占满整行，把头像顶到屏幕最边上（也踩过）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/itemRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/gap_4"
+    android:paddingBottom="@dimen/gap_6">
+
+    <!-- 系统提示：居中灰字小胶囊 -->
+    <TextView
+        android:id="@+id/systemText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:background="@drawable/bg_tag_pill"
+        android:paddingStart="@dimen/gap_10"
+        android:paddingTop="@dimen/gap_4"
+        android:paddingEnd="@dimen/gap_10"
+        android:paddingBottom="@dimen/gap_4"
+        android:textColor="@color/qq_muted"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <!-- 一行：头像 + 气泡（谁在左边由 gravity 决定） -->
+    <LinearLayout
+        android:id="@+id/messageRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="top|left"
+        android:orientation="horizontal">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/avatarAi"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="top"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/avatarUser"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:layout_gravity="top"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+        <LinearLayout
+            android:id="@+id/bubbleContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/gap_8"
+            android:orientation="vertical">
+
+            <!-- 发送者名字：只给别的成员显示，自己那条不显示 -->
+            <TextView
+                android:id="@+id/senderName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/gap_2"
+                android:paddingEnd="@dimen/gap_2"
+                android:paddingBottom="@dimen/gap_2"
+                android:textColor="@color/qq_muted"
+                android:textSize="12sp"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/bubble"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_bubble_ai"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingTop="@dimen/gap_10"
+                android:paddingEnd="@dimen/gap_12"
+                android:paddingBottom="@dimen/gap_10">
+
+                <TextView
+                    android:id="@+id/content"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="3dp"
+                    android:maxWidth="244dp"
+                    android:textColor="@color/qq_text"
+                    android:textIsSelectable="false"
+                    android:textSize="14sp" />
+
+                <ImageView
+                    android:id="@+id/favIcon"
+                    android:layout_width="13dp"
+                    android:layout_height="13dp"
+                    android:layout_gravity="bottom"
+                    android:layout_marginStart="@dimen/gap_6"
+                    android:contentDescription="已收藏"
+                    android:src="@drawable/ic_heart"
+                    android:tint="@color/qq_pink_soft"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/imageGrid"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/codeContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- 「正在输入…」：只盖在流式中的那条消息上 -->
+    <TextView
+        android:id="@+id/typingHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingStart="44dp"
+        android:paddingEnd="44dp"
+        android:paddingTop="@dimen/gap_2"
+        android:textColor="@color/qq_blue_dark"
+        android:textIsSelectable="false"
+        android:textSize="12sp"
+        android:visibility="gone" />
+</LinearLayout>

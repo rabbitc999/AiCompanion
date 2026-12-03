@@ -235,6 +235,110 @@
                 </LinearLayout>
             </LinearLayout>
 
+            <!-- 群聊：离线推进（默认关闭，会消耗额度） -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="群聊" />
+
+                <LinearLayout
+                    style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="你不在的时候让群慢慢继续聊" />
+
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/groupProactiveSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:text="每 15 分钟最多检查一次；只有群安静超过设定时长、且不在免打扰时段才让群里再聊 1～2 句，然后发通知。会在后台消耗模型额度。" />
+
+                <LinearLayout
+                    android:id="@+id/groupProactiveBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/groupIdleLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="@dimen/gap_8"
+                        android:text="群安静 2 小时后继续聊" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/groupIdleSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="30"
+                        android:value="120"
+                        android:valueFrom="30"
+                        android:valueTo="1440" />
+                </LinearLayout>
+            </LinearLayout>
+            <!-- 群聊（debug 调试入口：群聊试跑，release 里整块隐藏） -->
+            <LinearLayout
+                android:id="@+id/groupTrialCard"
+                style="@style/QqCard"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="群聊（调试）" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:text="选 2～3 个角色跑 20 轮，逐句读结果。判定标准只有一条：读下来不尴尬。" />
+
+                <TextView
+                    android:id="@+id/btnGroupTrial"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_6"
+                    android:text="群聊试跑"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/btnGroupFixture"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:text="装入离线联调数据（假模型 / 3 角色 / 测试群）"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnGroupSeed"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:text="换入 v3 种子库（下次启动验证 migration 3→4）"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/btnGroupWorkerTest"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:text="立刻试一次群聊后台推进（安静 1 分钟）"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/fixtureStatus"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
             <!-- 数据安全 -->
             <LinearLayout style="@style/QqCard">
 

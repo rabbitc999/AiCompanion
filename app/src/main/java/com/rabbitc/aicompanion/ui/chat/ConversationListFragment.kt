@@ -12,16 +12,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.core.data.db.ChatListRow
 import com.rabbitc.aicompanion.databinding.FragmentConversationsBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
+import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import kotlinx.coroutines.launch
 
 /**
- * 消息页（首页）：像 QQ 消息列表那样，一屏看到一个角色 + 最近一条消息 + 时间。
- * 点任意一行进入 [ChatActivity]。
+ * 消息页（首页）：像 QQ 消息列表那样，一屏看到一个角色 / 一个群 + 最近一条消息 + 时间。
+ * 点单聊行进 [ChatActivity]（单聊模式），点群聊行进 [ChatActivity.intentGroup]。
  */
 class ConversationListFragment : Fragment() {
 
@@ -29,9 +30,14 @@ class ConversationListFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val vm: ConversationsViewModel by viewModels { ConversationsViewModel.factory(requireContext()) }
-    private val adapter = ConversationListAdapter { row -> openChat(row) }
+    private val adapter = ConversationListAdapter(
+        onOpenSingle = { row -> openSingle(row) },
+        onOpenGroup = { row ->
+            startActivity(ChatActivity.intentGroup(requireContext(), row.conversationId))
+        },
+    )
 
-    private var allRows: List<ChatListRow> = emptyList()
+    private var allRows: List<ConversationRow> = emptyList()
     private var query: String = ""
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -44,9 +50,7 @@ class ConversationListFragment : Fragment() {
         binding.list.layoutManager = LinearLayoutManager(requireContext())
         binding.list.adapter = adapter
 
-        binding.btnAdd.setOnClickListener {
-            startActivity(CompanionEditActivity.intent(requireContext(), 0L))
-        }
+        binding.btnAdd.setOnClickListener { showAddMenu() }
         binding.searchInput.doAfterTextChanged {
             query = it?.toString()?.trim().orEmpty()
             render()
@@ -62,11 +66,31 @@ class ConversationListFragment : Fragment() {
         }
     }
 
+    /** 右上角「＋」：新建角色 / 发起群聊。 */
+    private fun showAddMenu() {
+        MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Companion_Dialog)
+            .setTitle("新建")
+            .setItems(arrayOf("新建角色", "发起群聊")) { _, which ->
+                when (which) {
+                    0 -> startActivity(CompanionEditActivity.intent(requireContext(), 0L))
+                    1 -> startActivity(GroupEditActivity.intentCreate(requireContext()))
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun render() {
         val shown = if (query.isEmpty()) {
             allRows
         } else {
-            allRows.filter { it.companionName.contains(query, ignoreCase = true) }
+            allRows.filter { row ->
+                val name = when (row) {
+                    is ConversationRow.Single -> row.row.companionName
+                    is ConversationRow.Group -> row.row.title
+                }
+                name.contains(query, ignoreCase = true)
+            }
         }
         adapter.submitList(shown)
         binding.emptyHint.isVisible = shown.isEmpty()
@@ -77,20 +101,13 @@ class ConversationListFragment : Fragment() {
         }
     }
 
-    private fun openChat(row: ChatListRow) {
-        startActivity(
-            ChatActivity.intent(requireContext(), row.companionId, row.conversationId ?: 0L),
-        )
+    private fun openSingle(row: com.rabbitc.aicompanion.core.data.db.ChatListRow) {
+        startActivity(ChatActivity.intent(requireContext(), row.companionId, row.conversationId ?: 0L))
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
         binding.list.adapter = null
         _binding = null
-    }
-
-    companion object {
-        @Suppress("unused")
-        private const val TAG = "ConversationList"
     }
 }

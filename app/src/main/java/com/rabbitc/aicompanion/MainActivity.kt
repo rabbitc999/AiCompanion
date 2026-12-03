@@ -8,10 +8,13 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.setupWithNavController
 import com.rabbitc.aicompanion.databinding.ActivityMainBinding
 import com.rabbitc.aicompanion.core.update.UpdateChecker
+import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.platform.ProactiveWorker
 
 /**
@@ -35,6 +38,10 @@ class MainActivity : AppCompatActivity() {
 
         // 主动消息定期检查（Worker 内部会读取开关与免打扰时段）
         ProactiveWorker.schedule(this, enabled = true)
+        // 群聊离线推进：默认关闭，开关在设置页「群聊」卡片（会消耗额度）
+        lifecycleScope.launch {
+            GroupProactiveWorker.schedule(this@MainActivity, GroupProactiveWorker.isEnabled(this@MainActivity))
+        }
         // 启动时静默检查更新（开关关着、一天内查过、或该版本已提示过都不会打扰）
         UpdateChecker.checkOnLaunch(this)
 
