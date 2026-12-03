@@ -74,6 +74,14 @@
 - 导入前先预览：角色、会话、消息、冲突各多少条；策略三选一——合并（默认）/ 生成副本 / 覆盖
 - API Key 需要导入后重新填一次，这是设计上的取舍：宁可麻烦，也不把密钥写进可分享的文件
 
+### 更新
+
+- 设置页「更新」卡片：手动「检查」+「自动检查更新」开关
+- 向 GitHub 的 `releases/latest` 取一次版本号，与本机 `versionName` 比大小；只发一个 GET，不上传任何内容
+- 启动时静默检查，**一天最多一次**；只有「有新版本」且该版本没提示过才弹窗，同一版本不会反复打扰
+- 关掉开关后不再发起任何请求，手动点「检查」也会被拦下（按钮置灰）
+- 发行版挂了 `.apk` 资产就直接下安装包，没挂就退回发行版页面
+
 ### 设置
 
 - 我的头像：照片选择器 → 裁成方图存 `files/avatar/user.png`，可还原为默认
@@ -128,7 +136,8 @@ app/src/main/java/com/rabbitc/aicompanion/
 │   ├── memory/            记忆抽取（候选 → 确认 → 启用）
 │   ├── prompt/            PromptAssembler：人格 + 记忆 + 画像 → system prompt
 │   ├── security/          ApiKeyVault（AndroidKeyStore AES-GCM）
-│   └── soul/              灵魂画像分析（7 维 + 证据）
+│   ├── soul/              灵魂画像分析（7 维 + 证据）
+│   └── update/            UpdateChecker（GitHub releases 版本检查）
 ├── platform/              ProactiveWorker（主动消息）
 └── ui/
     ├── avatar/            预设头像、自定义头像存取、方图裁剪
@@ -235,6 +244,18 @@ COMPANION_KEY_PASSWORD=***
 
 **没有 keystore 时 release 会回落到 debug 签名**——这样侧载升级能覆盖已装的调试包、聊天数据不丢。真发版前务必配好正式 keystore，否则换机/重装会被签名不一致卡住。
 
+### 发版
+
+版本号改 `app/build.gradle.kts` 的 `versionCode`（+1）与 `versionName`，打好包后用仓库里的脚本发布——它从 Git 凭据管理器取能推 `origin` 的 token，走 REST API 建 release 并上传 APK：
+
+```bash
+./gradlew :app:assembleRelease
+python tools/release.py --tag v1.0.0 --name "v1.0.0 首个正式版" --notes-file tools/out/notes.md --dry-run
+python tools/release.py --tag v1.0.0 --name "v1.0.0 首个正式版" --notes-file tools/out/notes.md
+```
+
+`--dry-run` 会校验凭据、APK 是否存在、`versionName` 与 tag 是否一致，不创建任何东西。发布后客户端「检查更新」就能读到这个 tag。
+
 ## 安装到设备
 
 ```bash
@@ -291,6 +312,7 @@ adb shell uiautomator dump /sdcard/u.xml && adb shell cat /sdcard/u.xml
 - 主动消息依赖 WorkManager 的 15 分钟最小周期，系统省电策略下可能被推迟
 - 温度上限 1.2 是经验值：DeepSeek 在 2.0 时会明显退化（词表乱拼、自我模仿上下文的乱码），不要为了「更有创意」调回去
 - 没有云同步、没有多设备；换机靠 `.aibackup` 手动导
+- 更新检查只读 GitHub 的 release 元信息，没有自建服务器；仓库改名或迁移要同步改 `UpdateChecker.REPO`
 
 ## 许可证
 

@@ -47,7 +47,8 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 7. 调试入口一律 `BuildConfig.DEBUG` 包起来；release 包不能出现任何测试按钮。
 8. 不要把 `content://` URI 存进数据库或 SharedPreferences，文件先复制进 `filesDir`。
 9. 房间数据库改表必须写 `Migration` 并升 `version`，同时保留 `fallbackToDestructiveMigrationOnDowngrade()`。降级可以毁数据，升级不行。
-10. 请求体里的 `temperature` 必须在客户端夹到 `≤ 1.2`（`OpenAiCompatibleClient.MAX_TEMPERATURE`）。UI 滑块上限也是 1.2，**不要为了「更有创意」放开**，理由见 §4.2。
+10. `UpdateChecker.REPO` 必须与 `git remote get-url origin` 一致（现在是 `rabbitc999/AiCompanion`）。仓库迁移、改名要一起改，否则检查更新永远 404、界面显示「还没有发布过发行版」。
+11. 请求体里的 `temperature` 必须在客户端夹到 `≤ 1.2`（`OpenAiCompatibleClient.MAX_TEMPERATURE`）。UI 滑块上限也是 1.2，**不要为了「更有创意」放开**，理由见 §4.2。
 
 ---
 
@@ -109,7 +110,17 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 - **当前只对 `getAll().firstOrNull()`（最近更新的那个角色）生效**，不是全角色轮询。要改多角色，得一起改通知 id（现在写死 `NOTIFICATION_ID = 1001`，多角色会被覆盖）。
 - 生成失败用兜底文案「想你了，回来聊聊天吧」，不弹错误。
 
-### 4.6 备份格式
+### 4.6 更新检查
+
+`core/update/UpdateChecker.kt`，与 Metro View 同一套策略，边界刻意保持窄：
+
+- 只 GET `https://api.github.com/repos/rabbitc999/AiCompanion/releases/latest`，读 `tag_name` / `html_url` / `assets[].browser_download_url`，**不上传任何内容**；
+- 启动检查的节流在 SharedPreferences `update_check`：`last_check_at`（一天一次）、`prompted_version`（同一版本只弹一次）、`enabled`（开关）；
+- 开关关掉后 `checkOnLaunch()` 直接返回，设置页的「检查」按钮也置灰，**不能出现「关了还在偷偷请求」**；
+- 版本比较只取数字段（`v1.0.0` → `[1,0,0]`），解析不出数字一律当「不新」，宁可漏报不误报；
+- 404 统一显示「还没有发布过发行版」——仓库不存在时 GitHub 也返回 404，文案上不区分，别在这里加「仓库不存在」的提示。
+
+### 4.7 备份格式
 
 `.aibackup` = 魔数 `AIBK` + 格式版本 + salt + IV + AES-GCM 密文，密钥 PBKDF2 15 万次。**API Key 永远不进备份**，导入后必须重填——这是刻意的取舍，别为了「方便」把 Key 塞进去。导入策略三种：合并（默认）/ 副本 / 覆盖，`preview()` 必须先算冲突数给用户看。
 
@@ -131,7 +142,22 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 
 ---
 
-## 6. 构建、装包、调试
+## 6. 发版
+
+版本号改 `app/build.gradle.kts` 的 `versionCode`（+1）与 `versionName` → 出包 → 用 `tools/release.py` 发 GitHub Release：
+
+```bash
+./gradlew :app:assembleRelease
+python tools/release.py --tag v1.0.0 --name "v1.0.0 首个正式版" --notes-file tools/out/notes.md --dry-run
+python tools/release.py --tag v1.0.0 --name "v1.0.0 首个正式版" --notes-file tools/out/notes.md
+```
+
+- 脚本从 `git credential fill` 取 token（本机没有 gh CLI），不需要额外配置；
+- `--dry-run` 会校验凭据、APK、`versionName` 与 tag 是否对得上，**先跑它**；
+- 资产名固定 `AiCompanion-<versionName>.apk`，`pickApk()` 取第一个 `.apk`，所以一个 release 只挂一个包就行（现在没有 flavor）；
+- 发完让客户端「检查更新」验证：版本号相同应显示「已是最新版本 vX.Y.Z」。
+
+## 7. 构建、装包、调试
 
 ### 构建
 ```bash
@@ -163,7 +189,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 
 ---
 
-## 7. 已知坑位（都踩过）
+## 8. 已知坑位（都踩过）
 
 - **`textIsSelectable="true"` 吃长按**：气泡 TextView 设了它，长按只弹系统「复制/翻译」，应用菜单永远出不来。已改 false（复制改由菜单提供）。
 - **`adb push/pull` 路径被改写**：`/sdcard/x` → `C:/Program Files/Git/sdcard/x`。一律 `//sdcard/x`。
@@ -179,7 +205,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 
 ---
 
-## 8. 页面清单
+## 9. 页面清单
 
 | 分组 | 页面 | 内容要点 |
 |:---|:---|:---|
@@ -196,7 +222,7 @@ adb -s <serial> shell cat //sdcard/u.xml
 
 ---
 
-## 9. 待办与已知遗留
+## 10. 待办与已知遗留
 
 - **图片消息没有做多模态**：`MessageEntity.attachmentIds` 只存路径、气泡只显示「🖼️ N 张图片」，`AiProviderEntity.supportsVision` 字段空着。要做就得在 `PromptAssembler` 里改消息结构（`ChatMessage` 目前是纯文本）。
 - **停止生成是客户端断开**，服务商侧可能仍计费。
@@ -208,10 +234,11 @@ adb -s <serial> shell cat //sdcard/u.xml
 
 ---
 
-## 10. 变更记录（压缩）
+## 11. 变更记录（压缩）
 
 | 日期 | 内容 |
 |:---|:---|
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
+| 12-03 | **v1.0.0 首个正式版**：内置更新检查（GitHub releases/latest，一天一次、同版本只提示一次、可在设置页关闭）+ 设置页「更新」卡片 + `tools/release.py` 发版脚本；仓库初始化并推到 `rabbitc999/AiCompanion`；补 `.gitignore` / `README.md` / 本文件 |
 | 12-03 | 主动消息重写（15 分钟步进、模型生成开场白并写入会话、30 秒调试仅 debug）；release 签名回落保证数据不丢；输出质量修复（温度夹 1.2 + 惩罚项 + 表达规范 + 长文本截断 + 流式重试不拼接）；长按菜单修复（`textIsSelectable` 吃事件）+ 新增「删除这条消息」 |
