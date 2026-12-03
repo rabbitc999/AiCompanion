@@ -70,6 +70,7 @@ class ChatActivity : AppCompatActivity() {
     private val adapter = MessageAdapter(
         onLongPress = { showMessageActions(it) },
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
+        onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
     )
 
     private var messages: List<MessageEntity> = emptyList()

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 浮在图上的按钮底：半透明黑，白字才看得清（图本身可能是浅色的）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#B3000000" />
+    <corners android:radius="18dp" />
+</shape>

@@ -68,6 +68,14 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:visibility="gone" />
+
+        <!-- AI 输出的 ```svg / ```html 代码块：这里渲染成图，而不是把源码摊在气泡里 -->
+        <LinearLayout
+            android:id="@+id/codeContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone" />
     </LinearLayout>
 
     <com.google.android.material.imageview.ShapeableImageView
