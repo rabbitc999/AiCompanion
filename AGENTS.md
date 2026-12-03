@@ -4,7 +4,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.0.3**（`versionCode 6`），远端 `main` 与本地一致；已发布 v1.0.0 ~ v1.0.3。
+> - 当前版本 **1.0.4**（`versionCode 7`），远端 `main` 与本地一致；已发布 v1.0.0 ~ v1.0.4。
 
 ---
 
@@ -233,18 +233,233 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **停止生成是客户端断开**，服务商侧可能仍计费。
 - **主动消息只覆盖单个角色**（见 §4.5），多角色需要改通知 id 与循环。
 - **没有云同步 / 多设备**，换机靠 `.aibackup`。
+- **AI 群聊只有设计、没有代码**：完整施工图见 §11，先做 M0 验证内容，再动 UI。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
 - 单元测试只有 4 个文件 30 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5）；UI 与 Room 都没有测试。
 
 ---
 
-## 11. 变更记录（压缩）
+## 11. 已设计未实现：AI 群聊（施工图）
+
+> 状态：**只有设计，没有代码**。用户明确说「先不实现」，等排期。
+> 这一段就是给下一个 AI 的施工图：照做即可，别重新发明；有疑问先看「11.13 不要做的事」。
+
+### 11.1 它到底是个什么功能（先对齐，再动手）
+
+人类 + 多个角色在同一个会话里聊天，角色之间会互相接话、插嘴、拆台。
+
+三条已经定过的产品判断，实现时不许推翻：
+
+1. **爽点是「围观」，不是「参与」**。用户多数时候只看不说。所以自动滚动、交错上屏、正在输入、暂停/终止，比「支持 @ 多个机器人」重要。
+2. **群聊是客厅，私聊是卧室**。群里的人格是「公开版」：能开玩笑、会互怼、不黏人；私聊才是专属亲密。不要在群里复用私聊那套黏人语气。
+3. **验收指标只有一个**：自己能不能连续围观 20 轮。做不到就说明内容不行，别靠加功能救。
+
+### 11.2 失败模式（先记住，否则会做出一个没人看的群）
+
+| 失败模式 | 表现 | 对策 |
+|:---|:---|:---|
+| 三个模型互相客气 | 「这个想法不错」→「是的我也觉得」→「哈哈确实」 | **立场卡**：每个成员入群必须填一句「我在群里坚持什么、我跟谁不对付」，注入 system |
+| 等待把节奏拖死 | 串行调 3 个模型，10 秒才冒一段 | 并行预生成 + 按 600～1200ms 错峰上屏 + 「XX 正在输入…」 |
+| 烧钱 | 50 轮 × 3 人 | 默认 12 轮，50 是手动上限；预算闸见 11.7 |
+| 卡死在「正在输入…」 | 某轮超时/切后台被杀 | 每条请求独立超时 + 收尾必写一条 system 消息 |
+
+### 11.3 数据模型（schema 3 → 4，必须写 Migration）
+
+三处改动，**全部用 `ALTER TABLE ADD COLUMN` 带默认值**，不动老列（老数据 `type='single'`）：
+
+```sql
+-- conversations
+ALTER TABLE conversations ADD COLUMN type TEXT NOT NULL DEFAULT 'single';      -- single | group
+ALTER TABLE conversations ADD COLUMN topic TEXT NOT NULL DEFAULT '';           -- 群话题/开场
+ALTER TABLE conversations ADD COLUMN maxRounds INTEGER NOT NULL DEFAULT 12;    -- 机器人连续发言上限
+ALTER TABLE conversations ADD COLUMN avatarPath TEXT NOT NULL DEFAULT '';      -- 拼合头像缓存路径
+
+-- messages
+ALTER TABLE messages ADD COLUMN senderId INTEGER NOT NULL DEFAULT 0;           -- 0 = 人类，其余是 companions.id
+ALTER TABLE messages ADD COLUMN senderName TEXT NOT NULL DEFAULT '';           -- 快照：成员被踢后老消息仍有名字
+ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT '';             -- JSON 数组，本轮点到的 id
+ALTER TABLE messages ADD COLUMN turnIndex INTEGER NOT NULL DEFAULT 0;          -- 属于人类发言后的第几轮
+
+-- 新表
+CREATE TABLE IF NOT EXISTS group_members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+  conversationId INTEGER NOT NULL,
+  companionId INTEGER NOT NULL,
+  role TEXT NOT NULL DEFAULT 'member',   -- host | member | lurker | readonly
+  stance TEXT NOT NULL DEFAULT '',       -- 立场卡：一句话「我在群里坚持什么、跟谁不对付」
+  sortOrder INTEGER NOT NULL DEFAULT 0,
+  joinedAt INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (conversationId);
+```
+
+约束（写进 DAO 或 Repository，别指望数据库）：
+
+- 群聊的 `conversations.companionId` 存 **0**；单聊逻辑里所有 `companionId != 0` 的分支不要误伤群聊。
+- `senderName` 是**快照**，踢人/改名都不回填历史。
+- `mentions` 存 id 不存名字（名字会改）；渲染 `@名字` 时用当前名字，找不到就走 `senderName` 兜底。
+
+`ConversationSummary` 那类列表投影要加 `type` 与 `memberCount`，否则会话列表画不出「N 人」。
+
+### 11.4 编排循环（整个功能的心脏）
+
+新建 `core/group/GroupOrchestrator.kt`，**纯 Kotlin、不碰 Android UI**，输入是「会话 id + 本轮人类消息」，输出是一个 `Flow<GroupEvent>`。这样能在 JVM 单测里跑，也能在 debug 里跑命令行试跑（见 11.11）。
+
+状态机（只有一个循环在跑，用 `Mutex` 保证同一会话不并发）：
+
+```
+IDLE
+ └─ 人类发言 → COLLECTING      解析 mentions；空 = 全体候选
+      └─ 排队列 ORDERED        被 @ 的在先（按 @ 顺序），其余按 role 权重 + 最近发言间隔
+           └─ SPEAKING(i)      对队列第 i 人发请求（并行预取后面几位）
+                ├─ 说了 → 落库 → turnIndex++ → 判断停止条件 → 回到队列下一位
+                └─ 没说 → 下一位
+                     └─ 全队沉默 → FORCE_ONE（强制指定一人）→ 落库 → 判断停止
+                          └─ DONE / STOPPED（写一条 system 消息说明原因）
+```
+
+关键实现要求：
+
+- **并行预取**：一次把队列前 3 人用 `async` 同时请求，结果进 `Channel`，UI 按顺序消费；只有前一位"说了"才播下一位（否则会三个人同时刷屏）。
+- **流式**：群聊必须复用 `OpenAiCompatibleClient.streamChat()`，但**同一时刻只允许一个气泡在流式刷新**，其余排队。不要开 N 个并发流。
+- **超时**：单次请求 25 秒硬超时，超时视作"沉默"，不重试整轮。
+- **人类插话**：循环中收到新的用户消息 → 立刻 `STOPPED(reason=USER_INTERRUPT)`，把回合计数清零，重新 COLLECTING。
+- **落库串行**：所有 `insert message` 走同一个 `Mutex`（Room 并发写在群聊里一定会踩到）。
+
+`GroupEvent` 至少要有：`Thinking(companionId)` / `Delta(companionId, text)` / `Message(id)` / `RoundEnd(reason)` / `Stopped(reason)`。
+
+### 11.5 结构化输出：AI 不许打 @
+
+**不要**让模型写 `@名字` 再由客户端删——它会写 `＠`、`@小兔`、`@小兔糖糖_OvO（`，删不干净。
+
+协议（`GroupReply.parse()` 要能容错）：
+
+```json
+{"speak": true, "text": "Workbuddy 你这方案太保守了", "next": "小兔糖糖_OvO"}
+```
+
+- `speak=false` → 这个角色这轮潜水，什么都不落库
+- `text` 只放正文，**明确要求不得出现 @ 符号、不得写「我是XX：」前缀**
+- `next` 只用于抢下一位说话权；为空就走队列顺序；对不上名字就当空（**绝不因为解析失败中断整轮**）
+
+兼容退路（中转站不支持 `response_format`）：正文之后允许一行哨兵 `<<NEXT:名字>>`，落库前用正则剥掉。别的格式一律当纯文本处理。
+
+解析器要能吃：带 ```json 围栏、前后有废话、字段错类型（`speak` 给字符串 `"true"`）、回答被截断（此时当 `speak=true`，正文取已生成部分）。
+
+### 11.6 Prompt 组装（`GroupPromptAssembler`）
+
+**不要**改 `PromptAssembler.buildMessages()` 的语义，它是单聊的唯一入口。群聊新建一个装配器，内部复用 `buildSystemPrompt(companion)`，再追加群档案：
+
+```
+你的身份：{名字}（在群里）
+群名：{群名}
+群成员：{名字} —— {一句话人设}（{群角色}）
+群话题：{topic}
+本群规矩：
+- 你只代表你自己，不替别人说话；不要复述别人刚说过的话
+- 回复里禁止出现 @ 符号、禁止写「XX说：」这种前缀
+- 想接谁的话，用结构字段 next 指定，不要写进正文
+- 你可以在这一轮选择不说话（speak=false），不要为了说话而说话
+```
+
+历史消息映射（**这是最容易写错的一步**）：
+
+| 消息来源 | OpenAI role | content |
+|:---|:---|:---|
+| 当前发言者自己（历史） | `assistant` | 原文 |
+| 其他人（含人类） | `user` | `【名字】原文` |
+| system（群提示） | `system` | 原文 |
+
+配平：**必须保持 user/assistant 交替**，连续多条 `user` 要合并或插空 assistant（部分中转站会 400）。
+
+上下文预算：最近 **30 条**原文 + 一段群摘要（`conversations.summary`，每 10 轮增量更新一次，复用现有摘要逻辑）。50 轮全塞进去必然爆 token。
+
+### 11.7 停止条件（三道闸，缺一不可）
+
+1. **轮数闸**：`turnIndex >= conversations.maxRounds` → 停。口径定死为**机器人发言条数**（默认 12，配置上限 50）。人类发言后清零。
+2. **预算闸**：本轮 `调用的模型次数 > 成员数 × 3` 或累计 token 超阈值 → 停。
+3. **防互刷闸**：同一对机器人连续互相对话 ≥ 6 次，或相邻两条回复字符二元组 Jaccard ≥ 0.9 → 换人说，换不出来就停。
+
+另外：整轮墙钟超过 **90 秒**也收线。
+
+停的那一刻必须做两件事：
+
+- 落一条 `role='system'`、`senderName='系统'` 的消息说明原因（「已达到本群 12 轮上限」/「大家都不太想说话」），别让用户以为卡住了；
+- 把 `GroupOrchestrator` 状态复位成 IDLE。
+
+**全员沉默的兜底**：挑人优先级 `host > 被 @ 的 > 最近最少发言的`，给它追加一条 system：「这一轮你必须回复，且正文里不得出现 @ 符号」。只强制一次，还沉默就停并说明。
+
+### 11.8 成员管理与群角色
+
+| role | 主动参与 | 被 @ 时 | 进上下文 |
+|:---|:---|:---|:---|
+| `host` 主持人 | 是，且优先被强制回复 | 是 | 是 |
+| `member` 常驻 | 是 | 是 | 是 |
+| `lurker` 潜水 | 否 | 是 | 是（只读历史） |
+| `readonly` 只读 | 否 | 否 | 否（纯挂名） |
+
+- 踢出 = 删 `group_members` 行 + 重建群头像；**历史消息不动**（靠 `senderName` 快照）。
+- 至少保留 2 名成员（含人类），否则不允许踢。
+- 「设置作用」就是改 `role` 字段，不需要单独的权限系统。
+- **`stance`（立场卡）是防「互相客气」的唯一手段**，不是可选项：建群时每个成员填一句（例：「我负责挑刺，不轻易同意别人」）；用户不填就由 `CompanionEntity.personalityJson` 的标签自动生成一句，并允许进群后再改。它每轮都注入 system，和 `role` 一起决定这个人在群里有没有存在感。
+
+### 11.9 群头像拼合
+
+`ui/chat/GroupAvatar.kt`：Canvas 拼 1～4 张（第 0 张是用户头像），>4 取前 4。
+
+- 2 张对角切、3 张上一下二、4 张四宫格；
+- 输出 **256×256** PNG，存 `filesDir/group_avatars/{conversationId}.png`，路径写回 `conversations.avatarPath`；
+- 成员变动 / 成员换头像时重算；
+- **列表里不要在 `onBindViewHolder` 里现场拼**，一律读缓存文件（走 `AvatarLoader` 的同一套降采样 + LruCache）。
+
+### 11.10 UI 清单
+
+| 位置 | 改动 |
+|:---|:---|
+| 会话列表 | 群条目：群头像 + 群名 + 「N 人」+ 最后一条消息（带 `名字：` 前缀）；新建按钮里加「发起群聊」 |
+| 新建群 | `dialog_group_create.xml`：多选成员（复用角色列表项）+ 群名输入，**默认名 = 成员名用「、」连接**（`Workbuddy、DeepSeek、小兔糖糖_OvO`），超 12 字省略中间 |
+| 聊天页 | `ChatActivity` 加 `isGroup` 分支：气泡上方 12sp 灰色显示 `senderName`（自己那条不显示）；顶栏标题显示「群名（N）」；system 消息居中灰字小气泡 |
+| @ 选择器 | 输入框输入 `@` 弹出成员面板（复用表情面板的居中做法），选中插入 `@名字 ` 并把 id 塞进 `mentions`；渲染时用 `Spannable` 把 `@名字` 染成主蓝 |
+| 群设置 | `GroupSettingsActivity`：成员列表（改 role / 踢出 / 邀请）、轮数滑块（默认 12、上限 50）、群话题、解散群 |
+
+布局命名沿用 `dialog_*` / `activity_*`；**弹窗内容视图的左右内边距写 24dp**（M3 不会自动加，见 §8 坑位）。
+
+### 11.11 分期与验收
+
+| 阶段 | 内容 | 验收 |
+|:---|:---|:---|
+| **M0** | 只写 `GroupOrchestrator` + `GroupPromptAssembler`，做一个 **debug-only** 的「群聊试跑」入口：选 3 个角色 + 一句开场，跑 20 轮，结果打 logcat / 存 txt | 20 轮读下来**不尴尬**。做不到就停在这里，别做 UI——这套机制多漂亮都救不了内容 |
+| M1 | 建群、成员、拼合头像、群聊页多说话人气泡 + 名字、@ 选择器 | 能建群、能看见头像、能 @ 到人；AI 还不会互相接话 |
+| M2 | 编排循环（顺序 + `next` 抢话）、强制回复、三道闸 | 人类说一句，群里能自然接 5～12 轮后自己停 |
+| M3 | 成员管理、群角色、暂停/继续/终止、预算闸 | 踢人能生效、终止不卡死 |
+| M4 | 群摘要滚动、防互刷检测、离线推进（复用 `ProactiveWorker`，见 11.12） | 隔天回来能看到群里继续聊过 |
+
+### 11.12 一个增值点（不是必须，但很值）
+
+群聊 + 现有 `ProactiveWorker`：让群里在你不在的时候**缓慢推进**（15 分钟一次，只允许 1～2 条，且带「不打扰」时段判断）。这样「打开 app 才存在」会变成「它们一直在那儿」，是这个功能真正区别于市面的地方。
+
+做之前先想清楚：这会持续消耗 token，**默认关闭**，开关文案要写明「会在后台消耗额度」。
+
+### 11.13 不要做的事（反面清单）
+
+- ❌ 不要给机器人做 `@名字` 的文本解析（见 11.5）。
+- ❌ 不要复用私聊的黏人/暧昧语气当群聊默认人格（见 11.1 客厅 vs 卧室）。
+- ❌ 不要在群聊里自动抽长期记忆：3 个成员就 3 次调用，默认关；要做就走「群档案」单独存。
+- ❌ 不要让群聊推进 `关系阶段`（私聊的亲密度不该被群聊灌水推高）。
+- ❌ 不要把 `maxRounds` 默认值设成 50（默认 12，50 是手动上限）。
+- ❌ 不要开多个并发流式气泡（同一时刻只许一个在刷新）。
+- ❌ 不要在群聊里复用 `ChatViewModel` 的单轮 `send()` 逻辑硬改——它的状态假设是「一问一答」，群聊请另起 `GroupChatViewModel`，共用 Repository 即可。
+
+---
+
+## 12. 变更记录（压缩）
 
 | 日期 | 内容 |
 |:---|:---|
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
+| 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |
 | 12-03 | **v1.0.4**：AI 可以输出 ` ```svg ` / ` ```html ` 直接在聊天里渲染成图（`RichContent` 拆围栏 → `HtmlPreview` WebView 渲染）；点开全屏可双指缩放、居中并自动放大到接近满屏；「保存图片」导出 1440px PNG（按内容包围盒裁掉空白）到相册、「保存源文件」存 `.svg` / `.html` 到 Downloads；允许模型用 CSS/JS 做动图；弹窗内容内边距统一 24dp、标题 17sp（原来文字贴着弹窗边缘、标题过大） |
 | 12-03 | **v1.0.3**：图片消息显示真图（`ImageMessages` 降采样解码 + LruCache、单图按比例、多图两列、点开全屏预览）；纯图片消息不再画空气泡；图片长按要显式往上传，否则菜单弹不出来 |
 | 12-03 | **v1.0.2**：全应用锁竖屏（4 个 Activity 加 `screenOrientation="portrait"`，转手机不再横过来） |
