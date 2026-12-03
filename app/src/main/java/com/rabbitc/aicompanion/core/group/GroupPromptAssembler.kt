@@ -1,0 +1,241 @@
+package com.rabbitc.aicompanion.core.group
+
+import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
+import com.rabbitc.aicompanion.core.data.db.GroupRole
+import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+
+/**
+ * 群聊上下文组装器。
+ *
+ * **不改** [PromptAssembler.buildMessages] 的语义（它是单聊唯一入口），这里内部复用
+ * `buildSystemPrompt(companion)`，再追加「群档案」：身份、群名、成员与立场、群话题、本群规矩。
+ *
+ * 两个容易写错的地方：
+ * 1. 历史消息映射——当前发言者自己的历史是 `assistant`，其他所有人（含人类）都是 `user` + `【名字】原文`；
+ * 2. 配平——**必须保持 user/assistant 交替**，连续多条 user 要合并，部分中转站连发两条 user 会 400。
+ */
+object GroupPromptAssembler {
+
+    /** 上下文预算：最近 30 条原文 + 一段群摘要。50 轮全塞进去必然爆 token。 */
+    const val HISTORY_LIMIT = 30
+
+    /** 一位成员在群档案里的描述上限。 */
+    private const val MEMBER_LINE_LIMIT = 80
+    private const val TOPIC_LIMIT = 200
+    private const val SETTING_LIMIT = 1500
+
+    /** 群档案需要的输入。 */
+    data class GroupProfile(
+        val title: String,
+        val topic: String = "",
+        val summary: String = "",
+        val members: List<GroupMemberEntity> = emptyList(),
+        val names: Map<Long, String> = emptyMap(),
+        /** 群设定 / 角色扮演提示词：这个世界是什么样（场景、规矩、称呼）。 */
+        val setting: String = "",
+    )
+
+    /** 人类在群里的显示名。 */
+    const val HUMAN_NAME = "我"
+
+    fun displayName(senderId: Long, senderName: String): String =
+        if (senderId != 0L) senderName.ifBlank { "成员" } else HUMAN_NAME
+
+    fun stanceOrDefault(stance: String, personalityJson: String): String {
+        if (stance.isNotBlank()) return stance.trim()
+        val p = PromptAssembler.parsePersonality(personalityJson)
+        val key = (p.styles + p.emotions).firstOrNull() ?: (p.dynamics.firstOrNull())
+        return when (key) {
+            null -> "我有自己的看法，不随便附和别人"
+            "毒舌" -> "我负责挑刺，不轻易同意别人"
+            "腹黑" -> "我表面顺着说，实际上一直在找漏洞"
+            "傲娇" -> "我嘴上不饶人，但会被戳到就急"
+            "高冷" -> "话少，只在被点名或觉得有道理时开口"
+            "撒娇", "活泼", "黏人" -> "我喜欢插科打诨，把场面搅热"
+            "温柔", "安慰型", "鼓励型" -> "我会接住大家的情绪，不跟着杠"
+            "理性" -> "我只认逻辑，谁说得不对就直接指出"
+            "直球" -> "我有话直说，不绕弯子"
+            else -> "我的性格是$key，会带着这个偏讲话"
+        }
+    }
+
+    /** 「群里其他人」的一段描述（名字 —— 人设（群角色） + 立场卡）。 */
+    fun describeMembers(profile: GroupProfile, selfId: Long?): String {
+        val lines = profile.members
+            .filter { GroupRole.joinsContext(it.role) || it.companionId == selfId }
+            .map { m ->
+                val name = profile.names[m.companionId] ?: "成员"
+                val stance = m.stance.take(MEMBER_LINE_LIMIT)
+                "- $name（${GroupRole.label(m.role)}）$stance"
+            }
+        if (lines.isEmpty()) return "（群里暂时只有你和用户）"
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * 给 [speaker] 组装完整的 system 提示。
+     *
+     * @param forceSpeak 全员沉默兜底时二次请求：要求这一轮必须说话
+     * @param conflictHint 防互刷闸：点名的「换个角度」提示
+     */
+    fun buildSystemPrompt(
+        speaker: CompanionEntity,
+        members: List<GroupMemberEntity>,
+        names: Map<Long, String>,
+        profile: GroupProfile,
+        forceSpeak: Boolean = false,
+        conflictHint: String = "",
+        memories: List<MemoryEntity> = emptyList(),
+        insights: List<SoulInsightEntity> = emptyList(),
+    ): String {
+        val base = PromptAssembler.buildSystemPrompt(speaker, memories, insights)
+        val sb = StringBuilder(base)
+        val me = members.firstOrNull { it.companionId == speaker.id }
+        sb.append("\n\n【群聊场合】\n")
+        sb.append("你现在在一个群聊里，不是在私聊。群里的人格是「公开版」：能开玩笑、会互怼，不黏人、不暧昧——")
+        sb.append("这里的语气和私聊完全不同，不要对每个人用私聊那套专属亲密口吻。\n")
+        sb.append("你的身份：${speaker.name}（在群里，${GroupRole.label(me?.role ?: GroupRole.MEMBER)}）\n")
+        sb.append("群名：${profile.title}\n")
+        if (profile.setting.isNotBlank()) {
+            sb.append("【这个群的世界观】\n${profile.setting.take(SETTING_LIMIT)}\n")
+            sb.append("以上世界观优先于你的性格标签：场景、称呼、规矩都按它来，但性格和立场还是你自己的。\n")
+        }
+        sb.append("群里其他人：${names.filterKeys { it != speaker.id }.values.joinToString("、").ifBlank { "（暂时只有你）" }}。")
+        sb.append("不要对用户一个人连说好几轮；接完一句就把话头交给下面列出的别人。\n")
+        if (profile.topic.isNotBlank()) sb.append("群话题：${profile.topic.take(TOPIC_LIMIT)}\n")
+        sb.append("群成员：\n")
+        sb.append(describeMembers(profile, selfId = speaker.id)).append("\n")
+        (me?.stance ?: "").takeIf { it.isNotBlank() }?.let {
+            sb.append("你在群里的立场：${it.take(MEMBER_LINE_LIMIT)}。每次发言都要带着这个立场，不要变成谁都附和的老好人。\n")
+        }
+        if (profile.summary.isNotBlank()) {
+            sb.append("群聊到这里之前的摘要：\n${profile.summary.take(1200)}\n")
+        }
+        sb.append("本群规矩：\n")
+        sb.append("- 你只代表你自己，不替别人说话；不要复述别人刚说过的话；\n")
+        sb.append("- 回复里禁止出现 @ 符号、禁止写「XX说：」这种前缀；\n")
+        sb.append("- 想接谁的话，用结构字段 next 指定，不要写进正文；\n")
+        sb.append("- 你可以在这一轮选择不说话（speak=false），不要为了说话而说话；\n")
+        sb.append("- 一次只说 1～3 句，像在群里随手回一句，不要长篇大论。\n")
+        sb.append("输出格式：只输出一个 JSON 对象，不要任何解释、不要代码块：\n")
+        sb.append("{\"speak\": true, \"text\": \"正文\", \"next\": \"想接话的成员名字或空字符串\"}\n")
+        sb.append("不想说话时就输出 {\"speak\": false, \"text\": \"\", \"next\": \"\"}。\n")
+        if (conflictHint.isNotBlank()) {
+            sb.append("注意：$conflictHint\n")
+        }
+        if (forceSpeak) {
+            sb.append("这一轮你必须回复（speak=true），而且正文里不得出现 @ 符号。\n")
+        }
+        return sb.toString().trim()
+    }
+
+    /**
+     * 历史消息 → OpenAI messages，并做配平。
+     *
+     * 触发句（「现在轮到你说话了」这类系统托词）不发给模型：它会让模型以为「对方又在催我说」，
+     * 从而把触发句当成上下文重复输出。历史只保留真实发言。
+     *
+     * @param selfId 当前发言者
+     */
+    fun buildHistory(
+        selfId: Long,
+        history: List<MessageEntity>,
+        imageResolver: (String) -> List<String> = { emptyList() },
+    ): List<ChatMessage> {
+        val mapped = history.filterNot { it.role == "system" }.mapNotNull { m ->
+            val images = if (m.attachmentIds.isBlank()) emptyList() else imageResolver(m.attachmentIds)
+            when {
+                // 纯图片消息：正文为空但带了图，也要发出去（否则群里「看不见」这张图）
+                m.content.isBlank() && images.isEmpty() -> null
+                m.senderId == selfId && m.role == "assistant" -> ChatMessage("assistant", m.content, images)
+                else -> {
+                    val name = displayName(m.senderId, m.senderName)
+                    val body = m.content.ifBlank { "（发了一张图）" }
+                    ChatMessage("user", "【$name】$body", images)
+                }
+            }
+        }
+        return balance(mapped)
+    }
+
+    /**
+     * user/assistant 交替配平：
+     * - 连续多条 user 合并成一条（用换行分隔，`【名字】` 前缀保留，读起来仍是谁说的）；
+     * - 连续多条 assistant 只保留最后一条（同一个模型自己连着说两句，保留最后一句更接近「刚刚接的话」）；
+     * - 开头不是 user 时插一条空的 user 占位（罕见，但有的中转站要求首条是 user）。
+     */
+    fun balance(messages: List<ChatMessage>): List<ChatMessage> {
+        val out = mutableListOf<ChatMessage>()
+        var lastChatIdx = -1
+        messages.forEach { m ->
+            when {
+                m.role == "system" -> out += m
+                else -> {
+                    if (lastChatIdx < 0) {
+                        if (m.role == "assistant") out += ChatMessage("user", "（群聊开始）")
+                    } else {
+                        val lastChat = out[lastChatIdx]
+                        if (lastChat.role == m.role) {
+                            if (m.role == "user") {
+                                out[lastChatIdx] = lastChat.copy(
+                                    content = lastChat.content + "\n" + m.content,
+                                    images = lastChat.images + m.images,
+                                )
+                            } else {
+                                out[lastChatIdx] = m
+                            }
+                            return@forEach
+                        }
+                    }
+                    out += m
+                    lastChatIdx = out.lastIndex
+                }
+            }
+        }
+        return out
+    }
+
+    /**
+     * 最终请求体：第一条 system（人格 + 群档案 + 规矩）→ 配平后的历史 → **触发句 system** → 最后一句 user。
+     *
+     * 触发句不放进历史（历史里的 system 会被整段丢掉），也不直接当 user 发：
+     * 当 user 发的话模型会把它当成「有人在群里说这个」，然后原样复述出来。
+     * 最后那句 user 只给模型一个接收者（「回我」），保证最后一条不是 system。
+     */
+    fun buildMessages(
+        speaker: CompanionEntity,
+        members: List<GroupMemberEntity>,
+        names: Map<Long, String>,
+        profile: GroupProfile,
+        history: List<MessageEntity>,
+        trigger: String,
+        forceSpeak: Boolean = false,
+        conflictHint: String = "",
+        memories: List<MemoryEntity> = emptyList(),
+        insights: List<SoulInsightEntity> = emptyList(),
+        imageResolver: (String) -> List<String> = { emptyList() },
+    ): List<ChatMessage> {
+        val messages = mutableListOf<ChatMessage>()
+        messages += ChatMessage(
+            "system",
+            buildSystemPrompt(speaker, members, names, profile, forceSpeak, conflictHint, memories, insights),
+        )
+        messages += buildHistory(speaker.id, history.takeLast(HISTORY_LIMIT), imageResolver)
+        messages += ChatMessage("system", trigger)
+        messages += ChatMessage("user", "（回我）")
+        return messages
+    }
+
+    /** 「现在轮到你」的触发句；被 @ 时点名要求接话。 */
+    fun triggerText(speakerName: String, mentioned: Boolean, turnIndex: Int): String =
+        if (mentioned) {
+            "（前面有人点了「$speakerName」的名字。按上面的格式输出 JSON，接一句。）"
+        } else {
+            "（按上面的格式输出 JSON，接一句。不想说就 speak=false。）"
+        }
+}

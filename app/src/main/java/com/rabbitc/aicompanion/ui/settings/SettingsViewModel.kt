@@ -33,6 +33,8 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
                 db.appSettingsDao().getInt("proactive_idle_hours", 8) * 60
             }
             quietStart.value = db.appSettingsDao().getInt("quiet_start_hour", 22)
+            groupProactiveEnabled.value = db.appSettingsDao().getBool("group_proactive_enabled", false)
+            groupIdleMinutes.value = db.appSettingsDao().getInt("group_proactive_idle_minutes", 120)
             quietEnd.value = db.appSettingsDao().getInt("quiet_end_hour", 8)
         }
     }
@@ -51,6 +53,23 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    // ---------- 群聊离线推进 ----------
+
+    /** 群聊离线推进开关（默认关闭：会在后台消耗额度）。 */
+    val groupProactiveEnabled = MutableStateFlow(false)
+
+    /** 群里安静多久之后允许后台继续聊（分钟）。 */
+    val groupIdleMinutes = MutableStateFlow(120)
+
+    fun setGroupProactive(enabled: Boolean) {
+        groupProactiveEnabled.value = enabled
+        viewModelScope.launch { db.appSettingsDao().setBool("group_proactive_enabled", enabled) }
+    }
+
+    fun setGroupIdleMinutes(minutes: Int) {
+        groupIdleMinutes.value = minutes
+        viewModelScope.launch { db.appSettingsDao().setInt("group_proactive_idle_minutes", minutes) }
+    }
     fun setQuietStart(h: Int) {
         quietStart.value = h
         viewModelScope.launch { db.appSettingsDao().setInt("quiet_start_hour", h) }

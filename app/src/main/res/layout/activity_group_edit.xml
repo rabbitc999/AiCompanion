@@ -1,0 +1,185 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 建群 / 群设置：群名 + 话题 + 轮数 + 成员列表（勾选或管理）+ 解散。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/qq_page_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="发起群聊" />
+
+        <TextView
+            android:id="@+id/btnSave"
+            style="@style/QqLinkText"
+            android:text="完成"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    android:id="@+id/nameLabel"
+                    style="@style/QqFormLabel"
+                    android:layout_marginTop="0dp"
+                    android:text="群名" />
+
+                <EditText
+                    android:id="@+id/nameInput"
+                    style="@style/QqInput"
+                    android:hint="群名（不填就用成员名字拼）"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1" />
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:text="群话题（开场设定，每轮都会告诉成员）" />
+
+                <EditText
+                    android:id="@+id/topicInput"
+                    style="@style/QqInput"
+                    android:gravity="top|start"
+                    android:hint="例如：周末到底该不该去露营"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:maxLines="4"
+                    android:minLines="2" />
+
+                <!-- 角色扮演 / 世界观：建群时就能填，不用建完再进菜单补 -->
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:text="角色扮演（世界观设定，可留空）" />
+
+                <EditText
+                    android:id="@+id/settingInput"
+                    style="@style/QqInput"
+                    android:gravity="top|start"
+                    android:hint="这是个什么场景、大家怎么称呼、有什么规矩。例如：周一早上的办公室，彼此叫外号，谁提加班就自嘲一句"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:maxLines="8"
+                    android:minLines="3" />
+
+                <LinearLayout
+                    android:id="@+id/roundsGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/roundsLabel"
+                        style="@style/QqFormLabel"
+                        android:text="机器人连续发言上限：12 轮" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/roundsSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="1"
+                        android:value="12"
+                        android:valueFrom="3"
+                        android:valueTo="50" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/QqSectionTitle"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_marginBottom="0dp"
+                        android:text="群成员" />
+
+                    <TextView
+                        android:id="@+id/pickCount"
+                        style="@style/QqMuted" />
+
+                    <TextView
+                        android:id="@+id/btnInvite"
+                        style="@style/QqLinkText"
+                        android:text="邀请"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/memberList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/emptyHint"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:paddingTop="@dimen/gap_8"
+                    android:text="还没有角色。先点「新建角色」，再回来选成员。"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/btnNewCompanion"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_6"
+                    android:text="＋ 新建角色" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="说明" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:text="群聊是「客厅」，私聊是「卧室」：群里的人格会自动切成公开版，不黏人、会互怼。每个成员的立位卡决定他在群里有没有存在感——不填就按人格标签自动生成一句。" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnDissolve"
+                style="@style/QqWideButton.Danger"
+                android:layout_marginTop="@dimen/gap_4"
+                android:text="解散这个群"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

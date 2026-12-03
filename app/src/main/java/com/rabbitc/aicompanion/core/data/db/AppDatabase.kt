@@ -18,14 +18,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttachmentEntity::class,
         AiProviderEntity::class,
         AppSettingsEntity::class,
+        GroupMemberEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun companionDao(): CompanionDao
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
+    abstract fun groupMemberDao(): GroupMemberDao
     abstract fun memoryDao(): MemoryDao
     abstract fun soulInsightDao(): SoulInsightDao
     abstract fun insightHistoryDao(): InsightHistoryDao
@@ -63,6 +65,55 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v3 -> v4：AI 群聊。
+         *
+         * 全部是 `ALTER TABLE ADD COLUMN` 带默认值 + 新建 `group_members` 表，
+         * 老数据落到 `type='single'` / `senderId=0` / `turnIndex=0`，单聊行为完全不变。
+         */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN type TEXT NOT NULL DEFAULT 'single'")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN maxRounds INTEGER NOT NULL DEFAULT 12")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN avatarPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN summaryCursor INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN senderId INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN senderName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN turnIndex INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS group_members (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "conversationId INTEGER NOT NULL, " +
+                        "companionId INTEGER NOT NULL, " +
+                        "role TEXT NOT NULL DEFAULT 'member', " +
+                        "stance TEXT NOT NULL DEFAULT '', " +
+                        "sortOrder INTEGER NOT NULL DEFAULT 0, " +
+                        "joinedAt INTEGER NOT NULL)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_group_members_conversationId " +
+                        "ON group_members (conversationId)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_group_members_companionId " +
+                        "ON group_members (companionId)",
+                )
+            }
+        }
+
+        /**
+         * 4 → 5：给群聊加「群设定 / 角色扮演提示词」。
+         *
+         * 只有一列，带默认值，老群聊（[ConversationEntity.setting] 为 ""）行为完全不变。
+         */
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN setting TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -70,7 +121,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ai_companion.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                     .also { instance = it }

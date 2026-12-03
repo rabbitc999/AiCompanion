@@ -13,8 +13,8 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.4"
+        versionCode = 8
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -62,6 +62,12 @@ android {
         viewBinding = true
         // 仅用于判断 BuildConfig.DEBUG：调试面板（如主动消息 30 秒测试）只在 debug 包出现
         buildConfig = true
+    }
+
+    // v3 种子库只在 debug 包打包进 assets：设置页「换入 v3 种子库 → 下次启动」用来在真机上验证
+    // v3→v4（AI 群聊）迁移，release 包里不存在这个文件，也没有入口。
+    sourceSets.getByName("debug") {
+        assets.srcDirs("src/testFixtures/assets")
     }
 }
 

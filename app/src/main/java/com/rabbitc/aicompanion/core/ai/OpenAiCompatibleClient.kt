@@ -185,4 +185,6 @@ data class AiEndpointConfig(
     val apiKey: String,
     /** 0=跟随默认（不发送字段），1=关闭思考，2=开启思考。 */
     val thinkingMode: Int = 0,
+    /** 这个端点是否吃得下图片（服务配置里的「支持视觉」）。群聊发图前据此决定塞图还是降级成文字。 */
+    val supportsVision: Boolean = false,
 )

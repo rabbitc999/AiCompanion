@@ -363,12 +363,26 @@ class CompanionEditActivity : AppCompatActivity() {
                 )
             }
             db.companionDao().upsert(entity)
+            // 新建角色时把 id 交给调用方（AI 群聊的「邀请成员」要靠它先把角色建出来才能拉进群）
+            setResult(
+                if (existing == null) RESULT_CREATED else RESULT_UPDATED,
+                Intent().putExtra(EXTRA_COMPANION_ID, entity.id),
+            )
             finish()
         }
     }
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companion_id"
+
+        /** 新建完成：回传新角色 id。 */
+        const val RESULT_CREATED = RESULT_FIRST_USER + 1
+
+        /** 编辑完成。 */
+        const val RESULT_UPDATED = RESULT_FIRST_USER + 2
+
+        /** 从返回的 Intent 里取角色 id（建群邀请成员页用）。 */
+        fun companionIdFrom(data: Intent?): Long = data?.getLongExtra(EXTRA_COMPANION_ID, 0L) ?: 0L
 
         fun intent(context: Context, companionId: Long): Intent =
             Intent(context, CompanionEditActivity::class.java).putExtra(EXTRA_COMPANION_ID, companionId)

@@ -22,6 +22,24 @@
 - **动图**：HTML 里允许 `<script>` 与 CSS 动画，聊天里就是活的（数字在跳、方块在动），不是一张截图
 - **存图 / 存源文件**：全屏预览右下角「保存图片」把这张图渲染成 1440px 宽的 PNG 存进相册（`Pictures/陪伴Ta`），左下角「保存源文件」把 `.svg` / `.html` 原样存到 `Download/陪伴Ta`，可以拿去继续改
 
+### AI 群聊
+
+人类 + 多个角色在同一个会话里聊，角色之间会互相接话、插嘴、拆台。**爽点是「围观」**：多数时候你只看不说。
+
+- **建群**：消息页右上角「＋」→「发起群聊」，勾 2～4 个角色、填群名和一句话题（群名不填就用成员名字拼），**建群时就能填「角色扮演 / 世界观」**（可留空）。建好后第一个角色是主持人
+- **群聊页**：气泡上方显示是谁说的、各用各的头像；「XX 正在输入…」；顶栏显示「群名 + N 人 + 话题」，右上角进群设置
+- **@ 点名**：输入 `@` 弹出成员面板（一行 3 个居中），选中插入 `@名字 `；消息里的 `@名字` 染成主蓝。被 @ 的人这一轮一定会被排到最前面
+- **一轮怎么结束**：默认最多 12 条机器人发言（群设置里 3～50 可调），或 90 秒 / 调用次数用完，或大家都不想说话。停下时会落一条灰色系统提示说明原因
+- **插话**：群里还在说话时你直接发一句，会自动叫停当前这一轮、从你这句重新开始
+- **群聊是客厅，私聊是卧室**：群里的人格自动切成「公开版」，能开玩笑、会互怼、不黏人；每个成员的**立位卡**（「我负责挑刺，不轻易同意别人」）决定他在群里有没有存在感，不填就按人格标签自动生成
+- **群设置**：改群名 / 话题 / 轮数、给成员换作用（主持人 / 常驻 / 潜水 / 只读）、改立位卡、踢人、邀请、解散
+- **离线推进（默认关）**：设置页「群聊」里打开后，你不在的时候群会慢慢继续聊——每 15 分钟最多检查一次，群安静超过设定时长才让群里再说 1～2 句，然后发通知。**会在后台消耗额度**
+- **群聊也能发图**：底部相册按钮选图，发出去直接上图（点开全屏看）。成员能不能「看见」取决于它绑定的 AI 服务有没有勾**「支持视觉」**——没勾的服务只会收到一句「这里有一张图，你这次看不到」的占位，不会让整轮报错
+- **群背景**：标题栏调色板按钮，或 ⋮ →「群聊背景」。群聊和单聊各存一份，互不影响
+- **角色扮演（世界观设定）**：标题栏 ⋮ →「角色扮演（世界观设定）」。写清楚这是什么场景、大家怎么称呼、有什么规矩（例：「周一早上的办公室，彼此叫外号，谁提加班就自嘲一句」）。这段话每次都会整段注入每个成员的提示，**优先级高于性格标签**；留空就是不启用
+- 群聊里不抽长期记忆、不推进关系阶段
+
+
 ### 角色（人格系统）
 
 角色编辑是一张长表单，全部字段最终被 `PromptAssembler` 拼成 system prompt：
@@ -92,13 +110,13 @@
 - 主动消息开关、安静阈值滑块、免打扰起止滑块
 - 聊天背景入口、数据中心入口、版本号（读 `BuildConfig.VERSION_NAME`）
 
-- **全应用锁定竖屏**：4 个 Activity 都在清单里写了 `screenOrientation="portrait"`，转手机不会转版式
+- **全应用锁定竖屏**：6 个 Activity 都在清单里写了 `screenOrientation="portrait"`，转手机不会转版式
 
 ## 界面结构
 
 ```
 MainActivity（底栏 4 项）
-├── 消息   ConversationListFragment     会话列表
+├── 消息   ConversationListFragment     会话列表（单聊 + 群聊混排）
 ├── 角色   CompanionsFragment           角色卡片列表
 ├── AI 服务 ProvidersFragment            服务配置列表
 └── 设置   SettingsFragment              头像 / 主动消息 / 背景 / 数据中心 / 关于
@@ -107,7 +125,7 @@ MainActivity（底栏 4 项）
 ├── SoulFragment       灵魂画像（7 维洞察 + 版本历史）
 └── DataCenterFragment 加密导出 / 导入预览
 全屏 Activity
-├── ChatActivity          单会话聊天
+├── ChatActivity          聊天（单聊 / 群聊两种模式）
 ├── CompanionEditActivity 角色创建 / 编辑
 └── ProviderEditActivity  AI 服务创建 / 编辑
 ```
@@ -118,14 +136,14 @@ MainActivity（底栏 4 项）
 
 | 项目 | 版本 / 技术 |
 |:---|:---|
-| 语言 | Kotlin 2.0.21（100%，含 1757 行主代码） |
+| 语言 | Kotlin 2.0.21（100%，含约 9600 行主代码） |
 | 最低 SDK | 26（Android 8.0） |
 | 编译 / 目标 SDK | 35（Android 15） |
 | 构建工具 | Gradle 8.10.2 + AGP 8.7.3 + KSP |
-| 数据库 | Room 2.6.1（9 张表，schema version 3，带 1→2→3 迁移） |
+| 数据库 | Room 2.6.1（10 张表，schema version 4，带 1→2→3→4 迁移） |
 | 网络 | OkHttp 4.12.0 + `okhttp-sse`（流式）、kotlinx.serialization 1.7.3 |
 | 异步 | coroutines 1.9.0 + Flow / StateFlow |
-| 后台任务 | WorkManager 2.9.1（主动消息） |
+| 后台任务 | WorkManager 2.9.1（主动消息、群聊离线推进） |
 | UI | Material 3（`Theme.Material3.Light.NoActionBar`）+ ViewBinding + Navigation 2.8.4 |
 | 密钥 | AndroidKeyStore + AES/GCM/NoPadding |
 
@@ -138,16 +156,18 @@ app/src/main/java/com/rabbitc/aicompanion/
 │   ├── ai/                服务商解析、OpenAI 兼容客户端、SSE 流、异常
 │   ├── backup/            .aibackup 信封、加密读写、导入策略
 │   ├── data/              服务商预设
-│   │   └── db/            9 个 Entity、DAO、AppDatabase（含迁移）
+│   │   └── db/            10 个 Entity（含群成员）、DAO、AppDatabase（含迁移）
+│   ├── group/             群聊内核：回复协议、群档案 prompt、编排循环、摘要、试跑
 │   ├── memory/            记忆抽取（候选 → 确认 → 启用）
 │   ├── prompt/            PromptAssembler：人格 + 记忆 + 画像 → system prompt
 │   ├── security/          ApiKeyVault（AndroidKeyStore AES-GCM）
 │   ├── soul/              灵魂画像分析（7 维 + 证据）
 │   └── update/            UpdateChecker（GitHub releases 版本检查）
-├── platform/              ProactiveWorker（主动消息）
+├── platform/              ProactiveWorker（主动消息）、GroupProactiveWorker（群聊离线推进）
 └── ui/
     ├── avatar/            预设头像、自定义头像存取、方图裁剪
-    ├── chat/              会话列表、聊天页、消息适配器
+    ├── chat/              会话列表、聊天页、消息适配器、群聊适配器与拼合群头像
+    ├── group/             建群 / 群设置、群聊试跑（debug）、调试数据
     ├── companion/         角色列表、角色编辑、人格预览、矛盾检测
     ├── data/              数据中心
     ├── memory/ soul/      记忆与画像页
@@ -155,25 +175,26 @@ app/src/main/java/com/rabbitc/aicompanion/
     ├── settings/          设置
     └── ViewModelFactory.kt / MetroInsets.kt
 app/src/main/res/
-├── layout/   25 个布局（activity_ / fragment_ / item_ / dialog_ 前缀）
+├── layout/   29 个布局（activity_ / fragment_ / item_ / dialog_ 前缀）
 ├── drawable/ QQ 风格背景、气泡、图标（vector）
 └── values/   colors / dimens / styles / metro_colors
 tools/gen_res.py            批量生成 vector 图标与 drawable 的脚本
 ```
 
-### 数据模型（Room，9 张表）
+### 数据模型（Room，10 张表）
 
 | 表 | 作用 | 关键字段 |
 |:---|:---|:---|
 | `companions` | 角色 | `personalityJson`（标签 + 滑块 + 长文本）、`relationshipStage`、`boundProviderId` |
-| `conversations` | 会话 | `companionId`、`summary`、`updatedAt` |
-| `messages` | 消息 | `conversationId`、`role`、`content`、`analyzed`、`favorite`、`attachmentIds` |
+| `conversations` | 会话 | `companionId`（群聊为 0）、`type`（single/group）、`topic`、`maxRounds`、`avatarPath`、`summary`、`updatedAt` |
+| `messages` | 消息 | `conversationId`、`role`、`content`、`analyzed`、`favorite`、`attachmentIds`、`senderId`、`senderName`（快照）、`mentions`、`turnIndex` |
+| `group_members` | 群成员 | `conversationId`、`companionId`、`role`（host/member/lurker/readonly）、`stance`（立位卡）、`sortOrder` |
 | `memories` | 长期记忆 | `category`、`confidence`、`sourceMessageId`、`confirmed`、`enabled` |
 | `soul_insights` | 画像洞察 | `dimension`、`evidenceMessageIds`、`evidenceCount`、`confidence`、`version` |
 | `insight_history` | 画像版本 | `insightId`、`version`、`description` |
 | `attachments` | 附件元数据 | `messageId`、`localPath`、`mimeType`、`sizeBytes` |
 | `ai_providers` | AI 服务 | `baseUrl`、`model`、`temperature`、`thinkingMode`、`apiKeyRef`、`isDefault` |
-| `app_settings` | 键值设置 | `key` / `value`（主动消息、背景、开关都在这里） |
+| `app_settings` | 键值设置 | `key` / `value`（主动消息、群聊离线推进、背景、开关都在这里） |
 
 ### 上下文组装
 
@@ -207,6 +228,27 @@ streamChat() → OkHttp SSE → EventSourceListener
          重试前 setLength(0) 清空缓冲——否则两次生成会被首尾拼成一条。
 ```
 
+### 群聊编排（`core/group/`）
+
+一轮稳定走满 9 条（3 人 × `callsPerMember`），三人严格轮流、会互相点名接话；一次发言只花一次模型调用。
+
+纯 Kotlin、不碰 Android UI，可以在 JVM 单测里跑（`GroupOrchestratorTest`）：
+
+```text
+人类发一句 → 解析 @ → 排队列（被 @ 的在先，其余按群角色权重 + 最久没说的）
+  → 并行预取前 3 人（只拿全文，不播）
+  → 按队列顺序一个人一个人流式播（同一时刻最多一个气泡在刷新）
+  → 每个人回 {"speak","text","next"}；speak=false 就是潜水，next 可以抢下一位
+  → 三道闸：轮数（默认 12）/ 调用预算（成员数 × 3）/ 墙钟 90 秒
+  → 全员沉默时强制主持人说一句；停下时落一条 system 说明原因
+```
+
+- 群档案：「你是群里的公开版，不黏人」+ 群名 / 话题 / 每个成员的立位卡与群作用，每轮都注入；
+- 历史映射：自己的发言是 `assistant`，其他人（含人类）是 `user` 的「【名字】内容」，并保持 user/assistant 交替；
+- 触发句放在最后一条 system，最后再收一句 user —— 直接当 user 发的话模型会把它原样复述出来；
+- 防互刷：相邻两条整条相似或**同一句长句子反复出现**，就换人说；
+- 每 10 轮把群摘要滚动更新一次，喂回上下文，50 轮也不会爆 token。
+
 ## 关键类
 
 - **`OpenAiCompatibleClient`**：`/chat/completions` 的流式与非流式两条路；请求体里统一夹温度、加惩罚项；`normalizeUrl()` 兼容「填 `https://api.x.com`」和「填 `.../v1/chat/completions`」两种写法。
@@ -217,6 +259,9 @@ streamChat() → OkHttp SSE → EventSourceListener
 - **`BackupManager`**：`collectEnvelope()` 按选项攒数据 → `writeEncrypted()` 出 `.aibackup`；`readEncrypted()` 校验魔数 `AIBK` 与格式版本；`preview()` 算冲突；`import()` 按策略落库。
 - **`ApiKeyVault`**：AndroidKeyStore 里按别名生成不可导出的 AES 密钥，密文与 IV 拼成 `ks:alias:iv:ct` 存库。
 - **`ProactiveWorker`**：读设置 → 判闲置与免打扰 → 让模型写开场白 → 追加到最新会话 → 发 `BigTextStyle` 通知；`triggerTest(30)` 是 debug 专用入口。
+- **`GroupOrchestrator` / `GroupPromptAssembler` / `GroupReply`**：群聊内核——编排状态机、群档案 prompt、`{"speak","text","next"}` 结构化回复（容错解析：围栏、前后废话、被截断、误写的 @ 与系统托词都会清掉）。
+- **`GroupChatEngine` / `GroupEngines` / `GroupSummarizer`**：Room 落库、端点解析、群摘要滚动；引擎按端点挑生成器（debug 包里 `mock://group` 走假模型，release 永远走真实客户端）。
+- **`GroupProactiveWorker`**：群聊离线推进（默认关，15 分钟周期，只在群里安静够久时聊 1～2 句并发通知）。
 - **`RichContent`**：把一条消息按 ``` 围栏拆成「文字段 + 代码块」，`svg/html/htm/xml` 四种语言标记为可渲染；未闭合的围栏按普通文字处理（流式输出到一半时不能把半张图当图渲染）。
 - **`HtmlPreview`**：每个可渲染块塞一个 WebView 渲染（JS 可跑，但不注入任何 `@JavascriptInterface`，脚本拿不到原生能力）；高度：SVG 按 `viewBox` 算比例、HTML 加载后读 `scrollHeight`；上面盖一层透明 View 接点击（不然滑动列表会误触打开全屏）；`showFullScreen()` 是全屏预览 + 双指缩放。
 - **`HtmlExport`**：`saveAsPng()` 把离屏 WebView 画到 Canvas 存相册——WebView 必须 attach 到窗口才会绘制（挂进弹窗 root 再 `translationX` 挪走），未 attach 的 View `post{}` 永远不执行（延迟改用 `Handler`），导出后按内容包围盒裁掉空白（`getBoundingClientRect` 给的是 `zoom` 之前的值，要自己乘系数）。
@@ -313,6 +358,8 @@ adb shell uiautomator dump /sdcard/u.xml && adb shell cat /sdcard/u.xml
 
 **改气泡样式**：`item_message.xml` + `bg_bubble_ai/user`；长按菜单在 `ChatActivity.showMessageActions()`，加一项记得同时处理 `msg.id <= 0`（流式临时消息不参与操作）。
 
+**改群聊行为**：编排在 `GroupOrchestrator`（停止闸在 `gate()` / `budgetGate()`，排队顺序在 `ordered()`，防互刷在 `PromptOverlap.isRepeating()`），语气与规矩在 `GroupPromptAssembler.buildSystemPrompt()`，回复协议在 `GroupReply`。改完先跑 `./gradlew :app:testDebugUnitTest --tests "com.rabbitc.aicompanion.core.group.*"`，再进设置页「群聊试跑」看内容。
+
 ## 已知边界
 
 - 图片消息目前只记录张数与本地路径，**没有做多模态上传**（`supportsVision` 字段已预留）
@@ -323,6 +370,9 @@ adb shell uiautomator dump /sdcard/u.xml && adb shell cat /sdcard/u.xml
 - 没有云同步、没有多设备；换机靠 `.aibackup` 手动导
 - 更新检查只读 GitHub 的 release 元信息，没有自建服务器；仓库改名或迁移要同步改 `UpdateChecker.REPO`
 - AI 画的图是**在 WebView 里现渲染**的：模型输出里带外链图片/字体会因为断网而空着，prompt 里已要求自包含；导出的 PNG 会剥掉 `<script>`（避免定格到随机一帧），动图只在应用里是活的
+- 群聊的内容验收（真实模型下连续围观 20 轮不尴尬）还得用真 Key 跑一遍；没通过之前，机制再稳也只是「能跑」
+- 群聊暂时只支持文字，不支持发图片；群聊里不抽长期记忆、不推进关系阶段
+- 群聊离线推进默认关闭，打开后会持续消耗额度，且同样受 WorkManager 15 分钟周期与免打扰时段限制
 
 ## 许可证
 

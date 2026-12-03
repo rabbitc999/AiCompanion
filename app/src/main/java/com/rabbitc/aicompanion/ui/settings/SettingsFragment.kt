@@ -23,8 +23,11 @@ import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.databinding.FragmentSettingsBinding
 import com.rabbitc.aicompanion.core.update.UpdateChecker
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.platform.ProactiveWorker
 import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
+import com.rabbitc.aicompanion.ui.group.DebugGroupFixture
+import com.rabbitc.aicompanion.ui.group.GroupTrialActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -112,6 +115,60 @@ class SettingsFragment : Fragment() {
                 "已安排 30 秒后触发一次：安静 30 秒即当作闲置，会给角色发一条主动消息",
                 Toast.LENGTH_LONG,
             ).show()
+        }
+
+        // 群聊试跑：同样只在 debug 包出现（AGENTS.md §11.11 的 M0 验收工具）
+        binding.groupTrialCard.isVisible = BuildConfig.DEBUG
+        binding.btnGroupTrial.setOnClickListener {
+            startActivity(GroupTrialActivity.intent(requireContext()))
+        }
+        binding.btnGroupSeed.setOnClickListener {
+            val appContext = requireContext().applicationContext
+            viewLifecycleOwner.lifecycleScope.launch {
+                val text = runCatching { DebugGroupFixture.installSeed(appContext) }
+                    .getOrElse { "换入失败：" }
+                binding.fixtureStatus.isVisible = true
+                binding.fixtureStatus.text = text + "（现在请彻底退出应用再打开）"
+            }
+        }
+        binding.btnGroupWorkerTest.setOnClickListener {
+            GroupProactiveWorker.triggerTest(requireContext())
+            Toast.makeText(requireContext(), "已安排：安静 1 分钟当作条件满足，立刻让群聊一次", Toast.LENGTH_LONG).show()
+        }
+        binding.btnGroupFixture.setOnClickListener {
+            val appContext = requireContext().applicationContext
+            viewLifecycleOwner.lifecycleScope.launch {
+                val text = runCatching { DebugGroupFixture.install(appContext) }
+                    .getOrElse { "装入失败：${it.message}" }
+                binding.fixtureStatus.isVisible = true
+                binding.fixtureStatus.text = text
+            }
+        }
+        // 群聊离线推进：默认关闭，打开时把「会在后台消耗额度」说清楚
+        binding.groupProactiveSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked == vm.groupProactiveEnabled.value) return@setOnCheckedChangeListener
+            if (checked) {
+                MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Companion_Dialog)
+                    .setTitle("打开群聊离线推进？")
+                    .setMessage(
+                        "你不在的时候，群会在后台慢慢继续聊：每 15 分钟最多检查一次，" +
+                            "群安静超过设定时长才让群里再说 1～2 句，然后发通知。\n\n" +
+                            "这会在后台消耗模型额度，且受免打扰时段约束。",
+                    )
+                    .setPositiveButton("打开") { _, _ ->
+                        vm.setGroupProactive(true)
+                        GroupProactiveWorker.schedule(requireContext(), enabled = true)
+                    }
+                    .setNegativeButton("取消") { _, _ -> binding.groupProactiveSwitch.isChecked = false }
+                    .show()
+            } else {
+                vm.setGroupProactive(false)
+                GroupProactiveWorker.schedule(requireContext(), enabled = false)
+            }
+        }
+        binding.groupIdleSlider.addOnChangeListener { _, value, fromUser ->
+            binding.groupIdleLabel.text = groupIdleText(value.toInt())
+            if (fromUser) vm.setGroupIdleMinutes(value.toInt())
         }
         binding.quietStartSlider.addOnChangeListener { _, value, fromUser ->
             binding.quietStartLabel.text = "开始 ${value.toInt()}:00"
@@ -213,6 +270,13 @@ class SettingsFragment : Fragment() {
                 }
             }
         }
+    }
+
+    /** 群安静时长的展示。 */
+    private fun groupIdleText(minutes: Int): String = when {
+        minutes < 60 -> "群安静 $minutes 分钟后继续聊"
+        minutes % 60 == 0 -> "群安静 ${minutes / 60} 小时后继续聊"
+        else -> "群安静 ${minutes / 60} 小时 ${minutes % 60} 分钟后继续聊"
     }
 
     /** 空闲阈值的展示：不足 1 小时说分钟，整小时说小时，其余说「X 小时 Y 分」。 */

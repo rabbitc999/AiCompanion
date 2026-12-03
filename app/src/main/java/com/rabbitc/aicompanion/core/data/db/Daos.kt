@@ -46,9 +46,56 @@ data class ChatListRow(
     val lastMessage: String?,
 )
 
+/** 群聊列表的一行（会话列表页里画成一条「群」）。 */
+data class GroupListRow(
+    val conversationId: Long,
+    val title: String,
+    /** 拼合头像缓存路径，为空时由群成员现场兜底。 */
+    val avatarPath: String,
+    val updatedAt: Long,
+    val memberCount: Int,
+    val lastMessage: String?,
+    val lastSenderName: String?,
+)
+
 @Dao
-interface ConversationDao {
-    @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC")
+interface GroupMemberDao {
+    @Query("SELECT * FROM group_members WHERE conversationId = :conversationId ORDER BY sortOrder ASC, id ASC")
+    fun observeByConversation(conversationId: Long): Flow<List<GroupMemberEntity>>
+
+    @Query("SELECT * FROM group_members WHERE conversationId = :conversationId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getByConversation(conversationId: Long): List<GroupMemberEntity>
+
+    @Query("SELECT * FROM group_members WHERE companionId = :companionId")
+    suspend fun getByCompanion(companionId: Long): List<GroupMemberEntity>
+
+    @Query("SELECT * FROM group_members WHERE conversationId = :conversationId AND companionId = :companionId LIMIT 1")
+    suspend fun find(conversationId: Long, companionId: Long): GroupMemberEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(member: GroupMemberEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(members: List<GroupMemberEntity>)
+
+    @Query("UPDATE group_members SET role = :role WHERE conversationId = :conversationId AND companionId = :companionId")
+    suspend fun updateRole(conversationId: Long, companionId: Long, role: String)
+
+    @Query("UPDATE group_members SET stance = :stance WHERE conversationId = :conversationId AND companionId = :companionId")
+    suspend fun updateStance(conversationId: Long, companionId: Long, stance: String)
+
+    @Query("DELETE FROM group_members WHERE conversationId = :conversationId AND companionId = :companionId")
+    suspend fun remove(conversationId: Long, companionId: Long)
+
+    @Query("DELETE FROM group_members WHERE conversationId = :conversationId")
+    suspend fun removeByConversation(conversationId: Long)
+
+    @Query("DELETE FROM group_members WHERE companionId = :companionId")
+    suspend fun removeByCompanion(companionId: Long)
+}
+
+@Dao
+interface ConversationDao {    @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC")
     fun observeByCompanion(companionId: Long): Flow<List<ConversationEntity>>
 
     /** 对话列表页：每个角色一行，取最近一次会话与最后一条消息。 */
@@ -70,8 +117,33 @@ interface ConversationDao {
     )
     fun observeChatList(): Flow<List<ChatListRow>>
 
+    /**
+     * 群聊列表：一个群一行 + 成员数 + 最后一条消息（[ListItemRow.lastSenderName] 用来画「名字：」）。
+     * 消息预览排除 system 提示，免得「已达到本群 12 轮上限」盖住真正的聊天内容。
+     */
+    @Query(
+        """
+        SELECT c.id AS conversationId,
+               c.title AS title,
+               c.avatarPath AS avatarPath,
+               c.updatedAt AS updatedAt,
+               (SELECT COUNT(*) FROM group_members g WHERE g.conversationId = c.id) AS memberCount,
+               (SELECT m.content FROM messages m WHERE m.conversationId = c.id AND m.role != 'system'
+                ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS lastMessage,
+               (SELECT m.senderName FROM messages m WHERE m.conversationId = c.id AND m.role != 'system'
+                ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS lastSenderName
+        FROM conversations c
+        WHERE c.type = 'group'
+        ORDER BY c.updatedAt DESC
+        """,
+    )
+    fun observeGroupList(): Flow<List<GroupListRow>>
+
     @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC")
     suspend fun getByCompanion(companionId: Long): List<ConversationEntity>
+
+    @Query("SELECT * FROM conversations WHERE type = :type ORDER BY updatedAt DESC")
+    suspend fun getByType(type: String): List<ConversationEntity>
 
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun getById(id: Long): ConversationEntity?
@@ -84,6 +156,25 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET updatedAt = :time WHERE id = :id")
     suspend fun touch(id: Long, time: Long = System.currentTimeMillis())
+
+    @Query("UPDATE conversations SET summary = :summary, summaryCursor = :cursor WHERE id = :id")
+    suspend fun setSummary(id: Long, summary: String, cursor: Int)
+
+    @Query("UPDATE conversations SET avatarPath = :path WHERE id = :id")
+    suspend fun setAvatarPath(id: Long, path: String)
+
+    @Query("UPDATE conversations SET maxRounds = :maxRounds WHERE id = :id")
+    suspend fun setMaxRounds(id: Long, maxRounds: Int)
+
+    @Query("UPDATE conversations SET topic = :topic WHERE id = :id")
+    suspend fun setTopic(id: Long, topic: String)
+
+    @Query("UPDATE conversations SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: Long, title: String)
+
+    /** 群设定 / 角色扮演提示词（schema 5）。 */
+    @Query("UPDATE conversations SET setting = :setting WHERE id = :id")
+    suspend fun setSetting(id: Long, setting: String)
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: Long)
@@ -121,8 +212,22 @@ interface MessageDao {
     @Query("UPDATE messages SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
 
+    /** 群聊群摘要增量更新用：数一下这个会话里人类发言过几轮。 */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND role = 'user'")
+    suspend fun countUserMessages(conversationId: Long): Int
+
+    /** 群摘要取「最近 N 条非 system 消息的原文」（倒序取再反转由调用方做）。 */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND role != 'system' ORDER BY id DESC LIMIT :limit")
+    suspend fun getRecentChatter(conversationId: Long, limit: Int): List<MessageEntity>
+
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND role = 'user' ORDER BY id ASC")
+    suspend fun getUserMessages(conversationId: Long): List<MessageEntity>
+
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId IN (SELECT id FROM conversations WHERE companionId = :companionId)")
     suspend fun countByCompanion(companionId: Long): Int
+
+    @Query("SELECT MAX(createdAt) FROM messages WHERE conversationId = :conversationId")
+    suspend fun lastMessageTimeForConversation(conversationId: Long): Long?
 
     @Query("SELECT MAX(createdAt) FROM messages WHERE conversationId IN (SELECT id FROM conversations WHERE companionId = :companionId)")
     suspend fun lastMessageTime(companionId: Long): Long?

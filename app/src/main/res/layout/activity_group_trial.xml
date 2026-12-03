@@ -1,0 +1,129 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    群聊试跑（仅 debug 包入口，Activity 本身永远是 exported=false）：
+    选成员 + 一句开场 → 默认跑 20 轮 → 逐句读结果、一键导出 txt 到 logcat / 文件。
+    这是 AGENTS.md §11.11 M0 的验收工具：内容不好看就别往下做 UI。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/qq_page_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="群聊试跑（debug）" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/page_margin">
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:layout_marginTop="0dp"
+                    android:text="参与的角色（选 2～3 个，第一个当主持人）" />
+
+                <LinearLayout
+                    android:id="@+id/memberList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:text="开场话题" />
+
+                <EditText
+                    android:id="@+id/topicInput"
+                    style="@style/QqInput"
+                    android:hint="例如：周末到底该不该去露营"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:minLines="2"
+                    android:maxLines="4"
+                    android:gravity="top|start" />
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:text="跑几轮" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/roundsSlider"
+                    style="@style/QqSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="1"
+                    android:value="20"
+                    android:valueFrom="5"
+                    android:valueTo="50" />
+
+                <Button
+                    android:id="@+id/btnRun"
+                    style="@style/QqWideButton"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:text="开始试跑" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/status"
+                        style="@style/QqMuted"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="还没有开始" />
+
+                    <TextView
+                        android:id="@+id/btnStop"
+                        style="@style/QqLinkText.Danger"
+                        android:text="停止"
+                        android:visibility="gone" />
+
+                    <TextView
+                        android:id="@+id/btnExport"
+                        style="@style/QqLinkText"
+                        android:text="导出 txt"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/transcript"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="4dp"
+                    android:paddingTop="@dimen/gap_8"
+                    android:textColor="@color/qq_text"
+                    android:textIsSelectable="false"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

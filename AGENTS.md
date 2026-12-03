@@ -1,10 +1,9 @@
 # AGENTS.md
-
 > 给接手这个仓库的 AI / 协作者。
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.0.4**（`versionCode 7`），远端 `main` 与本地一致；已发布 v1.0.0 ~ v1.0.4。
+> - 当前版本 **1.1.0**（`versionCode 8`），已发布 v1.0.0 ~ v1.1.0。
 
 ---
 
@@ -31,8 +30,8 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 - 包名 `com.rabbitc.aicompanion`，应用名「陪伴Ta」。本地优先的 AI 伴侣 App：捏角色 → 接 OpenAI 兼容接口 → 聊微信式的天。
 - `minSdk 26 / compileSdk 35 / AGP 8.7.3 / Kotlin 2.0.21 / Gradle 8.10.2`（wrapper 走腾讯镜像），单模块 `:app`，**没有 flavor**。
 - 全部 Kotlin + XML 布局 + ViewBinding，无 Compose（根脚本声明了 compose 插件但没用）。
-- 数据全在本机：Room 9 张表（schema version 3，有 1→2→3 迁移），API Key 走 AndroidKeyStore。
-- 主代码约 1757 行 / 46 个 Kotlin 文件 / 25 个布局 —— 体量小，**改动前把相关文件读完是划算的**。
+- 数据全在本机：Room 10 张表（schema version 5，有 1→2→3→4→5 迁移），API Key 走 AndroidKeyStore。
+- 主代码约 9600 行 / 71 个 Kotlin 文件 / 29 个布局 —— 体量小，**改动前把相关文件读完是划算的**。
 
 ---
 
@@ -168,6 +167,15 @@ export JAVA_HOME="/c/Program Files/Android/Android Studio/jbr"
 ./gradlew :app:testDebugUnitTest
 ```
 - 本机 `JAVA_HOME` 指向 `C:\Program Files\Java\jdk-22\bin`（多了一层 `bin`）会直接报 invalid directory，必须覆盖。
+- **本机 `GRADLE_USER_HOME` 被设成了 `C:\gradle-8.10.2\bin`（机器级环境变量，误把安装目录的 bin 当成 gradle home）**。
+  它指向的目录里其实已经有 caches/wrapper，但 `wrapper/dists/gradle-8.10.2-bin/` 下按**镜像 URL 哈希**分目录，
+  腾讯镜像算出来的那个目录只有一个 988 字节的 `.part`（下载失败留下的错误页），于是报
+  `NoSuchFileException: …\e0thjr3we83usdufs66z371ne\gradle-8.10.2-bin.zip`。
+  修法（不需要管理员）：把任意一个**已解压好**的 `gradle-8.10.2` 目录拷进那个哈希目录，并补一个 `gradle-8.10.2-bin.zip.ok`，
+  wrapper 就会跳过下载直接用它；删掉 `.part` / `.lck`。
+  根治要管理员权限：`[Environment]::SetEnvironmentVariable("GRADLE_USER_HOME", $null, "Machine")`（本会话没有管理员，只做了前一种）。
+- Android Studio 不读 shell 里的 `JAVA_HOME`，它用自己的 Gradle JDK 设置；wrapper 的发行版解析走的是同一个 `GRADLE_USER_HOME`，
+  所以上面的修法对 Studio 同样生效。
 - release 在没有 keystore 时**回落到 debug 签名**（`build.gradle.kts` 里有判断）。这样侧载升级能覆盖调试包、聊天数据不丢；真发版前要把 `keystore/companion-release.jks` 放好并在 `~/.gradle/gradle.properties` 写四个 `COMPANION_*` 属性。
 
 ### 装包
@@ -233,17 +241,27 @@ adb -s <serial> shell cat //sdcard/u.xml
 - **停止生成是客户端断开**，服务商侧可能仍计费。
 - **主动消息只覆盖单个角色**（见 §4.5），多角色需要改通知 id 与循环。
 - **没有云同步 / 多设备**，换机靠 `.aibackup`。
-- **AI 群聊只有设计、没有代码**：完整施工图见 §11，先做 M0 验证内容，再动 UI。
+- **AI 群聊已经实现（M0～M4 的代码都在，真实 DeepSeek 验收通过机制层）**：施工图与实现说明见 §11，`core/group/` 是纯 Kotlin 内核，UI 在 `ui/group/` 与 `ChatActivity` 的群聊分支。机制层已达标（一轮 9 条、三人轮流、会互怼点名）；**内容层还差一点**：话题容易原地打转，下一步调立场卡具体度与话题推进，不是排版问题。
+- **群聊已支持发图片**：选图 → `GroupChatViewModel.addImage` 拷进 `filesDir/attachments` → 落 `attachments` 表 → `GroupChatEngine.appendHumanMessage(attachmentIds)` 挂到消息上 → `GroupChatAdapter` 显示真图。成员能不能「看见」取决于该成员绑定的服务是否勾了「支持视觉」（`AiEndpointConfig.supportsVision`），不支持时 `degradeImagesForVision` 降级成一句文字占位，不会让整轮 400。
+- **群聊的「终止」在同一回合里只停当前那个气泡**：`GroupChatViewModel.stop()` 取消的是 UI 协程，`engine.onRoundEnd`（如果有排队中的预取）可能仍会落一条；完全停住要等下一轮 `startRound`（会自动打断上一个循环）。没有紧急需求先不动。
+- **群聊没有「自动继续接话」**：一轮结束就停，用户要自己再发一句；离线推进（`GroupProactiveWorker`）负责「你不在时慢慢聊」。
 - **`Attachments` 表 `encryptedRef` 字段预留未用**。
 - **`protocol` 支持 `ANTHROPIC` 的注释是假的**：实际只走 OpenAI 格式。
-- 单元测试只有 4 个文件 30 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5）；UI 与 Room 都没有测试。
+- 单元测试 8 个文件 71 个用例（`OpenAiCompatibleClient` 14、`DeepSeekLive` 5、`PromptAssembler` 6、`PersonalityConflicts` 5、群聊 `GroupReply` 15 / `GroupPromptAssembler` 8 / `GroupOrchestrator` 18、UI `MessageAlignment` 2）；UI 与 Room 都没有测试（迁移在模拟器上用种子库验证过，见 §11.14）。`DeepSeekLiveTest` 要 `DEEPSEEK_API_KEY`，没有就 skip 但会被 Gradle 记成失败，验证时用 `--tests` 排除它。
 
 ---
 
-## 11. 已设计未实现：AI 群聊（施工图）
+## 11. AI 群聊（已实现，施工图 + 实现说明）
 
-> 状态：**只有设计，没有代码**。用户明确说「先不实现」，等排期。
-> 这一段就是给下一个 AI 的施工图：照做即可，别重新发明；有疑问先看「11.13 不要做的事」。
+> 状态：**M0～M4 已落地，并用真实 DeepSeek 跑过多轮内容验收**（2026-12-03 两轮返工）。
+> 改群聊之前先读「11.13 不要做的事」和「11.14 实现台账」。
+>
+> 真实模型验收结论（3 人验收群，同一话题连跑多轮）：
+> - ✅ **一轮稳定走满 9 条**（预算 = 成员数 × 3，现在一条发言只花一次调用），不再「3 条就停」；
+> - ✅ **三个人严格轮流**（实测 9 条 = 阿砚 3 / 小满 3 / 老周 3），**没有人连说两句**；
+> - ✅ 会互相点名、互相拆台（「老周，加个条件呗」「从床到窗户也算出门见世面？」），立场卡明显生效；
+> - ⚠️ 还不够「好笑」：三轮下来话题会原地打转（都在抠「算不算出门」），距离「连续围观 20 轮不尴尬」还有差距，
+>   下一步该调立场卡的**具体程度**和话题推进（让它自己开新话头），而不是再加机制。
 
 ### 11.1 它到底是个什么功能（先对齐，再动手）
 
@@ -309,20 +327,25 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 状态机（只有一个循环在跑，用 `Mutex` 保证同一会话不并发）：
 
 ```
-IDLE
- └─ 人类发言 → COLLECTING      解析 mentions；空 = 全体候选
-      └─ 排队列 ORDERED        被 @ 的在先（按 @ 顺序），其余按 role 权重 + 最近发言间隔
-           └─ SPEAKING(i)      对队列第 i 人发请求（并行预取后面几位）
-                ├─ 说了 → 落库 → turnIndex++ → 判断停止条件 → 回到队列下一位
-                └─ 没说 → 下一位
-                     └─ 全队沉默 → FORCE_ONE（强制指定一人）→ 落库 → 判断停止
-                          └─ DONE / STOPPED（写一条 system 消息说明原因）
+每回合（人类发一句之后）：
+  选下一位 = ORDERED(在场的人)[0]
+      next 抢话的 → 连说太多的人往后 → 被 @ 的（按 @ 顺序）→ 本回合说得少的 → 历史上说得少的
+  流式播这一位（同时最多一个气泡）
+      ├─ 说了  → 落库 → 本回合开口次数 +1 → 若预算用尽则收线，否则继续
+      └─ 沉默 / 被限流 / 在复读 → 换下一位（**不判整轮结束**）
+  在场的每位都试过还都没开口 → 强制点名一次（host / 被 @ 的优先）
+      强制了还说 → 结束（ALL_SILENT）；说不出内容 → 用兜底文案
 ```
+
+**一次发言 = 一次模型调用**。早期版本有「并行预取 + 开播」两次调用，3 人 × 3 次预算只够说 3 条，
+这是「一轮只走 3 条」的真正原因；预取已整个删掉（少一半调用、少一层状态机，节奏也没变差）。
 
 关键实现要求：
 
-- **并行预取**：一次把队列前 3 人用 `async` 同时请求，结果进 `Channel`，UI 按顺序消费；只有前一位"说了"才播下一位（否则会三个人同时刷屏）。
-- **流式**：群聊必须复用 `OpenAiCompatibleClient.streamChat()`，但**同一时刻只允许一个气泡在流式刷新**，其余排队。不要开 N 个并发流。
+- **轮流发言**：排序用「**本回合**开口次数」，不要用历史消息位置——按历史排会让同一人一直排最前，实测变成 A、B 轮流，第三个人整轮说不上话。
+- **群友点名也要能出场**：别人正文里叫了它的名字（`GroupOrchestrator.CALLOUT_LOOKBACK` 内最近几条），
+  即使它是 `lurker` 也放进候选，否则会出现「小满喊老周说话，老周永远不接」。
+- **流式**：群聊必须复用 `OpenAiCompatibleClient.streamChat()`，**同一时刻只允许一个气泡在流式刷新**。不要开 N 个并发流。
 - **超时**：单次请求 25 秒硬超时，超时视作"沉默"，不重试整轮。
 - **人类插话**：循环中收到新的用户消息 → 立刻 `STOPPED(reason=USER_INTERRUPT)`，把回合计数清零，重新 COLLECTING。
 - **落库串行**：所有 `insert message` 走同一个 `Mutex`（Room 并发写在群聊里一定会踩到）。
@@ -453,10 +476,81 @@ IDLE
 
 ---
 
+### 11.14 实现台账（改群聊前先读）
+
+**文件地图**
+
+| 层 | 文件 | 职责 |
+|:---|:---|:---|
+| 数据 | `core/data/db/Entities.kt` 的 `ConversationEntity` / `MessageEntity` / `GroupMemberEntity` / `GroupRole` | schema 4；`GroupRole.canSpeakSpontaneously / respondsToMention / joinsContext / forcePriority` 是群角色的唯一口径 |
+| 迁移 | `AppDatabase.MIGRATION_3_4` | 带默认值的 ADD COLUMN + `group_members`；老数据落 `type='single'` |
+| 协议 | `core/group/GroupReply.kt` | 结构化回复解析、流式预览 `streamPreview()`、托词清洗 |
+| 装配 | `core/group/GroupPromptAssembler.kt` + `GroupRequest.kt` | 群档案 system、历史映射与配平、触发句 |
+| 内核 | `core/group/GroupOrchestrator.kt` + `GroupModels.kt` + `PromptOverlap.kt` | 状态机、三道闸、预取缓存、`GroupEvent`、复读检测 |
+| 引擎 | `core/group/GroupChatEngine.kt` + `GroupEngines.kt` + `GroupSummarizer.kt` | Room 落库、端点解析、群摘要滚动、后台窄预算 |
+| UI | `ui/group/GroupEditActivity.kt`（建群兼群设置）、`ui/chat/GroupChatViewModel.kt`、`GroupChatAdapter.kt`、`GroupAvatar.kt`；`ChatActivity` 的 `isGroup` 分支 | 列表 / 气泡 / @ 选择器 / 拼合头像 |
+| 后台 | `platform/GroupProactiveWorker.kt` | 离线推进（默认关） |
+
+**实现时踩到的坑（都修了，别退回去）**
+
+1. **触发句不能当 user 发**：把「（现在轮到你说话了…）」作为 user 发出去，模型会把它当成「有人在群里说这个」原样复述，聊天记录里会冒出 `（现在轮到你说话了，说完这一句，第 2 …`。现在的做法：触发句是**最后一条 system**，最后再收一句极短的 user `（回我）`；历史里的 system 一律丢掉。
+2. **`streamPreview()` 与 `parse(partial=true)` 必须是同一条路径**：流式时只显示 `"text"` 字段里已经生成的部分；否则观众会先看到 `{"speak": true, "text": "…`，播完才「消失」。正文里的托词也要**边流边去**。
+3. **模型的托词要在 `GroupReply.cleanBody()` 里兜底删掉**：`（轮到你说话…）`、`（按上面的格式…）`、`（回我）` 这些片段不管怎么来的，落库前都要剥掉（正则 `PROMPT_LEAK` / `PROMPT_RESIDUE`）。
+4. **配平顺序要对**：先 `buildHistory`（内部 `balance`，把「我…」「主持…」并成一条 user），再追加触发句 system 和最后一句 user；对**整个**列表再 balance 一次会把最后那句 user 并进上一条，最后一条就变成 system 了。
+5. **预算闸按「一次发言一次调用」算**：`budgetLimit = 成员数 × 3`（至少 2），用完就收线并写 system 说明。**别再引入预取**把调用翻倍——那正是「一轮只走 3 条」的原因。
+6. **沉默不能判整轮结束**：早期写法是「队列里没人开口 → 直接 ALL_SILENT」，一个沉默就收线，一轮只剩 1～3 句。现在是「换下一位」，只有**在场每位都试过**才判定全员沉默。
+7. **防互刷要看「长句共现」而不只是 Jaccard**：复读机常见形态是「大部分不一样，但同一句长句子翻来覆去」，所以 `isRepeating()` = Jaccard ≥ 0.9 **或** 两段 ≥10 字的公共片段合计占较短一条六成以上（`PromptOverlap.kt`）。
+8. **`GroupChatViewModel` 里不要用 `companions` 当成员属性名**：它会遮蔽 Activity 的 `companions` 字段（列「0 人」那个 bug 就是这么来的）。现在叫 `allCompanions`，`GroupChatAdapter` 的 DiffUtil 不管头像，换头像后要 `notifyDataSetChanged()`。
+9. **`Messages` 要连 `-wal` 一起拷**：adb 拉库时只拷主文件会读到旧数据，`pull` 主文件 + `-wal` 放同目录再用 sqlite3 打开。
+10. **迁移必须真的跑一次**：`ui/group/DebugGroupFixture.installSeed()` 会把 `src/testFixtures/assets/seed.db`（v3，`seed_v3.sql` 生成）换成当前库，杀进程重开即触发 3→4；已验证老消息、`type` 默认值、`group_members` 表都在。只有 debug 包打这个 assets（`sourceSets["debug"].assets.srcDirs("src/testFixtures/assets")`），release APK 里没有。
+
+11. **消息左右对齐不要用 `Gravity.END`**：`END = 0x800005`，`LinearLayout` 按位与 `HORIZONTAL_GRAVITY_MASK` 得到 `0x05`（`FILL_HORIZONTAL`），用户消息会一直贴左边（用户实测截图就是这个症状）。统一用 `ui/chat/MessageAlignment`（普通 `LEFT`/`RIGHT`），单测 `MessageAlignmentTest` 钉死了这个坑。
+12. **改布局时不要把 View 挪进别的父布局**：`bubbleContainer` 从 `bubbleRow` 挪到根布局后，它的 `layoutParams.viewGroup` 还是旧父类，`addView` 时会被强行转成 `FrameLayout.LayoutParams`，`gravity` 静默失效（表现同样是「用户消息靠左」）。排查手段：`uiautomator dump` 看每个节点的 `bounds`，再和截图对像素。
+13. **群聊入口的 `@` 面板不能靠按键事件**：有的输入法/无软键盘环境（如本机模拟器）不弹 IME，`doAfterTextChanged` 处理会被延迟。现在是「文本变化 + 光标前是单独一个 `@` + 标记位只弹一次」。
+14. **群成员复用旧角色时要顺手改 `boundProviderId`**：`DebugContentAcceptance` 早期只在「新建」时写绑定，复用旧角色会给它保留旧的假服务绑定，看起来像「切了模型没生效」。
+15. **强制兜底那一句也必须进 `history`**：只 `appendChat` 不调 `onSpoke` 的话，下一轮「本回合开口次数」还是 0，同一个人会被反复兜底（单测抓到过 `[A, A]`）。
+16. **验收群的三个角色都要 `member`**：验收设施一度把第三人设成 `lurker`，于是它整轮不开口，看起来像「机制不会点名第三个人」——其实是角色配置问题。真实产品里 `lurker` 只适合挂名成员。
+
+17. **群聊分支要自己订阅附件表**：`attachmentPaths` 原来只在单聊的 `observe()` 里喂，群聊走的是 `observeGroup()`，于是图片消息的 `attachmentIds` 拿到了、路径表却是空的，气泡永远画不出图。现在 `observeGroup()` 里单独 collect 一次 `db.attachmentDao().observeAll()`（排查时用 `GroupImage` 日志确认过 `resolved=1`）。
+18. **群聊的自动滚底要收敛**：`renderGroupMessages()` 原来每次提交列表都 `scrollToPosition(size - 1)`，于是换背景 / 附件表刷新 / 成员状态变化都会把用户手动滚动的位置打回最底，往上翻图根本翻不动。现在只在「消息变多 / 正在流式 / 尾巴换了」时才滚。
+19. **群聊背景要独立一份 key**：`chat_bg` 是单聊的，群聊用 `group_chat_bg`（`ChatActivity.backgroundKey`），否则改群背景会把单聊一起改了。
+20. **群聊消息里「头像必须在气泡前面」**：`messageRow` 的固定顺序是 `avatarAi → avatarUser → bubbleContainer`，左右靠 `gravity` 切。
+    把头像放到气泡后面，成员发言（gravity=start）时头像就会跑到气泡**右边**，而名字还在左边——真机上就是
+    「机器人头像跑到对面去了」。另外 **`bubbleContainer` 不要设 `weight`**：它会占满整行，把头像顶到屏幕最边缘。
+21. **窄屏（真机 394dp）和模拟器（411dp）表现不同，改聊天布局必须上真机看**：
+    `layout_marginStart/End` 各写 44dp + 36dp 头像，在 394dp 轴上就超宽，`LinearLayout` 分不到空间会把头像
+    **压扁成一条竖线**（真机第一版就是这个）。现在的做法：头像宽高主在代码里钉成 36dp 正方形，只在朝向头像那一侧留 8dp。
+22. **`ConversationEntity.setting` 是群聊的「角色扮演 / 世界观」**：和 `topic` 分工不同——topic 是「这一轮聊什么」（一句话，标题栏显示），setting 是「这是什么世界」（整段注入 system，优先级高于性格标签）。空着就是不启用，老群聊升级上来行为不变。
+
+23. **「角色扮演」有两个入口，别只改一个**：建群页（`activity_group_edit.xml` 的 `settingInput`）和群聊 ⋮ 菜单（`ChatActivity.showGroupSettingEditor`）。
+    两条都写 `conversations.setting`；建群时通过 `ConversationEntity(setting = …)` 直接落库，改已有群走 `conversationDao.setSetting()`。
+    加字段时两边一起改，否则会出现「建群时填了、进群就没了」或反之。
+
+**内容验收用的调试设施（只在 debug 包）**
+
+- `DebugCommandReceiver`（exported，第一行判断 `BuildConfig.DEBUG`）+ `DebugContentAcceptance`：
+  ```
+  adb shell am broadcast --user 0 -f 0x01000000 -a com.rabbitc.aicompanion.action.DEBUG_INSTALL --es api_key sk-xxx --es topic "…"
+  ```
+  装 3 个立场互相冲突的角色 + 验收群，服务写 DeepSeek 官方端点（Key 经 AndroidKeyStore 加密落库，
+  不接受日志回显）。`-f 0x01000000` 是必须的：应用在前台时广播才不会被「Background execution not allowed」拦掉。
+- release 包：两个调试入口都不在；`run-as` 读不到库（`package not debuggable`），所以只能在 UI 层确认。
+
+**调试工具箱（全部只在 debug 包）**
+
+- 设置页「群聊（调试）」：**群聊试跑**（选角色跑 20 轮、导出 txt）、**装入离线联调数据**（`mock://group` 假服务 + 3 个测试角色 + 测试群，不联网不烧钱）、**换入 v3 种子库**、**立刻试一次群聊后台推进**。
+- 假模型是 `core/group/GroupMockGenerator.kt`：服务 baseUrl 以 `mock://` 开头才会启用；release 包里永远走真实客户端（已在 release 包上确认：同样配置下没有任何发言，只写入用户那条）。
+
+---
+
 ## 12. 变更记录（压缩）
 
 | 日期 | 内容 |
 |:---|:---|
+| 12-03 | **AI 群聊落地（M0～M4）**：schema 4（`conversations.type/topic/maxRounds/avatarPath/summaryCursor`、`messages.senderId/senderName/mentions/turnIndex`、新表 `group_members`，`MIGRATION_3_4` 已在模拟器上用 v3 种子库验证）；`core/group/` 纯 Kotlin 内核（结构化 `{"speak","text","next"}` 解析 + 流式预览同路径、群档案 prompt + 触发句 system、并行预取 + 单气泡流式、轮数/预算/墙钟三道闸、全员沉默强制一人、长句共现防互刷、群摘要每 10 轮滚动）；UI（会话列表群条目、建群兼群设置页、群聊气泡带名字、@ 选择器与蓝色高亮、拼合群头像、暂停/终止）；离线推进 `GroupProactiveWorker`（默认关）；debug 工具箱（群聊试跑 / `mock://group` 假模型 / v3 种子库 / 后台推进触发）；群聊单测 38 个。**真实 DeepSeek 验收**：3 人验收群一轮稳定走满 9 条、三人严格轮流（3/3/3）、会互相点名和拆台；仍待改进的是「话题原地打转」（下一步调立场卡具体度 / 话题推进）。本轮同时修掉：一轮只走 3 条（删掉并行预取，一次发言一次调用）+ 一个沉默就判整轮结束 + 第三人整轮说不上话（排序改用本回合开口次数、群友点名也能出场）+ 强制兜底重复（[A, A]）；另修群里自己的消息一直靠左（Gravity.END 被 LinearLayout 当成 FILL_HORIZONTAL，统一改 LEFT/RIGHT 并单测钉死）；@ 面板不依赖输入法 |
+| 12-03 | **群聊支持背景 / 角色扮演 / 图片**：schema 5（`conversations.setting`，`MIGRATION_4_5`，已在模拟器上从 v4 升上来，77 条老消息保留）；群聊 ⋮ 菜单（群设置 / 角色扮演 / 群背景）；`setting` 整段注入 system 且优先于性格标签；群里可发图（`GroupChatViewModel.addImage` → 附件表 → 消息 → `GroupChatAdapter` 真图显示），成员按 `AiEndpointConfig.supportsVision` 决定看图还是看文字占位；群背景独立 key `group_chat_bg`；修 `renderGroupMessages` 每次重绘都把滚动位置打回底部；补 3 个群聊单测（共 71 个）。同时修 Android Studio 的 Gradle 发行版解析失败（`GRADLE_USER_HOME` 被误设成 `C:\gradle-8.10.2\bin`，见 §7） |
+| 12-03 | **真机 UI 修复**：群聊消息行改为「头像 → 气泡」固定顺序 + `gravity` 切左右（此前成员发言时头像跑到气泡右边）；去掉气泡容器写死的 44dp 双边 margin（真机 394dp 下会把头像压扁成竖线）；头像宽高在代码里钉成 36dp 正方形。已在真机 2607DRA18C（1280×2772 / 520dpi）上验证：机器人头像 x 39..156、气泡 182..1053、我的气泡 1025..1241 |
+| 12-03 | **v1.1.0**：AI 群聊（建群 / 多角色轮流 / 互相点名 / 群设置 / 拼合头像 / 离线推进）、群聊可发图片（按服务「支持视觉」自动看图或降级文字）、群聊背景（独立于单聊）、**建群时即可填写「角色扮演 / 世界观」**（也可在群聊 ⋮ 菜单改）、群聊消息行进真机修错位；同时修好 Android Studio 的 Gradle 发行版解析（见 §7）。单测 71 个 |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |
