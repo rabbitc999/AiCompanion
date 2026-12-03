@@ -34,6 +34,12 @@ object PromptAssembler {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** 单聊历史消息注入上限。聊到 200 轮还全量带回去，单次输入会到几万 tokens。 */
+    const val RECENT_MESSAGE_LIMIT = 40
+
+    /** 记忆注入上限：按「最近确认」排序取前 N 条，防止记忆涨到几百条后失控。 */
+    const val MEMORY_CONTEXT_LIMIT = 30
+
     /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
     const val LONG_DOC_CONTEXT_LIMIT = 6000
 
@@ -152,9 +158,6 @@ object PromptAssembler {
         sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
         // 关系档案（类型 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串
         sb.append(RelationCodec.stablePartOfPrompt(relation))
-        // 「你可以改关系」的说明：属于稳定内容（锁定状态不变就一直一样），留在稳定区。
-        // 不写这段模型永远不会输出 <<REL:>>，功能等于没做。
-        sb.append(RelationCodec.directiveInstruction(RelationPolicy(locked = relationLocked)))
         if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
         if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
         if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
@@ -165,8 +168,14 @@ object PromptAssembler {
             sb.append("。\n")
         }
         if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
+        sb.append(EXPRESSION_RULES)
+        sb.append(DRAWING_RULES)
+        sb.append(BOUNDARY_RULES)
+
+        // ---------- 可变区（必须排在最后）----------
         // 长文本人设：**单聊走这里**（群聊走 buildGroupVolatilePrompt，见那边的注释）。
         // 兼容老数据：personalityJson.longDoc 与 relation.roleplay 两个来源都认，优先 roleplay。
+        // 放在可变区而不是稳定区，理由同群聊：上千字夹在性格标签和表达规范之间会把规范顶远。
         val longDoc = relation.roleplay.ifBlank { p.longDoc }
         if (longDoc.isNotBlank()) {
             sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
@@ -179,15 +188,20 @@ object PromptAssembler {
             )
             sb.append("\n")
         }
-        sb.append(EXPRESSION_RULES)
-        sb.append(DRAWING_RULES)
-        sb.append(BOUNDARY_RULES)
-
-        // ---------- 可变区（必须排在最后）----------
-        sb.append(RelationCodec.volatilePartOfPrompt(relation))
-        if (memories.isNotEmpty()) {
+        // 好感度 + 关系标记说明（都在可变区）
+        sb.append(
+            RelationCodec.volatilePartOfPrompt(
+                relation,
+                RelationPolicy(locked = relationLocked),
+            ),
+        )
+        // 记忆：按最近确认排序，只取前 MEMORY_CONTEXT_LIMIT 条
+        val recentMemories = memories
+            .sortedByDescending { it.createdAt }
+            .take(MEMORY_CONTEXT_LIMIT)
+        if (recentMemories.isNotEmpty()) {
             sb.append("\n你长期记得的关于用户的信息：\n")
-            memories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
+            recentMemories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
         }
         if (insights.isNotEmpty()) {
             sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
@@ -323,7 +337,10 @@ object PromptAssembler {
                 buildSystemPrompt(companion, memories, insights, relationLocked, userGender),
             ),
         )
-        recentMessages.forEach { messages.add(ChatMessage(it.role, it.content)) }
+        // 只带最近 RECENT_MESSAGE_LIMIT 条：更早的内容靠「长期记忆」和「画像」兜，
+        // 而不是每次请求都把 200 轮对话重新算一遍钱。
+        val recent = recentMessages.takeLast(RECENT_MESSAGE_LIMIT)
+        recent.forEach { messages.add(ChatMessage(it.role, it.content)) }
         messages.add(ChatMessage("user", currentInput))
         return messages
     }
