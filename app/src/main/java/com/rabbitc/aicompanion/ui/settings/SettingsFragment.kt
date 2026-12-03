@@ -85,6 +85,9 @@ class SettingsFragment : Fragment() {
 
         binding.btnMemory.setOnClickListener { findNavController().navigate(R.id.memoryFragment) }
         binding.btnSoul.setOnClickListener { findNavController().navigate(R.id.soulFragment) }
+        // 我的性别：存 SharedPreferences，注入 prompt 时读它决定角色怎么称呼我
+        fillUserGender()
+
         binding.btnShare.setOnClickListener {
             startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(requireContext()))
         }
@@ -237,6 +240,31 @@ class SettingsFragment : Fragment() {
         }
     }
 
+    /**
+     * 我的性别。存在 `local_ui` 那一组偏好里（和用户头像同一个 prefs），
+     * 不跟任何角色的关系绑定——它描述的是「我」，不是某段关系。
+     */
+    private fun fillUserGender() {
+        val prefs = requireContext().getSharedPreferences("local_ui", android.content.Context.MODE_PRIVATE)
+        var current = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(prefs.getString(KEY_USER_GENDER, null))
+
+        binding.userGenderGroup.removeAllViews()
+        com.rabbitc.aicompanion.ui.avatar.Gender.entries.forEach { g ->
+            val chip = com.google.android.material.chip.Chip(requireContext())
+            chip.text = g.label
+            chip.isCheckable = true
+            chip.isChecked = g == current
+            chip.setChipBackgroundColorResource(R.color.qq_blue_soft)
+            chip.isChipIconVisible = false
+            chip.setOnClickListener {
+                current = g
+                binding.userGenderGroup.check(chip.id)
+                prefs.edit().putString(KEY_USER_GENDER, g.name).apply()
+            }
+            binding.userGenderGroup.addView(chip)
+        }
+    }
+
     private fun observe() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -329,5 +357,9 @@ class SettingsFragment : Fragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    private companion object {
+        const val KEY_USER_GENDER = "user_gender"
     }
 }

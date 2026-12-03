@@ -62,7 +62,11 @@ object PromptAssembler {
      * 判断依据看 `relationKind` 这个键在不在——而不是看值等不等于 STRANGER，
      * 因为用户**可能真的选**了陌生人。
      */
-    private fun relationBlock(companion: CompanionEntity, relationLocked: Boolean): String {
+    private fun relationBlock(
+        companion: CompanionEntity,
+        relationLocked: Boolean,
+        userGender: String = "",
+    ): String {
         val raw = companion.personalityJson
         val hasProfile = ARG_PROFILE_KEYS.any { raw.contains("\"$it\"") }
         val profile = if (hasProfile) {
@@ -70,7 +74,13 @@ object PromptAssembler {
         } else {
             RelationCodec.legacyStageFrom(companion.relationshipStage)
         }
-        return RelationCodec.describeForPrompt(profile) +
+        // 用户性别优先用设置页存的（描述的是「我」，不属于某个角色）
+        val withUserGender = if (userGender.isNotBlank()) {
+            profile.copy(userGender = userGender)
+        } else {
+            profile
+        }
+        return RelationCodec.describeForPrompt(withUserGender) +
             RelationCodec.directiveInstruction(RelationPolicy(locked = relationLocked))
     }
 
@@ -83,13 +93,15 @@ object PromptAssembler {
         insights: List<SoulInsightEntity>,
         /** 用户锁定了关系时，AI 就不该再收到「你可以改关系」的说明。 */
         relationLocked: Boolean = false,
+        /** 用户自己的性别（设置页存的），空表示不指定。 */
+        userGender: String = "",
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val sb = StringBuilder()
         sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
         // 关系档案（类型 + 好感度 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串——
         // 口径的唯一出口在 core/relation/，改规则只改那一处。
-        sb.append(relationBlock(companion, relationLocked))
+        sb.append(relationBlock(companion, relationLocked, userGender))
         if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
         if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
         if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
@@ -141,8 +153,17 @@ object PromptAssembler {
         insights: List<SoulInsightEntity>,
         recentMessages: List<MessageEntity>,
         currentInput: String,
+        /** 用户性别（设置页存的）。纯函数不读偏好，由调用方传进来。 */
+        userGender: String = "",
+        /** 关系是否被用户锁定（锁定后不再告诉模型它可以改关系）。 */
+        relationLocked: Boolean = false,
     ): List<ChatMessage> {
-        val messages = mutableListOf(ChatMessage("system", buildSystemPrompt(companion, memories, insights)))
+        val messages = mutableListOf(
+            ChatMessage(
+                "system",
+                buildSystemPrompt(companion, memories, insights, relationLocked, userGender),
+            ),
+        )
         recentMessages.forEach { messages.add(ChatMessage(it.role, it.content)) }
         messages.add(ChatMessage("user", currentInput))
         return messages

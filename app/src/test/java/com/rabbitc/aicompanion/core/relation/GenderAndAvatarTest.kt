@@ -1,0 +1,157 @@
+package com.rabbitc.aicompanion.core.relation
+
+import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
+import com.rabbitc.aicompanion.ui.avatar.Gender
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 性别与头像预设。
+ *
+ * 这里钉死两条产品判断：
+ * 1. **性别不影响关系类型**——任何性别都能选情侣/闺蜜/基友；
+ * 2. 头像预设要覆盖偏男性 / 偏女性 / 中性，且老数据（数字下标）不能失效。
+ */
+class GenderAndAvatarTest {
+
+    // ---------------------------------------------------------------- 性别不看关系
+
+    @Test
+    fun `every gender can pick every relation kind`() {
+        // 关系类型不带性别条件：不存在「男性不能选闺蜜」这种事
+        for (g in Gender.entries) {
+            for (kind in RelationKind.entries) {
+                val profile = RelationProfile(kind = kind, companionGender = g.name)
+                assertEquals("性别 ${g.label} 不该改变关系类型", kind, profile.kind)
+            }
+        }
+    }
+
+    @Test
+    fun `gender is just a label in prompt and does not gate relation`() {
+        val text = RelationCodec.describeForPrompt(
+            RelationProfile(RelationKind.BESTIE, 50, companionGender = "MALE"),
+        )
+        assertTrue("要告诉模型角色性别", text.contains("男"))
+        assertTrue("关系称谓照常出现", text.contains("闺蜜"))
+    }
+
+    @Test
+    fun `user gender picks the right pronoun`() {
+        val male = RelationCodec.describeForPrompt(RelationProfile(userGender = "MALE"))
+        assertTrue(male.contains("他"))
+        val female = RelationCodec.describeForPrompt(RelationProfile(userGender = "FEMALE"))
+        assertTrue(female.contains("她"))
+        val other = RelationCodec.describeForPrompt(RelationProfile(userGender = "OTHER"))
+        assertTrue(other.contains("TA"))
+    }
+
+    @Test
+    fun `unspecified gender adds no line`() {
+        val text = RelationCodec.describeForPrompt(RelationProfile(RelationKind.FRIEND, 40))
+        assertFalse("没指定性别就不该写性别行", text.contains("你的性别是"))
+    }
+
+    @Test
+    fun `gender round trips through personality json`() {
+        val profile = RelationProfile(
+            RelationKind.LOVER, 80, "设定", companionGender = "FEMALE", userGender = "MALE",
+        )
+        val json = RelationCodec.write("{}", profile)
+        val back = RelationCodec.read(json)
+        assertEquals("FEMALE", back.companionGender)
+        assertEquals("MALE", back.userGender)
+    }
+
+    @Test
+    fun `blank gender is removed on write`() {
+        val json = RelationCodec.write(
+            """{"companionGender":"MALE"}""",
+            RelationProfile(companionGender = ""),
+        )
+        assertFalse("清空性别后不该还留着旧值", json.contains("MALE"))
+    }
+
+    @Test
+    fun `legacy data infers gender from avatar`() {
+        assertEquals(Gender.MALE, Gender.fromAvatar("m2"))
+        assertEquals(Gender.FEMALE, Gender.fromAvatar("f1"))
+        assertEquals(Gender.OTHER, Gender.fromAvatar(null))
+        // 老的数字下标不猜性别，交给用户自己设
+        assertEquals(Gender.OTHER, Gender.fromAvatar("2"))
+    }
+
+    // ---------------------------------------------------------------- 头像预设
+
+    @Test
+    fun `presets cover male female and neutral`() {
+        val genders = AvatarPresets.all.map { it.gender }.toSet()
+        assertTrue("缺少偏男性头像", Gender.MALE in genders)
+        assertTrue("缺少偏女性头像", Gender.FEMALE in genders)
+        assertTrue("缺少中性头像", Gender.OTHER in genders)
+    }
+
+    @Test
+    fun `male presets exist and are selectable regardless of gender`() {
+        val males = AvatarPresets.all.filter { it.gender == Gender.MALE }
+        assertTrue("至少要有一批男性头像", males.size >= 4)
+        // 任何性别都能选到这套图（forGender 只是「推荐」，不是「限制」）
+        for (p in males) {
+            assertNotNull("菜单里必须能找到 ${p.key}", AvatarPresets.byKey(p.key))
+        }
+    }
+
+    @Test
+    fun `old numeric index falls back instead of going blank`() {
+        // 插画头像已删除，老数据里的 "0".."3" 必须回落到按 id 取模，不能变成空白
+        for (i in 0..3) {
+            val res = AvatarPresets.resolve(companionId = 7, avatarRef = i.toString())
+            assertTrue("老下标 $i 解析成空头像了", res != 0)
+            assertEquals(
+                "老下标 $i 应回落到按 id 取模",
+                AvatarPresets.forCompanion(7),
+                res,
+            )
+        }
+    }
+
+    @Test
+    fun `illustrations are gone`() {
+        // 原有 4 张插画已按要求删除，只剩矢量图
+        assertNull("插画下标不该还能查到预设", AvatarPresets.byKey("0"))
+        assertNull(AvatarPresets.byKey("3"))
+        assertEquals("只剩 10 张矢量头像", 10, AvatarPresets.all.size)
+    }
+
+    @Test
+    fun `new key resolves to its preset`() {
+        val preset = AvatarPresets.all.first { it.key == "m1" }
+        assertEquals(preset.res, AvatarPresets.resolve(1, "m1"))
+    }
+
+    @Test
+    fun `unknown ref falls back by companion id`() {
+        val res = AvatarPresets.resolve(companionId = 5, avatarRef = "不存在的key")
+        assertEquals(AvatarPresets.forCompanion(5), res)
+    }
+
+    @Test
+    fun `forGender recommends but does not exclude`() {
+        val male = AvatarPresets.forGender(Gender.MALE)
+        val female = AvatarPresets.forGender(Gender.FEMALE)
+        assertTrue("男性推荐里要有男性头像", male.any { it.gender == Gender.MALE })
+        assertTrue("女性推荐里要有女性头像", female.any { it.gender == Gender.FEMALE })
+        // 两组不应完全相同——否则「按性别挑」就失去意义
+        assertFalse(male.map { it.key } == female.map { it.key })
+    }
+
+    @Test
+    fun `byKey returns null for unknown`() {
+        assertNull(AvatarPresets.byKey("zzz"))
+        assertNull(AvatarPresets.byKey(null))
+    }
+}

@@ -27,6 +27,8 @@ object RelationCodec {
             kind = RelationKind.fromKey(str(RelationProfile.KEY_KIND)),
             affinity = Affinity.clamp(value),
             roleplay = str(RelationProfile.KEY_ROLEPLAY),
+            companionGender = str(RelationProfile.KEY_COMPANION_GENDER),
+            userGender = str(RelationProfile.KEY_USER_GENDER),
         )
     }
 
@@ -46,6 +48,13 @@ object RelationCodec {
             merged.remove(RelationProfile.KEY_ROLEPLAY)
         } else {
             merged[RelationProfile.KEY_ROLEPLAY] = JsonPrimitive(profile.roleplay)
+        }
+        // 性别：空就是不指定，别写一个空字符串占位
+        for ((key, value) in listOf(
+            RelationProfile.KEY_COMPANION_GENDER to profile.companionGender,
+            RelationProfile.KEY_USER_GENDER to profile.userGender,
+        )) {
+            if (value.isBlank()) merged.remove(key) else merged[key] = JsonPrimitive(value)
         }
         return JsonObject(merged).toString()
     }
@@ -73,13 +82,33 @@ object RelationCodec {
      * - 两者冲突时以**档位**为准——关系称谓是用户设的，温度是实际处出来的。
      */
     fun describeForPrompt(profile: RelationProfile): String {
+        val self = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.companionGender)
+        val other = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.userGender)
+
         val sb = StringBuilder()
-        sb.append("你和对方的关系是「${profile.kind.label}」（${profile.kind.hint}）。\n")
+
+        // 先给一张「档案卡」：性别 / 关系 / 好感度三条并排，模型一眼就能读全。
+        // 分开散落在多段里时，模型经常只记住其中一条（尤其是好感度），
+        // 于是出现「自称是情侣但说话像个陌生人」。
+        sb.append("【关系档案】\n")
+        sb.append("- 你的性别：")
+        sb.append(if (profile.companionGender.isBlank()) "未设定\n" else "${self.label}（自称${self.promptWord}）\n")
+        sb.append("- 对方的性别：")
+        sb.append(if (profile.userGender.isBlank()) "未设定\n" else "${other.label}（第三人称用「${other.promptWord}」）\n")
+        sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
+        sb.append("- 好感度：${profile.affinity}/100（${profile.tier.label}）\n")
+
+        sb.append("\n【怎么表现这段关系】\n")
         sb.append(
-            "你对对方的好感度是 ${profile.affinity}（${profile.tier.label}），" +
-                "按这个数值把握亲疏，不要越过当前关系的边界。\n",
+            "关系类型决定**分寸和边界**（能不能暧昧、能不能开玩笑、能不能打听私事）；" +
+                "好感度决定**当下的温度**（今天愿不愿意多说两句）。\n",
+        )
+        sb.append(
+            "两者冲突时以好感度为准——称谓是你和对方约定的，温度是处出来的：" +
+                "好感度低的时候，即使是情侣也会冷淡；好感度高的时候，即使只是朋友也会很亲近。\n",
         )
         sb.append(toneHint(profile))
+
         if (profile.roleplay.isNotBlank()) {
             val body = profile.roleplay.take(RelationProfile.ROLEPLAY_LIMIT)
             sb.append("\n【扮演资料】以下是你和对方之间的设定，优先于你的性格标签：\n")
