@@ -11,6 +11,7 @@ import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
+import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.group.GroupChatEngine
 import com.rabbitc.aicompanion.core.group.GroupEvent
 import com.rabbitc.aicompanion.core.group.GroupRun
@@ -121,6 +122,59 @@ class GroupChatViewModel(
         }.getOrDefault(0L)
     }
 
+    /**
+     * 本群累计的模型调用用量（跨轮次）。
+     *
+     * 预算闸只管得住「一轮」，管不住「用户连发十句」——那是十轮，
+     * 3 人 × 3 = 9 次/轮 × 10 轮 = 90 次调用，用户毫无察觉。
+     * 所以这里额外记一个本群累计值，超限就要求用户确认再继续。
+     */
+    private val _budget = MutableStateFlow(GroupBudget.Usage())
+    val budget: StateFlow<GroupBudget.Usage> = _budget.asStateFlow()
+
+    /**
+     * 当前在场成员数（不含人类）。
+     *
+     * **直接数 group_members 的行数**，不要用「members ∩ allCompanions」——
+     * 角色表是另一个异步流，刚进群时可能还没到，交集会算成 0，
+     * 弹窗就会显示「1 位成员」这种一眼假的信息（真机踩到过）。
+     */
+    fun speakerCount(): Int = members.value.size
+
+    private fun memberIds(): Set<Long> = members.value.map { it.companionId }.toSet()
+
+    /** 本群的轮数上限（来自 conversations.maxRounds，默认 12）。 */
+    private var maxRounds: Int = 12
+
+    init {
+        viewModelScope.launch {
+            runCatching {
+                db.conversationDao().getById(conversationId)?.maxRounds ?: 12
+            }.onSuccess { maxRounds = it.coerceAtLeast(1) }
+        }
+    }
+
+    /**
+     * 这一轮大概会调几次模型、花多少钱（给发送前的提示用）。
+     */
+    fun estimate(): GroupBudget.CallEstimate {
+        val n = speakerCount().coerceAtLeast(1)
+        return GroupBudget.estimateCalls(n, maxRounds = maxRounds)
+    }
+
+    /**
+     * 发送前问一句：这一条会触发多少调用？
+     *
+     * 用户原话是「群聊的预算，要不然在此之前提示一下」——
+     * 群聊一次发言 ≠ 一次调用，实测平均每次请求 5 万 tokens，
+     * 一轮 9 次就相当于私聊 9 句话的量。不说清楚很容易把额度跑掉。
+     */
+    fun needsBudgetNotice(): Boolean = true
+
+    fun resetBudget() {
+        _budget.value = _budget.value.reset()
+    }
+
     fun send(text: String, attachmentIds: List<Long> = emptyList()) {
         val content = text.trim()
         if (content.isEmpty() && attachmentIds.isEmpty()) return
@@ -138,6 +192,8 @@ class GroupChatViewModel(
                 reduce(event)
                 if (event is GroupEvent.Message && event.message.role == "assistant") turns++
             }
+            // 这一轮结束后结算用量：按「开口的条数」记，等于实际调用次数
+            _budget.value = _budget.value.spend(turns.coerceAtLeast(1))
             // 群摘要滚动的收尾副作用挂在 GroupOrchestrator.onRoundEnd 上，这里不用再跑
         }
     }

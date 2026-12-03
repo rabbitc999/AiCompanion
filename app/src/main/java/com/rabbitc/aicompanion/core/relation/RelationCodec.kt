@@ -81,22 +81,30 @@ object RelationCodec {
      * - **档位**决定温度（同一个闺蜜，好感度低时会敷衍，高时会依赖）；
      * - 两者冲突时以**档位**为准——关系称谓是用户设的，温度是实际处出来的。
      */
-    fun describeForPrompt(profile: RelationProfile): String {
+    fun describeForPrompt(profile: RelationProfile): String =
+        stablePartOfPrompt(profile) + volatilePartOfPrompt(profile)
+
+    /**
+     * 关系档案里**不会随聊天变化**的部分：性别、称谓、扮演资料。
+     *
+     * 单独拆出来是为了**缓存前缀**。DeepSeek 按「输入前缀匹配」算缓存命中，
+     * 命中价只有未命中的 1/50。原来整段档案（含好感度数值）排在 system prompt 第 2 段，
+     * 好感度每轮都可能被 AI 改，一改就把它后面的风格、规范、边界、记忆全部作废，
+     * 按未命中价重新计费——实测 3,550 万未命中 tokens 花了全天 64% 的钱。
+     *
+     * 现在的口径：**会变的放最后，不变的放前面。**
+     */
+    fun stablePartOfPrompt(profile: RelationProfile): String {
         val self = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.companionGender)
         val other = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.userGender)
 
         val sb = StringBuilder()
-
-        // 先给一张「档案卡」：性别 / 关系 / 好感度三条并排，模型一眼就能读全。
-        // 分开散落在多段里时，模型经常只记住其中一条（尤其是好感度），
-        // 于是出现「自称是情侣但说话像个陌生人」。
-        sb.append("【关系档案】\n")
+        sb.append("\n【关系档案】\n")
         sb.append("- 你的性别：")
         sb.append(if (profile.companionGender.isBlank()) "未设定\n" else "${self.label}（自称${self.promptWord}）\n")
         sb.append("- 对方的性别：")
         sb.append(if (profile.userGender.isBlank()) "未设定\n" else "${other.label}（第三人称用「${other.promptWord}」）\n")
         sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
-        sb.append("- 好感度：${profile.affinity}/100（${profile.tier.label}）\n")
 
         sb.append("\n【怎么表现这段关系】\n")
         sb.append(
@@ -107,7 +115,6 @@ object RelationCodec {
             "两者冲突时以好感度为准——称谓是你和对方约定的，温度是处出来的：" +
                 "好感度低的时候，即使是情侣也会冷淡；好感度高的时候，即使只是朋友也会很亲近。\n",
         )
-        sb.append(toneHint(profile))
 
         if (profile.roleplay.isNotBlank()) {
             val body = profile.roleplay.take(RelationProfile.ROLEPLAY_LIMIT)
@@ -116,6 +123,20 @@ object RelationCodec {
             if (profile.roleplay.length > RelationProfile.ROLEPLAY_LIMIT) sb.append("\n…（后文省略）")
             sb.append('\n')
         }
+        return sb.toString()
+    }
+
+    /**
+     * 关系档案里**每轮都可能变**的部分：好感度数值 + 由档位决定的语气。
+     *
+     * 必须排在 system prompt 的**最后**——放前面会让后面所有段落无法命中缓存。
+     * 内容本身没变（模型照样能同时看到称谓和好感度），只是位置挪到末尾。
+     */
+    fun volatilePartOfPrompt(profile: RelationProfile): String {
+        val sb = StringBuilder()
+        sb.append("\n【你此刻对对方的感觉】\n")
+        sb.append("- 好感度：${profile.affinity}/100（${profile.tier.label}）\n")
+        sb.append(toneHint(profile))
         return sb.toString()
     }
 
