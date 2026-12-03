@@ -106,6 +106,8 @@ class MemoryFragment : Fragment() {
     private fun renderCompanionChips(items: List<Pair<Long, String>>) {
         val group: ChipGroup = binding.companionGroup
         group.removeAllViews()
+        // 一个角色都没有时，筛选行和它下面的分割线都不该出现
+        binding.chipDivider.isVisible = items.isNotEmpty()
         items.forEach { (id, name) ->
             val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
             chip.id = View.generateViewId()

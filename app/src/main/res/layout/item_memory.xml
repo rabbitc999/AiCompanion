@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 记忆卡片：内容 + 分类/可信度 + 确认 · 编辑 · 删除 + 来源消息。 -->
+<!-- 记忆块：内容 + 分类/可信度 + 确认 · 编辑 · 删除 + 来源消息。
+     它在「记忆」页的大卡片内部，所以用浅灰次级底，不再自己画白卡片。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    style="@style/QqCard">
+    style="@style/QqInnerCard">
 
     <TextView
         android:id="@+id/content"

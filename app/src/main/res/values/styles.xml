@@ -82,6 +82,22 @@
         <item name="android:layout_marginBottom">@dimen/card_gap</item>
     </style>
 
+    <!--
+      卡片内部的次级块：白卡片里不能再叠白卡片（会看不出边界），
+      所以用浅灰底 + 10dp 圆角，靠颜色而不是描边区分层级。
+    -->
+    <style name="QqInnerCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">vertical</item>
+        <item name="android:background">@drawable/bg_field</item>
+        <item name="android:paddingStart">@dimen/gap_12</item>
+        <item name="android:paddingEnd">@dimen/gap_12</item>
+        <item name="android:paddingTop">@dimen/gap_10</item>
+        <item name="android:paddingBottom">@dimen/gap_10</item>
+        <item name="android:layout_marginTop">@dimen/gap_6</item>
+    </style>
+
     <!-- ===== 文字 ===== -->
     <style name="QqSectionTitle">
         <item name="android:layout_width">wrap_content</item>
