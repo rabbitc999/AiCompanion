@@ -54,6 +54,11 @@ data class SharedCompanion(
     val avatarBase64: String = "",
     /** 头像原始扩展名，用于落盘文件名。 */
     val avatarExt: String = "jpg",
+    /**
+     * 角色性别（MALE / FEMALE / OTHER）。**带默认值**：旧版本发的包没这个字段，
+     * 解码必须是空串而不是崩（`ignoreUnknownKeys` 管新增、默认值管缺失）。
+     */
+    val gender: String = "",
 )
 
 @Serializable
@@ -83,6 +88,8 @@ data class SharedMember(
     val sortOrder: Int = 0,
     val avatarBase64: String = "",
     val avatarExt: String = "jpg",
+    /** 成员性别，旧包缺省为空串。 */
+    val gender: String = "",
 )
 
 /** 序列化 JSON：宽松一点，将来加字段时不至于把老包读崩。 */
@@ -103,13 +110,18 @@ object ShareCodec {
         companion: CompanionEntity,
         avatarBase64: String = "",
         avatarExt: String = "jpg",
-    ): SharedCompanion = SharedCompanion(
-        name = companion.name,
-        personalityJson = companion.personalityJson,
-        relationshipStage = companion.relationshipStage,
-        avatarBase64 = avatarBase64,
-        avatarExt = avatarExt,
-    )
+    ): SharedCompanion {
+        val relation = com.rabbitc.aicompanion.core.relation.RelationCodec
+            .read(companion.personalityJson)
+        return SharedCompanion(
+            name = companion.name,
+            personalityJson = companion.personalityJson,
+            relationshipStage = companion.relationshipStage,
+            avatarBase64 = avatarBase64,
+            avatarExt = avatarExt,
+            gender = relation.companionGender,
+        )
+    }
 
     /** 群 + 成员 → 分享结构。成员角色按 `companionId` 从 [companions] 里取。 */
     fun toSharedGroup(
@@ -136,6 +148,8 @@ object ShareCodec {
                 sortOrder = m.sortOrder,
                 avatarBase64 = avatar?.first.orEmpty(),
                 avatarExt = avatar?.second ?: "jpg",
+                gender = com.rabbitc.aicompanion.core.relation.RelationCodec
+                    .read(c.personalityJson).companionGender,
             )
         },
     )

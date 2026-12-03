@@ -25,6 +25,15 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
 
+    /**
+     * 这次是不是从别的 Activity（聊天页）跳进来的。
+     *
+     * 二级页点返回时靠它决定语义：从聊天页进来就整层退出（回到聊天），
+     * 从底栏进来就在主页内部后退。
+     */
+    var isOpenedFromOutside: Boolean = false
+        private set
+
     /** 当前是否停在四个主页面之一（记忆 / 画像 / 数据中心是二级页，不显示底栏）。 */
     private var isMainDestination = false
 
@@ -57,6 +66,9 @@ class MainActivity : AppCompatActivity() {
             applyBarVisibility()
         }
 
+        // 顺序很重要：consumeNavTarget() 会 removeExtra，必须在它**之前**读来源标记，
+        // 否则这里永远是 false（踩过：日志打出来 fromOutside=false，返回就不生效）。
+        isOpenedFromOutside = intent.getIntExtra(EXTRA_NAV_TARGET, 0) != 0
         // 从聊天页（独立 Activity）跳进来时，直接落到指定二级页
         consumeNavTarget(navController)
 
@@ -75,6 +87,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         val navHost = supportFragmentManager.findFragmentById(R.id.navHost) as NavHostFragment
+        isOpenedFromOutside = intent.getIntExtra(EXTRA_NAV_TARGET, 0) != 0
         consumeNavTarget(navHost.navController)
     }
 
@@ -96,11 +109,22 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_NAV_TARGET = "nav_target"
 
-        /** 供独立 Activity（如聊天页）跳回主界面的二级页。 */
+        /**
+         * 从独立 Activity（聊天页）跳到主界面的某个 Fragment。
+         *
+         * **必须用 `REORDER_TO_FRONT`，不能用 `CLEAR_TOP`。**
+         *
+         * `CLEAR_TOP` 的语义是「把目标之上的 Activity 全部销毁」，从聊天页点「记忆」时
+         * `ChatActivity` 就坐在 `MainActivity` 之上，于是**聊天页被直接干掉**，
+         * 用户从记忆页返回时下面什么都没有，回不到聊天——这就是「进得去出不来」的真正原因。
+         *
+         * `REORDER_TO_FRONT` + `SINGLE_TOP`：把已在栈里的 `MainActivity` 提到最前，
+         * 聊天页留在栈里不动，返回时自然回到聊天。
+         */
         fun intentTo(context: Context, destinationId: Int): Intent =
             Intent(context, MainActivity::class.java)
                 .putExtra(EXTRA_NAV_TARGET, destinationId)
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 
         val MAIN_DESTINATIONS = setOf(
             R.id.conversationListFragment,

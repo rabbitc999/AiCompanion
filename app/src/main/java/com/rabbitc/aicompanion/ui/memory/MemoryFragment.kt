@@ -190,13 +190,23 @@ class MemoryFragment : Fragment() {
     /**
      * 返回上一页。
      *
-     * 从聊天页进来时是 `MainActivity.intentTo()` 新起的任务，**回退栈是空的**，
-     * `navigateUp()` 什么都不做 → 页面看起来卡死，退不回聊天。
-     * 所以回退栈空就 finish 这一页（自然露出下面的聊天页）；底部栏入口仍然走正常回退。
+     * 两种进入方式必须区分开：
+     * - 从底栏进来 → 回退栈里有上一页，`navigateUp()` 正常后退；
+     * - **从聊天页进来** → `MainActivity` 被 `REORDER_TO_FRONT` 提到聊天页之上，
+     *   这时「返回」的语义是**离开这一层回到聊天**，而不是在主页内部后退。
+     *
+     * 判据不能用「回退栈空不空」：`consumeNavTarget()` 走的是 `navigate()`，会压栈，
+     * 从聊天页进来时回退栈其实**不空**（踩过这个坑）。用 `MainActivity` 记住的来源判断才准。
      */
     private fun goBack() {
+        val activity = requireActivity() as? com.rabbitc.aicompanion.MainActivity
+        if (activity != null && activity.isOpenedFromOutside) {
+            // 从聊天页跳来的：结束整层，直接露出下面的聊天页
+            activity.finish()
+            return
+        }
         val nav = runCatching { findNavController() }.getOrNull()
         if (nav != null && nav.navigateUp()) return
-        requireActivity().finish()
+        activity?.finish()
     }
 }
