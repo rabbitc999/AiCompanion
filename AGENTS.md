@@ -3,7 +3,7 @@
 >
 > - **想「改对东西」→ 读本文件**；想「搞懂这个 App 有什么」→ 读 `README.md`。
 > - 本文只写判断依据、硬规则和踩过的坑，不重复 README 里的功能罗列。
-> - 当前版本 **1.1.0**（`versionCode 8`），已发布 v1.0.0 ~ v1.1.0。
+> - 当前版本 **1.1.1**（`versionCode 9`），已发布 v1.0.0 ~ v1.1.1。
 
 ---
 
@@ -522,10 +522,14 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
     **压扁成一条竖线**（真机第一版就是这个）。现在的做法：头像宽高主在代码里钉成 36dp 正方形，只在朝向头像那一侧留 8dp。
 22. **`ConversationEntity.setting` 是群聊的「角色扮演 / 世界观」**：和 `topic` 分工不同——topic 是「这一轮聊什么」（一句话，标题栏显示），setting 是「这是什么世界」（整段注入 system，优先级高于性格标签）。空着就是不启用，老群聊升级上来行为不变。
 
-23. **设置页的开关只能用 `MaterialSwitch`**：`SwitchMaterial` 是旧控件，画出来是「大黑圆点 + 无主色轨道」，和别的开关不是一个东西（用户截图指过）。现在全站 5 个开关都是 `materialswitch.MaterialSwitch`。
-24. **开关的「配置区」必须显式订阅状态**：`groupProactiveBox` 在 layout 里写的是 `gone`，而 Fragment 忘了 collect `vm.groupProactiveEnabled`，
+23. **群成员数与角色表是两个独立异步流，必须互相触发重算**：`groupVm.members` 先到、`allCompanions` 还没到时，
+    在 members 回调里 `mapNotNull` 会把成员全部过滤掉 → 顶栏显示「0 人」、群头像也拼不出来（用户实测截图就是这个）。
+    现在两边谁变了都调 `rebindGroupMembers()`。
+24. **「N 人」的口径是 N 个 AI + 我**：群聊页 `count + 1`，会话列表 `row.memberCount + 1`，两处必须一致，否则列表「（3）」和进去后「4 人」对不上。
+25. **设置页的开关只能用 `MaterialSwitch`**：`SwitchMaterial` 是旧控件，画出来是「大黑圆点 + 无主色轨道」，和别的开关不是一个东西（用户截图指过）。现在全站 5 个开关都是 `materialswitch.MaterialSwitch`。
+26. **开关的「配置区」必须显式订阅状态**：`groupProactiveBox` 在 layout 里写的是 `gone`，而 Fragment 忘了 collect `vm.groupProactiveEnabled`，
     于是「开关能打开，但下面的滑块永远不出现」。对照 `proactiveBox` 有一行 `binding.proactiveBox.isVisible = it`，群聊那块漏了。加开关时记得两边都写。
-25. **「角色扮演」有两个入口，别只改一个**：建群页（`activity_group_edit.xml` 的 `settingInput`）和群聊 ⋮ 菜单（`ChatActivity.showGroupSettingEditor`）。
+27. **「角色扮演」有两个入口，别只改一个**：建群页（`activity_group_edit.xml` 的 `settingInput`）和群聊 ⋮ 菜单（`ChatActivity.showGroupSettingEditor`）。
     两条都写 `conversations.setting`；建群时通过 `ConversationEntity(setting = …)` 直接落库，改已有群走 `conversationDao.setSetting()`。
     加字段时两边一起改，否则会出现「建群时填了、进群就没了」或反之。
 
@@ -554,6 +558,7 @@ CREATE INDEX IF NOT EXISTS index_group_members_conversationId ON group_members (
 | 12-03 | **群聊支持背景 / 角色扮演 / 图片**：schema 5（`conversations.setting`，`MIGRATION_4_5`，已在模拟器上从 v4 升上来，77 条老消息保留）；群聊 ⋮ 菜单（群设置 / 角色扮演 / 群背景）；`setting` 整段注入 system 且优先于性格标签；群里可发图（`GroupChatViewModel.addImage` → 附件表 → 消息 → `GroupChatAdapter` 真图显示），成员按 `AiEndpointConfig.supportsVision` 决定看图还是看文字占位；群背景独立 key `group_chat_bg`；修 `renderGroupMessages` 每次重绘都把滚动位置打回底部；补 3 个群聊单测（共 71 个）。同时修 Android Studio 的 Gradle 发行版解析失败（`GRADLE_USER_HOME` 被误设成 `C:\gradle-8.10.2\bin`，见 §7） |
 | 12-03 | **真机 UI 修复**：群聊消息行改为「头像 → 气泡」固定顺序 + `gravity` 切左右（此前成员发言时头像跑到气泡右边）；去掉气泡容器写死的 44dp 双边 margin（真机 394dp 下会把头像压扁成竖线）；头像宽高在代码里钉成 36dp 正方形。已在真机 2607DRA18C（1280×2772 / 520dpi）上验证：机器人头像 x 39..156、气泡 182..1053、我的气泡 1025..1241 |
 | 12-03 | **v1.1.0**：AI 群聊（建群 / 多角色轮流 / 互相点名 / 群设置 / 拼合头像 / 离线推进）、群聊可发图片（按服务「支持视觉」自动看图或降级文字）、群聊背景（独立于单聊）、**建群时即可填写「角色扮演 / 世界观」**（也可在群聊 ⋮ 菜单改）、群聊消息行进真机修错位；同时修好 Android Studio 的 Gradle 发行版解析（见 §7）。单测 71 个 |
+| 12-03 | **v1.1.1**：修群聊「0 人」——成员列表与角色表是两个独立异步流，谁先到谁先算，members 先到时会把人全过滤掉（顶栏 0 人、群头像也拼不出）。现在两边都调 `rebindGroupMembers()` 重算；人数口径统一成「N 个 AI + 我」，群聊页与会话列表一致（3 个 AI → 「4 人」）。另修设置页群聊离线推进开关样式（`SwitchMaterial` → `MaterialSwitch`）与其配置区从不显示（Fragment 漏订阅 `groupProactiveEnabled`） |
 | 11-20 | 骨架：Room 9 表 + 迁移、OkHttp SSE 客户端、Keystore 密钥托管、PromptAssembler、记忆 / 画像 / 备份内核 |
 | 11-29~12-02 | Metro(QQ) 风格重做：底栏四页、全屏聊天页、角色编辑、服务编辑、圆形头像、自定义用户头像、聊天背景、表情面板（6/行居中） |
 | 12-03 | **设计（未实现）**：AI 群聊施工图写入 §11——多角色同群、结构化 `next` 抢话（正文不含 @）、三道停止闸、成员角色（主持人/常驻/潜水/只读）、拼合群头像、M0~M4 分期；核心判断是「爽点=围观」「群聊=客厅，私聊=卧室」 |
