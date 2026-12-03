@@ -1,0 +1,101 @@
+package com.rabbitc.aicompanion.core.prompt
+
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Prompt 组装器单元测试：人格解析、旧键名兼容、系统提示与消息序列组装。 */
+class PromptAssemblerTest {
+
+    private fun companion(personalityJson: String = "{}") = CompanionEntity(
+        name = "小雪",
+        personalityJson = personalityJson,
+        relationshipStage = "亲密",
+    )
+
+    @Test
+    fun `parsePersonality decodes all fields`() {
+        val p = PromptAssembler.parsePersonality(
+            """{"styles":["傲娇"],"dynamics":["主动型"],"emotions":["细腻"],"expressions":["短句"],"sliders":{"黏人程度":80},"customNote":"爱猫"}""",
+        )
+        assertEquals(listOf("傲娇"), p.styles)
+        assertEquals(listOf("主动型"), p.dynamics)
+        assertEquals(listOf("细腻"), p.emotions)
+        assertEquals(listOf("短句"), p.expressions)
+        assertEquals(80, p.sliders["黏人程度"])
+        assertEquals("爱猫", p.customNote)
+    }
+
+    @Test
+    fun `parsePersonality falls back to default on invalid json`() {
+        val p = PromptAssembler.parsePersonality("不是json{{{")
+        assertTrue(p.sliders.isEmpty())
+        assertTrue(p.styles.isEmpty())
+    }
+
+    @Test
+    fun `parsePersonality migrates legacy slider key`() {
+        val p = PromptAssembler.parsePersonality("""{"sliders":{"占有欲":55}}""")
+        assertEquals(55, p.sliders["占有强度"])
+        assertFalse("占有欲" in p.sliders)
+    }
+
+    @Test
+    fun `sliderLabel buckets correctly`() {
+        assertEquals("较低", PromptAssembler.sliderLabel(0))
+        assertEquals("较低", PromptAssembler.sliderLabel(20))
+        assertEquals("偏低", PromptAssembler.sliderLabel(21))
+        assertEquals("中等", PromptAssembler.sliderLabel(50))
+        assertEquals("较高", PromptAssembler.sliderLabel(75))
+        assertEquals("很高", PromptAssembler.sliderLabel(100))
+    }
+
+    @Test
+    fun `buildSystemPrompt contains identity boundaries memories and insights`() {
+        val prompt = PromptAssembler.buildSystemPrompt(
+            companion("""{"styles":["温柔"],"sliders":{"黏人程度":90}}"""),
+            memories = listOf(
+                MemoryEntity(companionId = 1, content = "用户喜欢在深夜聊天", category = "偏好", confirmed = true, enabled = true),
+            ),
+            insights = listOf(
+                SoulInsightEntity(companionId = 1, dimension = "沟通方式", description = "倾向长句表达"),
+            ),
+        )
+
+        assertTrue(prompt.contains("你是「小雪」"))
+        assertTrue(prompt.contains("当前关系阶段：亲密"))
+        assertTrue(prompt.contains("互动风格：温柔"))
+        assertTrue(prompt.contains("黏人程度很高(90/100)"))
+        assertTrue(prompt.contains("[偏好] 用户喜欢在深夜聊天"))
+        assertTrue(prompt.contains("[沟通方式] 倾向长句表达"))
+        // 边界条款必须始终存在
+        assertTrue(prompt.contains("不得生成威胁"))
+    }
+
+    @Test
+    fun `buildMessages assembles system history and current input`() {
+        val messages = PromptAssembler.buildMessages(
+            companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+            recentMessages = listOf(
+                MessageEntity(conversationId = 1, role = "user", content = "今天好累"),
+                MessageEntity(conversationId = 1, role = "assistant", content = "辛苦啦"),
+            ),
+            currentInput = "抱抱",
+        )
+
+        assertEquals(4, messages.size)
+        assertEquals("system", messages[0].role)
+        assertEquals("user", messages[1].role)
+        assertEquals("今天好累", messages[1].content)
+        assertEquals("assistant", messages[2].role)
+        assertEquals("user", messages[3].role)
+        assertEquals("抱抱", messages[3].content)
+    }
+}

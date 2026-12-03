@@ -1,0 +1,257 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    聊天页（独立 Activity，参考 QQ 单聊）：
+    标题栏（头像 + 名字 + 在线状态 + 换背景）+ 消息区（可自定义背景）+ 输入区（输入框 / 发送 / 底部工具条）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@color/qq_page_bg">
+
+    <!-- ===== 标题栏 ===== -->
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/avatar"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="@dimen/gap_2"
+            android:layout_marginEnd="@dimen/gap_8"
+            android:contentDescription="@null"
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/qq_text"
+                android:textSize="17sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/subtitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/qq_muted"
+                android:textSize="11sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/btnBackground"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="聊天背景"
+            android:src="@drawable/ic_palette" />
+    </LinearLayout>
+
+    <!-- ===== 消息区 ===== -->
+    <FrameLayout
+        android:id="@+id/chatArea"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@drawable/bg_chat_1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/messageList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingTop="@dimen/gap_10"
+            android:paddingEnd="@dimen/gap_12"
+            android:paddingBottom="@dimen/gap_10"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:padding="@dimen/gap_24"
+            android:text="说点什么开始吧"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- ===== 错误提示 ===== -->
+    <LinearLayout
+        android:id="@+id/errorRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_16"
+        android:paddingEnd="@dimen/gap_4"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/errorText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/qq_danger"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/btnErrorClose"
+            style="@style/QqLinkText.Muted"
+            android:text="关闭" />
+
+        <TextView
+            android:id="@+id/btnRetry"
+            style="@style/QqLinkText"
+            android:text="重试"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- ===== 待发送图片 ===== -->
+    <LinearLayout
+        android:id="@+id/attachmentRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_16"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/attachmentText"
+            style="@style/QqMuted"
+            android:layout_width="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnClearAttachment"
+            style="@style/QqLinkText"
+            android:text="移除" />
+    </LinearLayout>
+
+    <ProgressBar
+        android:id="@+id/generatingBar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/qq_blue"
+        android:visibility="gone" />
+
+    <!-- ===== 输入区 ===== -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/inputBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="bottom"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingTop="@dimen/gap_8"
+            android:paddingEnd="@dimen/gap_12">
+
+            <EditText
+                android:id="@+id/inputBox"
+                style="@style/QqInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_search"
+                android:gravity="center_vertical"
+                android:hint="说点什么…"
+                android:importantForAutofill="no"
+                android:inputType="textMultiLine|textCapSentences"
+                android:maxHeight="120dp"
+                android:maxLines="4"
+                android:minHeight="40dp"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingTop="@dimen/gap_8"
+                android:paddingEnd="@dimen/gap_12"
+                android:paddingBottom="@dimen/gap_8"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnSend"
+                style="@style/QqSendButton"
+                android:layout_marginStart="@dimen/gap_8"
+                android:enabled="false"
+                android:text="发送" />
+
+            <ImageButton
+                android:id="@+id/btnStop"
+                style="@style/QqHeadIconButton"
+                android:contentDescription="停止生成"
+                android:src="@drawable/ic_stop"
+                android:tint="@color/qq_danger"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- 底部工具条 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_6"
+            android:paddingTop="@dimen/gap_2"
+            android:paddingEnd="@dimen/gap_6"
+            android:paddingBottom="@dimen/gap_6">
+
+            <ImageButton
+                android:id="@+id/btnPickImage"
+                style="@style/QqToolIcon"
+                android:contentDescription="发送图片"
+                android:src="@drawable/ic_image" />
+
+            <ImageButton
+                android:id="@+id/btnEmoji"
+                style="@style/QqToolIcon"
+                android:contentDescription="表情"
+                android:src="@drawable/ic_emoji" />
+
+            <ImageButton
+                android:id="@+id/btnSessions"
+                style="@style/QqToolIcon"
+                android:contentDescription="会话管理"
+                android:src="@drawable/ic_chat" />
+
+            <ImageButton
+                android:id="@+id/btnMemory"
+                style="@style/QqToolIcon"
+                android:contentDescription="记忆"
+                android:src="@drawable/ic_memory" />
+
+            <ImageButton
+                android:id="@+id/btnSoul"
+                style="@style/QqToolIcon"
+                android:contentDescription="灵魂画像"
+                android:src="@drawable/ic_insight" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/conversationListFragment">
+
+    <!-- 首页：消息列表（点进独立 Activity 聊天） -->
+    <fragment
+        android:id="@+id/conversationListFragment"
+        android:name="com.rabbitc.aicompanion.ui.chat.ConversationListFragment"
+        android:label="消息" />
+
+    <fragment
+        android:id="@+id/companionsFragment"
+        android:name="com.rabbitc.aicompanion.ui.companion.CompanionsFragment"
+        android:label="角色" />
+
+    <fragment
+        android:id="@+id/providersFragment"
+        android:name="com.rabbitc.aicompanion.ui.provider.ProvidersFragment"
+        android:label="AI 服务" />
+
+    <fragment
+        android:id="@+id/settingsFragment"
+        android:name="com.rabbitc.aicompanion.ui.settings.SettingsFragment"
+        android:label="设置" />
+
+    <fragment
+        android:id="@+id/memoryFragment"
+        android:name="com.rabbitc.aicompanion.ui.memory.MemoryFragment"
+        android:label="记忆" />
+
+    <fragment
+        android:id="@+id/soulFragment"
+        android:name="com.rabbitc.aicompanion.ui.soul.SoulFragment"
+        android:label="灵魂画像" />
+
+    <fragment
+        android:id="@+id/dataCenterFragment"
+        android:name="com.rabbitc.aicompanion.ui.data.DataCenterFragment"
+        android:label="数据中心" />
+</navigation>

@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    单条消息气泡（参考 QQ 单聊）：角色在左、用户在右，两侧都带圆角矩形头像。
+    角色消息：头像 + 白气泡；用户消息：蓝气泡 + 头像（头像靠右，通过对齐与显隐控制）。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingTop="@dimen/gap_4"
+    android:paddingBottom="@dimen/gap_4">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatarAi"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+    <LinearLayout
+        android:id="@+id/bubbleContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/gap_8"
+        android:layout_marginEnd="@dimen/gap_8"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/bubble"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_bubble_ai"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingTop="@dimen/gap_10"
+            android:paddingEnd="@dimen/gap_12"
+            android:paddingBottom="@dimen/gap_10">
+
+            <TextView
+                android:id="@+id/content"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="3dp"
+                android:maxWidth="244dp"
+                android:textColor="@color/qq_text"
+                android:textIsSelectable="false"
+                android:textSize="14sp" />
+
+            <ImageView
+                android:id="@+id/favIcon"
+                android:layout_width="13dp"
+                android:layout_height="13dp"
+                android:layout_gravity="bottom"
+                android:layout_marginStart="@dimen/gap_6"
+                android:contentDescription="已收藏"
+                android:src="@drawable/ic_heart"
+                android:tint="@color/qq_pink_soft"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/attachHint"
+            style="@style/QqMuted"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/gap_2"
+            android:textSize="11sp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatarUser"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+</LinearLayout>

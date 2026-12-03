@@ -1,0 +1,140 @@
+package com.rabbitc.aicompanion.ui.companion
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+@Serializable
+data class PersonalityDraft(
+    val styles: List<String> = emptyList(),
+    val dynamics: List<String> = emptyList(),
+    val emotions: List<String> = emptyList(),
+    val expressions: List<String> = emptyList(),
+    val sliders: Map<String, Int> = emptyMap(),
+    val customNote: String = "",
+    /** 文字扮演资料：用户导入的长文本角色设定（世界观 / 人物小传等）。 */
+    val longDoc: String = "",
+)
+
+class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
+
+    private val json = Json
+
+    val companions = db.companionDao().observeAll()
+
+    /** 可作为角色绑定目标的服务（多模型路由）。 */
+    val providers = db.aiProviderDao().observeAll()
+
+    fun create(name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
+        viewModelScope.launch {
+            db.companionDao().upsert(
+                CompanionEntity(
+                    name = name.trim(),
+                    personalityJson = json.encodeToString(PersonalityDraft.serializer(), draft),
+                    relationshipStage = stage,
+                    boundProviderId = providerId,
+                ),
+            )
+            onDone()
+        }
+    }
+
+    fun update(existing: CompanionEntity, name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
+        viewModelScope.launch {
+            db.companionDao().upsert(
+                existing.copy(
+                    name = name.trim(),
+                    personalityJson = json.encodeToString(PersonalityDraft.serializer(), draft),
+                    relationshipStage = stage,
+                    boundProviderId = providerId,
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            onDone()
+        }
+    }
+
+    /** 复制角色（副本，保留人格设定）。 */
+    fun copy(existing: CompanionEntity) {
+        viewModelScope.launch {
+            var copyName = existing.name + " 副本"
+            var n = 2
+            while (db.companionDao().findByName(copyName).isNotEmpty()) {
+                copyName = existing.name + " 副本$n"
+                n++
+            }
+            db.companionDao().upsert(
+                existing.copy(id = 0, name = copyName, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()),
+            )
+        }
+    }
+
+    fun delete(id: Long) {
+        viewModelScope.launch {
+            db.memoryDao().deleteByCompanion(id)
+            db.companionDao().delete(id)
+        }
+    }
+
+    companion object {
+        val STYLE_OPTIONS = listOf("傲娇", "腹黑", "直球", "黏人", "高冷", "慢热", "贫嘴", "撒娇", "毒舌", "温柔", "活泼", "理性", "神秘", "独立感强")
+        val DYNAMICS_OPTIONS = listOf("主动型", "被动型", "占有欲", "容易吃醋", "保护欲", "支配型", "反差型", "朋友式陪伴", "恋人式陪伴")
+        val EMOTION_OPTIONS = listOf("情绪稳定", "敏感", "细腻", "乐观", "浪漫", "容易害羞", "安慰型", "鼓励型", "共情强", "现实主义", "戏剧化表达")
+        val EXPRESSION_OPTIONS = listOf("短句", "长篇陪伴", "频繁提问", "使用昵称", "使用表情", "偶尔暧昧", "轻松玩笑", "文艺表达", "直白表达", "口语化", "正式克制")
+        val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "支配倾向", "服从倾向")
+        val STAGES = listOf("初识", "熟悉", "亲密", "稳定")
+
+        /** 文字扮演长文本存储上限（字符）。 */
+        const val LONG_DOC_LIMIT = 20_000
+
+        /** 互相矛盾的标签组合（说明为何矛盾）。 */
+        private val CONFLICT_PAIRS = listOf(
+            Triple("主动型", "被动型", "一个抢着推进、一个等着对方推进"),
+            Triple("支配型", "服从型", "主导与顺从方向相反"),
+            Triple("高冷", "黏人", "冷淡疏离与时刻粘人难以同时成立"),
+            Triple("高冷", "撒娇", "冷淡疏离与主动撒娇难以同时成立"),
+            Triple("直球", "腹黑", "有话直说与藏话迂回的表达逻辑相反"),
+            Triple("毒舌", "温柔", "挖苦与体贴的基调相反"),
+            Triple("理性", "戏剧化表达", "克制分析与夸张演绎基调相反"),
+            Triple("现实主义", "浪漫", "现实考量与浪漫想象的基调相反"),
+            Triple("情绪稳定", "敏感", "情绪不易波动与容易受伤难以同时成立"),
+            Triple("短句", "长篇陪伴", "表达长度习惯相反"),
+            Triple("正式克制", "贫嘴", "克制正式与插科打诨的语域相反"),
+            Triple("慢热", "主动型", "慢热需要时间熟悉，主动型一开始就推进"),
+        )
+
+        /**
+         * 检测所选性格标签 / 滑块中的矛盾组合。
+         * 返回人类可读的矛盾说明列表；空列表表示无矛盾。
+         */
+        fun personalityConflicts(
+            styles: List<String>,
+            dynamics: List<String>,
+            emotions: List<String>,
+            expressions: List<String>,
+            sliders: Map<String, Int> = emptyMap(),
+        ): List<String> {
+            val all = styles + dynamics + emotions + expressions
+            val result = CONFLICT_PAIRS
+                .filter { (a, b, _) -> a in all && b in all }
+                .map { (a, b, why) -> "$a × $b：$why" }
+                .toMutableList()
+            if ((sliders["支配倾向"] ?: 0) >= 70 && (sliders["服从倾向"] ?: 0) >= 70) {
+                result += "支配倾向与服从倾向滑块都很高：角色会在主导与顺从间摇摆"
+            }
+            if ((sliders["主动程度"] ?: 0) >= 70 && (sliders["黏人程度"] ?: 0) <= 20) {
+                result += "主动程度很高但黏人程度很低：主动找你却又不粘人，行为动机可能不一致"
+            }
+            return result
+        }
+
+        fun factory(context: Context) = com.rabbitc.aicompanion.ui.DbViewModelFactory(context) {
+            CompanionsViewModel(it)
+        }
+    }
+}

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 只做浅色（对齐 MetroAndroid）：系统切深色时界面配色不变。
+         配色 / 尺寸来自 metro_colors.xml 与 metro_dimens.xml。 -->
+    <style name="Theme.Companion" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/qq_blue</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/qq_blue_soft</item>
+        <item name="colorOnPrimaryContainer">@color/qq_blue_dark</item>
+        <item name="colorSecondary">@color/qq_pink_dark</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSurface">@color/qq_card</item>
+        <item name="colorOnSurface">@color/qq_text</item>
+        <item name="colorSurfaceVariant">@color/qq_field</item>
+        <item name="colorOnSurfaceVariant">@color/qq_muted</item>
+        <!-- Material3 的弹窗 / 菜单 / 底栏容器色默认带色偏，统一压成纯白卡片色 -->
+        <item name="colorSurfaceContainer">@color/qq_card</item>
+        <item name="colorSurfaceContainerLow">@color/qq_card</item>
+        <item name="colorSurfaceContainerHigh">@color/qq_card</item>
+        <item name="colorSurfaceContainerHighest">@color/qq_card</item>
+        <item name="colorSurfaceContainerLowest">@color/qq_card</item>
+        <item name="colorOutline">@color/qq_line</item>
+        <item name="colorError">@color/qq_danger</item>
+        <item name="android:colorBackground">@color/qq_page_bg</item>
+        <item name="android:windowBackground">@color/qq_page_bg</item>
+        <item name="android:statusBarColor">@color/qq_head</item>
+        <item name="android:navigationBarColor">@color/qq_card</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
+    </style>
+
+    <style name="Theme.Companion.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Metro.Dialog</item>
+        <!-- 关键：M3 会按 elevation 叠加一层主色调（弹窗是 24dp，白色会被染成淡蓝）。
+             这里关掉 elevation overlay，并把 surface container 系列压成纯白卡片色。 -->
+        <item name="elevationOverlayEnabled">false</item>
+        <item name="backgroundTint">@color/qq_card</item>
+        <item name="colorSurface">@color/qq_card</item>
+        <item name="colorSurfaceContainer">@color/qq_card</item>
+        <item name="colorSurfaceContainerLow">@color/qq_card</item>
+        <item name="colorSurfaceContainerHigh">@color/qq_card</item>
+        <item name="colorSurfaceContainerHighest">@color/qq_card</item>
+    </style>
+
+    <style name="ShapeAppearance.Metro.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+</resources>

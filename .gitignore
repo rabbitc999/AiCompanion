@@ -1,0 +1,69 @@
+# ================= Android / Gradle 构建产物 =================
+.gradle/
+.kotlin/
+build/
+/app/build/
+/captures/
+local.properties
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# ================= 遗留的重复目录 =================
+# 历史上项目曾在 android/ 下建过一份副本，现在 Gradle 根目录就是仓库根目录
+# （settings.gradle.kts 与 gradlew 都在这里）。android/ 只剩构建中间产物，不入库。
+/android/
+
+# 同级的参考项目（Metro View），只用于对照 UI 写法；
+# 万一有人把它拷进本仓库也不要提交。
+MetroAndroid/
+
+# ================= 签名与密钥（绝对不入库） =================
+*.jks
+*.keystore
+keystore/
+/keystore.properties
+*.p12
+
+# ================= IDE =================
+.idea/
+*.iml
+*.hprof
+.vscode/
+.cxx/
+
+# ================= 本机调试产物 =================
+# adb 截图、uiautomator dump、临时抓包等
+.shots/
+/*.png
+/*.jpg
+u*.xml
+ui*.xml
+logcat*.txt
+# 直接丢在仓库根目录的数据库副本
+*.db
+*.db-wal
+*.db-shm
+ac_copy.db
+
+# ================= Python 工具 =================
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+tools/out/
+
+# ================= 系统 / 编辑器杂项 =================
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp
+*.bak
+
+# 会话/工具本地状态
+.workbuddy/

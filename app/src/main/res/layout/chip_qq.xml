@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 单个可选标签：样式统一取自 QqChip（10dp 圆角、未选灰底、选中软蓝）。 -->
+<com.google.android.material.chip.Chip xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/QqChip"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />

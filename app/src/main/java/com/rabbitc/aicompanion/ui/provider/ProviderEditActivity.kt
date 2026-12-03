@@ -1,0 +1,228 @@
+package com.rabbitc.aicompanion.ui.provider
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.View
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.ViewModelProvider
+import com.google.android.material.chip.Chip
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.data.ProviderPresets
+import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
+import com.rabbitc.aicompanion.databinding.ActivityProviderEditBinding
+import com.rabbitc.aicompanion.databinding.ItemPresetBinding
+import com.rabbitc.aicompanion.ui.MetroInsets
+
+/**
+ * AI 服务配置页（独立 Activity）。
+ *
+ * 把原来塞在对话框里的表单搬成整页，字段多也不会挤在一起：
+ * 预设服务商 → 名称 / Base URL / 模型 → API Key → 温度 / 最大输出 → 能力开关 → 思考模式。
+ */
+class ProviderEditActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityProviderEditBinding
+    private val vm: ProvidersViewModel by lazy {
+        ViewModelProvider(this, ProvidersViewModel.factory(this))[ProvidersViewModel::class.java]
+    }
+
+    private val providerId: Long by lazy { intent.getLongExtra(EXTRA_PROVIDER_ID, 0L) }
+    private var existing: AiProviderEntity? = null
+    private var thinkingMode = 0
+    private var presetRows: List<ItemPresetBinding> = emptyList()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        binding = ActivityProviderEditBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        MetroInsets.padHead(binding.headBar)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            v.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, ime))
+            insets
+        }
+
+        binding.btnBack.setOnClickListener { finish() }
+        binding.btnSave.setOnClickListener { save() }
+
+        buildPresets()
+        buildSliders()
+        buildThinkingGroup()
+        buildModelsHint()
+
+        vm.load(providerId) { loaded ->
+            existing = loaded
+            bindValues(loaded)
+        }
+
+        binding.nameInput.doAfterTextChanged { updateSaveState() }
+        binding.baseUrlInput.doAfterTextChanged { updateSaveState() }
+        binding.modelInput.doAfterTextChanged { updateSaveState() }
+        updateSaveState()
+    }
+
+    // ---------- 预设 ----------
+
+    private fun buildPresets() {
+        val rows = mutableListOf<ItemPresetBinding>()
+        ProviderPresets.all.forEach { preset ->
+            val row = ItemPresetBinding.inflate(layoutInflater, binding.presetGroup, false)
+            row.presetName.text = preset.name
+            row.presetUrl.text = preset.baseUrl
+            row.root.setOnClickListener {
+                rows.forEach { it.radio.isChecked = false }
+                row.radio.isChecked = true
+                binding.nameInput.setText(preset.name)
+                binding.baseUrlInput.setText(preset.baseUrl)
+                binding.modelInput.setText(preset.defaultModel)
+            }
+            binding.presetGroup.addView(row.root)
+            rows += row
+        }
+        presetRows = rows
+    }
+
+    private fun markPreset(name: String, baseUrl: String) {
+        presetRows.forEach { it.radio.isChecked = false }
+        val index = ProviderPresets.all.indexOfFirst { it.name == name && it.baseUrl == baseUrl }
+        presetRows.getOrNull(index)?.radio?.isChecked = true
+    }
+
+    // ---------- 滑块 ----------
+
+    private fun buildSliders() {
+        binding.tempSlider.addOnChangeListener { _, value, _ ->
+            binding.tempLabel.text = "温度：${"%.2f".format(value)}"
+            binding.tempWarning.isVisible = value > 1.0f
+        }
+        binding.tokensSlider.addOnChangeListener { _, value, _ ->
+            binding.tokensLabel.text = "最大输出：${value.toInt()}"
+        }
+    }
+
+    // ---------- 思考模式 ----------
+
+    private fun buildThinkingGroup() {
+        val modes = listOf(0 to "跟随默认", 1 to "关闭", 2 to "开启")
+        modes.forEach { (value, label) ->
+            val chip = layoutInflater.inflate(R.layout.chip_qq, binding.thinkingGroup, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = label
+            chip.isChecked = thinkingMode == value
+            chip.setOnClickListener {
+                for (i in 0 until binding.thinkingGroup.childCount) {
+                    (binding.thinkingGroup.getChildAt(i) as? Chip)?.isChecked =
+                        binding.thinkingGroup.getChildAt(i) === chip
+                }
+                thinkingMode = value
+            }
+            binding.thinkingGroup.addView(chip)
+        }
+    }
+
+    private fun selectThinkingMode(value: Int) {
+        thinkingMode = value
+        val modes = listOf(0, 1, 2)
+        for (i in 0 until binding.thinkingGroup.childCount) {
+            (binding.thinkingGroup.getChildAt(i) as? Chip)?.isChecked = modes.getOrNull(i) == value
+        }
+    }
+
+    // ---------- 常用模型提示 ----------
+
+    private fun buildModelsHint() {
+        val commonModels = mapOf(
+            "DeepSeek" to "deepseek-flash、deepseek-v4-pro",
+        )
+        binding.nameInput.doAfterTextChanged {
+            val hint = commonModels[it?.toString().orEmpty()]
+            binding.modelsHint.isVisible = hint != null
+            if (hint != null) {
+                binding.modelsHint.text = "该服务商常用模型：$hint"
+            }
+        }
+    }
+
+    // ---------- 回填 ----------
+
+    private fun bindValues(item: AiProviderEntity?) {
+        binding.title.text = if (item == null) "添加 AI 服务" else "编辑 AI 服务"
+        val first = ProviderPresets.all.first()
+
+        binding.nameInput.setText(item?.name ?: first.name)
+        binding.baseUrlInput.setText(item?.baseUrl ?: first.baseUrl)
+        binding.modelInput.setText(item?.model ?: first.defaultModel)
+        binding.apiKeyInput.hint = if (item == null) "sk-…" else "sk-…（留空保持不变）"
+        binding.streamingCheck.isChecked = item?.streaming ?: true
+        binding.visionCheck.isChecked = item?.supportsVision ?: false
+
+        val temp = (item?.temperature ?: 0.8).toFloat().coerceIn(0f, 1.2f)
+        binding.tempSlider.value = temp
+        binding.tempLabel.text = "温度：${"%.2f".format(temp)}"
+        binding.tempWarning.isVisible = temp > 1.0f
+
+        val tokens = (item?.maxOutputTokens ?: 2048).coerceIn(256, 8192).let { (it / 128) * 128 }
+        binding.tokensSlider.value = tokens.toFloat()
+        binding.tokensLabel.text = "最大输出：$tokens"
+
+        selectThinkingMode(item?.thinkingMode ?: 0)
+        if (item != null) markPreset(item.name, item.baseUrl)
+        updateSaveState()
+    }
+
+    private fun updateSaveState() {
+        val ok = binding.nameInput.text.isNotBlank() &&
+            binding.baseUrlInput.text.isNotBlank() &&
+            binding.modelInput.text.isNotBlank()
+        binding.btnSave.isEnabled = ok
+        binding.btnSave.alpha = if (ok) 1f else 0.35f
+    }
+
+    // ---------- 保存 ----------
+
+    private fun save() {
+        val name = binding.nameInput.text.toString().trim()
+        val baseUrl = binding.baseUrlInput.text.toString().trim()
+        val model = binding.modelInput.text.toString().trim()
+        if (name.isEmpty() || baseUrl.isEmpty() || model.isEmpty()) {
+            Snackbar.make(binding.root, "服务名称、Base URL、模型名称都要填", Snackbar.LENGTH_SHORT).show()
+            return
+        }
+        binding.btnSave.isEnabled = false
+        vm.save(
+            existing = existing,
+            name = name,
+            baseUrl = baseUrl,
+            model = model,
+            apiKey = binding.apiKeyInput.text.toString(),
+            temperature = binding.tempSlider.value.toDouble(),
+            maxTokens = binding.tokensSlider.value.toInt(),
+            streaming = binding.streamingCheck.isChecked,
+            vision = binding.visionCheck.isChecked,
+            thinkingMode = thinkingMode,
+        ) {
+            Snackbar.make(binding.root, "已保存", Snackbar.LENGTH_SHORT)
+                .setAnchorView(binding.btnSave)
+                .show()
+            finish()
+        }
+    }
+
+    companion object {
+        private const val EXTRA_PROVIDER_ID = "providerId"
+
+        fun intent(context: Context, providerId: Long): Intent =
+            Intent(context, ProviderEditActivity::class.java).putExtra(EXTRA_PROVIDER_ID, providerId)
+    }
+}

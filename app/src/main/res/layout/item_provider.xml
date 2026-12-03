@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI 服务卡片：名称/默认标记 + 模型 + Base URL + 思考模式 + 四个操作。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/QqCard">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/name"
+            style="@style/QqSectionTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:layout_marginBottom="0dp"
+            android:ellipsize="end"
+            android:maxLines="1" />
+
+        <TextView
+            android:id="@+id/defaultTag"
+            style="@style/QqMiniTag"
+            android:text="默认"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/model"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:paddingTop="@dimen/gap_4" />
+
+    <TextView
+        android:id="@+id/baseUrl"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:ellipsize="middle"
+        android:maxLines="1" />
+
+    <TextView
+        android:id="@+id/thinking"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/gap_6"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnDefault"
+            style="@style/QqLinkText"
+            android:text="设为默认" />
+
+        <TextView
+            android:id="@+id/btnTest"
+            style="@style/QqLinkText"
+            android:text="测试连接" />
+
+        <TextView
+            android:id="@+id/btnEdit"
+            style="@style/QqLinkText"
+            android:text="编辑" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <ImageButton
+            android:id="@+id/btnDelete"
+            style="@style/QqHeadIconButton"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:contentDescription="删除服务"
+            android:src="@drawable/ic_delete"
+            android:tint="@color/qq_danger" />
+    </LinearLayout>
+</LinearLayout>
