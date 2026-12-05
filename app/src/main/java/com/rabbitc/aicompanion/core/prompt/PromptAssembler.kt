@@ -120,6 +120,81 @@ object PromptAssembler {
     private val ARG_PROFILE_KEYS = listOf(RelationProfile.KEY_KIND, RelationProfile.KEY_AFFINITY)
 
     /**
+     * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
+     *
+     * 好感度、长期记忆、画像由 [buildVolatileContext] 单独生成，作为一条
+     * user-role 上下文快照放在历史之后。这样动态内容变化时不会打穿 system 前缀缓存。
+     */
+    fun buildStableSystemPrompt(
+        companion: CompanionEntity,
+        relationLocked: Boolean = false,
+        userGender: String = "",
+    ): String {
+        val p = parsePersonality(companion.personalityJson)
+        val relation = relationBlock(companion, relationLocked, userGender)
+        val sb = StringBuilder()
+        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
+        sb.append(RelationCodec.stablePartOfPrompt(relation))
+        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
+        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
+        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
+        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
+        if (p.sliders.isNotEmpty()) {
+            sb.append("性格强度：")
+            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
+            sb.append("。\n")
+        }
+        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
+        sb.append(EXPRESSION_RULES)
+        sb.append(DRAWING_RULES)
+        sb.append(BOUNDARY_RULES)
+        // 扮演长文本是稳定内容：放稳定区，避免每轮都因记忆/好感度变化重算
+        val longDoc = relation.roleplay.ifBlank { p.longDoc }
+        if (longDoc.isNotBlank()) {
+            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
+            sb.append(
+                if (longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
+                    longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
+                } else {
+                    longDoc
+                },
+            )
+            sb.append("\n")
+        }
+        return sb.toString().trim()
+    }
+
+    /**
+     * DSH 口径的动态上下文：好感度 / 长期记忆 / 画像。
+     *
+     * 由 [com.rabbitc.aicompanion.core.context.DshContext] 放到历史之后、
+     * 当前用户消息之前，不再混进 system prompt。
+     */
+    fun buildVolatileContext(
+        companion: CompanionEntity,
+        memories: List<MemoryEntity>,
+        insights: List<SoulInsightEntity>,
+        relationLocked: Boolean = false,
+        userGender: String = "",
+    ): String {
+        val relation = relationBlock(companion, relationLocked, userGender)
+        val sb = StringBuilder()
+        sb.append(RelationCodec.volatilePartOfPrompt(relation, RelationPolicy(locked = relationLocked)))
+        val recentMemories = memories
+            .sortedByDescending { it.createdAt }
+            .take(MEMORY_CONTEXT_LIMIT)
+        if (recentMemories.isNotEmpty()) {
+            sb.append("\n你长期记得的关于用户的信息：\n")
+            recentMemories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
+        }
+        if (insights.isNotEmpty()) {
+            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
+            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
+        }
+        return sb.toString().trim()
+    }
+
+    /**
      * 组装 system prompt。
      *
      * **段序是刻意安排的，不要随意调整**：DeepSeek 按「输入前缀匹配」算缓存命中，

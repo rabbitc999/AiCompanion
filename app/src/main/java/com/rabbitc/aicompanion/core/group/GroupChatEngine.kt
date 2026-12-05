@@ -114,7 +114,7 @@ class RoomGroupStore(private val db: AppDatabase) : GroupStore {
         ids.mapNotNull { db.companionDao().getById(it) }.associateBy { it.id }
 
     override suspend fun history(conversationId: Long, limit: Int): List<MessageEntity> =
-        db.messageDao().getRecent(conversationId, limit)
+        db.messageDao().getLatest(conversationId, limit).asReversed()
 
     override suspend fun append(message: MessageEntity): MessageEntity {
         val id = db.messageDao().upsert(message)

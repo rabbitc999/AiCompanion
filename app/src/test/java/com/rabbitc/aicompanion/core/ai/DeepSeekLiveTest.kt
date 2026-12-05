@@ -16,7 +16,7 @@ import org.junit.Test
  */
 class DeepSeekLiveTest {
 
-    private val apiKey = System.getenv("DEEPSEEK_API_KEY")
+    private val apiKey: String = System.getenv("DEEPSEEK_API_KEY").orEmpty()
 
     private val client = OpenAiCompatibleClient()
 

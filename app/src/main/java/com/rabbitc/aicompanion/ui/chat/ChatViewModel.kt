@@ -26,7 +26,7 @@ import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
-import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -47,6 +47,8 @@ class ChatViewModel(
     private val db: AppDatabase,
     initialCompanionId: Long = 0L,
     initialConversationId: Long = 0L,
+    /** 只用于读本地 UI 偏好（用户性别）；测试可不传。 */
+    private val appContext: Context? = null,
 ) : ViewModel() {
 
     private val resolver = AiServiceResolver(db)
@@ -238,7 +240,11 @@ class ChatViewModel(
         }
     }
 
-    /** 组装上下文：系统提示 + 记忆 + 画像 + 最近消息 + 当前消息（含图片）。 */
+    /**
+     * DSH 口径的上下文：
+     * 稳定 system + 完整 turn 历史 + 动态上下文快照 + 当前 user（仅当前轮带图片）。
+     * 历史图片只留 `[图片]`，避免每次重发整段 base64。
+     */
     private suspend fun buildPayload(
         companion: CompanionEntity,
         conversationId: Long,
@@ -250,17 +256,30 @@ class ChatViewModel(
         val insights = if (db.appSettingsDao().getBool("soul_enabled", true)) {
             db.soulInsightDao().getEnabled(companion.id)
         } else emptyList()
-        val recent = db.messageDao().getRecent(conversationId, 20).filter { it.id != userMsgId }.takeLast(20)
-        val system = PromptAssembler.buildSystemPrompt(
-            companion,
-            memories,
-            insights,
+        val history = db.messageDao()
+            .getLatest(conversationId, DshContext.HISTORY_FETCH_LIMIT)
+            .asReversed()
+        val current = db.messageDao().getById(userMsgId)
+            ?: MessageEntity(
+                id = userMsgId,
+                conversationId = conversationId,
+                role = "user",
+                content = input,
+            )
+        val userGender = appContext
+            ?.getSharedPreferences("local_ui", Context.MODE_PRIVATE)
+            ?.getString("user_gender", "")
+            .orEmpty()
+        return DshContext.assemble(
+            companion = companion,
+            memories = memories,
+            insights = insights,
             relationLocked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
-        )
-        val messages = mutableListOf(ChatMessage("system", system))
-        recent.forEach { messages.add(ChatMessage(it.role, it.content)) }
-        messages.add(ChatMessage("user", input, imageUrls))
-        return messages
+            userGender = userGender,
+            history = history,
+            current = current,
+            currentImages = imageUrls,
+        ).messages
     }
 
     private suspend fun streamReply(
@@ -306,7 +325,7 @@ class ChatViewModel(
      */
     private suspend fun applyRelationDirective(companion: CompanionEntity) {
         val conversationId = selectedConversationId.value
-        val last = db.messageDao().getRecent(conversationId, 1).lastOrNull() ?: return
+        val last = db.messageDao().getLatest(conversationId, 1).lastOrNull() ?: return
         if (last.role != "assistant") return
         val (_, directive) = RelationDirective.parseAndStrip(last.content)
 
@@ -357,7 +376,7 @@ class ChatViewModel(
             runCatching {
                 val endpoint = resolver.resolve(companion)
                 val conversationId = selectedConversationId.value
-                val recent = db.messageDao().getRecent(conversationId, 10)
+                val recent = db.messageDao().getLatest(conversationId, 10).asReversed()
                 val candidates = withContext(Dispatchers.IO) { MemoryExtractor.extract(endpoint, recent) }
                 // 已存在的记忆 + 本次新收下的记忆都作为去重依据（模型常把同一条意思换个说法）
                 val taken = db.memoryDao().getByCompanion(companion.id)
@@ -412,7 +431,13 @@ class ChatViewModel(
             _generation.value = GenerationState(generating = true)
             try {
                 val endpoint = resolver.resolve(companion)
-                val payload = buildPayload(companion, lastUser.conversationId, lastUser.id, lastUser.content, emptyList())
+                val payload = buildPayload(
+                    companion = companion,
+                    conversationId = lastUser.conversationId,
+                    userMsgId = lastUser.id,
+                    input = lastUser.content,
+                    imageUrls = imageUrlsFor(lastUser),
+                )
                 if (endpoint.streaming) {
                     streamReply(lastUser.conversationId, endpoint, payload)
                 } else {
@@ -429,6 +454,19 @@ class ChatViewModel(
                 android.util.Log.e(TAG, "重试失败(${e.javaClass.name})", e)
                 _generation.value = GenerationState(error = "重试失败：${e.message ?: e.javaClass.simpleName}")
             }
+        }
+    }
+
+    /** 重试时把当前用户消息的附件重新编码；历史轮图片仍然只留 `[图片]`。 */
+    private fun imageUrlsFor(message: MessageEntity): List<String> {
+        val ids = message.attachmentIds.split(',').mapNotNull { it.trim().toLongOrNull() }
+        val paths = attachments.value
+        return ids.mapNotNull { id ->
+            val path = paths[id] ?: return@mapNotNull null
+            runCatching {
+                val bytes = File(path).readBytes()
+                "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes)
+            }.getOrNull()
         }
     }
 
@@ -473,7 +511,7 @@ class ChatViewModel(
                 }
                 val endpoint = resolver.resolve(companion)
                 val conversationId = selectedConversationId.value
-                val recent = db.messageDao().getRecent(conversationId, 80)
+                val recent = db.messageDao().getLatest(conversationId, 80).asReversed()
                 val raw = withContext(Dispatchers.IO) { SoulAnalyzer.analyze(endpoint, recent) }
                 if (raw.isEmpty()) {
                     onResult("对话内容还不足，多聊聊再分析吧")
@@ -549,6 +587,7 @@ class ChatViewModel(
                     AppDatabase.get(context.applicationContext),
                     companionId,
                     conversationId,
+                    context.applicationContext,
                 ) as T
             }
         }
