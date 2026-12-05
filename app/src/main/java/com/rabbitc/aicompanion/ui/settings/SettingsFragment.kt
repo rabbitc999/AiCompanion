@@ -96,11 +96,22 @@ class SettingsFragment : Fragment() {
 
         binding.proactiveSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked == proactiveEnabled) return@setOnCheckedChangeListener
-            if (checked && !hasNotifPermission) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                binding.proactiveSwitch.isChecked = false
+            if (checked) {
+                warnTokenUsage(
+                    title = "开启主动消息前请确认",
+                    message = "开启后，角色会在后台定时检查并主动找你。即使你没有在聊天，也可能持续调用模型、默默消耗 Token。\n\n请确认你接受这笔费用，再谨慎开启。",
+                    onConfirm = {
+                        if (!hasNotifPermission) {
+                            binding.proactiveSwitch.isChecked = false
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            vm.setProactive(true)
+                        }
+                    },
+                    onCancel = { binding.proactiveSwitch.isChecked = false },
+                )
             } else {
-                vm.setProactive(checked)
+                vm.setProactive(false)
             }
         }
 
@@ -114,19 +125,18 @@ class SettingsFragment : Fragment() {
         binding.groupProactiveSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked == vm.groupProactiveEnabled.value) return@setOnCheckedChangeListener
             if (checked) {
-                MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Companion_Dialog)
-                    .setTitle("打开群聊离线推进？")
-                    .setMessage(
-                        "你不在的时候，群会在后台慢慢继续聊：每 15 分钟最多检查一次，" +
-                            "群安静超过设定时长才让群里再说 1～2 句，然后发通知。\n\n" +
-                            "这会在后台消耗模型额度，且受免打扰时段约束。",
-                    )
-                    .setPositiveButton("打开") { _, _ ->
+                warnTokenUsage(
+                    title = "开启群聊自动聊天前请确认",
+                    message = "开启后，群会在你不在的时候于后台慢慢继续聊：每 15 分钟最多检查一次，" +
+                        "群安静超过设定时长才让群里再说 1～2 句，然后发通知。\n\n" +
+                        "这意味着即使你不看手机，也可能持续调用模型、默默消耗 Token。" +
+                        "请确认你接受这笔费用，再谨慎开启。",
+                    onConfirm = {
                         vm.setGroupProactive(true)
                         GroupProactiveWorker.schedule(requireContext(), enabled = true)
-                    }
-                    .setNegativeButton("取消") { _, _ -> binding.groupProactiveSwitch.isChecked = false }
-                    .show()
+                    },
+                    onCancel = { binding.groupProactiveSwitch.isChecked = false },
+                )
             } else {
                 vm.setGroupProactive(false)
                 GroupProactiveWorker.schedule(requireContext(), enabled = false)
@@ -225,6 +235,24 @@ class SettingsFragment : Fragment() {
             }
             binding.userGenderGroup.addView(chip)
         }
+    }
+
+    /**
+     * 这两个开关都会在后台调用模型，用户看不到调用过程，但 Token 照扣。
+     * 开启前必须明确告知；取消时把开关退回关闭，避免「视觉上开了、实际没开」。
+     */
+    private fun warnTokenUsage(
+        title: String,
+        message: String,
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit,
+    ) {
+        MaterialAlertDialogBuilder(requireContext(), R.style.Theme_Companion_Dialog)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("仍要开启") { _, _ -> onConfirm() }
+            .setNegativeButton("取消") { _, _ -> onCancel() }
+            .show()
     }
 
     private fun observe() {
