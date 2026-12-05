@@ -25,9 +25,31 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
 
     val providers = db.aiProviderDao().observeAll()
 
-    data class TestState(val running: Boolean = false, val result: String = "", val ok: Boolean = false)
+    /**
+     * 一次测试的状态。
+     *
+     * 结果只用 Toast 呈现一次，所以 [seq] 每次测试递增：UI 靠它区分「这是一次新结果」
+     * 和「回到前台重新订阅时拿到的旧值」，否则来回切页面会重复弹同一条 Toast。
+     * [providerId] 让卡片知道自己是不是正在被测试（按钮显示「测试中…」）。
+     */
+    data class TestState(
+        val running: Boolean = false,
+        val result: String = "",
+        val ok: Boolean = false,
+        val providerId: Long = 0L,
+        val seq: Long = 0L,
+    )
+
     private val _test = MutableStateFlow(TestState())
     val test: StateFlow<TestState> = _test
+
+    private var testSeq = 0L
+
+    /** 唯一发包点：递增 seq 这件事不能让调用方各自去记得。 */
+    private fun publishTest(state: TestState) {
+        testSeq += 1
+        _test.value = state.copy(seq = testSeq)
+    }
 
     /** 编辑页加载单条配置（id = 0 表示新建）。 */
     fun load(id: Long, onLoaded: (AiProviderEntity?) -> Unit) {
@@ -90,11 +112,13 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
 
     /** 测试连接：发送一条最小请求验证 Key / Base URL / 模型可用。 */
     fun testConnection(provider: AiProviderEntity) {
+        // 同一时间只跑一次：Toast 没有位置感，两个并发结果会互相盖掉。
+        if (_test.value.running) return
         viewModelScope.launch {
-            _test.value = TestState(running = true)
+            publishTest(TestState(running = true, providerId = provider.id))
             val key = if (provider.apiKeyRef.isNotBlank()) vault.decrypt(provider.apiKeyRef).orEmpty() else ""
             if (key.isBlank()) {
-                _test.value = TestState(result = "API Key 未配置", ok = false)
+                publishTest(TestState(result = "API Key 未配置", ok = false, providerId = provider.id))
                 return@launch
             }
             val config = AiEndpointConfig(
@@ -111,23 +135,25 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
                     client.completeChat(config, listOf(ChatMessage("user", "回复「连接成功」四个字")))
                 }
             }
-            _test.value = outcome.fold(
+            // 结果直接进 Toast，文案按「一两行能读完」来写，不再有常驻标签承接长句。
+            val state = outcome.fold(
                 onSuccess = {
                     if (it.isBlank()) {
                         TestState(
-                            result = "网络连接成功，但模型未返回文字：可能是思考模式耗尽了输出上限，" +
-                                "请在编辑中将「思考模式」设为关闭，或调大「最大输出」。",
+                            result = "连接成功，但模型没回文字：可能「思考模式」耗尽了输出上限",
                             ok = false,
+                            providerId = provider.id,
                         )
                     } else {
-                        TestState(result = "连接成功：${it.take(50)}", ok = true)
+                        TestState(result = "连接成功：${it.take(30)}", ok = true, providerId = provider.id)
                     }
                 },
                 onFailure = {
                     val msg = (it as? AiException)?.message ?: it.message
-                    TestState(result = "连接失败：$msg", ok = false)
+                    TestState(result = "连接失败：$msg", ok = false, providerId = provider.id)
                 },
             )
+            publishTest(state)
         }
     }
 
