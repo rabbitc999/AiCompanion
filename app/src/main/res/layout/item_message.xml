@@ -76,6 +76,15 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:visibility="gone" />
+
+        <!-- AI 关系标记解析后的小提示；不显示原始 <<REL:...>> -->
+        <TextView
+            android:id="@+id/affinityHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_4"
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <com.google.android.material.imageview.ShapeableImageView
