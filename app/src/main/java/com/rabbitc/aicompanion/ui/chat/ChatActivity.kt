@@ -833,8 +833,10 @@ class ChatActivity : AppCompatActivity() {
 
         labels += "复制"
         actions += {
+            val text = com.rabbitc.aicompanion.core.relation.RelationDirective
+                .parseAndStrip(msg.content).first
             getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("message", msg.content))
+                ?.setPrimaryClip(ClipData.newPlainText("message", text))
         }
 
         if (msg.role == "assistant") {

@@ -6,6 +6,7 @@ import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.relation.RelationDirective
 import java.security.MessageDigest
 
 /**
@@ -147,9 +148,15 @@ object DshContext {
             turn.replies.sumOf { withImageMarker(it).length + 32 }
 
     private fun withImageMarker(m: MessageEntity): String {
-        if (m.attachmentIds.isBlank()) return m.content
-        if (m.content.contains("[图片]")) return m.content
-        return if (m.content.isBlank()) "[图片]" else m.content + "\n[图片]"
+        // 关系哨兵是客户端协议，不进模型上下文；否则模型会把它当正文模仿。
+        val content = if (m.role == "assistant") {
+            RelationDirective.parseAndStrip(m.content).first
+        } else {
+            m.content
+        }
+        if (m.attachmentIds.isBlank()) return content
+        if (content.contains("[图片]")) return content
+        return if (content.isBlank()) "[图片]" else content + "\n[图片]"
     }
 
     private fun hash(text: String): String {

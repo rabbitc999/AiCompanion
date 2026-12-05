@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.databinding.ItemMessageBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
@@ -89,11 +90,13 @@ class MessageAdapter(
             val isUser = msg.role == "user"
             bindAvatar()
 
+            // 关系哨兵只给客户端看，绝不能出现在气泡里。
+            val (displayText, directive) = RelationDirective.parseAndStrip(msg.content)
             // 流式临时消息（id = -1）还没写完，围栏可能是半截，先原样当文字显示
             val rich = if (msg.id > 0) {
-                RichContent.parse(msg.content)
+                RichContent.parse(displayText)
             } else {
-                RichContent.Parsed(msg.content, emptyList())
+                RichContent.Parsed(displayText, emptyList())
             }
             val hasText = rich.text.isNotBlank()
             b.content.text = rich.text
@@ -110,10 +113,31 @@ class MessageAdapter(
             b.bubble.isVisible = hasText
             b.favIcon.isVisible = msg.favorite && hasText
 
-            // 用户消息整体靠右，角色消息整体靠左
+            // 用户消息整体靠右，角色消息整体靠左；容器内部也按方向贴边，
+            // 否则「文字 + 图片」的用户消息会把文字气泡留在容器左边。
             b.root.gravity = if (isUser) Gravity.END else Gravity.START
+            b.bubbleContainer.gravity = if (isUser) Gravity.END else Gravity.START
             b.avatarAi.isVisible = !isUser
             b.avatarUser.isVisible = isUser
+
+            // 文字气泡与下面的图片/代码卡之间留出间距；只有图片时不要多出顶部空白。
+            val blockGap = ImageMessages.dp(b.root.context, if (hasText) 8 else 0)
+            (b.imageGrid.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            (b.codeContainer.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            b.imageGrid.requestLayout()
+            b.codeContainer.requestLayout()
+
+            val delta = directive?.delta ?: 0
+            b.affinityHint.isVisible = !isUser && delta != 0
+            if (delta != 0) {
+                b.affinityHint.text = if (delta > 0) "好感度 +$delta" else "好感度 $delta"
+                b.affinityHint.setTextColor(
+                    ContextCompat.getColor(
+                        b.root.context,
+                        if (delta > 0) R.color.qq_blue else R.color.qq_danger,
+                    ),
+                )
+            }
 
             val images = msg.attachmentIds.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }

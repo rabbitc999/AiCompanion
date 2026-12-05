@@ -12,7 +12,7 @@ adb shell am start -n com.rabbitc.aicompanion/.MainActivity
 JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.2.2 / versionCode 20。
+- 当前版本 1.2.3 / versionCode 21。
 - 单测 237 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 

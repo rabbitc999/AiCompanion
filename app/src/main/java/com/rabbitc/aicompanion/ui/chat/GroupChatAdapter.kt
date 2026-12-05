@@ -83,6 +83,14 @@ class GroupChatAdapter(
             b.bubble.isVisible = hasText
             b.favIcon.isVisible = msg.favorite && hasText
 
+            // 容器内部按发送方向贴边，文字气泡不会因为下面的图片更宽而留在左边。
+            b.bubbleContainer.gravity = if (isUser) Gravity.END else Gravity.START
+            val blockGap = ImageMessages.dp(b.root.context, if (hasText) 8 else 0)
+            (b.imageGrid.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            (b.codeContainer.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            b.imageGrid.requestLayout()
+            b.codeContainer.requestLayout()
+
             val sender = if (isStreaming) "（生成中）" else msg.senderName
             b.senderName.isVisible = !isUser && sender.isNotBlank()
             b.senderName.text = sender
