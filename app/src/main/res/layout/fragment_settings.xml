@@ -208,6 +208,12 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="开启后会在后台调用模型；即使你没在聊天，也可能默默消耗 Token。开启前会再次确认。" />
+
                 <LinearLayout
                     android:id="@+id/proactiveBox"
                     android:layout_width="match_parent"
@@ -310,7 +316,7 @@
                 <TextView
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
-                    android:text="每 15 分钟最多检查一次；只有群安静超过设定时长、且不在免打扰时段才让群里再聊 1～2 句，然后发通知。会在后台消耗模型额度。" />
+                    android:text="每 15 分钟最多检查一次；只有群安静超过设定时长、且不在免打扰时段才让群里再聊 1～2 句，然后发通知。会持续调用模型，默默消耗 Token。" />
 
                 <LinearLayout
                     android:id="@+id/groupProactiveBox"
