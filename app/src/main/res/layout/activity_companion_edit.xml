@@ -101,6 +101,7 @@
                 style="@style/QqInput"
                 android:hint="例如：小满"
                 android:importantForAutofill="no"
+                android:layout_marginTop="@dimen/gap_8"
                 android:inputType="text"
                 android:maxLines="1" />
 
