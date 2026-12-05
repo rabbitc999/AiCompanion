@@ -17,6 +17,24 @@ class ProviderAdapter(
     private val onDelete: (AiProviderEntity) -> Unit,
 ) : ListAdapter<AiProviderEntity, ProviderAdapter.VH>(DIFF) {
 
+    /**
+     * 正在测试的服务 id（0 = 没有）。
+     *
+     * 测试结果改成 Toast 之后，页面里没有常驻标签告诉用户「点了没反应」，
+     * 所以把「测试中…」落在被点的那张卡片的按钮上——这也是唯一有位置感的反馈点。
+     */
+    var testingId: Long = 0L
+        set(value) {
+            if (field == value) return
+            val old = field
+            field = value
+            // 只刷两张卡（上一次测试的、这一次测试的），不动整个列表
+            for (i in 0 until itemCount) {
+                val id = getItem(i).id
+                if (id == old || id == value) notifyItemChanged(i)
+            }
+        }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemProviderBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
@@ -36,6 +54,10 @@ class ProviderAdapter(
                 b.thinking.text = if (item.thinkingMode == 1) "思考模式：关闭" else "思考模式：开启"
             }
             b.btnDefault.isVisible = !item.isDefault
+
+            val testing = item.id == testingId
+            b.btnTest.text = if (testing) "测试中…" else "测试连接"
+            b.btnTest.isEnabled = !testing
 
             b.btnDefault.setOnClickListener { onDefault(item) }
             b.btnTest.setOnClickListener { onTest(item) }

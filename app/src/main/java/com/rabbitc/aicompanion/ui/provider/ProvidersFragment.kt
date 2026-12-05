@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -28,6 +29,10 @@ class ProvidersFragment : Fragment() {
     private val binding get() = _binding!!
 
     private val vm: ProvidersViewModel by viewModels { ProvidersViewModel.factory(requireContext()) }
+
+    /** 已经用 Toast 提示过的那一次测试，避免回到前台重新订阅时重复弹。 */
+    private var lastToastSeq = 0L
+
     private val adapter = ProviderAdapter(
         onDefault = { vm.setDefault(it.id) },
         onTest = { vm.testConnection(it) },
@@ -55,15 +60,17 @@ class ProvidersFragment : Fragment() {
                     }
                 }
                 launch {
-                    vm.test.collect {
-                        binding.testResult.isVisible = it.running || it.result.isNotEmpty()
-                        binding.testResult.text = if (it.running) "正在测试连接…" else it.result
-                        val color = when {
-                            it.running -> R.color.qq_muted
-                            it.ok -> R.color.qq_success
-                            else -> R.color.qq_danger
+                    vm.test.collect { state ->
+                        // 「测试中…」交给被点的那张卡片，结果一次性弹 Toast，不再占用页面版面
+                        adapter.testingId = if (state.running) state.providerId else 0L
+                        if (!state.running && state.result.isNotEmpty() && state.seq > lastToastSeq) {
+                            lastToastSeq = state.seq
+                            Toast.makeText(
+                                requireContext(),
+                                state.result,
+                                if (state.ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                            ).show()
                         }
-                        binding.testResult.setTextColor(requireContext().getColor(color))
                     }
                 }
             }

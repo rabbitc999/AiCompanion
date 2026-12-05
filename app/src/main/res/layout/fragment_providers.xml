@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- AI 服务页：标题栏（右上角「＋」）+ 测试结果 + 服务卡片列表。 -->
+<!-- AI 服务页：标题栏（右上角「＋」）+ 服务卡片列表。测试结果用 Toast 提示，不占页面版面。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -20,16 +20,6 @@
             android:contentDescription="添加服务"
             android:src="@drawable/ic_add" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/testResult"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingStart="@dimen/head_padding_h"
-        android:paddingTop="@dimen/gap_4"
-        android:paddingEnd="@dimen/head_padding_h"
-        android:textSize="13sp"
-        android:visibility="gone" />
 
     <FrameLayout
         android:layout_width="match_parent"
