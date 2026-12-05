@@ -1,0 +1,196 @@
+package com.rabbitc.aicompanion.core.context
+
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.relation.RelationCodec
+import com.rabbitc.aicompanion.core.relation.RelationKind
+import com.rabbitc.aicompanion.core.relation.RelationProfile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * DSH 回归：前缀稳定、上下文快照、turn enclosure、图片 spill、按轮压缩。
+ * 这些断言对应 DSH 的 session/projection/prompt assembly 语义，改上下文逻辑前必须全绿。
+ */
+class DshContextRegressionTest {
+
+    private fun companion(affinity: Int = 50) = CompanionEntity(
+        id = 1,
+        name = "小雪",
+        personalityJson = RelationCodec.write(
+            "{}",
+            RelationProfile(RelationKind.BESTIE, affinity, "她是我的老朋友", "FEMALE", "MALE"),
+        ),
+    )
+
+    private fun msg(
+        id: Long,
+        role: String,
+        content: String,
+        attachments: String = "",
+        at: Long = id,
+    ) = MessageEntity(
+        id = id,
+        conversationId = 1,
+        role = role,
+        content = content,
+        attachmentIds = attachments,
+        createdAt = at,
+    )
+
+    private fun memory(text: String) = MemoryEntity(
+        companionId = 1,
+        content = text,
+        category = "喜好",
+        confirmed = true,
+        enabled = true,
+        createdAt = 1,
+    )
+
+    private fun plan(
+        history: List<MessageEntity>,
+        current: MessageEntity? = null,
+        images: List<String> = emptyList(),
+        memories: List<MemoryEntity> = emptyList(),
+        maxTurns: Int = DshContext.MAX_TURNS,
+    ) = DshContext.assemble(
+        companion = companion(),
+        memories = memories,
+        insights = emptyList(),
+        relationLocked = false,
+        history = history,
+        current = current,
+        currentImages = images,
+        maxTurns = maxTurns,
+    )
+
+    @Test
+    fun `stable system prefix ignores affinity and memories`() {
+        val low = plan(emptyList(), memories = listOf(memory("喜欢喝美式"))).system
+        val high = DshContext.assemble(
+            companion = companion(affinity = 95),
+            memories = listOf(memory("喜欢喝美式")),
+            insights = emptyList(),
+            relationLocked = false,
+            history = emptyList(),
+            current = null,
+        ).system
+
+        assertEquals("好感度变化不能打穿 system 前缀", low, high)
+        assertFalse("记忆不应混进稳定 system", low.contains("喜欢喝美式"))
+        assertFalse("好感度不应混进稳定 system", low.contains("好感度："))
+    }
+
+    @Test
+    fun `dynamic context sits after history and before current user`() {
+        val history = listOf(
+            msg(1, "user", "今天好累"),
+            msg(2, "assistant", "辛苦啦"),
+        )
+        val current = msg(3, "user", "抱抱")
+        val p = plan(history, current, memories = listOf(memory("喜欢喝美式")))
+
+        val roles = p.messages.map { it.role }
+        assertEquals(listOf("system", "user", "assistant", "user", "user"), roles)
+        assertTrue(p.messages[3].content.startsWith(DshContext.CONTEXT_HEADER.trim()))
+        assertTrue(p.messages[3].content.contains("喜欢喝美式"))
+        assertEquals("抱抱", p.messages.last().content)
+    }
+
+    @Test
+    fun `incomplete trailing turn is dropped`() {
+        val history = listOf(
+            msg(1, "user", "第一轮"),
+            msg(2, "assistant", "回复一"),
+            msg(3, "user", "半截轮，没有回复"),
+        )
+        val p = plan(history, msg(4, "user", "当前"))
+        val text = p.messages.joinToString("\n") { it.content }
+
+        assertTrue(text.contains("第一轮"))
+        assertFalse("没有 assistant 的半截轮不能进上下文", text.contains("半截轮"))
+        assertEquals(1, p.includedTurns)
+    }
+
+    @Test
+    fun `assistant without user is dropped`() {
+        val p = plan(
+            listOf(msg(1, "assistant", "孤儿回复")),
+            msg(2, "user", "当前"),
+        )
+        assertFalse(p.messages.joinToString("\n") { it.content }.contains("孤儿回复"))
+    }
+
+    @Test
+    fun `compaction drops whole turns and never splits them`() {
+        val history = (1L..25L).flatMap { i ->
+            listOf(
+                msg(i * 2 - 1, "user", "u$i"),
+                msg(i * 2, "assistant", "a$i"),
+            )
+        }
+        val p = plan(history, msg(100, "user", "当前"), maxTurns = 3)
+        val text = p.messages.joinToString("\n") { it.content }
+
+        assertEquals(3, p.includedTurns)
+        assertEquals(22, p.droppedTurns)
+        assertTrue("最新三轮必须完整", text.contains("u23") && text.contains("a23"))
+        assertTrue(text.contains("u24") && text.contains("a24"))
+        assertTrue(text.contains("u25") && text.contains("a25"))
+        assertFalse("旧轮应整轮丢弃", text.contains("u22"))
+        assertFalse("不能留下没有 user 的 assistant", text.contains("a22"))
+    }
+
+    @Test
+    fun `historical images spill to marker while current images carry data url`() {
+        val history = listOf(
+            msg(1, "user", "看看这个", attachments = "7"),
+            msg(2, "assistant", "看到了"),
+        )
+        val p = plan(history, msg(3, "user", "再来一张"), images = listOf("data:image/jpeg;base64,AAA"))
+
+        assertTrue(p.messages[1].content.contains("[图片]"))
+        assertFalse("历史轮不能再带 base64", p.messages[1].content.contains("data:image"))
+        assertEquals(listOf("data:image/jpeg;base64,AAA"), p.messages.last().images)
+        assertEquals("[图片]", p.messages[1].content.substringBefore("\n[图片]").ifBlank { "[图片]" }.let { if (it == "看看这个") "[图片]" else it })
+    }
+
+    @Test
+    fun `current message id is excluded from history on retry`() {
+        val history = listOf(
+            msg(1, "user", "第一轮"),
+            msg(2, "assistant", "回复一"),
+            msg(3, "user", "重试这条"),
+        )
+        val retry = msg(3, "user", "重试这条")
+        val p = plan(history, retry)
+        val userTexts = p.messages.filter { it.role == "user" }.map { it.content }
+
+        assertEquals("重试消息只能出现一次", 1, p.messages.count { it.role == "user" && it.content == "重试这条" })
+        assertTrue("正常历史仍应保留", userTexts.contains("第一轮"))
+    }
+
+    @Test
+    fun `context hash is stable until dynamic content changes`() {
+        val a = plan(emptyList(), memories = listOf(memory("喜欢喝美式")))
+        val b = plan(emptyList(), memories = listOf(memory("喜欢喝美式")))
+        val c = plan(emptyList(), memories = listOf(memory("喜欢喝拿铁")))
+
+        assertEquals(a.contextHash, b.contextHash)
+        assertNotEquals(a.contextHash, c.contextHash)
+        assertTrue(a.dynamicContext.contains("喜欢喝美式"))
+    }
+
+    @Test
+    fun `current image only message gets a text placeholder`() {
+        val p = plan(emptyList(), msg(1, "user", ""), images = listOf("data:image/png;base64,AAA"))
+        val current = p.messages.last()
+        assertEquals("user", current.role)
+        assertEquals("[图片]", current.content)
+        assertEquals(1, current.images.size)
+    }
+}

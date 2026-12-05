@@ -18,7 +18,6 @@ import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.ProviderPresets
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ActivityProviderEditBinding
-import com.rabbitc.aicompanion.databinding.ItemPresetBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 
 /**
@@ -37,7 +36,7 @@ class ProviderEditActivity : AppCompatActivity() {
     private val providerId: Long by lazy { intent.getLongExtra(EXTRA_PROVIDER_ID, 0L) }
     private var existing: AiProviderEntity? = null
     private var thinkingMode = 0
-    private var presetRows: List<ItemPresetBinding> = emptyList()
+    private var presetChips: List<Chip> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,28 +74,29 @@ class ProviderEditActivity : AppCompatActivity() {
     // ---------- 预设 ----------
 
     private fun buildPresets() {
-        val rows = mutableListOf<ItemPresetBinding>()
+        val chips = mutableListOf<Chip>()
         ProviderPresets.all.forEach { preset ->
-            val row = ItemPresetBinding.inflate(layoutInflater, binding.presetGroup, false)
-            row.presetName.text = preset.name
-            row.presetUrl.text = preset.baseUrl
-            row.root.setOnClickListener {
-                rows.forEach { it.radio.isChecked = false }
-                row.radio.isChecked = true
+            // 和角色编辑页的性别标签同一套 chip_qq 样式：可点的按钮，不是单选列表。
+            val chip = layoutInflater.inflate(R.layout.chip_qq, binding.presetGroup, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = preset.name
+            chip.setOnClickListener {
+                chips.forEach { it.isChecked = false }
+                chip.isChecked = true
                 binding.nameInput.setText(preset.name)
                 binding.baseUrlInput.setText(preset.baseUrl)
                 binding.modelInput.setText(preset.defaultModel)
             }
-            binding.presetGroup.addView(row.root)
-            rows += row
+            binding.presetGroup.addView(chip)
+            chips += chip
         }
-        presetRows = rows
+        presetChips = chips
     }
 
     private fun markPreset(name: String, baseUrl: String) {
-        presetRows.forEach { it.radio.isChecked = false }
+        presetChips.forEach { it.isChecked = false }
         val index = ProviderPresets.all.indexOfFirst { it.name == name && it.baseUrl == baseUrl }
-        presetRows.getOrNull(index)?.radio?.isChecked = true
+        presetChips.getOrNull(index)?.isChecked = true
     }
 
     // ---------- 滑块 ----------
@@ -177,7 +177,11 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.tokensLabel.text = "最大输出：$tokens"
 
         selectThinkingMode(item?.thinkingMode ?: 0)
-        if (item != null) markPreset(item.name, item.baseUrl)
+        if (item == null) {
+            markPreset(first.name, first.baseUrl)
+        } else {
+            markPreset(item.name, item.baseUrl)
+        }
         updateSaveState()
     }
 

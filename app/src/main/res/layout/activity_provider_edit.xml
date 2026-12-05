@@ -62,11 +62,13 @@
                 android:layout_marginBottom="@dimen/gap_8"
                 android:text="选一个预设可以省去填写；下面的字段随时可以改成任意自定义服务" />
 
-            <RadioGroup
+            <com.google.android.material.chip.ChipGroup
                 android:id="@+id/presetGroup"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:chipSpacingVertical="@dimen/gap_6"
+                app:singleSelection="true" />
 
             <TextView
                 style="@style/QqFormLabel.Section"

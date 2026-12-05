@@ -272,28 +272,6 @@
                         android:valueTo="23"
                         app:labelBehavior="gone" />
 
-                    <!-- 调试入口：仅 debug 包显示（SettingsFragment 用 BuildConfig.DEBUG 控制） -->
-                    <LinearLayout
-                        android:id="@+id/testProactiveRow"
-                        style="@style/QqRow"
-                        android:paddingTop="@dimen/gap_2"
-                        android:visibility="gone">
-
-                        <TextView
-                            style="@style/QqMuted"
-                            android:layout_width="0dp"
-                            android:layout_weight="1"
-                            android:text="调试：安静 30 秒后就当作已闲置，立刻发一条主动消息"
-                            android:textSize="12sp" />
-
-                        <TextView
-                            android:id="@+id/btnTestProactive"
-                            style="@style/QqLinkText"
-                            android:layout_width="wrap_content"
-                            android:text="测试一次"
-                            android:textStyle="bold" />
-                    </LinearLayout>
-
                     <TextView
                         android:id="@+id/permissionWarning"
                         android:layout_width="match_parent"
@@ -358,57 +336,6 @@
                         android:valueFrom="30"
                         android:valueTo="1440" />
                 </LinearLayout>
-            </LinearLayout>
-            <!-- 群聊（debug 调试入口：群聊试跑，release 里整块隐藏） -->
-            <LinearLayout
-                android:id="@+id/groupTrialCard"
-                style="@style/QqCard"
-                android:visibility="gone">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="群聊（调试）" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:text="选 2～3 个角色跑 20 轮，逐句读结果。判定标准只有一条：读下来不尴尬。" />
-
-                <TextView
-                    android:id="@+id/btnGroupTrial"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:layout_marginTop="@dimen/gap_6"
-                    android:text="群聊试跑"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/btnGroupFixture"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:text="装入离线联调数据（假模型 / 3 角色 / 测试群）"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnGroupSeed"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:text="换入 v3 种子库（下次启动验证 migration 3→4）"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/btnGroupWorkerTest"
-                    style="@style/QqLinkText"
-                    android:layout_width="wrap_content"
-                    android:text="立刻试一次群聊后台推进（安静 1 分钟）"
-                    android:textSize="12sp" />
-
-                <TextView
-                    android:id="@+id/fixtureStatus"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 局域网分享：单独一张卡，避免和「数据安全」混在一起 -->

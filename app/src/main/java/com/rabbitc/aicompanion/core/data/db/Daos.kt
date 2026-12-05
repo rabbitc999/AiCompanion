@@ -188,8 +188,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
     suspend fun getByConversation(conversationId: Long): List<MessageEntity>
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC LIMIT :limit")
-    suspend fun getRecent(conversationId: Long, limit: Int): List<MessageEntity>
+    /** 最近 N 条（倒序取，调用方需要正序时 `.asReversed()`）；上下文/重试必须用它。 */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    suspend fun getLatest(conversationId: Long, limit: Int): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE id = :id")
     suspend fun getById(id: Long): MessageEntity?

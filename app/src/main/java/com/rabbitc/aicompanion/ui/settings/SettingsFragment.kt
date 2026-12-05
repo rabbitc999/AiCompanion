@@ -17,6 +17,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
+import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.BuildConfig
 import com.rabbitc.aicompanion.R
@@ -109,47 +110,6 @@ class SettingsFragment : Fragment() {
             if (fromUser) vm.setIdleMinutes(minutes)
         }
 
-        // 调试入口只在 debug 包出现，正式发行版自动隐藏
-        binding.testProactiveRow.isVisible = BuildConfig.DEBUG
-        binding.btnTestProactive.setOnClickListener {
-            if (!hasNotifPermission) {
-                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-            ProactiveWorker.triggerTest(requireContext(), delaySeconds = 30L)
-            Toast.makeText(
-                requireContext(),
-                "已安排 30 秒后触发一次：安静 30 秒即当作闲置，会给角色发一条主动消息",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
-
-        // 群聊试跑：同样只在 debug 包出现（AGENTS.md §11.11 的 M0 验收工具）
-        binding.groupTrialCard.isVisible = BuildConfig.DEBUG
-        binding.btnGroupTrial.setOnClickListener {
-            startActivity(GroupTrialActivity.intent(requireContext()))
-        }
-        binding.btnGroupSeed.setOnClickListener {
-            val appContext = requireContext().applicationContext
-            viewLifecycleOwner.lifecycleScope.launch {
-                val text = runCatching { DebugGroupFixture.installSeed(appContext) }
-                    .getOrElse { "换入失败：" }
-                binding.fixtureStatus.isVisible = true
-                binding.fixtureStatus.text = text + "（现在请彻底退出应用再打开）"
-            }
-        }
-        binding.btnGroupWorkerTest.setOnClickListener {
-            GroupProactiveWorker.triggerTest(requireContext())
-            Toast.makeText(requireContext(), "已安排：安静 1 分钟当作条件满足，立刻让群聊一次", Toast.LENGTH_LONG).show()
-        }
-        binding.btnGroupFixture.setOnClickListener {
-            val appContext = requireContext().applicationContext
-            viewLifecycleOwner.lifecycleScope.launch {
-                val text = runCatching { DebugGroupFixture.install(appContext) }
-                    .getOrElse { "装入失败：${it.message}" }
-                binding.fixtureStatus.isVisible = true
-                binding.fixtureStatus.text = text
-            }
-        }
         // 群聊离线推进：默认关闭，打开时把「会在后台消耗额度」说清楚
         binding.groupProactiveSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked == vm.groupProactiveEnabled.value) return@setOnCheckedChangeListener
@@ -250,15 +210,17 @@ class SettingsFragment : Fragment() {
 
         binding.userGenderGroup.removeAllViews()
         com.rabbitc.aicompanion.ui.avatar.Gender.entries.forEach { g ->
-            val chip = com.google.android.material.chip.Chip(requireContext())
+            // 和角色编辑页的性别标签同一套 chip_qq 样式（QqChip + selector 背景/文字色）
+            val chip = layoutInflater.inflate(R.layout.chip_qq, binding.userGenderGroup, false) as Chip
+            chip.id = View.generateViewId()
             chip.text = g.label
-            chip.isCheckable = true
             chip.isChecked = g == current
-            chip.setChipBackgroundColorResource(R.color.qq_blue_soft)
-            chip.isChipIconVisible = false
             chip.setOnClickListener {
                 current = g
-                binding.userGenderGroup.check(chip.id)
+                for (i in 0 until binding.userGenderGroup.childCount) {
+                    (binding.userGenderGroup.getChildAt(i) as? Chip)?.isChecked =
+                        binding.userGenderGroup.getChildAt(i) === chip
+                }
                 prefs.edit().putString(KEY_USER_GENDER, g.name).apply()
             }
             binding.userGenderGroup.addView(chip)
