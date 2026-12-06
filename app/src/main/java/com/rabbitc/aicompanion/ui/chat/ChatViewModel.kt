@@ -43,6 +43,7 @@ import com.rabbitc.aicompanion.core.files.PdfRasterizer
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.platform.ConversationNotifier
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
+import com.rabbitc.aicompanion.core.soul.SoulUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -441,7 +442,8 @@ class ChatViewModel(
         files: List<FileDoc> = emptyList(),
         extraContext: String = "",
     ): List<ChatMessage> {
-        val memories = db.memoryDao().getEnabled(companion.id)
+        // 低可信度记忆不写进提示词：宁可少记一条，也不要让模型把猜测当事实
+        val memories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
         val insights = if (db.appSettingsDao().getBool("soul_enabled", true)) {
             db.soulInsightDao().getEnabled(companion.id)
         } else emptyList()
@@ -668,13 +670,16 @@ class ChatViewModel(
      * 把模型最后一条回复里的 `<<REL:...>>` 表态落到实处。
      * 哨兵从原始回复里解析，不依赖已经落库的正文（情绪/连发协议会先被剥掉）。
      */
-    private suspend fun applyRelationDirective(companion: CompanionEntity, rawReply: String) {
+    /** @return 本轮关系是否真的变了；记忆画像拿它当「重要轮次」信号。 */
+    private suspend fun applyRelationDirective(companion: CompanionEntity, rawReply: String): Boolean {
         val (_, directive) = RelationDirective.parseAndStrip(MoodDirective.stripAll(rawReply))
-        val fresh = db.companionDao().getById(companion.id) ?: return
+        val fresh = db.companionDao().getById(companion.id) ?: return false
         val current = RelationCodec.read(fresh.personalityJson)
         val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
         val (updated, note) = RelationRules.apply(current, directive, RelationPolicy(locked = locked))
-        if (updated != current) commitRelation(fresh, current, updated, note)
+        if (updated == current) return false
+        commitRelation(fresh, current, updated, note)
+        return true
     }
 
     /**
@@ -688,6 +693,9 @@ class ChatViewModel(
         rawReply: String,
     ) {
         val conversationId = selectedConversationId.value
+
+        /** 这一轮是否记录了情绪事件（|Δv| ≥ 0.15），记忆画像用它当重要信号。 */
+        var moodChanged = false
 
         if (!skipBackgroundLearning) {
             val moodEnabled = db.appSettingsDao().getBool(
@@ -710,6 +718,7 @@ class ChatViewModel(
                     if (event != null) {
                         db.moodEventDao().insert(event)
                         events = events + event
+                        moodChanged = true
                         val after = MoodDynamics.at(events, profile, now)
                         if (SilenceController.shouldStart(
                                 after, directive, profile, companion.id, events, now, silenceEnabled,
@@ -731,10 +740,11 @@ class ChatViewModel(
         persistReply(conversationId, rawReply)
         if (skipBackgroundLearning) return
 
-        applyRelationDirective(companion, rawReply)
+        val relationChanged = applyRelationDirective(companion, rawReply)
         refreshMood(companion)
 
         // 自动记忆提取
+        val newMemories = mutableListOf<String>()
         if (db.appSettingsDao().getBool("auto_memory_learn", true)) {
             runCatching {
                 val endpoint = resolver.resolve(companion)
@@ -748,6 +758,7 @@ class ChatViewModel(
                     val content = c.content.take(200)
                     if (taken.any { similarMemory(it, content) }) return@forEach
                     taken += content
+                    newMemories += content
                     db.memoryDao().upsert(
                         MemoryEntity(
                             companionId = companion.id,
@@ -760,6 +771,24 @@ class ChatViewModel(
                         ),
                     )
                 }
+            }
+        }
+
+        // 记忆画像：重要轮次后增量更新。跑在 AUX 通道且内部限频；失败静默，不影响聊天。
+        runCatching {
+            val recent = db.messageDao()
+                .getLatest(conversationId, SoulAnalyzer.INCREMENTAL_MESSAGE_LIMIT)
+                .asReversed()
+                .filter { MoodDirective.silenceNote(it.content) == null }
+            withContext(Dispatchers.IO) {
+                SoulUpdater.onReply(
+                    db = db,
+                    companion = companion,
+                    recentMessages = recent,
+                    newMemories = newMemories,
+                    relationChanged = relationChanged,
+                    moodChanged = moodChanged,
+                )
             }
         }
     }
@@ -863,7 +892,7 @@ class ChatViewModel(
         }
     }
 
-    /** 触发灵魂画像分析。 */
+    /** 触发记忆画像分析。 */
     fun analyzeSoul(onResult: (String) -> Unit) {
         val companion = activeCompanion.value ?: return
         viewModelScope.launch {

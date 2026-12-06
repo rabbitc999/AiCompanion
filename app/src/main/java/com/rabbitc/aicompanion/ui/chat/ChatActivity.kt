@@ -188,7 +188,7 @@ class ChatActivity : AppCompatActivity() {
         binding.btnPickImage.setOnClickListener { sendOrPickImage() }
         binding.btnPickFile.setOnClickListener { pickFile() }
         binding.btnEmoji.setOnClickListener { showEmojiPicker() }
-        // 记忆 / 灵魂画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
+        // 长期记忆 / 记忆画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
         // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
         binding.avatar.setOnClickListener { openRelation() }
         binding.btnChatSettings.setOnClickListener { openChatSettings() }

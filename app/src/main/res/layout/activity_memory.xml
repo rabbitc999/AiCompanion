@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  记忆页：标题栏 + 一张大卡片。
+  长期记忆页：标题栏 + 一张大卡片。
   卡片内部自上而下是角色筛选、自动学习开关、三个分页，最后是记忆列表本身；
   列表撑满卡片剩余高度，空态提示也居中在卡片里，不再飘在卡片外面的页面背景上。
 -->
@@ -24,7 +24,7 @@
         <TextView
             android:id="@+id/headTitle"
             style="@style/QqHeadTitle"
-            android:text="记忆" />
+            android:text="长期记忆" />
     </LinearLayout>
 
     <!-- 整页一张卡片：筛选 + 开关 + 分页 + 列表 -->
@@ -71,6 +71,40 @@
                 android:id="@+id/autoLearnSwitch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/gap_6"
+            android:background="@color/qq_line" />
+
+        <!-- 记忆画像：重要对话后自动更新的「AI 眼中的你」，点整块进画像页看完整版 -->
+        <LinearLayout
+            android:id="@+id/portraitBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:orientation="vertical"
+            android:paddingTop="@dimen/gap_8"
+            android:paddingBottom="@dimen/gap_8">
+
+            <TextView
+                android:id="@+id/portraitText"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:ellipsize="end"
+                android:maxLines="3"
+                android:text="还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。" />
+
+            <TextView
+                android:id="@+id/portraitMore"
+                style="@style/QqLinkText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginTop="@dimen/gap_2"
+                android:text="完整画像" />
         </LinearLayout>
 
         <com.google.android.material.tabs.TabLayout

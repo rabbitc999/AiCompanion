@@ -12,7 +12,7 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.1 / versionCode 26。
+- 当前版本 1.3.2 / versionCode 27。
 - 单测 359 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
@@ -20,19 +20,19 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 - 包名 `com.rabbitc.aicompanion`，Android AI 伴侣 App：Kotlin + XML/ViewBinding，无 Compose。
 - 本地优先：Room + 本机文件；API Key 用 Android Keystore 加密。
-- 单聊 + AI 群聊；角色、关系、长期记忆、灵魂画像、主动消息、加密备份、局域网分享。
+- 单聊 + AI 群聊；角色、关系、长期记忆、记忆画像、主动消息、加密备份、局域网分享。
 - **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
   消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
   配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
 - 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 关于；
-  聊天页 → 聊天设置 → 记忆 / 灵魂画像。
+  聊天页 → 聊天设置 → 长期记忆 / 记忆画像。
   要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
 - 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
   其中「作者的故事」是全文阅读页（`AboutStoryActivity`），正文来自 `assets/about/story.md`，
   由 `core/about/AboutStory` 按块解析，不在布局里写死段落；卡片上的「约 N 字 · M 节」也是现算的，
   改 md 不用动布局。
 - 角色入口有两个：消息页右上角「＋」新建 / 起群；聊天的「≡ / ⋮」进入**聊天设置**
-  （角色设置、关系、记忆、画像、背景、导出、置顶、隐藏、删记录、删角色 / 解散群）。
+  （角色设置、关系、长期记忆、记忆画像、背景、导出、置顶、隐藏、删记录、删角色 / 解散群）。
   独立的「角色」页已经删除，别再建回来。
 
 ## 2. 硬规则
@@ -83,7 +83,7 @@ current = 当前 user + 当前轮图片
 ```
 
 - 稳定 system：身份、关系称谓、风格、规范、画图、边界、长文本。
-- 动态上下文：称呼、好感度、关系标记说明、情绪状态、记忆、画像；放在历史之后、当前消息之前。
+- 动态上下文：称呼、好感度、关系标记说明、情绪状态、长期记忆、记忆画像；放在历史之后、当前消息之前。
 - 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
 - 只发完整轮：半截 user、孤儿 assistant 丢弃。
 - 历史图片只留 `[图片]`；只有当前轮带 data-url。
@@ -121,12 +121,14 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 - 群聊 `conversations.companionId = 0`，成员在 `group_members`。
 - 消息 `senderName` 是快照，改名/踢人不回填历史。
 - 附件只存本地路径；`encryptedRef` 预留未用。
+- 长期记忆：抽取候选 `confidence < 0.85` 直接丢弃，不入库；注入 prompt 也只取 ≥0.85；
+  冷启动清掉历史遗留的低可信度待确认（`confirmed = 0`），用户确认过的不动。
 
 **单聊只有一个会话**：
 
 - 产品口径：一个角色一段会话，不做多会话；想从头再聊就**复制角色**（聊天设置页的「复制这个角色」）。
 - 复制走 `CompanionDuplicator.freshCopy()`：人设 / 服务 / 头像照搬，好感度回默认、关系阶段回「初识」，
-  聊天记录、记忆、画像、情绪、好感度曲线都不带。
+  聊天记录、长期记忆、记忆画像、情绪、好感度曲线都不带。
 - 聊天页**没有会话管理**：不显示会话列表、不能新建 / 切换 / 删除会话。别再加回来。
 - `ChatViewModel.ensureConversation()` 永远按角色取最新一段，不许按传入的会话 id 新建第二段。
 - 老版本 / 旧备份带进来的多段单聊，由 `ConversationConsolidator.merge()` 在冷启动时并成一段：
@@ -198,6 +200,19 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 - 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
 - 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
 - 首次进主页申请 `POST_NOTIFICATIONS`；用户已在你正在看的会话里时，Worker 和聊天回复都不加未读、不发通知。
+- 气泡正文显示前统一走 `RichContent.normalize()`：连续 3 个以上换行压成一个空行。
+  关系 / 情绪哨兵和 SVG 围栏被剥离后会在原位置留下空行，不归一化就会在气泡中间出现一大段空白。
+
+## 7.10 记忆画像
+
+- 手动「立即分析」仍是整量：最近 80 条、最多 1500 tokens，停用的维度会被重新启用。
+- 自动更新是增量：最近 12 条 + 当前启用维度 + 本轮新记忆，`maxOutputTokens ≤ 600`，只输出变化的维度，没变化返回 `[]`。
+- 触发信号（任一）：本轮新增长期记忆 / 关系变化 / 情绪事件（|Δv| ≥ 0.15）/ 连续 6 轮未更新。
+- 开关 `soul_auto_update` 默认关；同一角色 10 分钟冷却、每天最多 20 次；失败静默，不影响聊天。
+- 入库统一走 `SoulStore.apply()`；自动更新 `respectDisabled = true`，用户停用的维度不会被偷偷打开。
+- 「记忆」页顶部展示「记忆画像」概览（启用维度前 4 条），点整块进画像页看证据与版本历史。
+- 群聊不抽记忆、不推进关系，因此不触发自动画像更新。
+- 回归：`SoulUpdatePolicyTest` 6 项。
 
 ## 8. 测试与构建
 

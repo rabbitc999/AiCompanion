@@ -115,7 +115,7 @@
                     android:layout_height="wrap_content"
                     android:checked="true"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="灵魂画像"
+                    android:text="记忆画像"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 

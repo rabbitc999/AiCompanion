@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
  * 首页是一个**根**，不是某个页面的下级——它有自己的标题栏、自己的返回语义（返回=退出应用），
  * 挂在导航图里会跟「设置 / 记忆」这些真正的二级页共用一套返回栈，越用越绕。
  *
- * 记忆 / 灵魂画像 / 数据中心也各自是 Activity（带着角色 id 打开），全应用不再有导航图。
+ * 长期记忆 / 记忆画像 / 数据中心也各自是 Activity（带着角色 id 打开），全应用不再有导航图。
  */
 class ConversationListActivity : AppCompatActivity() {
 

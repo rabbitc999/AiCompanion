@@ -172,7 +172,7 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
 
-        // 记忆 / 灵魂画像的入口在聊天设置页（那是「这段关系」的视角）；
+        // 长期记忆 / 记忆画像的入口在聊天设置页（那是「这段关系」的视角）；
         // 这一页只负责改设定，不放浏览型入口
         lifecycleScope.launch { load() }
     }

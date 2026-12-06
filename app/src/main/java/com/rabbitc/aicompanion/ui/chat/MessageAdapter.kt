@@ -135,7 +135,7 @@ class MessageAdapter(
             val rich = if (msg.id > 0) {
                 RichContent.parse(displayText)
             } else {
-                RichContent.Parsed(displayText, emptyList())
+                RichContent.Parsed(RichContent.normalize(displayText), emptyList())
             }
             val hasText = rich.text.isNotBlank() && silenceNote == null
             b.content.text = rich.text

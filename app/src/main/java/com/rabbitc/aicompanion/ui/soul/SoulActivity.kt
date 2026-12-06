@@ -27,7 +27,7 @@ import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
 /**
- * 灵魂画像页。洞察一律标注可信度与依据条数，可查看证据消息、历史版本，
+ * 记忆画像页。洞察一律标注可信度与依据条数，可查看证据消息、历史版本，
  * 并可修改描述 / 标记不准确 / 停用 / 删除；分析开关关闭后不再产生新画像。
  */
 class SoulActivity : AppCompatActivity() {
@@ -47,6 +47,7 @@ class SoulActivity : AppCompatActivity() {
     private var insights: List<SoulInsightEntity> = emptyList()
     private var selectedCompanion = 0L
     private var soulEnabled = true
+    private var autoUpdate = false
     private var historyShown = false
     private var evidenceShown = false
 
@@ -77,6 +78,9 @@ class SoulActivity : AppCompatActivity() {
         binding.btnAnalyze.setOnClickListener { vm.analyze() }
         binding.soulSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked != soulEnabled) vm.setSoulEnabled(checked)
+        }
+        binding.autoUpdateSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked != autoUpdate) vm.setAutoUpdate(checked)
         }
 
 
@@ -111,6 +115,12 @@ class SoulActivity : AppCompatActivity() {
                     }
                 }
                 launch {
+                    vm.autoUpdate.collect {
+                        autoUpdate = it
+                        binding.autoUpdateSwitch.isChecked = it
+                    }
+                }
+                launch {
                     vm.analyzing.collect {
                         binding.btnAnalyze.isEnabled = !it
                         binding.btnAnalyze.text = if (it) "分析中…" else "立即分析"
@@ -133,7 +143,7 @@ class SoulActivity : AppCompatActivity() {
         if (scopeCompanionId > 0L) {
             binding.chipBar.isVisible = false
             binding.chipDivider.isVisible = false
-            binding.headTitle.text = "灵魂画像"
+            binding.headTitle.text = "记忆画像"
             return
         }
         val group: ChipGroup = binding.companionGroup
