@@ -19,8 +19,10 @@
     <color name="pal_sky_accent">#0EA5DC</color>
     <color name="pal_sky_accent_deep">#0081AE</color>
     <color name="pal_sky_accent_soft">#E1F4FF</color>
-    <color name="pal_sky_bubble">#FFD9E8</color>
-    <color name="pal_sky_bubble_deep">#F06292</color>
+    <!-- 浮层色跟着主色走蓝：以前这里放的是粉色，默认界面上的「＋」菜单和收藏心
+         会跳出一块粉，和天青的蓝不是一套。浅蓝底 + 深蓝前景，保证图标对比度。 -->
+    <color name="pal_sky_bubble">#D6EBFA</color>
+    <color name="pal_sky_bubble_deep">#0B5E82</color>
     <color name="pal_sky_head">#EAF5FC</color>
     <color name="pal_sky_page">#F5F6F8</color>
     <color name="pal_sky_ripple">#1F0EA5DC</color>
