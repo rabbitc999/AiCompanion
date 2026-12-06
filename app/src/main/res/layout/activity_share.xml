@@ -8,7 +8,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/qq_page_bg"
+    android:background="?attr/mcPageBg"
     android:orientation="vertical">
 
     <!-- ===== 标题栏 ===== -->
@@ -125,14 +125,14 @@
                     style="@style/QqBody"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_6"
-                    android:text="分享走的是同一 Wi-Fi 下的局域网直连，不经过任何服务器。"
+                    android:text="分享走的是同一 Wi-Fi 下的局域网直连"
                     android:textColor="@color/qq_text" />
 
                 <TextView
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_8"
-                    android:text="✅ 会分享：角色名称、人格设定、头像、群聊设定（群名 / 话题 / 世界观 / 轮数 / 成员与立场）" />
+                    android:text="✅ 会分享：角色名称、人格设定、头像、群聊设定" />
 
                 <TextView
                     style="@style/QqMuted"
@@ -144,14 +144,8 @@
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_4"
-                    android:text="❌ 不会分享：API Key 与 AI 服务的任何配置（对方收到后用自己的默认服务）"
+                    android:text="❌ 不会分享：API Key 与 AI 服务的任何配置"
                     android:textColor="@color/qq_danger" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:text="同一个 Wi-Fi 下，打开本页的其他设备都能看到你，并能把内容发给你。请只在可信网络下使用。" />
             </LinearLayout>
 
             <!-- ===== 附近的设备 ===== -->
@@ -186,12 +180,6 @@
                 <TextView
                     style="@style/QqSectionTitle"
                     android:text="手动连接" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="设备列表里没出现对方时用。填对方在本页显示的 IP 与端口（模拟器之间也可以这样连）。" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -252,7 +240,7 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_8"
                     android:text="角色"
-                    android:textColor="@color/qq_blue_dark" />
+                    android:textColor="?attr/mcAccentDeep" />
 
                 <LinearLayout
                     android:id="@+id/companionPickList"
@@ -266,7 +254,7 @@
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_12"
                     android:text="群聊（连同成员的角色设定一起带走）"
-                    android:textColor="@color/qq_blue_dark" />
+                    android:textColor="?attr/mcAccentDeep" />
 
                 <LinearLayout
                     android:id="@+id/groupPickList"

@@ -15,6 +15,7 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.ProviderPresets
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ActivityProviderEditBinding
@@ -39,6 +40,8 @@ class ProviderEditActivity : AppCompatActivity() {
     private var presetChips: List<Chip> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityProviderEditBinding.inflate(layoutInflater)
@@ -163,7 +166,7 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.nameInput.setText(item?.name ?: first.name)
         binding.baseUrlInput.setText(item?.baseUrl ?: first.baseUrl)
         binding.modelInput.setText(item?.model ?: first.defaultModel)
-        binding.apiKeyInput.hint = if (item == null) "sk-…" else "sk-…（留空保持不变）"
+        binding.apiKeyInput.hint = if (item == null) "" else "留空保持不变"
         binding.streamingCheck.isChecked = item?.streaming ?: true
         binding.visionCheck.isChecked = item?.supportsVision ?: false
 

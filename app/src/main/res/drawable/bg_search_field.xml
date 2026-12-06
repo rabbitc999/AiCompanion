@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 搜索框（无置顶会话时用）：浅灰底、无描边。
+     这时外层是白底，框本身要反过来变灰才看得出边界。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/qq_field" />
+    <corners android:radius="@dimen/search_radius" />
+</shape>

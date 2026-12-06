@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  记忆页：标题栏 + 一张大卡片。
+  卡片内部自上而下是角色筛选、自动学习开关、三个分页，最后是记忆列表本身；
+  列表撑满卡片剩余高度，空态提示也居中在卡片里，不再飘在卡片外面的页面背景上。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/mcPageBg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:text="记忆" />
+    </LinearLayout>
+
+    <!-- 整页一张卡片：筛选 + 开关 + 分页 + 列表 -->
+    <LinearLayout
+        style="@style/QqCard"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginTop="@dimen/gap_8"
+        android:layout_marginEnd="@dimen/page_margin">
+
+        <!-- 角色筛选：从角色卡进来时整条隐藏（只看那一个人），从设置页进来才显示 -->
+        <HorizontalScrollView
+            android:id="@+id/chipBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/companionGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
+        <View
+            android:id="@+id/chipDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/gap_6"
+            android:background="@color/qq_line" />
+
+        <LinearLayout
+            style="@style/QqRow">
+
+            <TextView
+                style="@style/QqBody"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="自动学习记忆" />
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/autoLearnSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tabs"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_2"
+            android:paddingBottom="@dimen/gap_2"
+            app:tabIndicatorColor="?attr/mcAccent"
+            app:tabRippleColor="@android:color/transparent"
+            app:tabSelectedTextColor="?attr/mcAccentDeep"
+            app:tabTextColor="@color/qq_muted" />
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_2"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/emptyHint"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingStart="@dimen/gap_16"
+                android:paddingEnd="@dimen/gap_16"
+                android:paddingBottom="@dimen/gap_24"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

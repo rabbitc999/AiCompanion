@@ -1,11 +1,13 @@
 package com.rabbitc.aicompanion.ui.provider
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.rabbitc.aicompanion.core.ai.AiProtocol
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ItemProviderBinding
 
@@ -46,8 +48,9 @@ class ProviderAdapter(
         fun bind(item: AiProviderEntity) {
             b.name.text = item.name
             b.defaultTag.isVisible = item.isDefault
-            b.model.text = "模型：${item.model}"
+            b.model.text = item.model
             b.baseUrl.text = item.baseUrl
+            b.baseUrl.visibility = if (item.baseUrl.isEmpty()) View.GONE else View.VISIBLE
 
             b.thinking.isVisible = item.thinkingMode != 0
             if (item.thinkingMode != 0) {
@@ -63,6 +66,10 @@ class ProviderAdapter(
             b.btnTest.setOnClickListener { onTest(item) }
             b.btnEdit.setOnClickListener { onEdit(item) }
             b.btnDelete.setOnClickListener { onDelete(item) }
+            if (item.protocol == AiProtocol.LOCAL_LLAMA) {
+                b.btnEdit.visibility = View.GONE
+                b.btnDelete.visibility = View.GONE
+            }
         }
     }
 

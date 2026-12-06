@@ -1,14 +1,17 @@
 package com.rabbitc.aicompanion.ui.companion
 
+import android.app.Activity.RESULT_OK
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import android.view.View
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
@@ -16,19 +19,26 @@ import com.google.android.material.chip.ChipGroup
 import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
+import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import android.widget.LinearLayout
 import com.rabbitc.aicompanion.ui.avatar.Gender
+import com.rabbitc.aicompanion.ui.avatar.GenderPicker
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.getBool
+import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.databinding.ActivityCompanionEditBinding
 import com.rabbitc.aicompanion.databinding.ItemSliderBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.avatar.AvatarCropActivity
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
+import com.rabbitc.aicompanion.ui.avatar.AvatarSlotView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -59,27 +69,54 @@ class CompanionEditActivity : AppCompatActivity() {
 
     /** 关系档案：类型 + 好感度 + 扮演资料。保存时写进 personalityJson。 */
     private var relation: RelationProfile = RelationProfile()
+    /** 锁定关系是全局开关（和聊天设置页的关系页同一个键），这里只是另一个入口。 */
     private var relationLocked: Boolean = false
+    /** 回填开关值时别把读到的值又写一遍。 */
+    private var loadingLock = false
     private var providerId: Long = 0L
     private var longDoc: String = ""
 
     /** 选中的头像预设下标；null 表示交给角色 id 自动分配。 */
     private var avatarRef: String? = null
-    /** 角色性别。只影响自称/称呼与默认头像组，不影响可选的关系类型。 */
-    private var gender: Gender = Gender.OTHER
+    /** 角色性别。只影响自称/称呼与默认头像组，不影响可选的关系类型。默认「秘密」。 */
+    private var gender: Gender = Gender.SECRET
+    /** 「自定义」时用户自己填的那几个字（存进档案时拼成 `CUSTOM:xxx`）。 */
+    private var genderText: String = ""
 
     private var providers: List<AiProviderEntity> = emptyList()
 
-    /** 上传形象图：裁成正方形存进私有目录，avatarUri 记 file: 路径。 */
-    private val avatarPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+    /** 上传形象图：选完先进裁剪页，确认后才存进私有目录，avatarUri 记 file: 路径。 */
+    private val avatarPicker: ActivityResultLauncher<PickVisualMediaRequest> =
+        registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
-            val ref = withContext(Dispatchers.IO) { AvatarLoader.save(this@CompanionEditActivity, uri) }
-            if (ref == null) {
-                Toast.makeText(this@CompanionEditActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
-            } else {
-                avatarRef = ref
-                renderAvatarSelection()
+        cropLauncher.launch(AvatarCropActivity.intent(this, uri))
+    }
+
+    /** 接裁剪页的结果：确认就落库，点「重新选择」就把相册再打开一次。 */
+    private val cropLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        when (result.resultCode) {
+            RESULT_OK -> {
+                val path = AvatarCropActivity.cropPathFrom(result.data)
+                if (path == null) {
+                    Toast.makeText(this, "裁剪结果读取失败，请重试", Toast.LENGTH_SHORT).show()
+                    return@registerForActivityResult
+                }
+                lifecycleScope.launch {
+                    val ref = withContext(Dispatchers.IO) {
+                        AvatarLoader.saveCropped(this@CompanionEditActivity, path)
+                    }
+                    if (ref == null) {
+                        Toast.makeText(this@CompanionEditActivity, "这张图片保存失败，换一张试试", Toast.LENGTH_SHORT).show()
+                    } else {
+                        avatarRef = ref
+                        renderAvatarSelection()
+                    }
+                }
+            }
+
+            AvatarCropActivity.RESULT_REPICK -> {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
         }
     }
@@ -98,6 +135,8 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityCompanionEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -133,6 +172,8 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
 
+        // 记忆 / 灵魂画像的入口在聊天设置页（那是「这段关系」的视角）；
+        // 这一页只负责改设定，不放浏览型入口
         lifecycleScope.launch { load() }
     }
 
@@ -160,6 +201,7 @@ class CompanionEditActivity : AppCompatActivity() {
             } else {
                 Gender.fromKey(loaded.companionGender)
             }
+            genderText = Gender.customText(loaded.companionGender)
             val p = PromptAssembler.parsePersonality(c.personalityJson)
             styles += p.styles
             dynamics += p.dynamics
@@ -175,6 +217,14 @@ class CompanionEditActivity : AppCompatActivity() {
             binding.docInput.setSelection(binding.docInput.text?.length ?: 0)
             binding.customNote.setText(p.customNote)
         }
+
+        // 锁定开关和聊天设置页的关系页共用 app_settings，进来时要读真实值，不能停在默认 false
+        relationLocked = withContext(Dispatchers.IO) {
+            db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
+        }
+        loadingLock = true
+        binding.relationLockSwitch.isChecked = relationLocked
+        loadingLock = false
 
         buildChipGroups()
         applySliderValues()
@@ -192,18 +242,46 @@ class CompanionEditActivity : AppCompatActivity() {
         fillMulti(binding.dynamicsGroup, CompanionsViewModel.DYNAMICS_OPTIONS, dynamics)
         fillMulti(binding.emotionGroup, CompanionsViewModel.EMOTION_OPTIONS, emotions)
         fillMulti(binding.expressionGroup, CompanionsViewModel.EXPRESSION_OPTIONS, expressions)
-        fillRelationKinds()
-        binding.affinitySlider.value = relation.affinity.toFloat()
-        renderAffinity()
-        binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
-            if (fromUser) {
-                relation = relation.withAffinity(value.toInt())
-                renderAffinity()
+        configureRelationSection()
+        // 性别芯片放进这里而不是只在 onCreate 铺一次：onCreate 时角色还没读出来，
+        // 芯片会按默认值选中「秘密」，等档案加载完却没人重铺——老角色一进来性别就显示错了。
+        fillGenders()
+    }
+
+    /**
+     * 关系区按「新建 / 编辑」两种口径显示。
+     *
+     * 新建角色时关系类型和好感度是起点，必须能设；编辑角色时这两项已经是聊出来的结果，
+     * 手改会和关系页的记录打架，所以整块藏起来，只留「锁定关系」——
+     * 锁不锁是用户随时该能改的开关，和其他设定无关。
+     */
+    private fun configureRelationSection() {
+        val editing = companionId > 0L
+        binding.relationKindGroup.isVisible = !editing
+        binding.affinityRow.isVisible = !editing
+        binding.affinitySlider.isVisible = !editing
+        binding.affinityTier.isVisible = !editing
+
+        if (!editing) {
+            fillRelationKinds()
+            binding.affinitySlider.value = relation.affinity.toFloat()
+            renderAffinity()
+            binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
+                if (fromUser) {
+                    relation = relation.withAffinity(value.toInt())
+                    renderAffinity()
+                }
             }
         }
-        binding.relationLockSwitch.isChecked = relationLocked
+
         binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loadingLock) return@setOnCheckedChangeListener
             relationLocked = checked
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
+                }
+            }
         }
     }
 
@@ -249,13 +327,11 @@ class CompanionEditActivity : AppCompatActivity() {
         val tier = AffinityTier.of(relation.affinity)
         binding.affinityValue.text = "${relation.affinity} · ${tier.label}"
         binding.affinityValue.setTextColor(
-            getColor(
-                when (tier) {
-                    AffinityTier.HOSTILE, AffinityTier.COLD -> R.color.qq_danger
-                    AffinityTier.STRANGER -> R.color.qq_muted
-                    else -> R.color.qq_blue_dark
-                },
-            ),
+            when (tier) {
+                AffinityTier.HOSTILE, AffinityTier.COLD -> getColor(R.color.qq_danger)
+                AffinityTier.STRANGER -> getColor(R.color.qq_muted)
+                else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
+            },
         )
     }
 
@@ -367,107 +443,130 @@ class CompanionEditActivity : AppCompatActivity() {
      * 当前展示的候选头像。性别只决定**先给你看哪一组**，不限制能选什么——
      * 用户想给男生角色用一张偏女性的头像也完全可以。
      */
-    private fun visiblePresets(): List<AvatarPresets.Preset> =
-        if (gender == Gender.OTHER) AvatarPresets.all else AvatarPresets.forGender(gender)
+    private fun visiblePresets(): List<AvatarPresets.Preset> = AvatarPresets.forGender(gender)
+
+    /**
+     * 一格头像：外层只负责「选中环」，内层才是头像。
+     *
+     * [key] 是预设 key（`m1` / `f2` / `n1`…）；上传格用 null，
+     * 因为上传的头像存在 `avatarRef` 里的文件路径，不会等于任何预设 key。
+     */
+    private class AvatarCell(
+        val box: android.view.View,
+        val image: com.google.android.material.imageview.ShapeableImageView?,
+        val key: String?,
+        /** 只有「上传」那一格有：它是一块自绘的 [AvatarSlotView]。 */
+        val slot: AvatarSlotView?,
+    )
+
+    /** 每次重铺头像行都重建这份列表，选中态直接照着它画，不再靠 `getChildAt(index)` 猜下标。 */
+    private val avatarCells = ArrayList<AvatarCell>()
 
     private fun buildAvatars() {
         val row = binding.avatarRowList
         row.removeAllViews()
-        val size = dp(52)
-        val gap = dp(10)
+        avatarCells.clear()
 
         visiblePresets().forEach { preset ->
-            val iv = com.google.android.material.imageview.ShapeableImageView(this)
-            iv.layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = gap }
-            iv.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            iv.setShapeAppearanceModel(
-                com.google.android.material.shape.ShapeAppearanceModel.builder(
-                    this, R.style.ShapeAppearance_Metro_Avatar, 0,
-                ).build(),
-            )
-            iv.setImageResource(preset.res)
-            iv.contentDescription = "${preset.gender.label}性头像"
-            iv.setOnClickListener {
-                avatarRef = preset.key
-                renderAvatarSelection()
+            addAvatarCell(row, preset.key) { image ->
+                image.setImageResource(preset.res)
+                image.contentDescription = "${preset.gender?.label ?: "中性"}头像"
+                image.setOnClickListener {
+                    avatarRef = preset.key
+                    renderAvatarSelection()
+                }
             }
-            row.addView(iv)
         }
 
-        // 最后一格：上传自己的图片（沿用 FILE_PREFIX 那套）
-        val upload = com.google.android.material.imageview.ShapeableImageView(this)
-        upload.layoutParams = LinearLayout.LayoutParams(size, size)
-        upload.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-        upload.setShapeAppearanceModel(
-            com.google.android.material.shape.ShapeAppearanceModel.builder(
-                this, R.style.ShapeAppearance_Metro_Avatar, 0,
-            ).build(),
-        )
-        upload.contentDescription = "上传头像"
-        upload.setOnClickListener {
-            avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        // 最后一格：上传自己的图片（沿用 FILE_PREFIX 那套）。
+        // 这一格用自绘的 [AvatarSlotView]，理由见那个类的注释：ImageView 会把位图按密度再缩放一次、
+        // 并且缓存上一张图的 bounds，第一次塞照片时只剩一个小点。
+        val slot = AvatarSlotView(this).apply {
+            contentDescription = "上传头像"
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { marginEnd = dp(10) }
+            setOnClickListener {
+                avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }
         }
-        row.addView(upload)
+        row.addView(slot)
+        avatarCells += AvatarCell(slot, null, null, slot)
 
         renderAvatarSelection()
     }
 
-    private fun renderAvatarSelection() {
-        val row = binding.avatarRowList
-        val stroke = (3f * resources.displayMetrics.density)
-        val thin = 1f * resources.displayMetrics.density
-        val blue = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.qq_blue))
-        val line = android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.qq_line))
-
-        val presets = visiblePresets()
-        presets.forEachIndexed { index, preset ->
-            val view = row.getChildAt(index) as? com.google.android.material.imageview.ShapeableImageView
-                ?: return@forEachIndexed
-            val selected = avatarRef == preset.key
-            view.strokeWidth = if (selected) stroke else 0f
-            view.strokeColor = blue
-            view.imageTintList = null
+    /**
+     * 预设头像格 = 56dp 外框 + 48dp 圆图。
+     *
+     * 环画在外框上（见 `bg_avatar_ring`）、不画在图上：ShapeableImageView 的 stroke 是**压在图上**的，
+     * 3dp 描边既会啃掉头像边缘，又会因为「图片圆角」和「描边圆角」各自微小的差异
+     * 看起来像一个粗圆角方框套在脸上。分层之后环是真圆，头像也不缩水。
+     */
+    private fun addAvatarCell(
+        row: LinearLayout,
+        key: String?,
+        bind: (com.google.android.material.imageview.ShapeableImageView) -> Unit,
+    ) {
+        val boxSize = dp(56)
+        val imageSize = dp(48)
+        val cell = android.widget.FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(boxSize, boxSize).apply { marginEnd = dp(10) }
         }
-
-        // 上传格是最后一个
-        val uploadIndex = presets.size
-        val upload = row.getChildAt(uploadIndex) as? com.google.android.material.imageview.ShapeableImageView
-            ?: return
-        val custom = avatarRef?.takeIf { it.startsWith(AvatarLoader.FILE_PREFIX) }
-        val bitmap = AvatarLoader.customBitmap(custom)
-        if (bitmap != null) {
-            upload.setImageBitmap(bitmap)
-            upload.imageTintList = null
-        } else {
-            upload.setImageResource(R.drawable.ic_add)
-            upload.imageTintList = android.content.res.ColorStateList.valueOf(
-                ContextCompat.getColor(this, R.color.qq_muted),
+        val image = com.google.android.material.imageview.ShapeableImageView(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                imageSize,
+                imageSize,
+                android.view.Gravity.CENTER,
+            )
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setShapeAppearanceModel(
+                com.google.android.material.shape.ShapeAppearanceModel.builder(
+                    this@CompanionEditActivity, R.style.ShapeAppearance_Metro_Avatar, 0,
+                ).build(),
             )
         }
-        upload.strokeWidth = if (custom != null) stroke else thin
-        upload.strokeColor = if (custom != null) blue else line
+        bind(image)
+        cell.addView(image)
+        row.addView(cell)
+        avatarCells += AvatarCell(cell, image, key, null)
+    }
+
+    private fun renderAvatarSelection() {
+        // 预设格：选中就把外圈换成主色环，没选中就什么都没有
+        avatarCells.filter { it.key != null }.forEach { cell ->
+            cell.box.setBackgroundResource(
+                if (cell.key == avatarRef) R.drawable.bg_avatar_ring else 0,
+            )
+            cell.image?.imageTintList = null
+        }
+
+        // 上传格：照片与选中环都由 AvatarSlotView 自己画
+        val upload = avatarCells.lastOrNull { it.slot != null } ?: return
+        val custom = avatarRef?.takeIf { it.startsWith(AvatarLoader.FILE_PREFIX) }
+        val bitmap = AvatarLoader.customBitmap(custom)
+        upload.slot?.photo = bitmap
+        upload.slot?.showRing = bitmap != null
     }
 
     /**
-     * 性别芯片：和上面的关系类型、下面的互动风格同一套样式（[newChip]）。
+     * 性别芯片：男 / 女 / 自定义 / 秘密，和上面的关系类型、下面的互动风格同一套样式（[newChip]）。
      * 选中后重新铺一遍头像行（换推荐的组），已选的头像保持不变。
+     *
+     * 「自定义」那颗点下去会先弹输入框（见 [GenderPicker]），填完芯片上直接显示用户写的字。
      */
     private fun fillGenders() {
-        binding.genderGroup.removeAllViews()
-        Gender.entries.forEach { g ->
-            val chip = newChip(binding.genderGroup, g.label)
-            chip.isChecked = g == gender
-            chip.setOnClickListener {
-                if (gender == g) return@setOnClickListener
-                gender = g
-                for (i in 0 until binding.genderGroup.childCount) {
-                    (binding.genderGroup.getChildAt(i) as? Chip)?.isChecked =
-                        binding.genderGroup.getChildAt(i) === chip
-                }
+        GenderPicker.bind(
+            activity = this,
+            group = binding.genderGroup,
+            current = Gender.encode(gender, genderText),
+            makeChip = { label -> newChip(binding.genderGroup, label) },
+            onPicked = { value ->
+                gender = Gender.fromKey(value)
+                genderText = Gender.customText(value)
+                // 换组只是换「先给你看哪几张」，已选的头像（avatarRef）不动
                 buildAvatars()
-            }
-            binding.genderGroup.addView(chip)
-        }
+                renderAvatarSelection()
+            },
+        )
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -515,7 +614,7 @@ class CompanionEditActivity : AppCompatActivity() {
                     avatarUri = avatarRef,
                     personalityJson = RelationCodec.write(
                         payload,
-                        relation.copy(companionGender = gender.name),
+                        relation.copy(companionGender = Gender.encode(gender, genderText)),
                     ),
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
@@ -526,7 +625,7 @@ class CompanionEditActivity : AppCompatActivity() {
                     avatarUri = avatarRef ?: current.avatarUri,
                     personalityJson = RelationCodec.write(
                         payload,
-                        relation.copy(companionGender = gender.name),
+                        relation.copy(companionGender = Gender.encode(gender, genderText)),
                     ),
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,

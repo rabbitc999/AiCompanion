@@ -3,11 +3,21 @@
     <!-- 只做浅色（对齐 MetroAndroid）：系统切深色时界面配色不变。
          配色 / 尺寸来自 metro_colors.xml 与 metro_dimens.xml。 -->
     <style name="Theme.Companion" parent="Theme.Material3.Light.NoActionBar">
-        <item name="colorPrimary">@color/qq_blue</item>
+        <!-- 语义色默认值 = 天青配色。真正的取值在 values/theme_palettes.xml 的
+             ThemeOverlay.Companion.* 里，由 ThemeStyle.applyTo() 在 Activity 创建前套上。 -->
+        <item name="mcAccent">@color/pal_sky_accent</item>
+        <item name="mcAccentDeep">@color/pal_sky_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_sky_accent_soft</item>
+        <item name="mcBubble">@color/pal_sky_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_sky_bubble_deep</item>
+        <item name="mcHead">@color/pal_sky_head</item>
+        <item name="mcPageBg">@color/pal_sky_page</item>
+        <item name="mcRipple">@color/pal_sky_ripple</item>
+        <item name="colorPrimary">@color/pal_sky_accent</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="colorPrimaryContainer">@color/qq_blue_soft</item>
-        <item name="colorOnPrimaryContainer">@color/qq_blue_dark</item>
-        <item name="colorSecondary">@color/qq_pink_dark</item>
+        <item name="colorPrimaryContainer">@color/pal_sky_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_sky_accent_deep</item>
+        <item name="colorSecondary">@color/pal_sky_bubble_deep</item>
         <item name="colorOnSecondary">@color/white</item>
         <item name="colorSurface">@color/qq_card</item>
         <item name="colorOnSurface">@color/qq_text</item>
@@ -21,9 +31,9 @@
         <item name="colorSurfaceContainerLowest">@color/qq_card</item>
         <item name="colorOutline">@color/qq_line</item>
         <item name="colorError">@color/qq_danger</item>
-        <item name="android:colorBackground">@color/qq_page_bg</item>
-        <item name="android:windowBackground">@color/qq_page_bg</item>
-        <item name="android:statusBarColor">@color/qq_head</item>
+        <item name="android:colorBackground">@color/pal_sky_page</item>
+        <item name="android:windowBackground">@color/pal_sky_page</item>
+        <item name="android:statusBarColor">@color/pal_sky_head</item>
         <item name="android:navigationBarColor">@color/qq_card</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>

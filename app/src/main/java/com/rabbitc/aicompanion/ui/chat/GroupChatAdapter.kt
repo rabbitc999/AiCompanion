@@ -15,6 +15,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.databinding.ItemMessageGroupBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
@@ -33,6 +34,7 @@ class GroupChatAdapter(
     private val companionAvatars: () -> Map<Long, Pair<Long, String?>>,
     private val onLongPress: (MessageEntity) -> Unit,
     private val onOpenImage: (String) -> Unit,
+    private val onOpenFile: (String) -> Unit,
     private val onOpenBlock: (RichContent.Block) -> Unit,
 ) : ListAdapter<MessageEntity, GroupChatAdapter.VH>(DIFF) {
 
@@ -87,8 +89,10 @@ class GroupChatAdapter(
             b.bubbleContainer.gravity = if (isUser) Gravity.END else Gravity.START
             val blockGap = ImageMessages.dp(b.root.context, if (hasText) 8 else 0)
             (b.imageGrid.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            (b.fileCards.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
             (b.codeContainer.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
             b.imageGrid.requestLayout()
+            b.fileCards.requestLayout()
             b.codeContainer.requestLayout()
 
             val sender = if (isStreaming) "（生成中）" else msg.senderName
@@ -149,10 +153,11 @@ class GroupChatAdapter(
             AvatarLoader.bind(b.avatarAi, id, ref)
             UserAvatarStore.bind(b.avatarUser, b.root.context)
 
-            val images = msg.attachmentIds.split(",")
+            val attachments = msg.attachmentIds.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
                 .mapNotNull { attachmentPaths[it] }
                 .filter { it.isNotBlank() }
+            val images = attachments.filter(FileCards::isImage)
             if (images.isEmpty()) {
                 b.imageGrid.isVisible = false
             } else {
@@ -164,6 +169,7 @@ class GroupChatAdapter(
                     onLongPress = { if (msg.id > 0) onLongPress(msg) },
                 )
             }
+            FileCards.bind(b.fileCards, attachments, isUser, onOpenFile)
 
             if (rich.blocks.isEmpty() || isStreaming) {
                 b.codeContainer.isVisible = false
@@ -182,7 +188,7 @@ class GroupChatAdapter(
     private fun linkifyMentions(text: String, context: android.content.Context): CharSequence {
         if (!text.contains('@') && !text.contains('＠')) return text
         val sp = SpannableString(text)
-        val color = ContextCompat.getColor(context, R.color.qq_blue)
+        val color = ThemeStyle.color(context, R.attr.mcAccent)
         Regex("[@＠]([\\p{L}\\p{N}_]{1,20})").findAll(text).forEach { match ->
             sp.setSpan(ForegroundColorSpan(color), match.range.first, match.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
             sp.setSpan(StyleSpan(Typeface.NORMAL), match.range.first, match.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)

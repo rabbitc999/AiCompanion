@@ -8,7 +8,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/qq_page_bg">
+    android:background="?attr/mcPageBg">
 
     <LinearLayout
         android:id="@+id/headBar"
@@ -55,12 +55,6 @@
             <TextView
                 style="@style/QqFormLabel.Section"
                 android:text="预设服务商" />
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:layout_marginBottom="@dimen/gap_8"
-                android:text="选一个预设可以省去填写；下面的字段随时可以改成任意自定义服务" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/presetGroup"
@@ -117,16 +111,10 @@
                 style="@style/QqFormLabel.Section"
                 android:text="API Key" />
 
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:layout_marginBottom="@dimen/gap_8"
-                android:text="由 Android Keystore 加密后只保存引用，不写日志、不进普通数据库字段，也不包含在备份里" />
-
             <EditText
                 android:id="@+id/apiKeyInput"
                 style="@style/QqInput"
-                android:hint="sk-…"
+                android:hint="sk-前缀开头的 API-KEY，加密存储"
                 android:importantForAutofill="no"
                 android:inputType="textVisiblePassword"
                 android:maxLines="1" />
@@ -191,12 +179,6 @@
             <TextView
                 style="@style/QqFormLabel.Section"
                 android:text="思考模式" />
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:layout_marginBottom="@dimen/gap_8"
-                android:text="DeepSeek V4 等思考模型适用：开启后会先输出思维链（不显示），并消耗更多输出额度；开启后温度不生效" />
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/thinkingGroup"

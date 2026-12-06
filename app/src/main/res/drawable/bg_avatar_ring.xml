@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    头像「选中」的外圈。
+
+    环和头像分两层画：外层 56dp 只负责这个环，内层 48dp 是头像本身，中间留 4dp 空隙。
+    以前把环直接画成 ShapeableImageView 的 stroke，3dp 描边是压在图上画的，
+    头像会被啃掉一圈、边缘看着像粗圆角方框；而且描边的圆角与图片的圆角各有各的偏差，
+    叠在一起就不像一个圆。拆成两层之后，环永远是真圆、粗细一致，也不动头像本身。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="@android:color/transparent" />
+    <stroke
+        android:width="2dp"
+        android:color="?attr/mcAccent" />
+</shape>

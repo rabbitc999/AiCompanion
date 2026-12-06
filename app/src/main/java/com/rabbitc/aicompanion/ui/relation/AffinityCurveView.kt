@@ -10,6 +10,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.relation.Affinity
 import com.rabbitc.aicompanion.core.relation.AffinityCurve
 import com.rabbitc.aicompanion.core.relation.AffinityTier
@@ -33,12 +34,12 @@ class AffinityCurveView @JvmOverloads constructor(
         strokeWidth = dp(2.5f)
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = ContextCompat.getColor(context, R.color.qq_blue)
+        color = ThemeStyle.color(context, R.attr.mcAccent)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = ContextCompat.getColor(context, R.color.qq_blue_dark)
+        color = ThemeStyle.color(context, R.attr.mcAccentDeep)
     }
     private val zeroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -133,8 +134,8 @@ class AffinityCurveView @JvmOverloads constructor(
         fillPaint.shader = LinearGradient(
             0f, chartTop, 0f, chartBottom,
             intArrayOf(
-                withAlpha(ContextCompat.getColor(context, R.color.qq_blue), 70),
-                withAlpha(ContextCompat.getColor(context, R.color.qq_blue), 0),
+                withAlpha(ThemeStyle.color(context, R.attr.mcAccent), 70),
+                withAlpha(ThemeStyle.color(context, R.attr.mcAccent), 0),
             ),
             null,
             Shader.TileMode.CLAMP,
@@ -159,12 +160,13 @@ class AffinityCurveView @JvmOverloads constructor(
     }
 
     private fun tierColor(tier: AffinityTier, alpha: Int): Int {
+        // 敌意 / 冷淡走警示色、陌生走灰，其余档位跟主色走：换配色时曲线也跟着变
         val base = when (tier) {
-            AffinityTier.HOSTILE, AffinityTier.COLD -> R.color.qq_danger
-            AffinityTier.STRANGER -> R.color.qq_muted
-            else -> R.color.qq_blue
+            AffinityTier.HOSTILE, AffinityTier.COLD -> ContextCompat.getColor(context, R.color.qq_danger)
+            AffinityTier.STRANGER -> ContextCompat.getColor(context, R.color.qq_muted)
+            else -> ThemeStyle.color(context, R.attr.mcAccent)
         }
-        return withAlpha(ContextCompat.getColor(context, base), alpha)
+        return withAlpha(base, alpha)
     }
 
     private fun withAlpha(color: Int, alpha: Int): Int =

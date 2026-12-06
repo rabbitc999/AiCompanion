@@ -112,12 +112,19 @@
                     android:layout_marginStart="@dimen/gap_6"
                     android:contentDescription="已收藏"
                     android:src="@drawable/ic_heart"
-                    android:tint="@color/qq_pink_soft"
+                    android:tint="?attr/mcBubble"
                     android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
                 android:id="@+id/imageGrid"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/fileCards"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
@@ -140,7 +147,7 @@
         android:paddingStart="44dp"
         android:paddingEnd="44dp"
         android:paddingTop="@dimen/gap_2"
-        android:textColor="@color/qq_blue_dark"
+        android:textColor="?attr/mcAccentDeep"
         android:textIsSelectable="false"
         android:textSize="12sp"
         android:visibility="gone" />

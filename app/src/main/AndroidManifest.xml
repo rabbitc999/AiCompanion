@@ -18,12 +18,14 @@
         android:maxSdkVersion="28" />
 
     <application
+        android:name=".CompanionApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Companion">
+        <!-- 启动页 = 消息列表。它是首页/根页面，不挂在导航图里 -->
         <activity
-            android:name=".MainActivity"
+            android:name=".ui.chat.ConversationListActivity"
             android:exported="true"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
@@ -33,17 +35,65 @@
             </intent-filter>
         </activity>
 
+        <!-- 记忆 / 灵魂画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
+        <activity
+            android:name=".ui.memory.MemoryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.soul.SoulActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.data.DataCenterActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 设置（一级页）与 AI 服务（设置的下一层）都是独立 Activity -->
+        <activity
+            android:name=".ui.settings.SettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.provider.ProvidersActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <activity
             android:name=".ui.companion.CompanionEditActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 头像裁剪：选完图先到这里确认方形裁剪与圆形预览，再回写角色 / 我的头像 -->
+        <activity
+            android:name=".ui.avatar.AvatarCropActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <activity
             android:name=".ui.chat.ChatActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 聊天设置（背景 / 置顶 / 导出 / 删记录），单聊与群聊共用 -->
+        <activity
+            android:name=".ui.chat.ChatSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 配色样式：五套人群配色，从设置页进入 -->
+        <activity
+            android:name=".ui.settings.ThemeStyleActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <!-- 建群 / 群设置 -->
         <activity
@@ -68,6 +118,24 @@
         <!-- 关系页：关系类型 / 好感度曲线 / 锁定开关 -->
         <activity
             android:name=".ui.relation.RelationActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 本机模型管理：下载 / 暂停 / 删除量化模型 -->
+        <activity
+            android:name=".ui.local.LocalModelActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 关于（作者 / 相关链接）与「作者的故事」长文阅读页，从设置页进入 -->
+        <activity
+            android:name=".ui.about.AboutActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.about.AboutStoryActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 

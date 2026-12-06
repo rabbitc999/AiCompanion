@@ -256,6 +256,12 @@ class OpenAiCompatibleClient(
     }
 }
 
+/** 端点协议。决定 [AiClient] 把请求交给远端 HTTP 还是本机引擎。 */
+object AiProtocol {
+    const val OPENAI_COMPATIBLE = "OPENAI_COMPATIBLE"
+    const val LOCAL_LLAMA = "LOCAL_LLAMA"
+}
+
 /** 发起一次请求所需的端点配置（由服务配置解密 Key 后组装）。 */
 data class AiEndpointConfig(
     val baseUrl: String,
@@ -268,4 +274,10 @@ data class AiEndpointConfig(
     val thinkingMode: Int = 0,
     /** 这个端点是否吃得下图片（服务配置里的「支持视觉」）。群聊发图前据此决定塞图还是降级成文字。 */
     val supportsVision: Boolean = false,
-)
+    /** 见 [AiProtocol]。本机端点不需要 Key，也不发 HTTP。 */
+    val protocol: String = AiProtocol.OPENAI_COMPATIBLE,
+    /** 本机模型的上下文窗口（tokens），远端端点忽略。 */
+    val contextSize: Int = 4096,
+) {
+    val isLocal: Boolean get() = protocol == AiProtocol.LOCAL_LLAMA
+}

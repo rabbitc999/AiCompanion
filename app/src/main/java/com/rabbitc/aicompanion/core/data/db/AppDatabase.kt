@@ -20,14 +20,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AppSettingsEntity::class,
         GroupMemberEntity::class,
         RelationPointEntity::class,
+        MoodEventEntity::class,
     ],
-    version = 6,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun companionDao(): CompanionDao
 
     abstract fun relationPointDao(): RelationPointDao
+    abstract fun moodEventDao(): MoodEventDao
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
     abstract fun groupMemberDao(): GroupMemberDao
@@ -141,6 +143,57 @@ abstract class AppDatabase : RoomDatabase() {
         }
     }
 
+    /**
+         * 6 -> 7：情绪事件表。纯 append，老数据没有情绪就当没有发生过，行为不变。
+         * 索引名必须和 Room 生成的一致（`index_<表>_<列>`）。
+         */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mood_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `companionId` INTEGER NOT NULL,
+                        `at` INTEGER NOT NULL,
+                        `v` REAL NOT NULL,
+                        `a` REAL NOT NULL,
+                        `tension` REAL NOT NULL,
+                        `why` TEXT NOT NULL,
+                        `cause` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `durationMin` INTEGER NOT NULL,
+                        `sootheCount` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mood_events_companionId` " +
+                        "ON `mood_events` (`companionId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_mood_events_at` " +
+                        "ON `mood_events` (`at`)",
+                )
+            }
+        }
+
+    /**
+     * 7 -> 8：消息页置顶 + 未读角标。
+     *
+     * 单聊挂在 companions（列表一行是一个角色，不是一个会话），群聊挂在 conversations。
+     * 全部带默认值，老数据保持不置顶、无未读。
+     */
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `companions` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `companions` ADD COLUMN `unreadCount` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `unreadCount` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `companions` ADD COLUMN `hidden` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `hidden` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
     private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN setting TEXT NOT NULL DEFAULT ''")
@@ -154,7 +207,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "ai_companion.db",
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
+                        MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                    )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
                     .also { instance = it }

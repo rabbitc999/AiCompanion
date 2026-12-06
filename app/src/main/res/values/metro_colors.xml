@@ -23,6 +23,8 @@
     <color name="qq_ripple">#1F12B7F5</color>
     <!-- 输入框 / 瓷片底 -->
     <color name="qq_field">#F1F2F4</color>
+    <!-- 头像裁剪台底色：固定深色衬出裁剪框，和危险色一样不参与配色切换 -->
+    <color name="qq_crop_stage">#1C1C1E</color>
     <!-- 危险 / 警告 -->
     <color name="qq_danger">#E24B4A</color>
     <color name="qq_danger_bg">#FDECEC</color>

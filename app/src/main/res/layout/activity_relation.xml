@@ -7,7 +7,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/qq_page_bg"
+    android:background="?attr/mcPageBg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -86,7 +86,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="30"
-                        android:textColor="@color/qq_blue_dark"
+                        android:textColor="?attr/mcAccentDeep"
                         android:textSize="26sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -146,6 +146,71 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <!-- 情绪曲线：只展示最近 24 小时，不给精确数值 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="Ta 今天的状态" />
+
+                <TextView
+                    android:id="@+id/moodSummary"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4" />
+
+                <com.rabbitc.aicompanion.ui.mood.MoodCurveView
+                    android:id="@+id/moodCurve"
+                    android:layout_width="match_parent"
+                    android:layout_height="120dp"
+                    android:layout_marginTop="@dimen/gap_8" />
+
+                <TextView
+                    android:id="@+id/moodCurveEmpty"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="聊几句之后，这里会画出最近 24 小时的情绪起伏。"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <!-- 情绪与主动性：沉默默认关，知情的冷落和突发的冷落是两回事 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="情绪与主动性" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/moodSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_6"
+                    android:text="启用情绪系统" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/splitSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="偶尔连发两条" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/comfortSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许哄好" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/silenceSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许沉默（默认关）" />
+            </LinearLayout>
+
             <!-- 性别：只影响自称与称呼，不影响关系类型 -->
             <LinearLayout
                 style="@style/QqCard"
@@ -154,12 +219,6 @@
                 <TextView
                     style="@style/QqSectionTitle"
                     android:text="Ta 的性别" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="只影响自称和称呼你时的用字。关系类型不看性别——谁当基友、谁当闺蜜都行。" />
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/genderGroup"
@@ -179,12 +238,6 @@
                 <TextView
                     style="@style/QqSectionTitle"
                     android:text="你们是什么关系" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="类型只是称谓，不看性别。换类型不会改好感度，但太亲密的关系需要好感度够高才合情合理。" />
 
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/kindGroup"

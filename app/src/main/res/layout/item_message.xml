@@ -2,14 +2,36 @@
 <!--
     单条消息气泡（参考 QQ 单聊）：角色在左、用户在右，两侧都带圆角矩形头像。
     角色消息：头像 + 白气泡；用户消息：蓝气泡 + 头像（头像靠右，通过对齐与显隐控制）。
+
+    外层是竖向容器，最上面一条是「时间分隔」：默认隐藏，由 adapter 判断这条是不是
+    新一组的开头（与上一条间隔超过 5 分钟）再显示。内层 messageRow 才是气泡行，
+    左右贴边的 gravity 都落在它身上，不要挪到 root。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:paddingTop="@dimen/gap_4"
-    android:paddingBottom="@dimen/gap_4">
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/timeHeader"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="@dimen/gap_10"
+        android:layout_marginBottom="@dimen/gap_6"
+        android:textColor="@color/qq_muted"
+        android:textSize="11sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/messageRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingTop="@dimen/gap_4"
+        android:paddingBottom="@dimen/gap_4">
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/avatarAi"
@@ -57,13 +79,21 @@
                 android:layout_marginStart="@dimen/gap_6"
                 android:contentDescription="已收藏"
                 android:src="@drawable/ic_heart"
-                android:tint="@color/qq_pink_soft"
+                android:tint="?attr/mcBubble"
                 android:visibility="gone" />
         </LinearLayout>
 
         <!-- 图片：单张按比例铺满，多张排两列；只有图片没有文字时，上面的气泡会整个隐藏 -->
         <LinearLayout
             android:id="@+id/imageGrid"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <!-- 文档类附件：按文件类型渲染不同图标 / 配色的卡片 -->
+        <LinearLayout
+            android:id="@+id/fileCards"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -85,6 +115,28 @@
             android:layout_marginTop="@dimen/gap_4"
             android:textSize="11sp"
             android:visibility="gone" />
+
+        <!-- 沉默占位 / 一次性说明：没有气泡、没有头像，但不留一片空白 -->
+        <TextView
+            android:id="@+id/silenceText"
+            style="@style/QqMuted"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_4"
+            android:gravity="center"
+            android:visibility="gone" />
+
+        <!-- 已读：只在最新一条用户消息上闪一下；AI 一开口就隐藏 -->
+        <TextView
+            android:id="@+id/readReceipt"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end"
+            android:layout_marginTop="2dp"
+            android:text="已读"
+            android:textColor="@color/qq_muted"
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <com.google.android.material.imageview.ShapeableImageView
@@ -96,4 +148,5 @@
         android:scaleType="centerCrop"
         android:visibility="gone"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+</LinearLayout>
 </LinearLayout>

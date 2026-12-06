@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    聊天设置页（对齐 QQ「聊天设置」的版式：分组白卡片 + 图标行 + 末端危险行）。
+
+    单聊从标题栏右上角「≡」进来，群聊从 ⋮ 进来——**同一个页面**，不再弹列表菜单。
+    群聊比单聊多一张「群管理」卡片（群设置 / 世界观），卡片顺序按用得多少排：
+    群管理 → 会话状态 → 背景 → 导出；最后一张单独放红字，删记录不和良性操作混在一起。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <!-- ===== 标题栏 ===== -->
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="聊天设置" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/page_margin">
+
+            <!-- ===== 关于 Ta（只在单聊里出现：群没有性格 / 关系 / 记忆） =====
+                 这几项都是「这段关系」的东西，从聊天进来最顺手；
+                 角色设置页只负责改设定，不放这些浏览型入口。 -->
+            <LinearLayout
+                android:id="@+id/cardAbout"
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4">
+
+                <include
+                    android:id="@+id/rowCompanionEdit"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowRelation"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowMemory"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowSoul"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowCopy"
+                    layout="@layout/item_settings_row" />
+            </LinearLayout>
+
+            <!-- ===== 群管理（只在群聊里出现） =====
+                 世界观 / 角色扮演在「群设置」页里就有，这里不再重复一份入口。 -->
+            <LinearLayout
+                android:id="@+id/cardGroup"
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4"
+                android:visibility="gone">
+
+                <include
+                    android:id="@+id/rowGroupEdit"
+                    layout="@layout/item_settings_row" />
+            </LinearLayout>
+
+            <!-- ===== 会话状态 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4">
+
+                <include
+                    android:id="@+id/rowPin"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowHide"
+                    layout="@layout/item_settings_row" />
+            </LinearLayout>
+
+            <!-- ===== 聊天背景 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4">
+
+                <include
+                    android:id="@+id/rowBackground"
+                    layout="@layout/item_settings_row" />
+            </LinearLayout>
+
+            <!-- ===== 导出 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4">
+
+                <include
+                    android:id="@+id/rowExportMd"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowExportTxt"
+                    layout="@layout/item_settings_row" />
+            </LinearLayout>
+
+            <!-- ===== 危险操作（单独一张卡片，红字居中） ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp">
+
+                <TextView
+                    android:id="@+id/btnClear"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="删除聊天记录"
+                    android:textColor="@color/qq_danger"
+                    android:textSize="15sp" />
+
+                <View style="@style/QqRowDivider" />
+
+                <!-- 删角色：角色页已经去掉，这里是唯一的入口，所以必须带二次确认 -->
+                <TextView
+                    android:id="@+id/btnDeleteCompanion"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="删除该角色"
+                    android:textColor="@color/qq_danger"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <!-- 解散群聊：只对群聊出现（群设置页里那个已经撤掉，统一收到这里） -->
+                <TextView
+                    android:id="@+id/btnDissolveGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="解散群聊"
+                    android:textColor="@color/qq_danger"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

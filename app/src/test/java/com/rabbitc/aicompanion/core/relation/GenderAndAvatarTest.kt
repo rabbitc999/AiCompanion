@@ -46,8 +46,10 @@ class GenderAndAvatarTest {
         assertTrue(male.contains("他"))
         val female = RelationCodec.describeForPrompt(RelationProfile(userGender = "FEMALE"))
         assertTrue(female.contains("她"))
-        val other = RelationCodec.describeForPrompt(RelationProfile(userGender = "OTHER"))
-        assertTrue(other.contains("TA"))
+        val secret = RelationCodec.describeForPrompt(RelationProfile(userGender = "SECRET"))
+        assertTrue(secret.contains("TA"))
+        val custom = RelationCodec.describeForPrompt(RelationProfile(userGender = "CUSTOM:非二元"))
+        assertTrue(custom.contains("非二元"))
     }
 
     @Test
@@ -80,9 +82,56 @@ class GenderAndAvatarTest {
     fun `legacy data infers gender from avatar`() {
         assertEquals(Gender.MALE, Gender.fromAvatar("m2"))
         assertEquals(Gender.FEMALE, Gender.fromAvatar("f1"))
-        assertEquals(Gender.OTHER, Gender.fromAvatar(null))
+        // 猜不出来就是「秘密」——不替用户假定一个性别
+        assertEquals(Gender.SECRET, Gender.fromAvatar(null))
         // 老的数字下标不猜性别，交给用户自己设
-        assertEquals(Gender.OTHER, Gender.fromAvatar("2"))
+        assertEquals(Gender.SECRET, Gender.fromAvatar("2"))
+    }
+
+    // ---------------------------------------------------------------- 四个选项
+
+    @Test
+    fun `default gender is secret`() {
+        // 没设过 = 不想说：这两种在行为上是同一件事，都不该被模型替用户假定性别
+        assertEquals(Gender.SECRET, Gender.fromKey(null))
+        assertEquals(Gender.SECRET, Gender.fromKey(""))
+        assertEquals(Gender.SECRET, Gender.fromKey("OTHER"))
+        assertEquals(Gender.SECRET, Gender.fromKey("随便写的东西"))
+    }
+
+    @Test
+    fun `custom gender round trips through storage`() {
+        val stored = Gender.encode(Gender.CUSTOM, " 非二元 ")
+        assertEquals("CUSTOM:非二元", stored)
+        assertEquals(Gender.CUSTOM, Gender.fromKey(stored))
+        assertEquals("非二元", Gender.customText(stored))
+        // 芯片上显示的是用户自己写的字，而不是「自定义」三个字
+        assertEquals("非二元", Gender.labelOf(stored))
+    }
+
+    @Test
+    fun `non custom gender stores its enum name`() {
+        assertEquals("MALE", Gender.encode(Gender.MALE, "随便填"))
+        assertEquals("SECRET", Gender.encode(Gender.SECRET, ""))
+    }
+
+    @Test
+    fun `custom gender is cut to the prompt budget`() {
+        val long = "很".repeat(Gender.CUSTOM_MAX + 5)
+        assertEquals(Gender.CUSTOM_MAX, Gender.customText(Gender.customKey(long)).length)
+    }
+
+    @Test
+    fun `secret gender tells the model not to guess`() {
+        val text = RelationCodec.describeForPrompt(RelationProfile(userGender = "SECRET"))
+        assertTrue("秘密必须要求模型不要猜", text.contains("不要猜测"))
+        assertTrue(text.contains("TA"))
+    }
+
+    @Test
+    fun `custom gender words reach the prompt`() {
+        val text = RelationCodec.describeForPrompt(RelationProfile(companionGender = "CUSTOM:非二元"))
+        assertTrue("自定义性别要原样告诉模型", text.contains("非二元"))
     }
 
     // ---------------------------------------------------------------- 头像预设
@@ -92,7 +141,7 @@ class GenderAndAvatarTest {
         val genders = AvatarPresets.all.map { it.gender }.toSet()
         assertTrue("缺少偏男性头像", Gender.MALE in genders)
         assertTrue("缺少偏女性头像", Gender.FEMALE in genders)
-        assertTrue("缺少中性头像", Gender.OTHER in genders)
+        assertTrue("缺少中性头像（gender 为 null 的那组）", null in genders)
     }
 
     @Test

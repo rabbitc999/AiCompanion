@@ -9,7 +9,9 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.databinding.ItemMessageBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
@@ -28,6 +30,7 @@ import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
 class MessageAdapter(
     private val onLongPress: (MessageEntity) -> Unit,
     private val onOpenImage: (String) -> Unit,
+    private val onOpenFile: (String) -> Unit,
     private val onOpenBlock: (RichContent.Block) -> Unit,
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
 
@@ -55,13 +58,23 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
         }
 
+    /** 沉默期间：最新一条用户消息右下角显示「已读」，AI 一开口就由调用方关掉。 */
+    var readReceiptVisible: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemMessageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int) {
-        holder.bind(getItem(position))
+        // 传上一条的时间进来：这一条要不要加时间分隔，取决于和上一条的间隔
+        val previousAt = if (position > 0) getItem(position - 1).createdAt else null
+        holder.bind(getItem(position), previousAt)
     }
 
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
@@ -86,19 +99,45 @@ class MessageAdapter(
             UserAvatarStore.bind(b.avatarUser, b.root.context)
         }
 
-        fun bind(msg: MessageEntity) {
+        fun bind(msg: MessageEntity, previousAt: Long?) {
             val isUser = msg.role == "user"
             bindAvatar()
 
-            // 关系哨兵只给客户端看，绝不能出现在气泡里。
+            // 时间分隔：列表第一条必显示；之后只在间隔超过 5 分钟时另起一组
+            val showTime = ChatTimeLabels.startsGroup(previousAt, msg.createdAt)
+            b.timeHeader.isVisible = showTime
+            if (showTime) b.timeHeader.text = ChatTimeLabels.label(msg.createdAt)
+
+            // 一次性说明用 system 临时消息显示：不是 Toast / 横幅，也不落库。
+            if (msg.role == "system") {
+                b.silenceText.isVisible = true
+                b.silenceText.text = msg.content
+                b.bubble.isVisible = false
+                b.favIcon.isVisible = false
+                b.imageGrid.isVisible = false
+                b.fileCards.isVisible = false
+                b.codeContainer.isVisible = false
+                b.affinityHint.isVisible = false
+                b.readReceipt.isVisible = false
+                b.avatarAi.isVisible = false
+                b.avatarUser.isVisible = false
+                b.messageRow.gravity = Gravity.CENTER
+                b.bubbleContainer.gravity = Gravity.CENTER
+                return
+            }
+
+            // 沉默是「发了一条消息」：有占位、没有气泡。关系哨兵也只给客户端看。
+            val silenceNote = MoodDirective.silenceNote(msg.content)
             val (displayText, directive) = RelationDirective.parseAndStrip(msg.content)
+            b.silenceText.isVisible = silenceNote != null
+            if (silenceNote != null) b.silenceText.text = silenceNote
             // 流式临时消息（id = -1）还没写完，围栏可能是半截，先原样当文字显示
             val rich = if (msg.id > 0) {
                 RichContent.parse(displayText)
             } else {
                 RichContent.Parsed(displayText, emptyList())
             }
-            val hasText = rich.text.isNotBlank()
+            val hasText = rich.text.isNotBlank() && silenceNote == null
             b.content.text = rich.text
             b.content.setTextColor(
                 ContextCompat.getColor(
@@ -115,7 +154,7 @@ class MessageAdapter(
 
             // 用户消息整体靠右，角色消息整体靠左；容器内部也按方向贴边，
             // 否则「文字 + 图片」的用户消息会把文字气泡留在容器左边。
-            b.root.gravity = if (isUser) Gravity.END else Gravity.START
+            b.messageRow.gravity = if (isUser) Gravity.END else Gravity.START
             b.bubbleContainer.gravity = if (isUser) Gravity.END else Gravity.START
             b.avatarAi.isVisible = !isUser
             b.avatarUser.isVisible = isUser
@@ -123,8 +162,10 @@ class MessageAdapter(
             // 文字气泡与下面的图片/代码卡之间留出间距；只有图片时不要多出顶部空白。
             val blockGap = ImageMessages.dp(b.root.context, if (hasText) 8 else 0)
             (b.imageGrid.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
+            (b.fileCards.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
             (b.codeContainer.layoutParams as? android.widget.LinearLayout.LayoutParams)?.topMargin = blockGap
             b.imageGrid.requestLayout()
+            b.fileCards.requestLayout()
             b.codeContainer.requestLayout()
 
             val delta = directive?.delta ?: 0
@@ -132,17 +173,23 @@ class MessageAdapter(
             if (delta != 0) {
                 b.affinityHint.text = if (delta > 0) "好感度 +$delta" else "好感度 $delta"
                 b.affinityHint.setTextColor(
-                    ContextCompat.getColor(
-                        b.root.context,
-                        if (delta > 0) R.color.qq_blue else R.color.qq_danger,
-                    ),
+                    if (delta > 0) {
+                        ThemeStyle.color(b.root.context, R.attr.mcAccent)
+                    } else {
+                        ContextCompat.getColor(b.root.context, R.color.qq_danger)
+                    },
                 )
             }
 
-            val images = msg.attachmentIds.split(",")
+            // 只落在最新一条**真实**用户消息上：沉默占位和一次性说明都不算「AI 已开口」。
+            val latestUser = currentList.lastOrNull { it.id > 0 && it.role == "user" }
+            b.readReceipt.isVisible = isUser && readReceiptVisible && msg.id == latestUser?.id
+
+            val attachments = msg.attachmentIds.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
                 .mapNotNull { attachmentPaths[it] }
                 .filter { it.isNotBlank() }
+            val images = attachments.filter(FileCards::isImage)
             if (images.isEmpty()) {
                 b.imageGrid.isVisible = false
             } else {
@@ -157,6 +204,7 @@ class MessageAdapter(
                     },
                 )
             }
+            FileCards.bind(b.fileCards, attachments, isUser, onOpenFile)
 
             if (rich.blocks.isEmpty()) {
                 b.codeContainer.isVisible = false

@@ -3,27 +3,88 @@ package com.rabbitc.aicompanion.ui.avatar
 import com.rabbitc.aicompanion.R
 
 /**
- * 角色 / 用户的性别。
+ * 角色 / 用户的性别。四个选项：男 / 女 / 自定义 / 秘密，**默认「秘密」**。
+ *
+ * - 「秘密」= 还没说、也不想被替它说。prompt 里明确要求**不要猜**，需要第三人称时用「TA」。
+ *   默认落在这一项而不是「男」或「女」：猜错一次，之后每句话都得靠用户去纠。
+ * - 「自定义」= 用户自己填几个字（「非二元」「跨性别」……）。存的不是枚举名，而是
+ *   `CUSTOM:那几个字`（见 [customKey]），所以档案、备份、分享包都只是多带一个字符串，
+ *   不需要为它再加一个字段。
  *
  * **它只是一条设定，不参与关系类型的选择**：基友不一定是男生，闺蜜不一定是女生。
- * 性别只影响两件事——头像预设的默认推荐、以及注入 prompt 的一句话（让模型知道要不要用「他/她/TA」）。
+ * 性别只影响两件事——头像预设的默认推荐、以及注入 prompt 的那一句。
  */
-enum class Gender(val label: String, val promptWord: String) {
-    MALE("男", "他"),
-    FEMALE("女", "她"),
-    OTHER("其他", "TA"),
+enum class Gender(val label: String) {
+    MALE("男"),
+    FEMALE("女"),
+    CUSTOM("自定义"),
+    SECRET("秘密"),
     ;
 
     companion object {
-        /** 老数据没存性别时按头像预设猜：偏男性预设就猜男，偏女性就猜女，其余算其他。 */
+        /** 自定义性别在存储里的前缀。 */
+        const val CUSTOM_PREFIX = "CUSTOM:"
+
+        /**
+         * 自定义性别最多几个字。
+         *
+         * 这句话要进 prompt，而 prompt 按 token 花钱：「非二元」是设定，
+         * 「我是一个不太想被归类的跨性别者请理解我」就变成让模型念句子了。
+         */
+        const val CUSTOM_MAX = 10
+
+        /**
+         * 把存储值解析成选项。
+         *
+         * 空串、以及旧版本留下的 `OTHER`，一律落到 [SECRET]：**「没设过」和「不想说」
+         * 在行为上是同一件事**——都不该被模型替用户假定一个性别。
+         */
+        fun fromKey(raw: String?): Gender {
+            val value = raw.orEmpty().trim()
+            if (value.startsWith(CUSTOM_PREFIX)) return CUSTOM
+            return entries.firstOrNull { it.name.equals(value, true) } ?: SECRET
+        }
+
+        /** 自定义性别的正文；不是自定义就是空串。 */
+        fun customText(raw: String?): String =
+            raw.orEmpty().trim()
+                .takeIf { it.startsWith(CUSTOM_PREFIX) }
+                ?.removePrefix(CUSTOM_PREFIX)
+                ?.trim()
+                .orEmpty()
+
+        /** 自定义性别写进档案 / 偏好的值。 */
+        fun customKey(text: String): String = CUSTOM_PREFIX + text.trim().take(CUSTOM_MAX)
+
+        /** 「选项 + 自定义文本」→ 要落库的那串值。 */
+        fun encode(gender: Gender, text: String): String =
+            if (gender == CUSTOM) customKey(text) else gender.name
+
+        /** 展示文案：自定义显示用户自己填的那几个字（没填就退回「自定义」）。 */
+        fun labelOf(raw: String?): String = customText(raw).ifEmpty { fromKey(raw).label }
+
+        /** 老数据没存性别时按头像预设猜：偏男性预设就猜男，偏女性就猜女，其余算秘密。 */
         fun fromAvatar(avatarRef: String?): Gender = when {
             avatarRef?.startsWith("m") == true -> MALE
             avatarRef?.startsWith("f") == true -> FEMALE
-            else -> OTHER
+            else -> SECRET
         }
 
-        fun fromKey(raw: String?): Gender =
-            entries.firstOrNull { it.name.equals(raw, true) } ?: OTHER
+        /** prompt 里「你的性别」那一行：自称与第三人称一起说清。 */
+        fun describeSelf(raw: String?): String = when (fromKey(raw)) {
+            MALE -> "男（自称「我」，第三人称用「他」）"
+            FEMALE -> "女（自称「我」，第三人称用「她」）"
+            CUSTOM -> "${labelOf(raw)}（自称「我」，第三人称用「TA」）"
+            SECRET -> "秘密（不必交代，也不要猜测；需要第三人称时用「TA」）"
+        }
+
+        /** prompt 里「对方的性别」那一行。 */
+        fun describeOther(raw: String?): String = when (fromKey(raw)) {
+            MALE -> "男（第三人称用「他」）"
+            FEMALE -> "女（第三人称用「她」）"
+            CUSTOM -> "${labelOf(raw)}（第三人称用「TA」）"
+            SECRET -> "秘密（不要打听、不要猜测；需要第三人称时用「TA」）"
+        }
     }
 }
 
@@ -41,8 +102,14 @@ enum class Gender(val label: String, val promptWord: String) {
  */
 object AvatarPresets {
 
-    /** 一张可选头像。[gender] 只用来在界面上分组，不影响能不能选。 */
-    data class Preset(val key: String, val res: Int, val gender: Gender)
+    /**
+     * 一张可选头像。
+     *
+     * [gender] 只用来在界面上分组推荐——**中性头像的 gender 是 null**：
+     * 性别选项里已经没有「其他」这一项了（现在是 男/女/自定义/秘密），
+     * 但「这张图偏中性」这件事仍然要表达，否则它只能被硬塞进男或女。
+     */
+    data class Preset(val key: String, val res: Int, val gender: Gender?)
 
     private val male = listOf(
         Preset("m1", R.drawable.avatar_m1, Gender.MALE),
@@ -59,8 +126,8 @@ object AvatarPresets {
     )
 
     private val neutral = listOf(
-        Preset("n1", R.drawable.avatar_n1, Gender.OTHER),
-        Preset("n2", R.drawable.avatar_n2, Gender.OTHER),
+        Preset("n1", R.drawable.avatar_n1, null),
+        Preset("n2", R.drawable.avatar_n2, null),
     )
 
     /** 全部可选头像，顺序即展示顺序（老的插画在前，用户已有的选择不会跳位）。 */
@@ -75,11 +142,16 @@ object AvatarPresets {
 
     fun byKey(key: String?): Preset? = all.firstOrNull { it.key == key }
 
-    /** 按某种性别筛出推荐的一组（用于编辑页「按性别挑头像」）。 */
+    /**
+     * 按某种性别筛出推荐的一组（用于编辑页「按性别挑头像」）。
+     *
+     * 自定义 / 秘密都不指向某一组，所以从**中性**开始排，再依次男女——
+     * 顺序本身就是「先给不预设性别的那几张」。
+     */
     fun forGender(gender: Gender): List<Preset> = when (gender) {
         Gender.MALE -> male + neutral
         Gender.FEMALE -> female + neutral
-        Gender.OTHER -> neutral + male + female
+        Gender.CUSTOM, Gender.SECRET -> neutral + male + female
     }
 
     /** 按角色 id 取默认头像。 */

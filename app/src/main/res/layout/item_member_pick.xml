@@ -47,7 +47,7 @@
             style="@style/QqMuted"
             android:layout_width="wrap_content"
             android:paddingTop="@dimen/gap_2"
-            android:textColor="@color/qq_blue_dark"
+            android:textColor="?attr/mcAccentDeep"
             android:textSize="11sp"
             android:visibility="gone" />
     </LinearLayout>

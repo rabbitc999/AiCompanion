@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.core.relation
 
+import com.rabbitc.aicompanion.core.mood.MoodDirective
+
 /**
  * AI 对自己关系的一次「表态」。
  *
@@ -37,8 +39,11 @@ data class RelationDirective(
          * 无论指令是否合法，哨兵都必须从正文里删掉——它会出现在气泡里，用户看到就是事故。
          */
         fun parseAndStrip(reply: String): Pair<String, RelationDirective?> {
-            val match = PATTERN.find(reply) ?: return reply to null
-            val body = reply.replace(match.value, "").trimEnd()
+            // 顺手剥掉情绪哨兵和连发分隔符：所有历史调用点都走这里，
+            // 新协议才不会因为漏改某个页面而出现在气泡里。
+            val cleaned = MoodDirective.stripAll(reply)
+            val match = PATTERN.find(cleaned) ?: return cleaned to null
+            val body = cleaned.replace(match.value, "").trimEnd()
             return body to parse(match.groupValues[1])
         }
 

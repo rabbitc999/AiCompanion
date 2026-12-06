@@ -3,7 +3,7 @@ package com.rabbitc.aicompanion.core.memory
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.ChatMessage
-import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -48,7 +48,7 @@ object MemoryExtractor {
     /** 执行提取，返回候选记忆列表（解析失败返回空列表）。 */
     suspend fun extract(endpoint: AiEndpointConfig, recentMessages: List<MessageEntity>): List<Candidate> {
         if (recentMessages.isEmpty()) return emptyList()
-        val client = OpenAiCompatibleClient()
+        val client = AiClient(AiClient.Lane.AUX)
         val raw = client.completeChat(
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(1024)),
             buildPrompt(recentMessages),

@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    头像裁剪页：上方深色裁剪台，下方实时圆形预览 + 操作。
+    裁剪台里的方形框和内切圆由 AvatarCropView 自绘，这里只负责排布。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/QqHeadTitle"
+            android:text="裁剪头像" />
+
+        <TextView
+            android:id="@+id/btnDoneHead"
+            style="@style/QqLinkText"
+            android:text="完成"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/cropStage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/qq_crop_stage">
+
+        <com.rabbitc.aicompanion.ui.avatar.AvatarCropView
+            android:id="@+id/cropView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/page_margin"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/card_padding_h"
+        android:paddingTop="@dimen/card_padding_top"
+        android:paddingEnd="@dimen/card_padding_h"
+        android:paddingBottom="@dimen/card_padding_bottom">
+
+        <TextView
+            style="@style/QqSectionTitle"
+            android:text="头像预览" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/preview"
+                android:layout_width="72dp"
+                android:layout_height="72dp"
+                android:contentDescription="头像预览"
+                android:scaleType="centerCrop"
+                android:src="@drawable/avatar_user"
+                app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/gap_16"
+                android:layout_weight="1"
+                android:text="拖动画面调整位置，双指缩放。圆内就是最终的圆形头像，圆外四角是半透明阴影。" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_12"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRepick"
+                style="@style/QqChipButton"
+                android:text="重新选择" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnReset"
+                style="@style/QqChipButton"
+                android:layout_marginStart="@dimen/gap_8"
+                android:text="复位" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnDone"
+        style="@style/QqWideButton"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/wide_button_height"
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginEnd="@dimen/page_margin"
+        android:layout_marginBottom="@dimen/page_margin"
+        android:text="完成" />
+</LinearLayout>

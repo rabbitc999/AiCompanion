@@ -25,6 +25,8 @@ internal fun buildGroupMessages(
     hint: String,
     /** 把 `attachmentIds` 还原成 data-url 列表；给了才会真的把图发出去。 */
     imageResolver: (String) -> List<String> = { emptyList() },
+    /** 用户昵称：群里叫用户的方式，只进可变区。 */
+    userNickname: String = "",
 ): List<ChatMessage> {
     val companion = companions[speaker.companionId] ?: return emptyList()
     val trigger = when {
@@ -42,6 +44,7 @@ internal fun buildGroupMessages(
         trigger = trigger,
         forceSpeak = force,
         conflictHint = hint,
+        userNickname = userNickname,
         imageResolver = imageResolver,
     )
 }

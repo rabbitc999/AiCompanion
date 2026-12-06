@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AI 服务页：从设置页进来（二级页），标题栏带返回 + 右上角「＋」。
+     测试结果用 Toast 提示，不占页面版面。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/mcPageBg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="AI 服务" />
+
+        <ImageButton
+            android:id="@+id/btnAdd"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="添加服务"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
+
+    <!-- 本机模型：和云端服务是同一件事的两种选项，所以放在这里而不是设置页里 -->
+    <LinearLayout
+        style="@style/QqCard"
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginTop="@dimen/page_margin"
+        android:layout_marginEnd="@dimen/page_margin">
+
+        <TextView
+            style="@style/QqSectionTitle"
+            android:text="本机模型" />
+
+        <TextView
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_marginTop="@dimen/gap_4"
+            android:text="把量化模型下到手机里，断网也能聊。它跑在手机 CPU 上，一句话常要 5~15 秒；不想等就用上面的云端服务。" />
+
+        <TextView
+            android:id="@+id/btnLocalModel"
+            style="@style/QqLinkText"
+            android:layout_width="wrap_content"
+            android:layout_marginTop="@dimen/gap_8"
+            android:text="打开模型管理"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/page_margin"
+            android:paddingTop="@dimen/page_margin"
+            android:paddingEnd="@dimen/page_margin"
+            android:paddingBottom="@dimen/page_margin"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:padding="@dimen/gap_16"
+            android:text="还没有 AI 服务，点击右上角「＋」添加。API Key 由系统安全存储加密保存。"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

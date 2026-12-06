@@ -4,7 +4,7 @@
     mask 决定涟漪的形状与范围，颜色用主题蓝的淡色。
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="@color/qq_ripple">
+    android:color="?attr/mcRipple">
     <item android:id="@android:id/mask">
         <shape android:shape="rectangle">
             <solid android:color="@android:color/white" />

@@ -65,7 +65,7 @@
         <item name="android:background">@drawable/bg_icon_ripple</item>
         <item name="android:scaleType">centerInside</item>
         <item name="android:padding">9dp</item>
-        <item name="android:tint">@color/qq_blue_dark</item>
+        <item name="android:tint">?attr/mcAccentDeep</item>
         <item name="android:contentDescription">@null</item>
     </style>
 
@@ -129,7 +129,7 @@
     <style name="QqWideButton" parent="Widget.Material3.Button">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/wide_button_height</item>
-        <item name="backgroundTint">@color/qq_blue</item>
+        <item name="backgroundTint">?attr/mcAccent</item>
         <item name="android:textColor">@color/white</item>
         <item name="android:textSize">14sp</item>
         <item name="android:insetTop">0dp</item>
@@ -140,8 +140,8 @@
 
     <!-- 次按钮：软蓝 -->
     <style name="QqWideButton.Secondary" parent="QqWideButton">
-        <item name="backgroundTint">@color/qq_blue_soft</item>
-        <item name="android:textColor">@color/qq_blue_dark</item>
+        <item name="backgroundTint">?attr/mcAccentSoft</item>
+        <item name="android:textColor">?attr/mcAccentDeep</item>
     </style>
 
     <!-- 危险按钮 -->
@@ -154,8 +154,8 @@
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">@dimen/chip_button_height</item>
         <item name="android:layout_weight">1</item>
-        <item name="backgroundTint">@color/qq_blue_soft</item>
-        <item name="android:textColor">@color/qq_blue_dark</item>
+        <item name="backgroundTint">?attr/mcAccentSoft</item>
+        <item name="android:textColor">?attr/mcAccentDeep</item>
         <item name="android:textSize">13sp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
@@ -167,22 +167,37 @@
     </style>
 
     <style name="QqChipButton.Primary" parent="QqChipButton">
-        <item name="backgroundTint">@color/qq_blue</item>
+        <item name="backgroundTint">?attr/mcAccent</item>
         <item name="android:textColor">@color/white</item>
     </style>
 
     <!-- 聊天页发送按钮：QQ 式小圆角主蓝 -->
     <style name="QqSendButton" parent="Widget.Material3.Button">
-        <item name="android:layout_width">wrap_content</item>
+        <!-- 定宽而不是 wrap_content：停止按钮要跟它同宽（见 QqStopButton） -->
+        <item name="android:layout_width">@dimen/send_button_width</item>
         <item name="android:layout_height">40dp</item>
-        <item name="android:minWidth">66dp</item>
-        <item name="backgroundTint">@color/qq_blue</item>
+        <item name="android:minWidth">@dimen/send_button_width</item>
+        <item name="backgroundTint">?attr/mcAccent</item>
         <item name="android:textColor">@color/white</item>
         <item name="android:textSize">14sp</item>
         <item name="cornerRadius">10dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
+        <!-- 定宽 66dp 装两个字，M3 默认的左右各 16dp 内边距会把「发送」挤成两行，
+             这里归零、靠居中对齐；停止按钮继承同一份内边距，所以两者字宽也一致。 -->
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:maxLines">1</item>
         <item name="android:textAllCaps">false</item>
+    </style>
+
+    <!-- 聊天页「停止」：占的就是发送按钮那一格，宽高与它完全一致，
+         所以按钮出现 / 消失时输入区不会左右跳；底色退成浅主色、文字用危险色，
+         一眼能看出「这一格现在是打断」而不是再发一条。 -->
+    <style name="QqStopButton" parent="QqSendButton">
+        <item name="backgroundTint">?attr/mcAccentSoft</item>
+        <item name="android:textColor">@color/qq_danger</item>
+        <item name="android:text">停止</item>
     </style>
 
     <!-- 聊天输入区底部工具图标：五等分、灰底无背景 -->
@@ -205,7 +220,7 @@
         <item name="android:paddingStart">@dimen/link_text_padding</item>
         <item name="android:paddingEnd">@dimen/link_text_padding</item>
         <item name="android:textSize">13sp</item>
-        <item name="android:textColor">@color/qq_blue_dark</item>
+        <item name="android:textColor">?attr/mcAccentDeep</item>
         <item name="android:background">@drawable/bg_icon_ripple</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
@@ -285,6 +300,17 @@
         <item name="android:gravity">center_vertical</item>
     </style>
 
+    <!--
+        设置页行间分割线：1dp 细线，左侧让出图标宽度（20dp 图标 + 10dp 间距），
+        和 QQ 聊天设置页一样从标题文字处开始，不顶到卡片边缘。
+    -->
+    <style name="QqRowDivider">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">1dp</item>
+        <item name="android:layout_marginStart">30dp</item>
+        <item name="android:background">@color/qq_line</item>
+    </style>
+
     <!-- ===== 小标签 ===== -->
     <style name="QqMiniTag">
         <item name="android:layout_width">wrap_content</item>
@@ -295,7 +321,7 @@
         <item name="android:paddingTop">3dp</item>
         <item name="android:paddingBottom">3dp</item>
         <item name="android:textSize">11sp</item>
-        <item name="android:textColor">@color/qq_blue_dark</item>
+        <item name="android:textColor">?attr/mcAccentDeep</item>
     </style>
 
     <!-- ===== 滑块：主蓝激活轨道 / 浅灰未激活 / 软蓝光晕（去掉 M3 默认的粉紫） ===== -->
@@ -305,10 +331,10 @@
         这样既能看到整段范围，又不会像粗白条那样抢视线。
     -->
     <style name="QqSlider">
-        <item name="trackColorActive">@color/qq_blue</item>
+        <item name="trackColorActive">?attr/mcAccent</item>
         <item name="trackColorInactive">@color/qq_line</item>
         <item name="trackHeight">4dp</item>
-        <item name="thumbColor">@color/qq_blue</item>
+        <item name="thumbColor">?attr/mcAccent</item>
         <item name="thumbRadius">7dp</item>
         <item name="thumbWidth">14dp</item>
         <item name="thumbHeight">14dp</item>
@@ -322,4 +348,54 @@
         <item name="trackStopIndicatorSize">0dp</item>
         <item name="labelBehavior">gone</item>
     </style>
+    <!-- 卡片内区块标题（带左侧矢量图标）。
+         和 QqSectionTitle 的区别只有一个：图标由布局用 app:drawableStartCompat 指定，
+         所以宽度必须 match_parent、文字与图标垂直居中。 -->
+    <style name="QqCardTitle">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:textSize">@dimen/section_title_size</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textColor">@color/qq_text</item>
+        <item name="android:layout_marginBottom">@dimen/gap_10</item>
+    </style>
+
+    <!-- 元信息行：小图标 + 一句说明（「约 2400 字 · 11 节」） -->
+    <style name="QqMetaRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:drawablePadding">8dp</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/qq_muted</item>
+        <item name="android:layout_marginTop">@dimen/gap_8</item>
+    </style>
+
+    <!-- 两端对齐的字段行：左标签 + 右值（关于页的「GitHub / B站空间」用这个） -->
+    <style name="QqFieldLine">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingTop">@dimen/field_line_padding</item>
+        <item name="android:paddingBottom">@dimen/field_line_padding</item>
+    </style>
+
+    <style name="QqFieldLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/qq_muted</item>
+    </style>
+
+    <style name="QqFieldValue">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/qq_text</item>
+        <item name="android:gravity">end</item>
+    </style>
+
 </resources>

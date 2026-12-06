@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.ui.soul
 
+import android.annotation.SuppressLint
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.view.isVisible
@@ -27,10 +28,11 @@ class SoulAdapter(
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
     inner class VH(private val b: ItemInsightBinding) : RecyclerView.ViewHolder(b.root) {
+        @SuppressLint("SetTextI18n")
         fun bind(item: SoulInsightEntity) {
             b.dimension.text = item.dimension
             b.description.text = item.description
-            b.meta.text = "v${item.version} · 可信度 ${(item.confidence * 100).toInt()}% · " +
+            b.meta.text = "可信度 ${(item.confidence * 100).toInt()}% · " +
                 "依据 ${item.evidenceCount} 条消息"
             b.disabledTag.isVisible = !item.enabled
             b.btnToggle.text = if (item.enabled) "停用" else "启用"

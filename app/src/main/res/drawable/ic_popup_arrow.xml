@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 气泡菜单顶部的小三角，指向触发它的那个按钮。颜色必须和卡片底面一致，
+     否则卡片顶上会多出一个异色小尖。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="8dp"
+    android:viewportWidth="16"
+    android:viewportHeight="8">
+    <path
+        android:fillColor="?attr/mcBubble"
+        android:pathData="M0,8 L8,0 L16,8Z" />
+</vector>

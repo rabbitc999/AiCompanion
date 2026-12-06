@@ -5,15 +5,15 @@
 ## 0. 快速开始
 
 ```bash
-JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:assembleDebug --offline --console=plain
+JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleDebug --offline --console=plain
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.rabbitc.aicompanion/.MainActivity
+adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 
-JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offline
+JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.2.6 / versionCode 24。
-- 单测 237 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.0 / versionCode 25。
+- 单测 359 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -21,20 +21,54 @@ JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offl
 - 包名 `com.rabbitc.aicompanion`，Android AI 伴侣 App：Kotlin + XML/ViewBinding，无 Compose。
 - 本地优先：Room + 本机文件；API Key 用 Android Keystore 加密。
 - 单聊 + AI 群聊；角色、关系、长期记忆、灵魂画像、主动消息、加密备份、局域网分享。
-- 底栏四页：消息 / 角色 / AI 服务 / 设置。
+- **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
+  消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
+  配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
+- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 关于；
+  聊天页 → 聊天设置 → 记忆 / 灵魂画像。
+  要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
+- 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
+  其中「作者的故事」是全文阅读页（`AboutStoryActivity`），正文来自 `assets/about/story.md`，
+  由 `core/about/AboutStory` 按块解析，不在布局里写死段落；卡片上的「约 N 字 · M 节」也是现算的，
+  改 md 不用动布局。
+- 角色入口有两个：消息页右上角「＋」新建 / 起群；聊天的「≡ / ⋮」进入**聊天设置**
+  （角色设置、关系、记忆、画像、背景、导出、置顶、隐藏、删记录、删角色 / 解散群）。
+  独立的「角色」页已经删除，别再建回来。
 
 ## 2. 硬规则
 
 1. 普通页面用 XML + ViewBinding；Kotlin 只做绑定与逻辑。聊天中的动态图片/WebView 可以代码构建，但颜色尺寸引用资源。
-2. 颜色只引用 `colors.xml` / `metro_colors.xml`；主操作 `qq_blue` 白字，次级 `qq_blue_soft` + `qq_blue_dark`，危险 `qq_danger`。
+2. 强调色**只引用语义属性** `?attr/mcAccent` / `mcAccentDeep` / `mcAccentSoft` / `mcBubble` /
+   `mcBubbleDeep` / `mcHead` / `mcPageBg` / `mcRipple`（见 `values/attrs.xml`）。
+   五套人群配色在 `values/theme_palettes.xml`，`ThemeStyle.applyTo(this)` 在 super.onCreate() 前套上。
+   写死 `@color/qq_blue` 会让「换完配色这一块还是蓝的」。危险色、文字灰阶、白卡片不参与换色。
 3. 头像一律 `ShapeableImageView` + `ShapeAppearance.Metro.Avatar`（50% 圆角），不用 `clipToOutline`。
-4. 图标按钮统一 `bg_icon_ripple`；图标用 vector，不用 emoji / 文字符号。
-5. 滑杆统一 `QqSlider`：4dp 轨道、14dp 圆点、无 tick / halo / stop indicator。
-6. 不持久化 `content://` URI；相册/拍照先复制进 `getFilesDir()`，只存本地路径。
-7. 全应用锁竖屏：所有 Activity 在清单里写 `screenOrientation="portrait"`。
-8. 调试入口用 `BuildConfig.DEBUG` 包住，release 不能出现。
-9. 不写 Compose；根脚本里的 compose 插件未使用。
-10. 公开类与关键方法写中文 KDoc，说明“为什么”而不只是“做了什么”。
+   「选中」的环**不要**写成 ShapeableImageView 的 stroke：stroke 是压在图上画的，会啃掉头像边缘、
+   叠出粗圆角方框的观感。正确做法是外套一层框（角色编辑页 56dp），框的 `background` 用
+   `bg_avatar_ring`（oval + 2dp 描边，主色），头像 48dp 居中，中间自然留出空隙。
+4. 上传的自定义头像用 `ui/avatar/AvatarSlotView`（自绘 View），**不要**塞进 ImageView：
+   ImageView 会按位图自身密度再缩放一次，并且把 drawable 的 bounds 缓存住——刚选完图时
+   view 尺寸没变、布局没重跑，照片会按上一张图（24dp 加号）的大小画出来，只剩环中间一个小点，
+   退出重进才正常。自绘 view 在 onDraw 里按实时尺寸算圆与矩形，没有这些历史包袱。
+5. 图标按钮统一 `bg_icon_ripple`；图标用 vector，不用 emoji / 文字符号。
+6. 滑杆统一 `QqSlider`：4dp 轨道、14dp 圆点、无 tick / halo / stop indicator。
+7. 不持久化 `content://` URI；相册/拍照先复制进 `getFilesDir()`，只存本地路径。
+8. 全应用锁竖屏：所有 Activity 在清单里写 `screenOrientation="portrait"`。
+9. 调试入口用 `BuildConfig.DEBUG` 包住，release 不能出现。
+10. 不写 Compose；根脚本里的 compose 插件未使用。
+11. 公开类与关键方法写中文 KDoc，说明“为什么”而不只是“做了什么”。
+
+## 2.5 性别与头像
+
+- 只有四个选项：男 / 女 / 自定义 / 秘密，**默认「秘密」**，定义在 `ui/avatar/AvatarPresets.kt` 的 `Gender`。
+- 存的只有**一个字符串**：`MALE` / `FEMALE` / `SECRET` / `CUSTOM:最多10个字`。
+  角色性别在 `companions.personalityJson` 的 `companionGender`，「我」的性别在 `app_settings` 的 `user_gender`。
+  空串和旧版本的 `OTHER` 一律读成 `SECRET`，所以没有迁移；**不要再加第二个字段**。
+- 「秘密」不等于「未设定」：prompt 里要写成「不必交代、不要猜测；需要第三人称时用 TA」。
+  生成那一行的只有 `Gender.describeSelf()` / `Gender.describeOther()`（`RelationCodec` 调用），别在别处拼。
+- 三处芯片（设置-我的性别、角色编辑、关系页）都走 `GenderPicker.bind()`：行为只有一份，外观由调用方给。
+- 性别只是一条设定，**不参与关系类型**：基友不一定是男生，闺蜜不一定是女生，别在文案里替用户假定。
+- 角色编辑页的形象行是「按性别筛出的一组预设 + 一格上传」，上传格是 `AvatarSlotView`，选中环见硬规则 3。
 
 ## 3. 单聊上下文（DSH 口径）
 
@@ -44,13 +78,16 @@ JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offl
 system = PromptAssembler.buildStableSystemPrompt()
 history = 完整 user→assistant turns
 dynamic = PromptAssembler.buildVolatileContext()  // user-role
+forward = 一次性背景（extraContext），独立 user 消息，只在转发轮出现
 current = 当前 user + 当前轮图片
 ```
 
 - 稳定 system：身份、关系称谓、风格、规范、画图、边界、长文本。
-- 动态上下文：好感度、关系标记说明、记忆、画像；放在历史之后、当前消息之前。
+- 动态上下文：称呼、好感度、关系标记说明、情绪状态、记忆、画像；放在历史之后、当前消息之前。
+- 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
 - 只发完整轮：半截 user、孤儿 assistant 丢弃。
 - 历史图片只留 `[图片]`；只有当前轮带 data-url。
+- 转发背景是一次性 user 消息，不落库、不进 system、不进动态快照；字数计入预算；不传时完全不出现。
 - 压缩按整轮淘汰：默认 20 轮 / 24k 字符，不拆轮。
 - `PromptAssembler.buildMessages()` 是旧兼容入口，不是聊天入口。
 
@@ -72,11 +109,11 @@ send → 先写 user 消息 → getLatest(160).asReversed() → DshContext.assem
 
 ## 5. 数据模型
 
-Room 2.6.1，11 张表，schema 6，迁移链 1→6：
+Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 
 - `companions` / `conversations` / `messages` / `group_members`
 - `memories` / `soul_insights` / `insight_history`
-- `attachments` / `relation_history` / `ai_providers` / `app_settings`
+- `attachments` / `relation_history` / `ai_providers` / `app_settings` / `mood_events`
 
 硬约束：
 
@@ -84,6 +121,16 @@ Room 2.6.1，11 张表，schema 6，迁移链 1→6：
 - 群聊 `conversations.companionId = 0`，成员在 `group_members`。
 - 消息 `senderName` 是快照，改名/踢人不回填历史。
 - 附件只存本地路径；`encryptedRef` 预留未用。
+
+**单聊只有一个会话**：
+
+- 产品口径：一个角色一段会话，不做多会话；想从头再聊就**复制角色**（聊天设置页的「复制这个角色」）。
+- 复制走 `CompanionDuplicator.freshCopy()`：人设 / 服务 / 头像照搬，好感度回默认、关系阶段回「初识」，
+  聊天记录、记忆、画像、情绪、好感度曲线都不带。
+- 聊天页**没有会话管理**：不显示会话列表、不能新建 / 切换 / 删除会话。别再加回来。
+- `ChatViewModel.ensureConversation()` 永远按角色取最新一段，不许按传入的会话 id 新建第二段。
+- 老版本 / 旧备份带进来的多段单聊，由 `ConversationConsolidator.merge()` 在冷启动时并成一段：
+  消息全部改挂到最新那段，旧摘要作废重算，其余会话行删除。幂等，可反复跑。
 
 ## 6. Prompt 与模型
 
@@ -105,14 +152,77 @@ Room 2.6.1，11 张表，schema 6，迁移链 1→6：
 - 群聊不抽长期记忆、不推进关系。
 - 群图片：成员服务不支持视觉时降级为文字占位，不能让整轮 400。
 
+## 7.5 文件能力
+
+- 用户发文件给角色，**只做「读」不做「写」**：模型永远不产出 docx/pdf，要留档就走导出。
+- 路线按格式分：文本 / docx / xlsx **抽文本**（`zip` + SAX，零依赖）；PDF **渲染成图**
+  （`PdfRenderer`，最多 10 页，长边 1600、JPEG 80）。
+- 抽取在 `core/files/FileTextExtractor`，纯 JVM，可单测；PDF 在 `PdfRasterizer`（Android 专有）。
+- 硬约束：**文件正文只进当前轮**，历史留 `[文件: 名字]` 占位；6000 字截断；字数计入上下文预算。
+- 附件仍是同一套：`attachments` 表 + `attachmentIds`，文件落在 `files/attachments/doc_<时间戳>/原名`。
+- 展示分两类：图片继续走 `ImageMessages` 图片网格；文档走 `FileCards` 卡片，按扩展名区分代码 / PDF / Word / Excel / 文本，卡片显示文件名、大小和「已发送 / 已收到」。
+- `.py` / `.kt` / `.js` 等代码文件用 `</>` 图标和蓝色系；目前点卡片只提示文件已保存在本机，没有外部打开器。
+- 导出：能力在 `ConversationExporter`（纯 JVM、有单测）；会话管理弹窗已随「一个角色一段会话」下线，目前没有 UI 入口。
+
+## 7.6 转发系统
+
+- 只做摘要引入，不做原文转发：先 `core/forward/ForwardSummarizer` 用廉价调用压成第三人称要点，再交给 `DshContext.assemble(extraContext = ...)`。
+- 注入块必须写「你不在场」「这不是你的经历」「不要模仿」；解析失败 fail-closed，不把原文带进 prompt。
+- 转发轮走 `ChatViewModel.sendWithBackground()`：`MessageEntity.analyzed = true`，`afterReply(skipBackgroundLearning = true)`，跳过关系演化与记忆提取。
+- 背景不落库，只在当前请求出现；群聊摘要带 `groupContext`。
+- 能力保留在 `ChatViewModel.sendWithBackground()` + `ForwardSummarizer`；原入口（会话管理弹窗）已删除，当前没有 UI 入口。
+
+## 7.7 情绪系统
+
+- 纯 append 的 `mood_events`（schema 7）：v / a / tension / why / cause，按角色参数惰性衰减，不写回、不跑后台衰减任务。
+- 角色参数从 `personalityJson` 推：冷淡 / 中性 / 敏感三档 τ 与 variability，依恋风格控制「抗议 / 回避」表达方式。
+- 模型在回复末尾写 `<<MOOD:v=...,a=...,cause=...,why=...>>`；客户端解析、剥掉、落表。`why` 必须是评价不是事件原文。
+- 只有 `|Δv| ≥ 0.15` 才落记录；同一评价 6 小时内重复，第二次起减半；tension 平时只增，只有哄好才清零。
+- AI 主动性成套：沉默默认关（24h 冷却、3–15 分钟封顶、只能由伤害性事件触发）、已读状态位（不落库，从 tension + 最后用户消息推导）、哄（复用评价层，小额 +2 好感度）、连发两条（一次调用拆两个气泡，群聊禁用）。
+- 沉默期间 UI 只显示「已读」：不显示「正在输入」、不显示占位文字、不做一次性说明、不做推送。
+- 情绪 UI 只在关系页展示最近 24 小时，不给小数；开关在关系页，不允许手调情绪。
+
+## 7.8 本机模型
+
+- 下载完成自动登记 `AiProtocol.LOCAL_LLAMA` 服务，`model` 精确等于 `spec.fileName`；已有同名本机服务就跳过，不重复插入。
+- 删除 Qwen3 模型时，`LocalModelServiceBinding.unregister()` 同步删除对应本机 AI 服务：先清 `companions.boundProviderId` 再删 `ai_providers`，避免留下脏引用。
+- 默认服务被删时自动补一个；服务表清空则把默认 id 清零，避免 `AiServiceResolver` 查到幽灵 id。
+- 只按「本机协议 + 精确文件名」匹配：云端服务同名不动，另一个 Qwen3 模型的服务也不动。
+- 删除确认文案会明确模型文件、本机 AI 服务、角色绑定一起清理；结果提示区分是否真的删到服务。
+
+## 7.9 消息列表交互
+
+- 会话行侧滑露出「置顶 / 隐藏会话」（**没有「标为已读」**：未读在打开聊天时自动清零，不做手动入口）；置顶后第一个按钮变为「取消置顶」，置顶行带浅灰底色；长按弹同一组菜单。
+- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 8）；列表先按置顶再按更新时间排。
+- 「隐藏会话」不是删除：角色 / 群和聊天记录都保留，只从主列表收起，底部出现一个「隐藏会话」聚合入口，未读数是所有隐藏会话之和。
+- 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
+- 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
+- 首次进主页申请 `POST_NOTIFICATIONS`；用户已在你正在看的会话里时，Worker 和聊天回复都不加未读、不发通知。
+
 ## 8. 测试与构建
 
 ```bash
 ./gradlew :app:assembleDebug --offline
 ./gradlew :app:testDebugUnitTest --offline
+tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真机优先，-s 指定）
+python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 当前 237 项，0 失败 / 5 跳过。
+- 现在 359 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+  `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
+  转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
+  情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
+  `MoodCurveTest` / `AppraisalTest` / `MoodMockServerTest` / `SilenceContextTest`，
+  本机模型服务联动的 `LocalModelServiceBindingTest`，消息列表的 `ConversationListUiTest`，
+  文件卡片的 `FileCardsTest`，以及关于页的 `AboutStoryTest`（解析 / 摘要 / 字数 / 节数）、
+  性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径）。
+- 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
+  触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
+  见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，
+  用来核对「可变区到底注入了什么」。
+- 端到端验证：先起 mock 服务器，再
+  `MOCK_AI_PORT=8123 ./gradlew :app:testDebugUnitTest --tests "*MockServer*Test*" --rerun-tasks`
+  （不设 `MOCK_AI_PORT` 时这两条测试自动跳过，CI 不依赖端口）。
 - DSH：`DshContextRegressionTest`、`DshPromptAssemblyTest`。
 - 群聊：`GroupOrchestratorTest`、`GroupBudgetTest`、`GroupPromptAssemblerTest`、`GroupReplyTest`。
 - 关系：`RelationProfileTest`、`RelationRulesTest`、`AffinityCurveTest`、`RelationEndToEndTest`。
@@ -123,6 +233,10 @@ Room 2.6.1，11 张表，schema 6，迁移链 1→6：
 - 改了聊天上下文但 UI 没变：确认 `ChatViewModel.buildPayload()` 真的走 `DshContext`，没有旧 `PromptAssembler.buildMessages` 残留。
 - 回复为空先查 Key 解密；回复慢先关流式；回复啰嗦先查温度和历史乱码。
 - 图片消息不是纯文本：别在 `bindBubble` 里只设 `text`。
+- Windows/Git Bash：Gradle 必须用 Android Studio 的 `jbr`（系统 JDK 22 会直接失败）；`adb` 要 `MSYS_NO_PATHCONV=1`，`adb push/install` 只认 `C:/...` 或 `D:/...` 这种正斜杠盘符路径，`/c/...` 会报 cannot stat。`tools/install.sh` 已经全包了。
 - 群聊停止只停当前气泡；排队中的预取可能仍落一条。
 - `DeepSeekLiveTest` 无 Key 应 skip，不要让它记失败。
+- 转发背景误进记忆 / 关系演化时，先查 `sendWithBackground()` 是否置 `analyzed = true`，且 `afterReply()` 是否传了 `skipBackgroundLearning = true`。
+- 情绪哨兵漏进气泡：所有展示/历史入口都走 `RelationDirective.parseAndStrip()`，它内部会顺手剥 MOOD / SPLIT / SILENCE；新入口别直接读 `msg.content`。
+- 缓存前缀突然全失效：查 `MoodPrompt` 有没有被误加进 `buildStableSystemPrompt()`，它只能进动态区。
 - 文档只保留当前用法；历史看 `git log`，旧笔记在 `doc/archive/`。

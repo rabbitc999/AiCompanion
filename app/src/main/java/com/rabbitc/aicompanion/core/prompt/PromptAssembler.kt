@@ -5,6 +5,9 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.relation.RelationProfile
+import com.rabbitc.aicompanion.core.mood.MoodProfile
+import com.rabbitc.aicompanion.core.mood.MoodPrompt
+import com.rabbitc.aicompanion.core.mood.MoodState
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
@@ -120,6 +123,22 @@ object PromptAssembler {
     private val ARG_PROFILE_KEYS = listOf(RelationProfile.KEY_KIND, RelationProfile.KEY_AFFINITY)
 
     /**
+     * 称呼块：用户给自己起的昵称（设置页「我的信息」里填的）。
+     *
+     * **只进可变区**。昵称是用户随时会改的东西，而稳定区是缓存前缀——放稳定区的话，
+     * 用户改一次称呼，后面所有人设/规范/记忆的缓存全部作废，云端按未命中价重算，
+     * 本机模型的前缀复用也会整段失效。
+     *
+     * 空串 = 没设过：返回空，让模型按默认的「你」来称呼，不额外占 token。
+     */
+    private fun nicknameBlock(nickname: String): String {
+        val name = nickname.trim()
+        if (name.isBlank()) return ""
+        return "\n【称呼】对方希望你称呼 Ta 为「$name」。自然地用这个称呼，不用每句话都喊，" +
+            "也不用再问对方该怎么叫。\n"
+    }
+
+    /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
      *
      * 好感度、长期记忆、画像由 [buildVolatileContext] 单独生成，作为一条
@@ -165,7 +184,7 @@ object PromptAssembler {
     }
 
     /**
-     * DSH 口径的动态上下文：好感度 / 长期记忆 / 画像。
+     * DSH 口径的动态上下文：称呼 / 好感度 / 长期记忆 / 画像。
      *
      * 由 [com.rabbitc.aicompanion.core.context.DshContext] 放到历史之后、
      * 当前用户消息之前，不再混进 system prompt。
@@ -176,10 +195,27 @@ object PromptAssembler {
         insights: List<SoulInsightEntity>,
         relationLocked: Boolean = false,
         userGender: String = "",
+        /** 用户给自己起的昵称（设置页「我的信息」）。空 = 没设过，角色就叫「你」。 */
+        userNickname: String = "",
+        /** 读取时惰性算出的情绪状态；绝不进稳定 system。 */
+        moodState: MoodState? = null,
+        moodProfile: MoodProfile? = null,
+        moodEnabled: Boolean = true,
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
         val sb = StringBuilder()
+        // 称呼排在最前：它比好感度稳定得多，改一次只影响这一条快照的后半段
+        sb.append(nicknameBlock(userNickname))
         sb.append(RelationCodec.volatilePartOfPrompt(relation, RelationPolicy(locked = relationLocked)))
+        // 情绪只能进动态区：每轮都可能变，进稳定 system 会打穿前缀缓存
+        sb.append(
+            MoodPrompt.volatilePart(
+                state = moodState,
+                profile = moodProfile ?: MoodProfile.from(companion.personalityJson),
+                enabled = moodEnabled,
+                kind = relation.kind,
+            ),
+        )
         val recentMemories = memories
             .sortedByDescending { it.createdAt }
             .take(MEMORY_CONTEXT_LIMIT)
@@ -209,8 +245,9 @@ object PromptAssembler {
      *   5. 画图能力
      *   6. 边界
      * 可变区（排在最后，变了也只影响自己）
-     *   7. 好感度数值 + 档位语气 ← 每轮都可能被 AI 改
-     *   8. 长期记忆 / 画像          ← 用户确认后才会变
+     *   7. 称呼（我的昵称）          ← 用户改一次就变
+     *   8. 好感度数值 + 档位语气     ← 每轮都可能被 AI 改
+     *   9. 长期记忆 / 画像           ← 用户确认后才会变
      * ```
      *
      * 原来的写法把「好感度」放在第 2 段，AI 每改一次分，后面全部重算。
@@ -224,6 +261,11 @@ object PromptAssembler {
         relationLocked: Boolean = false,
         /** 用户自己的性别（设置页存的），空表示不指定。 */
         userGender: String = "",
+        /** 用户给自己起的昵称（设置页「我的信息」）。空 = 没设过。 */
+        userNickname: String = "",
+        moodState: MoodState? = null,
+        moodProfile: MoodProfile? = null,
+        moodEnabled: Boolean = true,
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked, userGender)
@@ -248,6 +290,8 @@ object PromptAssembler {
         sb.append(BOUNDARY_RULES)
 
         // ---------- 可变区（必须排在最后）----------
+        // 称呼：昵称随时可能被用户改，所以只能进可变区，不能进缓存前缀
+        sb.append(nicknameBlock(userNickname))
         // 长文本人设：**单聊走这里**（群聊走 buildGroupVolatilePrompt，见那边的注释）。
         // 兼容老数据：personalityJson.longDoc 与 relation.roleplay 两个来源都认，优先 roleplay。
         // 放在可变区而不是稳定区，理由同群聊：上千字夹在性格标签和表达规范之间会把规范顶远。
@@ -268,6 +312,14 @@ object PromptAssembler {
             RelationCodec.volatilePartOfPrompt(
                 relation,
                 RelationPolicy(locked = relationLocked),
+            ),
+        )
+        sb.append(
+            MoodPrompt.volatilePart(
+                state = moodState,
+                profile = moodProfile ?: MoodProfile.from(companion.personalityJson),
+                enabled = moodEnabled,
+                kind = relation.kind,
             ),
         )
         // 记忆：按最近确认排序，只取前 MEMORY_CONTEXT_LIMIT 条
@@ -347,6 +399,7 @@ object PromptAssembler {
         companion: CompanionEntity,
         memories: List<MemoryEntity>,
         insights: List<SoulInsightEntity>,
+        userNickname: String = "",
     ): String {
         // 扮演资料有两个来源，都要看：
         // - `relation.roleplay`：关系档案里的扮演资料（编辑器「文字扮演资料」写进去的，主来源）
@@ -366,12 +419,12 @@ object PromptAssembler {
             sb.append("\n")
         }
         // 好感度紧跟其后（本来就在可变区）
-        sb.append(buildVolatilePrompt(companion, memories, insights))
+        sb.append(buildVolatilePrompt(companion, memories, insights, userNickname))
         return sb.toString().trim()
     }
 
     /**
-     * **只有可变区**：好感度 + 记忆 + 画像。
+     * **只有可变区**：称呼 + 好感度 + 记忆 + 画像。
      *
      * 必须排在所有稳定内容之后。群聊会把它接在「群聊信息」后面。
      */
@@ -379,9 +432,12 @@ object PromptAssembler {
         companion: CompanionEntity,
         memories: List<MemoryEntity>,
         insights: List<SoulInsightEntity>,
+        userNickname: String = "",
     ): String {
         val relation = relationBlock(companion, relationLocked = false)
         val sb = StringBuilder()
+        // 昵称比好感度稳定，放这一段的最前面
+        sb.append(nicknameBlock(userNickname))
         // 好感度每轮都可能被 AI 改，放前面会让整个前缀失效。
         sb.append(RelationCodec.volatilePartOfPrompt(relation))
         if (memories.isNotEmpty()) {

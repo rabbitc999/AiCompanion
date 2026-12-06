@@ -29,6 +29,26 @@ interface CompanionDao {
 
     @Query("UPDATE companions SET updatedAt = :time WHERE id = :id")
     suspend fun touch(id: Long, time: Long = System.currentTimeMillis())
+
+    /**
+     * 删除本机 AI 服务时清掉角色绑定。
+     * 不清的话 `AiServiceResolver` 会拿一个不存在的 id 查库，最后报「尚未配置 AI 服务」，
+     * 用户根本不知道是刚才删模型留下的脏引用。
+     */
+    @Query("UPDATE companions SET boundProviderId = 0, updatedAt = :now WHERE boundProviderId IN (:ids)")
+    suspend fun clearProviderBinding(ids: List<Long>, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE companions SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE companions SET unreadCount = unreadCount + :delta WHERE id = :id")
+    suspend fun addUnread(id: Long, delta: Int = 1)
+
+    @Query("UPDATE companions SET unreadCount = 0 WHERE id = :id")
+    suspend fun clearUnread(id: Long)
+
+    @Query("UPDATE companions SET hidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
 }
 
 /**
@@ -44,6 +64,9 @@ data class ChatListRow(
     val conversationId: Long?,
     val updatedAt: Long,
     val lastMessage: String?,
+    val pinned: Boolean = false,
+    val unreadCount: Int = 0,
+    val hidden: Boolean = false,
 )
 
 /** 群聊列表的一行（会话列表页里画成一条「群」）。 */
@@ -56,6 +79,9 @@ data class GroupListRow(
     val memberCount: Int,
     val lastMessage: String?,
     val lastSenderName: String?,
+    val pinned: Boolean = false,
+    val unreadCount: Int = 0,
+    val hidden: Boolean = false,
 )
 
 @Dao
@@ -108,11 +134,14 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
                c.id AS conversationId,
                COALESCE(c.updatedAt, p.updatedAt) AS updatedAt,
                (SELECT m.content FROM messages m WHERE m.conversationId = c.id
-                ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage
+                ORDER BY m.createdAt DESC LIMIT 1) AS lastMessage,
+               p.pinned AS pinned,
+               p.unreadCount AS unreadCount,
+               p.hidden AS hidden
         FROM companions p
         LEFT JOIN conversations c
           ON c.id = (SELECT id FROM conversations WHERE companionId = p.id ORDER BY updatedAt DESC LIMIT 1)
-        ORDER BY updatedAt DESC
+        ORDER BY p.pinned DESC, updatedAt DESC
         """,
     )
     fun observeChatList(): Flow<List<ChatListRow>>
@@ -131,13 +160,20 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
                (SELECT m.content FROM messages m WHERE m.conversationId = c.id AND m.role != 'system'
                 ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS lastMessage,
                (SELECT m.senderName FROM messages m WHERE m.conversationId = c.id AND m.role != 'system'
-                ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS lastSenderName
+                ORDER BY m.createdAt DESC, m.id DESC LIMIT 1) AS lastSenderName,
+               c.pinned AS pinned,
+               c.unreadCount AS unreadCount,
+               c.hidden AS hidden
         FROM conversations c
         WHERE c.type = 'group'
-        ORDER BY c.updatedAt DESC
+        ORDER BY c.pinned DESC, c.updatedAt DESC
         """,
     )
     fun observeGroupList(): Flow<List<GroupListRow>>
+
+    /** 全部会话：单聊每角色只有一段，这里主要给「从其他会话引入背景」的来源列表用。 */
+    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<ConversationEntity>>
 
     @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC")
     suspend fun getByCompanion(companionId: Long): List<ConversationEntity>
@@ -178,6 +214,22 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun delete(id: Long)
+
+    /** 合并会话用：一次删掉被并入的旧会话行。 */
+    @Query("DELETE FROM conversations WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE conversations SET unreadCount = unreadCount + :delta WHERE id = :id")
+    suspend fun addUnread(id: Long, delta: Int = 1)
+
+    @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :id")
+    suspend fun clearUnread(id: Long)
+
+    @Query("UPDATE conversations SET hidden = :hidden WHERE id = :id")
+    suspend fun setHidden(id: Long, hidden: Boolean)
 }
 
 @Dao
@@ -209,6 +261,10 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     suspend fun deleteByConversation(conversationId: Long)
+
+    /** 合并会话用：把旧会话的消息一次性改挂到保留的会话上。 */
+    @Query("UPDATE messages SET conversationId = :to WHERE conversationId IN (:from)")
+    suspend fun reassignConversation(from: List<Long>, to: Long)
 
     @Query("UPDATE messages SET favorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: Long, favorite: Boolean)
@@ -328,6 +384,10 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: Long): AttachmentEntity?
 
+    /** 批量取，给「历史里这些附件该显示 [图片] 还是 [文件: 名字]」用。 */
+    @Query("SELECT * FROM attachments WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<AttachmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(attachment: AttachmentEntity): Long
 
@@ -357,6 +417,10 @@ interface AiProviderDao {
 
     @Query("DELETE FROM ai_providers WHERE id = :id")
     suspend fun delete(id: Long)
+
+    /** 删除本机模型时，把该模型自动登记的全部本机服务一次清掉。 */
+    @Query("DELETE FROM ai_providers WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
 }
 
 /** 好感度变化记录：只存变化，不存每轮快照。 */
@@ -374,5 +438,31 @@ interface RelationPointDao {
     suspend fun getRecent(companionId: Long, limit: Int): List<RelationPointEntity>
 
     @Query("DELETE FROM relation_history WHERE companionId = :companionId")
+    suspend fun clearFor(companionId: Long)
+}
+
+/** 情绪事件：追加写、按时间读；衰减不是数据库的事。 */
+@Dao
+interface MoodEventDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: MoodEventEntity): Long
+
+    /** 某角色的完整历史，正序（画 24 小时曲线直接能用）。 */
+    @Query("SELECT * FROM mood_events WHERE companionId = :companionId ORDER BY at ASC")
+    suspend fun getByCompanion(companionId: Long): List<MoodEventEntity>
+
+    /** 最近 24 小时，UI 只展示这个窗口。 */
+    @Query("SELECT * FROM mood_events WHERE companionId = :companionId AND at >= :from ORDER BY at ASC")
+    suspend fun since(companionId: Long, from: Long): List<MoodEventEntity>
+
+    /** 最近一类事件，用于判断沉默是否还在冷却期。 */
+    @Query(
+        "SELECT * FROM mood_events WHERE companionId = :companionId AND kind = :kind " +
+            "ORDER BY at DESC LIMIT :limit",
+    )
+    suspend fun byKind(companionId: Long, kind: String, limit: Int = 10): List<MoodEventEntity>
+
+    @Query("DELETE FROM mood_events WHERE companionId = :companionId")
     suspend fun clearFor(companionId: Long)
 }

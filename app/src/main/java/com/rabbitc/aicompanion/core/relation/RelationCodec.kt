@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.core.relation
 
+import com.rabbitc.aicompanion.ui.avatar.Gender
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -105,15 +107,12 @@ object RelationCodec {
      * 每个成员的角色扮演资料已经在群档案之外，重复注入会挤爆上下文。
      */
     fun groupStablePartOfPrompt(profile: RelationProfile): String {
-        val self = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.companionGender)
-        val other = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.userGender)
-
         val sb = StringBuilder()
         sb.append("\n【关系档案】\n")
-        sb.append("- 你的性别：")
-        sb.append(if (profile.companionGender.isBlank()) "未设定\n" else "${self.label}（自称${self.promptWord}）\n")
-        sb.append("- 对方的性别：")
-        sb.append(if (profile.userGender.isBlank()) "未设定\n" else "${other.label}（第三人称用「${other.promptWord}」）\n")
+        // 性别这几行交给 Gender 统一生成：四个选项（男 / 女 / 自定义 / 秘密）各自的自称、
+        // 第三人称和「不要猜」的要求都写在枚举旁边，免得这边改一处、别处还是老口径
+        sb.append("- 你的性别：").append(Gender.describeSelf(profile.companionGender)).append('\n')
+        sb.append("- 对方的性别：").append(Gender.describeOther(profile.userGender)).append('\n')
         sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
         sb.append(
             "\n关系类型决定**分寸和边界**：能不能开玩笑、能不能打听私事、话说到哪一步。" +
@@ -123,15 +122,12 @@ object RelationCodec {
     }
 
     fun stablePartOfPrompt(profile: RelationProfile): String {
-        val self = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.companionGender)
-        val other = com.rabbitc.aicompanion.ui.avatar.Gender.fromKey(profile.userGender)
-
         val sb = StringBuilder()
         sb.append("\n【关系档案】\n")
-        sb.append("- 你的性别：")
-        sb.append(if (profile.companionGender.isBlank()) "未设定\n" else "${self.label}（自称${self.promptWord}）\n")
-        sb.append("- 对方的性别：")
-        sb.append(if (profile.userGender.isBlank()) "未设定\n" else "${other.label}（第三人称用「${other.promptWord}」）\n")
+        // 性别这几行交给 Gender 统一生成：四个选项（男 / 女 / 自定义 / 秘密）各自的自称、
+        // 第三人称和「不要猜」的要求都写在枚举旁边，免得这边改一处、别处还是老口径
+        sb.append("- 你的性别：").append(Gender.describeSelf(profile.companionGender)).append('\n')
+        sb.append("- 对方的性别：").append(Gender.describeOther(profile.userGender)).append('\n')
         sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
 
         sb.append("\n【怎么表现这段关系】\n")

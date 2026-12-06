@@ -15,6 +15,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -56,6 +57,8 @@ class GroupEditActivity : AppCompatActivity() {
     private val rows = linkedMapOf<Long, ItemMemberPickBinding>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityGroupEditBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -66,7 +69,7 @@ class GroupEditActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
         binding.btnInvite.setOnClickListener { invite() }
-        binding.btnDissolve.setOnClickListener { confirmDissolve() }
+        // 「解散这个群」已经挪到聊天设置页的危险操作里：这里只负责设定，不负责销毁
         binding.btnNewCompanion.setOnClickListener {
             startActivityForResult(CompanionEditActivity.intent(this, 0L), REQ_NEW_COMPANION)
         }
@@ -109,7 +112,6 @@ class GroupEditActivity : AppCompatActivity() {
         binding.roundsLabel.text = "机器人连续发言上限：${conv.maxRounds} 轮"
         binding.nameLabel.text = "群名"
         binding.roundsGroup.isVisible = true
-        binding.btnDissolve.isVisible = true
         binding.btnInvite.isVisible = true
         binding.emptyHint.isVisible = false
         render()
@@ -388,23 +390,6 @@ class GroupEditActivity : AppCompatActivity() {
                         ),
                     )
                     reloadMembers()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun confirmDissolve() {
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("解散这个群？")
-            .setMessage("群成员、群消息以及拼合的群头像都会被删除，且无法恢复。")
-            .setPositiveButton("解散") { _, _ ->
-                lifecycleScope.launch {
-                    db.messageDao().deleteByConversation(conversationId)
-                    db.groupMemberDao().removeByConversation(conversationId)
-                    db.conversationDao().delete(conversationId)
-                    withContext(Dispatchers.IO) { GroupAvatar.file(this@GroupEditActivity, conversationId).delete() }
-                    finish()
                 }
             }
             .setNegativeButton("取消", null)
