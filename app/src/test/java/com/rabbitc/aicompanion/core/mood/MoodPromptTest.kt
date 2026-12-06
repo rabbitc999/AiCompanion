@@ -1,0 +1,63 @@
+package com.rabbitc.aicompanion.core.mood
+
+import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.relation.RelationKind
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MoodPromptTest {
+
+    private val companion = CompanionEntity(id = 1, name = "小满")
+
+    @Test
+    fun `情绪只进动态区绝不进稳定 system`() {
+        val stable = com.rabbitc.aicompanion.core.prompt.PromptAssembler
+            .buildStableSystemPrompt(companion)
+        val volatile = com.rabbitc.aicompanion.core.prompt.PromptAssembler
+            .buildVolatileContext(companion, emptyList(), emptyList(), moodEnabled = true)
+
+        assertFalse(stable.contains("MOOD"))
+        assertFalse(stable.contains("评价规则"))
+        assertTrue(volatile.contains("MOOD"))
+        assertTrue(volatile.contains("评价规则"))
+    }
+
+    @Test
+    fun `关掉情绪后动态区完全不出现`() {
+        val volatile = com.rabbitc.aicompanion.core.prompt.PromptAssembler.buildVolatileContext(
+            companion, emptyList(), emptyList(), moodEnabled = false,
+        )
+        assertFalse(volatile.contains("MOOD"))
+        assertFalse(volatile.contains("评价规则"))
+    }
+
+    @Test
+    fun `给用户看的是档位描述不是小数`() {
+        val state = MoodState(
+            at = 0, v = -0.6, a = 0.7, tension = 0.2,
+            why = "我觉得她根本不在乎我", cause = "对方",
+        )
+        val text = state.describe()
+        assertTrue(text.contains("不在乎"))
+        assertFalse(text.contains("-0.6"))
+        assertFalse(text.contains("0.7"))
+    }
+
+    @Test
+    fun `关系类型决定表露规则`() {
+        val profile = MoodProfile.from("{}")
+        val lover = MoodPrompt.volatilePart(null, profile, true, RelationKind.LOVER)
+        val stranger = MoodPrompt.volatilePart(null, profile, true, RelationKind.STRANGER)
+        assertTrue(lover.contains("够亲近"))
+        assertTrue(stranger.contains("还不熟"))
+    }
+
+    @Test
+    fun `SEC 四问和 why 写评价都写进提示词`() {
+        val text = MoodPrompt.volatilePart(null, MoodProfile.from("{}"), true, RelationKind.FRIEND)
+        assertTrue(text.contains("相关吗"))
+        assertTrue(text.contains("责任归属"))
+        assertTrue(text.contains("写评价不写事件"))
+    }
+}

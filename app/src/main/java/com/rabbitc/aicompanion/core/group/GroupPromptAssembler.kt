@@ -143,11 +143,13 @@ object GroupPromptAssembler {
         conflictHint: String = "",
         memories: List<MemoryEntity> = emptyList(),
         insights: List<SoulInsightEntity> = emptyList(),
+        /** 用户昵称：群里叫用户的方式，只进可变区。 */
+        userNickname: String = "",
     ): String {
         // ① 身份 + 性格 + 规范 + 画图 + 边界（稳定）
         val stable = PromptAssembler.buildGroupStablePrompt(speaker)
-        // ⑤ 好感度（可变）
-        val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights)
+        // ⑤ 称呼 + 好感度（可变）
+        val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights, userNickname)
 
         val sb = StringBuilder(stable)
         val me = members.firstOrNull { it.companionId == speaker.id }
@@ -284,11 +286,15 @@ object GroupPromptAssembler {
         memories: List<MemoryEntity> = emptyList(),
         insights: List<SoulInsightEntity> = emptyList(),
         imageResolver: (String) -> List<String> = { emptyList() },
+        userNickname: String = "",
     ): List<ChatMessage> {
         val messages = mutableListOf<ChatMessage>()
         messages += ChatMessage(
             "system",
-            buildSystemPrompt(speaker, members, names, profile, forceSpeak, conflictHint, memories, insights),
+            buildSystemPrompt(
+                speaker, members, names, profile, forceSpeak, conflictHint,
+                memories, insights, userNickname,
+            ),
         )
         messages += buildHistory(speaker.id, history.takeLast(HISTORY_LIMIT), imageResolver)
         messages += ChatMessage("system", trigger)

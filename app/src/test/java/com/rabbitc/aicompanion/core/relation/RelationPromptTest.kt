@@ -66,10 +66,11 @@ class RelationPromptTest {
     }
 
     @Test
-    fun `unspecified gender is stated as not set rather than omitted`() {
+    fun `unspecified gender is stated as secret rather than omitted`() {
         val text = prompt(RelationProfile(RelationKind.FRIEND, 50))
-        // 明确写「未设定」，比什么都不说更不容易让模型瞎猜
-        assertTrue(text.contains("未设定"))
+        // 没设过 = 秘密：明确说「不要猜测」，比什么都不说更不容易让模型瞎补一个性别
+        assertTrue(text.contains("秘密"))
+        assertTrue(text.contains("不要猜测"))
     }
 
     @Test

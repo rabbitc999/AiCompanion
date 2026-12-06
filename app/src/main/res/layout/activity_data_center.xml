@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 数据中心：加密导出（范围 / 内容 / 时间 / 密码）+ 导入备份。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/mcPageBg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="数据中心" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <ProgressBar
+                android:id="@+id/busyBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:indeterminate="true"
+                android:indeterminateTint="?attr/mcAccent"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/message"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingTop="@dimen/gap_6"
+                android:paddingBottom="@dimen/gap_6"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <!-- 导出 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="加密导出（.aibackup）" />
+
+                <TextView
+                    style="@style/QqFormLabel"
+                    android:text="导出范围" />
+
+                <HorizontalScrollView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:scrollbars="none">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/scopeGroup"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="@dimen/gap_6"
+                        app:singleSelection="true" />
+                </HorizontalScrollView>
+
+                <CheckBox
+                    android:id="@+id/checkConversations"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="会话与消息"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/checkFavoritesOnly"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="仅收藏消息"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/checkMemories"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="长期记忆"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/checkInsights"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="灵魂画像"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <CheckBox
+                    android:id="@+id/checkProviders"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="AI 服务配置（不含 Key）"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/rangeLabel"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:paddingTop="@dimen/gap_4"
+                    android:text="日期范围：全部" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/rangeGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_2"
+                    app:singleSelection="true" />
+
+                <EditText
+                    android:id="@+id/passwordInput"
+                    style="@style/QqInput"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:hint="备份密码（至少 6 位）"
+                    android:importantForAutofill="no"
+                    android:inputType="textVisiblePassword"
+                    android:maxLines="1" />
+
+                <Button
+                    android:id="@+id/btnExport"
+                    style="@style/QqWideButton"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_10"
+                    android:enabled="false"
+                    android:text="导出" />
+            </LinearLayout>
+
+            <!-- 导入 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="导入备份" />
+
+                <TextView
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:text="默认策略为合并数据，避免误删本地内容；导入前可预览角色 / 会话 / 消息 / 冲突数量。" />
+
+                <Button
+                    android:id="@+id/btnChooseFile"
+                    style="@style/QqWideButton.Secondary"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_10"
+                    android:text="选择 .aibackup 文件" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

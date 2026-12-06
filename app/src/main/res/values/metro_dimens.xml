@@ -14,6 +14,10 @@
     <dimen name="card_space">12dp</dimen>
     <dimen name="card_radius">12dp</dimen>
 
+    <!-- 气泡菜单（消息页「＋」）的宽度：三角偏移量按这个值算，代码里也读同一个 dimen。
+         写成固定宽度是因为 PopupWindow 用 WRAP_CONTENT 时，里面 match_parent 的行会塌成一条。 -->
+    <dimen name="popup_menu_width">200dp</dimen>
+
     <!-- 标题栏 -->
     <dimen name="head_padding_h">16dp</dimen>
     <dimen name="head_padding_top">8dp</dimen>
@@ -30,6 +34,8 @@
     <dimen name="search_radius">14dp</dimen>
     <dimen name="field_line_padding">8dp</dimen>
     <dimen name="chip_button_height">40dp</dimen>
+    <!-- 聊天页发送 / 停止按钮的宽度：两者轮流出现，必须同宽，否则生成开始/结束时输入区会跳 -->
+    <dimen name="send_button_width">66dp</dimen>
     <dimen name="chip_radius">10dp</dimen>
     <dimen name="wide_button_height">44dp</dimen>
     <dimen name="wide_button_radius">12dp</dimen>

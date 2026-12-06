@@ -60,8 +60,13 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
-    /** 复制角色（副本，保留人格设定）。 */
-    fun copy(existing: CompanionEntity) {
+    /**
+     * 复制角色（副本，保留人格设定）。
+     *
+     * 单聊口径是「一个角色一段会话」，想开新的一段就复制角色：副本的人设 / 服务照搬，
+     * 但好感度回初始、关系阶段回「初识」，聊天记录与记忆画像都不带（见 [CompanionDuplicator]）。
+     */
+    fun copy(existing: CompanionEntity, onDone: (CompanionEntity) -> Unit = {}) {
         viewModelScope.launch {
             var copyName = existing.name + " 副本"
             var n = 2
@@ -69,30 +74,16 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
                 copyName = existing.name + " 副本$n"
                 n++
             }
-            db.companionDao().upsert(
-                existing.copy(id = 0, name = copyName, createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()),
-            )
+            val fresh = com.rabbitc.aicompanion.core.companion.CompanionDuplicator
+                .freshCopy(existing, copyName)
+            val id = db.companionDao().upsert(fresh)
+            onDone(fresh.copy(id = id))
         }
     }
 
-    /** 一键铺示例角色；重名自动加序号，不覆盖已有角色。 */
-    fun addSamples(onDone: (List<String>) -> Unit = {}) {
-        viewModelScope.launch {
-            val created = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                com.rabbitc.aicompanion.core.companion.SampleCompanions.addAll(
-                    db.companionDao(),
-                )
-            }
-            onDone(created)
-        }
-    }
-
-    fun delete(id: Long) {
-        viewModelScope.launch {
-            db.memoryDao().deleteByCompanion(id)
-            db.companionDao().delete(id)
-        }
-    }
+    // 「添加示例角色」和「删除角色」已经跟着界面搬走：
+    // 前者在消息页空态（ConversationsViewModel.addSamples），后者在聊天设置页。
+    // 这里只保留角色编辑页要用的选项表与冲突检测。
 
     companion object {
         val STYLE_OPTIONS = listOf("傲娇", "腹黑", "直球", "黏人", "高冷", "慢热", "贫嘴", "撒娇", "毒舌", "温柔", "活泼", "理性", "神秘", "独立感强")

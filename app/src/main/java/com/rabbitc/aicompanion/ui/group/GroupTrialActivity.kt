@@ -19,6 +19,7 @@ import com.rabbitc.aicompanion.databinding.ActivityGroupTrialBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 
 /**
  * 群聊试跑页（**debug 专用**，入口在设置页且被 `BuildConfig.DEBUG` 包着）。
@@ -36,6 +37,8 @@ class GroupTrialActivity : AppCompatActivity() {
     private val lines = StringBuilder()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityGroupTrialBinding.inflate(layoutInflater)
         setContentView(binding.root)

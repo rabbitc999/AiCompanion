@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    配色方案令牌（对应 core/theme/ThemeStyle.kt）。
+
+    布局 / 样式 / drawable 里一律引用 ?attr/mc*，不再直接写 @color/qq_blue 之类的具体色值：
+    切配色时只需要给 Activity 套一个 ThemeOverlay（见 values/theme_palettes.xml），
+    不用碰任何布局文件。
+-->
+<resources>
+    <!-- 主色：用户气泡、主按钮、已选中的开关/滑块、Tab 指示器 -->
+    <attr name="mcAccent" format="color" />
+    <!-- 深主色：图标着色、链接文字、次级按钮文字 -->
+    <attr name="mcAccentDeep" format="color" />
+    <!-- 浅主色底：次级按钮、标签、瓷片 -->
+    <attr name="mcAccentSoft" format="color" />
+    <!-- 浮层底：主界面「＋」气泡卡、收藏心形这类次级强调面 -->
+    <attr name="mcBubble" format="color" />
+    <!-- 浮层前景：气泡卡里的图标 -->
+    <attr name="mcBubbleDeep" format="color" />
+    <!-- 标题栏 / 状态栏底色 -->
+    <attr name="mcHead" format="color" />
+    <!-- 页面背景 -->
+    <attr name="mcPageBg" format="color" />
+    <!-- 图标按钮涟漪色（主色 12% 透明） -->
+    <attr name="mcRipple" format="color" />
+</resources>

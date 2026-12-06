@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     聊天页（独立 Activity，参考 QQ 单聊）：
-    标题栏（头像 + 名字 + 在线状态 + 换背景）+ 消息区（可自定义背景）+ 输入区（输入框 / 发送 / 底部工具条）。
+    标题栏（头像 + 名字 + 在线状态 + 聊天设置）+ 消息区（可自定义背景）+ 输入区（输入框 / 发送 / 底部工具条）。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/qq_page_bg">
+    android:background="?attr/mcPageBg">
 
     <!-- ===== 标题栏 ===== -->
     <LinearLayout
@@ -57,19 +57,13 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- 聊天设置：背景、置顶、导出、删记录都在这一页（原来这里是调色板按钮）。
+             群聊里换成 ⋮ 菜单，同样能找到「聊天设置」，标题栏就不会挤两个图标。 -->
         <ImageButton
-            android:id="@+id/btnBackground"
+            android:id="@+id/btnChatSettings"
             style="@style/QqHeadIconButton"
-            android:contentDescription="聊天背景"
-            android:src="@drawable/ic_palette" />
-
-        <!-- 群设置：只在群聊里显示（单聊默认 gone） -->
-        <ImageButton
-            android:id="@+id/btnGroupSettings"
-            style="@style/QqHeadIconButton"
-            android:contentDescription="群设置"
-            android:src="@drawable/ic_more"
-            android:visibility="gone" />
+            android:contentDescription="聊天设置"
+            android:src="@drawable/ic_menu_lines" />
     </LinearLayout>
 
     <!-- ===== 消息区 ===== -->
@@ -101,39 +95,74 @@
             android:padding="@dimen/gap_24"
             android:text="说点什么开始吧"
             android:visibility="gone" />
-    </FrameLayout>
-
-    <!-- ===== 错误提示 ===== -->
-    <LinearLayout
-        android:id="@+id/errorRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/qq_card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/gap_16"
-        android:paddingEnd="@dimen/gap_4"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/errorText"
-            android:layout_width="0dp"
+        <!-- ===== 错误提示（浮在聊天区底部）=====
+             一条消息没发出去时，它在消息区底部冒出来，读起来就像刚发生在这段对话里的一个提示；
+             不是压在输入框上方的一条红字栏（那样会让消息区每次失败都缩一下）。
+             气泡里先说要紧的（发生了什么），下面才是可点的动作「重新发送」。 -->
+        <LinearLayout
+            android:id="@+id/errorRow"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="@color/qq_danger"
-            android:textSize="13sp" />
+            android:layout_gravity="bottom"
+            android:layout_marginStart="@dimen/gap_16"
+            android:layout_marginEnd="@dimen/gap_16"
+            android:layout_marginBottom="@dimen/gap_12"
+            android:elevation="2dp"
+            android:orientation="vertical"
+            android:visibility="gone">
 
-        <TextView
-            android:id="@+id/btnErrorClose"
-            style="@style/QqLinkText.Muted"
-            android:text="关闭" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_error_bubble"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingTop="@dimen/gap_10"
+                android:paddingEnd="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_10">
 
-        <TextView
-            android:id="@+id/btnRetry"
-            style="@style/QqLinkText"
-            android:text="重试"
-            android:textStyle="bold" />
-    </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="top"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/errorText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/qq_danger"
+                        android:textSize="13sp" />
+
+                    <ImageButton
+                        android:id="@+id/btnErrorClose"
+                        style="@style/QqHeadIconButton"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:contentDescription="关闭提示"
+                        android:padding="8dp"
+                        android:src="@drawable/ic_close"
+                        android:tint="@color/qq_muted" />
+                </LinearLayout>
+
+                <!-- 「重新发送」放在气泡底部，才是这条提示的下一步动作（原来叫「重试」，
+                     和「再发一遍刚失败的那条」不是同一个意思的长相） -->
+                <TextView
+                    android:id="@+id/btnRetry"
+                    style="@style/QqLinkText"
+                    android:layout_width="wrap_content"
+                    android:layout_marginTop="@dimen/gap_2"
+                    android:paddingTop="@dimen/gap_4"
+                    android:paddingBottom="@dimen/gap_4"
+                    android:text="重新发送"
+                    android:textColor="@color/qq_danger"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+    </FrameLayout>
 
     <!-- ===== 待发送图片 ===== -->
     <LinearLayout
@@ -164,7 +193,7 @@
         android:layout_width="match_parent"
         android:layout_height="2dp"
         android:indeterminate="true"
-        android:indeterminateTint="@color/qq_blue"
+        android:indeterminateTint="?attr/mcAccent"
         android:visibility="gone" />
 
     <!-- ===== 输入区 ===== -->
@@ -210,16 +239,15 @@
                 android:enabled="false"
                 android:text="发送" />
 
-            <ImageButton
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStop"
-                style="@style/QqHeadIconButton"
-                android:contentDescription="停止生成"
-                android:src="@drawable/ic_stop"
-                android:tint="@color/qq_danger"
+                style="@style/QqStopButton"
+                android:layout_marginStart="@dimen/gap_8"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- 底部工具条 -->
+        <!-- 底部工具条：只留「说话相关」的动作。
+             记忆 / 灵魂画像 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -239,45 +267,20 @@
                 android:src="@drawable/ic_image" />
 
             <ImageButton
+                android:id="@+id/btnPickFile"
+                style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:contentDescription="发送文件"
+                android:src="@drawable/ic_file" />
+
+            <ImageButton
                 android:id="@+id/btnEmoji"
                 style="@style/QqToolIcon"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:contentDescription="表情"
                 android:src="@drawable/ic_emoji" />
-
-            <ImageButton
-                android:id="@+id/btnSessions"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="会话管理"
-                android:src="@drawable/ic_chat" />
-
-            <ImageButton
-                android:id="@+id/btnMemory"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="记忆"
-                android:src="@drawable/ic_memory" />
-
-            <ImageButton
-                android:id="@+id/btnSoul"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="灵魂画像"
-                android:src="@drawable/ic_insight" />
-
-
-            <ImageButton
-                android:id="@+id/btnRelation"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="关系与好感度"
-                android:src="@drawable/ic_heart" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

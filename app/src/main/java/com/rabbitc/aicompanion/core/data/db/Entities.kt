@@ -20,6 +20,12 @@ data class CompanionEntity(
     val boundProviderId: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 消息页置顶：只影响列表排序，不改角色本身。 */
+    val pinned: Boolean = false,
+    /** 未读 AI 消息数；打开会话后清零。 */
+    val unreadCount: Int = 0,
+    /** 隐藏会话：角色保留，只是从消息主列表收进「隐藏会话」。 */
+    val hidden: Boolean = false,
 )
 
 /**
@@ -44,6 +50,47 @@ data class RelationPointEntity(
     val delta: Int,
     /** 为什么变：AI 的理由，或「手动调整」。 */
     val note: String = "",
+)
+
+/** 情绪事件类型：评价、沉默开始、被哄。表是纯 append，状态变化也靠新事件表达。 */
+object MoodEventKind {
+    const val APPRAISAL = "appraisal"
+    const val SILENCE = "silence"
+    const val SOOTHE = "soothe"
+}
+
+/**
+ * 情绪事件（schema 7）。
+ *
+ * 只存**变化**，不存每轮快照；衰减在读取时惰性算，不写回。二维坐标是 v / a，
+ * [tension] 是「井间跃迁」用的隐变量，平时只增不减，只有真正被安抚才清零。
+ * [why] 存的是评价而不是事件原文（「我觉得她根本不在乎我」而不是「她没回消息」），
+ * 这也是隐式第三维——掌控感从文字里补算，不加列。
+ */
+@Serializable
+@Entity(
+    tableName = "mood_events",
+    indices = [Index("companionId"), Index("at")],
+)
+data class MoodEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val companionId: Long,
+    val at: Long = System.currentTimeMillis(),
+    /** 愉悦度 −1..1。 */
+    val v: Double,
+    /** 唤醒度 0..1。 */
+    val a: Double,
+    /** 张力 0..1。 */
+    val tension: Double,
+    /** 评价理由，不写事件原文。 */
+    val why: String = "",
+    /** 责任归属：对方 / 自己 / 无主体。 */
+    val cause: String = "",
+    val kind: String = MoodEventKind.APPRAISAL,
+    /** 仅 [kind] = SILENCE 时有效：这次沉默持续几分钟。 */
+    val durationMin: Int = 0,
+    /** 仅 [kind] = SILENCE 时有效：已经哄过几次。 */
+    val sootheCount: Int = 0,
 )
 
 /**
@@ -81,6 +128,12 @@ data class ConversationEntity(
      * 大家怎么称呼彼此、不能提什么。每次给成员组装 prompt 时整段注入，优先级高于人设标签。
      */
     val setting: String = "",
+    /** 群聊在消息页的置顶标记；单聊的置顶挂在 CompanionEntity 上。 */
+    val pinned: Boolean = false,
+    /** 群聊未读 AI 消息数。 */
+    val unreadCount: Int = 0,
+    /** 隐藏会话：群保留，只是从消息主列表收进「隐藏会话」。 */
+    val hidden: Boolean = false,
 ) {
     val isGroup: Boolean get() = type == TYPE_GROUP
 

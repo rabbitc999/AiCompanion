@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    五套人群配色（对应 core/theme/ThemeStyle.kt 的 Palette）。
+
+    为什么是这五套：同一套界面结构，气质靠颜色换。挑的时候不按「红黄蓝绿」选，
+    而是按「你希望这个应用像谁」选：
+        天青  清爽克制 —— 像聊天软件本身，男性用户 / 只想安静聊天的人
+        樱粉  温柔偏软 —— 恋爱、陪伴向
+        薄荷  治愈安静 —— 情绪低落时需要被安抚的人
+        香芋  梦幻二次元 —— 追设定、玩角色扮演的人
+        暖阳  温暖熟成 —— 更成熟的日常陪伴
+
+    每套只改 8 个语义色（见 attrs.xml），正文灰阶、白卡片、危险色保持不变：
+    换配色不能换掉可读性。
+-->
+<resources>
+
+    <!-- ===== 天青（默认）===== -->
+    <color name="pal_sky_accent">#0EA5DC</color>
+    <color name="pal_sky_accent_deep">#0081AE</color>
+    <color name="pal_sky_accent_soft">#E1F4FF</color>
+    <color name="pal_sky_bubble">#FFD9E8</color>
+    <color name="pal_sky_bubble_deep">#F06292</color>
+    <color name="pal_sky_head">#EAF5FC</color>
+    <color name="pal_sky_page">#F5F6F8</color>
+    <color name="pal_sky_ripple">#1F0EA5DC</color>
+
+    <!-- ===== 樱粉 ===== -->
+    <color name="pal_sakura_accent">#F06292</color>
+    <color name="pal_sakura_accent_deep">#C93F70</color>
+    <color name="pal_sakura_accent_soft">#FFE7F0</color>
+    <color name="pal_sakura_bubble">#FFD9E8</color>
+    <color name="pal_sakura_bubble_deep">#E05586</color>
+    <color name="pal_sakura_head">#FFF0F6</color>
+    <color name="pal_sakura_page">#FDF6F8</color>
+    <color name="pal_sakura_ripple">#1FF06292</color>
+
+    <!-- ===== 薄荷 ===== -->
+    <color name="pal_mint_accent">#2E9E7A</color>
+    <color name="pal_mint_accent_deep">#1C7A5C</color>
+    <color name="pal_mint_accent_soft">#E3F7EF</color>
+    <color name="pal_mint_bubble">#D7F1E4</color>
+    <color name="pal_mint_bubble_deep">#1C7A5C</color>
+    <color name="pal_mint_head">#EDF9F3</color>
+    <color name="pal_mint_page">#F4F9F6</color>
+    <color name="pal_mint_ripple">#1F2E9E7A</color>
+
+    <!-- ===== 香芋 ===== -->
+    <color name="pal_taro_accent">#7E6BE0</color>
+    <color name="pal_taro_accent_deep">#5A48C0</color>
+    <color name="pal_taro_accent_soft">#EEEAFE</color>
+    <color name="pal_taro_bubble">#E6DFFF</color>
+    <color name="pal_taro_bubble_deep">#5A48C0</color>
+    <color name="pal_taro_head">#F2EFFD</color>
+    <color name="pal_taro_page">#F7F5FD</color>
+    <color name="pal_taro_ripple">#1F7E6BE0</color>
+
+    <!-- ===== 暖阳 ===== -->
+    <color name="pal_amber_accent">#E08A2E</color>
+    <color name="pal_amber_accent_deep">#B55F14</color>
+    <color name="pal_amber_accent_soft">#FDF0DE</color>
+    <color name="pal_amber_bubble">#FFE6C7</color>
+    <color name="pal_amber_bubble_deep">#B55F14</color>
+    <color name="pal_amber_head">#FDF3E6</color>
+    <color name="pal_amber_page">#FBF7F1</color>
+    <color name="pal_amber_ripple">#1FE08A2E</color>
+
+    <!--
+        Overlay：只覆盖语义色。同时把 M3 的 colorPrimary / colorSecondary / statusBarColor
+        一起改掉，否则 MaterialSwitch、Chip、Slider 这些控件仍会画出默认蓝。
+    -->
+    <style name="ThemeOverlay.Companion.Sky" parent="">
+        <item name="mcAccent">@color/pal_sky_accent</item>
+        <item name="mcAccentDeep">@color/pal_sky_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_sky_accent_soft</item>
+        <item name="mcBubble">@color/pal_sky_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_sky_bubble_deep</item>
+        <item name="mcHead">@color/pal_sky_head</item>
+        <item name="mcPageBg">@color/pal_sky_page</item>
+        <item name="mcRipple">@color/pal_sky_ripple</item>
+        <item name="colorPrimary">@color/pal_sky_accent</item>
+        <item name="colorPrimaryContainer">@color/pal_sky_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_sky_accent_deep</item>
+        <item name="colorSecondary">@color/pal_sky_bubble_deep</item>
+        <item name="android:statusBarColor">@color/pal_sky_head</item>
+    </style>
+
+    <style name="ThemeOverlay.Companion.Sakura" parent="">
+        <item name="mcAccent">@color/pal_sakura_accent</item>
+        <item name="mcAccentDeep">@color/pal_sakura_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_sakura_accent_soft</item>
+        <item name="mcBubble">@color/pal_sakura_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_sakura_bubble_deep</item>
+        <item name="mcHead">@color/pal_sakura_head</item>
+        <item name="mcPageBg">@color/pal_sakura_page</item>
+        <item name="mcRipple">@color/pal_sakura_ripple</item>
+        <item name="colorPrimary">@color/pal_sakura_accent</item>
+        <item name="colorPrimaryContainer">@color/pal_sakura_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_sakura_accent_deep</item>
+        <item name="colorSecondary">@color/pal_sakura_bubble_deep</item>
+        <item name="android:statusBarColor">@color/pal_sakura_head</item>
+    </style>
+
+    <style name="ThemeOverlay.Companion.Mint" parent="">
+        <item name="mcAccent">@color/pal_mint_accent</item>
+        <item name="mcAccentDeep">@color/pal_mint_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_mint_accent_soft</item>
+        <item name="mcBubble">@color/pal_mint_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_mint_bubble_deep</item>
+        <item name="mcHead">@color/pal_mint_head</item>
+        <item name="mcPageBg">@color/pal_mint_page</item>
+        <item name="mcRipple">@color/pal_mint_ripple</item>
+        <item name="colorPrimary">@color/pal_mint_accent</item>
+        <item name="colorPrimaryContainer">@color/pal_mint_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_mint_accent_deep</item>
+        <item name="colorSecondary">@color/pal_mint_bubble_deep</item>
+        <item name="android:statusBarColor">@color/pal_mint_head</item>
+    </style>
+
+    <style name="ThemeOverlay.Companion.Taro" parent="">
+        <item name="mcAccent">@color/pal_taro_accent</item>
+        <item name="mcAccentDeep">@color/pal_taro_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_taro_accent_soft</item>
+        <item name="mcBubble">@color/pal_taro_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_taro_bubble_deep</item>
+        <item name="mcHead">@color/pal_taro_head</item>
+        <item name="mcPageBg">@color/pal_taro_page</item>
+        <item name="mcRipple">@color/pal_taro_ripple</item>
+        <item name="colorPrimary">@color/pal_taro_accent</item>
+        <item name="colorPrimaryContainer">@color/pal_taro_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_taro_accent_deep</item>
+        <item name="colorSecondary">@color/pal_taro_bubble_deep</item>
+        <item name="android:statusBarColor">@color/pal_taro_head</item>
+    </style>
+
+    <style name="ThemeOverlay.Companion.Amber" parent="">
+        <item name="mcAccent">@color/pal_amber_accent</item>
+        <item name="mcAccentDeep">@color/pal_amber_accent_deep</item>
+        <item name="mcAccentSoft">@color/pal_amber_accent_soft</item>
+        <item name="mcBubble">@color/pal_amber_bubble</item>
+        <item name="mcBubbleDeep">@color/pal_amber_bubble_deep</item>
+        <item name="mcHead">@color/pal_amber_head</item>
+        <item name="mcPageBg">@color/pal_amber_page</item>
+        <item name="mcRipple">@color/pal_amber_ripple</item>
+        <item name="colorPrimary">@color/pal_amber_accent</item>
+        <item name="colorPrimaryContainer">@color/pal_amber_accent_soft</item>
+        <item name="colorOnPrimaryContainer">@color/pal_amber_accent_deep</item>
+        <item name="colorSecondary">@color/pal_amber_bubble_deep</item>
+        <item name="android:statusBarColor">@color/pal_amber_head</item>
+    </style>
+</resources>

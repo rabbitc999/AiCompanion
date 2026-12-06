@@ -12,12 +12,18 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
+import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
+import com.rabbitc.aicompanion.core.mood.MoodCurve
+import com.rabbitc.aicompanion.core.mood.MoodDynamics
+import com.rabbitc.aicompanion.core.mood.MoodProfile
+import com.rabbitc.aicompanion.core.mood.ProactivePolicy
 import com.rabbitc.aicompanion.core.relation.Affinity
 import com.rabbitc.aicompanion.core.relation.AffinityCurve
 import com.rabbitc.aicompanion.core.relation.AffinityPoint
@@ -28,6 +34,7 @@ import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.databinding.ActivityRelationBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
+import com.rabbitc.aicompanion.ui.avatar.GenderPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,7 +59,20 @@ class RelationActivity : AppCompatActivity() {
     private var companion: CompanionEntity? = null
     private var profile: RelationProfile = RelationProfile()
 
+    private data class ScreenData(
+        val companion: CompanionEntity?,
+        val history: List<RelationPointEntity>,
+        val locked: Boolean,
+        val moodEvents: List<MoodEventEntity>,
+        val moodEnabled: Boolean,
+        val splitEnabled: Boolean,
+        val comfortEnabled: Boolean,
+        val silenceEnabled: Boolean,
+    )
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityRelationBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -82,7 +102,23 @@ class RelationActivity : AppCompatActivity() {
                 }
             }
         }
+        bindSwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
+        bindSwitch(binding.splitSwitch, ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT)
+        bindSwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
+        bindSwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         load()
+    }
+
+    private fun bindSwitch(
+        view: com.google.android.material.materialswitch.MaterialSwitch,
+        key: String,
+        default: Boolean,
+    ) {
+        view.setOnCheckedChangeListener { _, checked ->
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) { db.appSettingsDao().setBool(key, checked) }
+            }
+        }
     }
 
     override fun onResume() {
@@ -92,14 +128,27 @@ class RelationActivity : AppCompatActivity() {
 
     private fun load() {
         lifecycleScope.launch {
-            val data: Triple<CompanionEntity?, List<RelationPointEntity>, Boolean> =
-                withContext(Dispatchers.IO) {
-                val c = db.companionDao().getById(companionId)
-                val history = db.relationPointDao().getByCompanion(companionId)
-                val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-                Triple(c, history, locked)
+            val data = withContext(Dispatchers.IO) {
+                ScreenData(
+                    companion = db.companionDao().getById(companionId),
+                    history = db.relationPointDao().getByCompanion(companionId),
+                    locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
+                    moodEvents = db.moodEventDao().getByCompanion(companionId),
+                    moodEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
+                    ),
+                    splitEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT,
+                    ),
+                    comfortEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
+                    ),
+                    silenceEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
+                    ),
+                )
             }
-            val (c, history, locked) = data
+            val c = data.companion
             if (c == null) {
                 finish()
                 return@launch
@@ -112,25 +161,28 @@ class RelationActivity : AppCompatActivity() {
                     RelationCodec.legacyStageFrom(c.relationshipStage)
                 }
             }
-            render(c, history, locked)
+            render(c, data.history, data.locked, data)
         }
     }
 
-    private fun render(c: CompanionEntity, history: List<RelationPointEntity>, locked: Boolean) {
-        binding.title.text = "${c.name} · 关系"
+    private fun render(
+        c: CompanionEntity,
+        history: List<RelationPointEntity>,
+        locked: Boolean,
+        data: ScreenData,
+    ) {
+        binding.title.text = "关系与好感度"
         binding.name.text = c.name
         AvatarLoader.bind(binding.avatar, c.id, c.avatarUri)
 
         val tier = AffinityTier.of(profile.affinity)
         binding.affinityBig.text = profile.affinity.toString()
         binding.affinityBig.setTextColor(
-            getColor(
-                when (tier) {
-                    AffinityTier.HOSTILE, AffinityTier.COLD -> R.color.qq_danger
-                    AffinityTier.STRANGER -> R.color.qq_muted
-                    else -> R.color.qq_blue_dark
-                },
-            ),
+            when (tier) {
+                AffinityTier.HOSTILE, AffinityTier.COLD -> getColor(R.color.qq_danger)
+                AffinityTier.STRANGER -> getColor(R.color.qq_muted)
+                else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
+            },
         )
         binding.relationSummary.text = "${profile.kind.label} · ${tier.label}"
 
@@ -153,11 +205,38 @@ class RelationActivity : AppCompatActivity() {
             "净变化 ${if (net >= 0) "+" else ""}$net · 最高 $peak · 最低 $trough · 共 ${history.size} 次变化"
         }
 
+        renderMood(c, data.moodEvents, data.moodEnabled)
         renderKinds()
         renderGenders()
         binding.lockSwitch.isChecked = locked
+        binding.moodSwitch.isChecked = data.moodEnabled
+        binding.splitSwitch.isChecked = data.splitEnabled
+        binding.comfortSwitch.isChecked = data.comfortEnabled
+        binding.silenceSwitch.isChecked = data.silenceEnabled
 
         renderHistory(history)
+    }
+
+    /** 情绪曲线只画最近 24 小时；文案只给档位和原因，不给小数。 */
+    private fun renderMood(c: CompanionEntity, events: List<MoodEventEntity>, enabled: Boolean) {
+        if (!enabled) {
+            binding.moodSummary.text = "情绪系统已关闭"
+            binding.moodCurve.isVisible = false
+            binding.moodCurveEmpty.isVisible = true
+            return
+        }
+        val now = System.currentTimeMillis()
+        val profile = MoodProfile.from(c.personalityJson)
+        val state = MoodDynamics.at(events, profile, now)
+        val curve = MoodCurve.from(events, profile, now)
+        binding.moodSummary.text = if (curve.isEmpty) {
+            "还没有明显的情绪变化，Ta 现在是${state.describe()}。"
+        } else {
+            "最近 24 小时：${state.describe()}。"
+        }
+        binding.moodCurve.setData(curve)
+        binding.moodCurve.isVisible = !curve.isEmpty
+        binding.moodCurveEmpty.isVisible = curve.isEmpty
     }
 
     /**
@@ -185,36 +264,37 @@ class RelationActivity : AppCompatActivity() {
     }
 
     /**
-     * 性别芯片。走 `chip_qq` 那套样式，和关系类型、互动风格一致。
+     * 性别芯片：男 / 女 / 自定义 / 秘密。走 `chip_qq` 那套样式，和关系类型、互动风格一致。
      * 性别**不影响能选哪些关系类型**——它只决定自称和称呼。
+     *
+     * 和角色编辑页共用 [GenderPicker]：点「自定义」弹输入框，确认后写回档案。
      */
     private fun renderGenders() {
-        val group = binding.genderGroup
-        group.removeAllViews()
-        val current = com.rabbitc.aicompanion.ui.avatar.Gender
-            .fromKey(profile.companionGender)
-        com.rabbitc.aicompanion.ui.avatar.Gender.entries.forEach { g ->
-            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = g.label
-            chip.isChecked = g == current
-            chip.setOnClickListener {
-                for (i in 0 until group.childCount) {
-                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
-                }
-                changeGender(g)
-            }
-            group.addView(chip)
-        }
+        GenderPicker.bind(
+            activity = this,
+            group = binding.genderGroup,
+            current = profile.companionGender,
+            makeChip = { label ->
+                (layoutInflater.inflate(R.layout.chip_qq, binding.genderGroup, false) as Chip)
+                    .apply {
+                        id = View.generateViewId()
+                        text = label
+                    }
+            },
+            onPicked = { value -> changeGender(value) },
+        )
     }
 
     /**
      * 改性别：只改 `companionGender`，关系类型和好感度一律不动
      * （和 changeKind 同一个原则：一次只改用户明确点的那一项）。
+     *
+     * 传进来的是**要落库的那串值**（`MALE` / `CUSTOM:非二元`），不是枚举——
+     * 自定义性别只有这一种存法，多存一个字段反而会和枚举名对不上。
      */
-    private fun changeGender(g: com.rabbitc.aicompanion.ui.avatar.Gender) {
+    private fun changeGender(value: String) {
         val c = companion ?: return
-        profile = profile.copy(companionGender = g.name)
+        profile = profile.copy(companionGender = value)
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 val fresh = db.companionDao().getById(companionId) ?: c
@@ -227,7 +307,7 @@ class RelationActivity : AppCompatActivity() {
                     fresh.copy(
                         personalityJson = RelationCodec.write(
                             fresh.personalityJson,
-                            actual.copy(companionGender = g.name),
+                            actual.copy(companionGender = value),
                         ),
                         updatedAt = System.currentTimeMillis(),
                     ),
@@ -351,13 +431,11 @@ class RelationActivity : AppCompatActivity() {
                 text = if (p.delta != 0) "$sign${p.delta} → ${p.value}" else "→ ${p.value}"
                 textSize = 12f
                 setTextColor(
-                    getColor(
-                        when {
-                            p.delta > 0 -> R.color.qq_blue_dark
-                            p.delta < 0 -> R.color.qq_danger
-                            else -> R.color.qq_muted
-                        },
-                    ),
+                    when {
+                        p.delta > 0 -> ThemeStyle.color(this@RelationActivity, R.attr.mcAccentDeep)
+                        p.delta < 0 -> getColor(R.color.qq_danger)
+                        else -> getColor(R.color.qq_muted)
+                    },
                 )
             }
             row.addView(time)

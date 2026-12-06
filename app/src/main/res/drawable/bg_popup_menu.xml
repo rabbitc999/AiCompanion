@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 气泡菜单的卡片：浅粉底（粉是次级强调色，比纯白更有「陪伴」的温度），
+     圆角比普通卡片大一点。底不一味用白，浮层才不会和同样是白底的消息列表糊在一起。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="?attr/mcBubble" />
+    <corners android:radius="14dp" />
+</shape>

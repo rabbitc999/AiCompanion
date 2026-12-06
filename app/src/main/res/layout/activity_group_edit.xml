@@ -3,7 +3,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/qq_page_bg"
+    android:background="?attr/mcPageBg"
     android:orientation="vertical">
 
     <LinearLayout
@@ -161,25 +161,6 @@
                     android:layout_marginTop="@dimen/gap_6"
                     android:text="＋ 新建角色" />
             </LinearLayout>
-
-            <LinearLayout style="@style/QqCard">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="说明" />
-
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:text="群聊是「客厅」，私聊是「卧室」：群里的人格会自动切成公开版，不黏人、会互怼。每个成员的立位卡决定他在群里有没有存在感——不填就按人格标签自动生成一句。" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnDissolve"
-                style="@style/QqWideButton.Danger"
-                android:layout_marginTop="@dimen/gap_4"
-                android:text="解散这个群"
-                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

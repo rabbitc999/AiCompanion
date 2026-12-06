@@ -99,13 +99,14 @@ class GroupChatViewModel(
         )
     }
 
-    /** 人类发言：先落库（含 @ 解析），再开一轮。 */
-    /** 保存「角色扮演 / 世界观设定」，下一次发言就生效（不用重建群）。 */
-    fun updateSetting(setting: String) {
-        viewModelScope.launch {
-            db.conversationDao().setSetting(conversationId, setting.trim())
-            _conversation.value = db.conversationDao().getById(conversationId)
-        }
+    /**
+     * 重新读一次会话行。
+     *
+     * 群名 / 世界观 / 群头像可能在设置页或群设置里被改过，那边写的是库不是这个 VM，
+     * 所以回到群聊页时要主动刷一次，否则标题栏还是旧名字。
+     */
+    fun reload() {
+        viewModelScope.launch { _conversation.value = db.conversationDao().getById(conversationId) }
     }
 
     /** 从系统相册选一张图 → 拷进 filesDir 并登记附件，返回附件 id（失败返回 0）。 */

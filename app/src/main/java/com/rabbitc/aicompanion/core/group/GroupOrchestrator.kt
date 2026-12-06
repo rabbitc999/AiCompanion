@@ -56,6 +56,11 @@ class GroupOrchestrator(
      * 默认不解析（JVM 单测里没有文件系统）；UI 层注入真实现。
      */
     private val imageResolver: (String) -> List<String> = { emptyList() },
+    /**
+     * 用户昵称（设置页「我的信息」）。群成员叫用户时用这个，只进 prompt 的可变区。
+     * 放最后是因为它只影响措辞，不影响编排逻辑。
+     */
+    private val userNickname: String = "",
 ) {
 
     /** 同一会话不允许两个循环并跑。 */
@@ -464,6 +469,7 @@ class GroupOrchestrator(
                     mentioned = mentioned,
                     force = force,
                     hint = hint,
+                    userNickname = userNickname,
                     imageResolver = imageResolver,
                 ).degradeImagesForVision(endpoint.supportsVision),
                 maxOutputTokens = DEFAULT_OUTPUT_TOKENS,

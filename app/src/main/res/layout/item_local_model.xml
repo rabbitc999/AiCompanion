@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 本机模型卡片：名称 + 说明 + 进度 + 状态 + 操作。进度条默认隐藏，下载时才出现。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/QqCard"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/name"
+        style="@style/QqSectionTitle"
+        android:text="Qwen3 0.6B" />
+
+    <TextView
+        android:id="@+id/meta"
+        style="@style/QqMuted"
+        android:layout_width="match_parent" />
+
+    <ProgressBar
+        android:id="@+id/progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="@dimen/gap_8"
+        android:max="1000"
+        android:progressTint="?attr/mcAccent"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/status"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:layout_marginTop="@dimen/gap_4" />
+
+    <!-- 只在下载中出现：先把「会慢」说清楚，别让用户下完 400MB 才发现 -->
+    <TextView
+        android:id="@+id/speedNote"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:layout_marginTop="@dimen/gap_6"
+        android:background="@drawable/bg_warn"
+        android:lineSpacingExtra="2dp"
+        android:padding="@dimen/gap_8"
+        android:text="下载后跑在手机 CPU 上：速度受机型限制，一句话通常要 5~15 秒，越聊越慢。想要秒回可改用云端 API。"
+        android:textColor="@color/qq_warn"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/gap_6"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/btnAction"
+            style="@style/QqLinkText"
+            android:text="下载" />
+
+        <TextView
+            android:id="@+id/btnDelete"
+            style="@style/QqLinkText"
+            android:layout_marginStart="@dimen/gap_16"
+            android:text="删除" />
+    </LinearLayout>
+</LinearLayout>

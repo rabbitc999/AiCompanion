@@ -2,15 +2,13 @@ package com.rabbitc.aicompanion.ui.avatar
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.net.Uri
 import com.google.android.material.imageview.ShapeableImageView
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * 用户自己的头像（本地自定义）。
  *
- * 选图后把图片裁成正方形、缩到 256px 存到应用私有目录 `files/avatar/user.png`，
+ * 选图并裁剪后把 256px 方图存到应用私有目录 `files/avatar/user.png`，
  * 路径写进一个只存界面偏好的 SharedPreferences（不进数据库、不参与备份）。
  * 读取时按「路径 + 修改时间」缓存解码结果，避免每次绑列表都重新解码。
  */
@@ -18,7 +16,6 @@ object UserAvatarStore {
 
     private const val PREFS = "local_ui"
     private const val KEY_PATH = "user_avatar_path"
-    private const val TARGET_SIZE = 256
     private const val FILE_NAME = "user.png"
 
     private var cachedBitmap: Bitmap? = null
@@ -37,17 +34,19 @@ object UserAvatarStore {
 
     fun hasCustom(context: Context): Boolean = currentPath(context) != null
 
-    /** 保存用户选的图片：裁成正方形并缩放，原图不保留。 */
-    fun save(context: Context, uri: Uri): Boolean {
+    /**
+     * 保存裁剪页导出的方图。裁剪页已经按用户选的区域出图，这里只搬到正式路径，
+     * 不再做二次居中裁剪，否则裁剪白做了。
+     */
+    fun saveCropped(context: Context, croppedPath: String): Boolean {
         val app = context.applicationContext
         return runCatching {
-            val bitmap = openSquareBitmap(app, uri) ?: return false
+            val source = File(croppedPath)
+            if (!source.exists()) return false
             val dir = File(app.filesDir, "avatar").apply { mkdirs() }
             val dest = File(dir, FILE_NAME)
-            FileOutputStream(dest).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            }
-            bitmap.recycle()
+            source.copyTo(dest, overwrite = true)
+            source.delete()
             prefs(app).edit().putString(KEY_PATH, dest.absolutePath).apply()
             invalidate()
             true
@@ -85,7 +84,4 @@ object UserAvatarStore {
         cachedStamp = stamp
         return decoded
     }
-
-    private fun openSquareBitmap(context: Context, uri: Uri): Bitmap? =
-        SquareImages.decode(context, uri, TARGET_SIZE)
 }

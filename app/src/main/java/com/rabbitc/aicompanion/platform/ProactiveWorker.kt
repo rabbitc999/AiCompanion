@@ -1,13 +1,6 @@
 package com.rabbitc.aicompanion.platform
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -16,10 +9,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.rabbitc.aicompanion.MainActivity
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.ai.ChatMessage
-import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -27,6 +19,7 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.getInt
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.ui.chat.ConversationPresence
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Calendar
@@ -68,7 +61,16 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         val text = withContext(Dispatchers.IO) { composeMessage(db, companion, idleSeconds) }
         val content = text.ifBlank { "想你了，回来聊聊天吧" }
         if (text.isNotBlank()) appendMessage(db, companion, text)
-        notify(applicationContext, companion.name, content)
+
+        if (!ConversationPresence.isShowingSingle(companion.id)) {
+            db.companionDao().addUnread(companion.id)
+            ConversationNotifier.notifySingle(
+                context = applicationContext,
+                companionId = companion.id,
+                companionName = companion.name,
+                content = content,
+            )
+        }
         return Result.success()
     }
 
@@ -86,13 +88,17 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
     private suspend fun composeMessage(db: AppDatabase, companion: CompanionEntity, idleSeconds: Long): String {
         return runCatching {
             val endpoint = AiServiceResolver(db).resolve(companion)
-            val system = PromptAssembler.buildSystemPrompt(companion, emptyList(), emptyList())
+            val system = PromptAssembler.buildSystemPrompt(
+                companion, emptyList(), emptyList(),
+                // 主动消息也要叫对：「我的信息」里的昵称只进可变区
+                userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(applicationContext),
+            )
             val nudge = ChatMessage(
                 "user",
                 "（系统提示：对方已经有 ${describeIdle(idleSeconds)} 没有说话了。请主动发一条很短的消息，1～2 句，" +
                     "像平时发微信那样自然，可以带一点语气或小动作，不要提到这是系统提醒。）",
             )
-            OpenAiCompatibleClient()
+            AiClient(AiClient.Lane.AUX)
                 .completeChat(
                     endpoint.copy(
                         streaming = false,
@@ -122,33 +128,6 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
             MessageEntity(conversationId = conversation.id, role = "assistant", content = text),
         )
         db.conversationDao().touch(conversation.id)
-    }
-
-    private fun notify(context: Context, companionName: String, content: String) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "主动消息", NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val intent = PendingIntent.getActivity(
-            context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notification = androidx.core.app.NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(com.rabbitc.aicompanion.R.drawable.ic_notification)
-            .setContentTitle(companionName)
-            .setContentText(content)
-            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(content))
-            .setContentIntent(intent)
-            .setAutoCancel(true)
-            .build()
-        manager.notify(NOTIFICATION_ID, notification)
     }
 
     companion object {

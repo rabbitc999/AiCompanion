@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    错误提示的气泡：浅红底 + 12dp 圆角。
+
+    原来是「一条白底红字横条 + 关闭/重试」，横条压在输入框上方，看起来像页面坏了；
+    改成气泡之后它读起来是「刚才那句话没发出去」这一件事，而不是一个常驻的错误栏。
+    危险色不参与换配色（错误就是错误），所以这里直接写死语义色。
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/qq_danger_bg" />
+    <corners android:radius="12dp" />
+</shape>

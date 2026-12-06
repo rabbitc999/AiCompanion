@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.core.group
 
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -180,9 +181,9 @@ fun jaccardSimilarity(a: String, b: String): Double {
 
 internal const val PUNCTUATION = "，。！？、；：,.!?;:\"'“”‘’…~～-—()（）"
 
-/** 默认的生成器：复用单聊同一个 [OpenAiCompatibleClient.streamChat]。 */
+/** 默认的生成器：复用同一个流式入口（远端还是本机，由端点协议决定）。 */
 class GroupReplyGenerator(
-    private val client: OpenAiCompatibleClient = OpenAiCompatibleClient(),
+    private val client: AiClient = AiClient(),
 ) : GroupGenerator {
 
     override suspend fun generate(turn: GroupTurn, onDelta: (String) -> Unit, onReasoning: () -> Unit): String {

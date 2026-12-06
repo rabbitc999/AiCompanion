@@ -31,6 +31,8 @@ class GroupChatEngine(
     limits: GroupLimits = GroupLimits(),
     /** 把消息附件还原成 data-url，让成员能看见群里发的图（见 [GroupEngines]）。 */
     imageResolver: (String) -> List<String> = { emptyList() },
+    /** 用户昵称：群里叫用户的方式（设置页「我的信息」）。 */
+    userNickname: String = "",
     val orchestrator: GroupOrchestrator = GroupOrchestrator(
         store = RoomGroupStore(db),
         providers = RoomGroupProvider(db, resolver),
@@ -41,6 +43,7 @@ class GroupChatEngine(
         limits = limits,
         onRoundEnd = { conversationId, _, _ -> GroupSummarizer.rollIfDue(db, resolver, conversationId) },
         imageResolver = imageResolver,
+        userNickname = userNickname,
     ),
 ) {
 

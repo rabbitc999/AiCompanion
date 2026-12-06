@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    消息页「＋」的气泡菜单（QQ 那种从按钮下方弹出的白色浮层，不是弹框）。
+
+    结构：顶部小三角指向「＋」→ 白色圆角卡片 → 一行一个动作（图标 + 文字）。
+    宽度用 @dimen/popup_menu_width，**不要写 wrap_content**：PopupWindow 以 WRAP_CONTENT
+    测量时，里面 match_parent 的行会塌成一条竖线（踩过）。三角位置按这个宽度算好
+    （对齐 40dp 的按钮中心），改宽度要一起改 ConversationListFragment.showAddMenu 的偏移量。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="@dimen/popup_menu_width"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <ImageView
+        android:layout_width="16dp"
+        android:layout_height="8dp"
+        android:layout_gravity="end"
+        android:layout_marginEnd="14dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_popup_arrow" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_popup_menu"
+        android:orientation="vertical"
+        android:paddingTop="@dimen/gap_6"
+        android:paddingBottom="@dimen/gap_6">
+
+        <LinearLayout
+            android:id="@+id/rowNewCompanion"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_16"
+            android:paddingEnd="@dimen/gap_16">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_person_add"
+                android:tint="?attr/mcBubbleDeep" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/gap_12"
+                android:text="新建角色"
+                android:textColor="@color/qq_text"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/rowNewGroup"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_16"
+            android:paddingEnd="@dimen/gap_16">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_group"
+                android:tint="?attr/mcBubbleDeep" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/gap_12"
+                android:text="发起群聊"
+                android:textColor="@color/qq_text"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <!-- 不用自己想人设的懒人路：一次铺好 6 个自带角色（空态里也有同一个入口） -->
+        <LinearLayout
+            android:id="@+id/rowAddSamples"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_16"
+            android:paddingEnd="@dimen/gap_16">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_heart"
+                android:tint="?attr/mcBubbleDeep" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/gap_12"
+                android:text="添加默认角色"
+                android:textColor="@color/qq_text"
+                android:textSize="15sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

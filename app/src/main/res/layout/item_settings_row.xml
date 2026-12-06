@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    设置页的一行（QQ 聊天设置页那种「图标 + 标题 + 右侧值/箭头」）。
+
+    根节点不写 id：用 <include android:id="..."> 引入时，id 直接落到这一行上，
+    ViewBinding 会生成 `binding.rowXxx.rowTitle` 这样的嵌套绑定（见 ChatSettingsActivity）。
+
+    三个右侧元素互斥使用：
+    - rowValue：当前状态（「未读 3 条」「蓝色渐变」）
+    - rowSwitch：开关型（置顶聊天）
+    - rowArrow：进入下一步 / 触发动作用
+
+    点击**不画背景色变化**（用户要求）：这一页只做静态分组，按下去只有开关 /
+    跳转的实际反馈，不要整行闪一块灰色。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="52dp"
+    android:orientation="horizontal"
+    android:paddingTop="@dimen/gap_10"
+    android:paddingBottom="@dimen/gap_10">
+
+    <ImageView
+        android:id="@+id/rowIcon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginEnd="@dimen/gap_10"
+        android:contentDescription="@null"
+        android:scaleType="centerInside"
+        android:tint="?attr/mcAccentDeep" />
+
+    <TextView
+        android:id="@+id/rowTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textColor="@color/qq_text"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/rowValue"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/gap_8"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:maxWidth="150dp"
+        android:textColor="@color/qq_muted"
+        android:textSize="13sp" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/rowSwitch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/rowArrow"
+        android:layout_width="16dp"
+        android:layout_height="16dp"
+        android:layout_marginStart="@dimen/gap_6"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_chevron_right"
+        android:tint="@color/qq_muted" />
+</LinearLayout>

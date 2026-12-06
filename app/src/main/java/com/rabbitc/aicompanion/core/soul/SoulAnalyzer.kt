@@ -2,7 +2,7 @@ package com.rabbitc.aicompanion.core.soul
 
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.ChatMessage
-import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
@@ -51,7 +51,7 @@ object SoulAnalyzer {
     /** 执行分析。 */
     suspend fun analyze(endpoint: AiEndpointConfig, recentMessages: List<MessageEntity>): List<RawInsight> {
         if (recentMessages.size < 6) return emptyList()
-        val client = OpenAiCompatibleClient()
+        val client = AiClient(AiClient.Lane.AUX)
         val raw = client.completeChat(
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(1500)),
             buildPrompt(recentMessages),

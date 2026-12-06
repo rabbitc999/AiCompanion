@@ -1,13 +1,6 @@
 package com.rabbitc.aicompanion.platform
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -15,8 +8,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.rabbitc.aicompanion.MainActivity
-import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
@@ -25,6 +16,7 @@ import com.rabbitc.aicompanion.core.data.db.setInt
 import com.rabbitc.aicompanion.core.group.GroupEngines
 import com.rabbitc.aicompanion.core.group.GroupEvent
 import com.rabbitc.aicompanion.core.group.GroupRun
+import com.rabbitc.aicompanion.ui.chat.ConversationPresence
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -75,7 +67,16 @@ class GroupProactiveWorker(context: Context, params: WorkerParameters) : Corouti
         val last = line
         if (spoken == 0 || last == null || last.content.isBlank()) return Result.success()
 
-        notify(applicationContext, group, last.senderName, last.content)
+        if (!ConversationPresence.isShowingGroup(group.id)) {
+            db.conversationDao().addUnread(group.id)
+            ConversationNotifier.notifyGroup(
+                context = applicationContext,
+                conversationId = group.id,
+                groupTitle = group.title,
+                speaker = last.senderName.orEmpty(),
+                content = last.content,
+            )
+        }
         return Result.success()
     }
 
@@ -84,34 +85,6 @@ class GroupProactiveWorker(context: Context, params: WorkerParameters) : Corouti
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         // 跨零点不能写成 hour in 22..8（恒 false）
         return if (quietStart < quietEnd) hour in quietStart until quietEnd else hour >= quietStart || hour < quietEnd
-    }
-
-    private fun notify(context: Context, group: ConversationEntity, speaker: String, line: String) {
-        if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "群聊继续聊", NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val open = PendingIntent.getActivity(
-            context,
-            group.id.toInt(),
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val title = if (speaker.isBlank()) group.title else "${group.title} · $speaker"
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(line)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
-            .setContentIntent(open)
-            .setAutoCancel(true)
-            .build()
-        manager.notify(NOTIFICATION_ID, notification)
     }
 
     companion object {

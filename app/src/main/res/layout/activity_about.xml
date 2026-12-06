@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    关于页：作者 / 相关链接 / 作者的故事。
+
+    整页沿用 MetroAndroid 的关于页结构：三张卡、字段行两端对齐、故事卡底部一颗「读全文」。
+    「相关链接」用字段行（左标签 + 右值）而不是图标底块那套行式卡：这两个链接是同一类东西，
+    摆在一起比拆成两张卡更像一张「联系方式」，也不会让页面看起来有四个入口。
+
+    页面里没有「检查更新」——那个动作已经在设置页有了入口，
+    同一个动作开两个入口，只会让人怀疑哪个才是真的。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="关于" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 作者：名称与版本是「读」的信息，不是入口 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqCardTitle"
+                    android:text="作者"
+                    app:drawableStartCompat="@drawable/ic_info"
+                    app:drawableTint="?attr/mcAccentDeep" />
+
+                <LinearLayout style="@style/QqFieldLine">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="名称" />
+
+                    <TextView
+                        android:id="@+id/aboutAuthor"
+                        style="@style/QqFieldValue"
+                        android:text="小兔糖糖_OvO" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/QqFieldLine">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="版本" />
+
+                    <TextView
+                        android:id="@+id/aboutVersion"
+                        style="@style/QqFieldValue"
+                        android:text="v1.3.0" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 相关链接：值用主色，表示「点它会走」 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqCardTitle"
+                    android:text="相关链接"
+                    app:drawableStartCompat="@drawable/ic_link"
+                    app:drawableTint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:id="@+id/rowGithub"
+                    style="@style/QqFieldLine"
+                    android:background="@drawable/bg_icon_ripple"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="GitHub" />
+
+                    <TextView
+                        style="@style/QqFieldValue"
+                        android:text="AiCompanion"
+                        android:textColor="?attr/mcAccent" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/rowBilibili"
+                    style="@style/QqFieldLine"
+                    android:background="@drawable/bg_icon_ripple"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="B站空间" />
+
+                    <TextView
+                        style="@style/QqFieldValue"
+                        android:text="291318539"
+                        android:textColor="?attr/mcAccent" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 作者的故事：摘要 → 字数/节数 → 读全文。
+                 摘要给 5 行灰底（不是行式卡里那两行说明）：这段文字本身就是入口的理由，
+                 缩到两行只能看到「这个应用不注册，不弹广告」，读不出它是一篇文章。 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqCardTitle"
+                    android:text="作者的故事"
+                    app:drawableStartCompat="@drawable/ic_text"
+                    app:drawableTint="?attr/mcAccentDeep" />
+
+                <TextView
+                    android:id="@+id/aboutStoryLead"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_field"
+                    android:ellipsize="end"
+                    android:lineSpacingExtra="4dp"
+                    android:maxLines="5"
+                    android:padding="@dimen/gap_12"
+                    android:textColor="@color/qq_text"
+                    android:textSize="13sp" />
+
+                <!-- 字数与节数当场数出来，不写死：以后改文章，这里的数字自己会跟着变 -->
+                <TextView
+                    android:id="@+id/aboutStoryMeta"
+                    style="@style/QqMetaRow"
+                    android:layout_marginTop="@dimen/gap_10"
+                    app:drawableStartCompat="@drawable/ic_info"
+                    app:drawableTint="@color/qq_muted" />
+
+                <Button
+                    android:id="@+id/btnReadStory"
+                    style="@style/QqWideButton"
+                    android:layout_marginTop="@dimen/gap_12"
+                    android:text="读全文" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:text="陪伴Ta 是本地优先的 AI 陪伴应用：角色、记忆和画像都存在你的设备上，只有被选进上下文的那几段文字会发给 AI 服务商。"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

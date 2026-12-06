@@ -8,13 +8,27 @@ plugins {
 android {
     namespace = "com.rabbitc.aicompanion"
     compileSdk = 35
+    // 本机推理用 NDK 编 llama.cpp；不在 SDK 里时见 README 的「本机模型」说明
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.2.6"
+        versionCode = 25
+        versionName = "1.3.0"
+
+        // arm64 是真机，x86_64 是模拟器。不发 x86/armeabi-v7a：没机型会用，白占体积
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
+                cppFlags += listOf("-O3", "-fexceptions", "-frtti")
+            }
+        }
     }
 
     signingConfigs {
@@ -69,6 +83,12 @@ android {
     sourceSets.getByName("debug") {
         assets.srcDirs("src/testFixtures/assets")
     }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
+    }
 }
 
 ksp {
@@ -82,8 +102,6 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("androidx.activity:activity-ktx:1.9.3")
-    implementation("androidx.navigation:navigation-fragment-ktx:2.8.4")
-    implementation("androidx.navigation:navigation-ui-ktx:2.8.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 

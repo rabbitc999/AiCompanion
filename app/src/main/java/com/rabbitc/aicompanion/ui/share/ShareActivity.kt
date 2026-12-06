@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.imageview.ShapeableImageView
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityShareBinding
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -48,6 +49,8 @@ class ShareActivity : AppCompatActivity() {
     private var lastRendered: ShareViewModel.State? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
+        ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         binding = ActivityShareBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -173,11 +176,11 @@ class ShareActivity : AppCompatActivity() {
         )
         action.text = actionText
         action.textSize = 13f
-        action.setTextColor(getColor(R.color.qq_blue_dark))
+        action.setTextColor(ThemeStyle.color(this, R.attr.mcAccentDeep))
         action.setBackgroundResource(R.drawable.bg_icon_ripple)
         action.setPadding(dp(12), dp(6), dp(12), dp(6))
         action.setOnClickListener { vm.selectPeer(peer) }
-        if (selected) row.setBackgroundColor(getColor(R.color.qq_blue_soft))
+        if (selected) row.setBackgroundColor(ThemeStyle.color(this, R.attr.mcAccentSoft))
         row.addView(avatar)
         row.addView(text)
         row.addView(action)

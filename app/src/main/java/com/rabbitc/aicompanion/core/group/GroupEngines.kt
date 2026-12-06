@@ -20,6 +20,8 @@ object GroupEngines {
         generatorFactory = ::generatorFor,
         limits = if (background) BACKGROUND_LIMITS else GroupLimits(),
         imageResolver = { attachmentIds -> resolveImages(db, attachmentIds) },
+        // 「我的信息」里的昵称：群成员叫用户时用。Application 里初始化过，后台推进也读得到
+        userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(),
     )
 
     /**
