@@ -179,7 +179,6 @@ class MemoryActivity : AppCompatActivity() {
      */
     private fun renderPortrait() {
         val enabled = insights.filter { it.enabled }
-        binding.portraitMore.isVisible = enabled.isNotEmpty()
         if (enabled.isEmpty()) {
             binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
             return
@@ -192,7 +191,6 @@ class MemoryActivity : AppCompatActivity() {
         // 不带维度标签，直接拼成一段话；句尾悬空的「并且 / 但是」由 MemoryPortraitText 削掉
         val summary = MemoryPortraitText.summary(ordered.map { it.description })
         if (summary.isBlank()) {
-            binding.portraitMore.isVisible = false
             binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
             return
         }
