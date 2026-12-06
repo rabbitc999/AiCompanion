@@ -330,6 +330,18 @@ suspend fun AppSettingsDao.getInt(key: String, default: Int): Int =
 suspend fun AppSettingsDao.setInt(key: String, value: Int) =
     put(AppSettingsEntity(key, value.toString()))
 
+suspend fun AppSettingsDao.getLong(key: String, default: Long): Long =
+    get(key)?.value?.toLongOrNull() ?: default
+
+suspend fun AppSettingsDao.setLong(key: String, value: Long) =
+    put(AppSettingsEntity(key, value.toString()))
+
+suspend fun AppSettingsDao.getString(key: String, default: String = ""): String =
+    get(key)?.value ?: default
+
+suspend fun AppSettingsDao.setString(key: String, value: String) =
+    put(AppSettingsEntity(key, value))
+
 @Dao
 interface MemoryDao {
     @Query("SELECT * FROM memories WHERE companionId = :companionId ORDER BY createdAt DESC")
@@ -340,9 +352,14 @@ interface MemoryDao {
 
     @Query(
         "SELECT * FROM memories WHERE companionId = :companionId AND confirmed = 1 AND enabled = 1 " +
+            "AND confidence >= :minConfidence " +
             "ORDER BY confidence DESC, createdAt DESC LIMIT :limit",
     )
-    suspend fun getEnabled(companionId: Long, limit: Int = 20): List<MemoryEntity>
+    suspend fun getEnabled(
+        companionId: Long,
+        minConfidence: Double,
+        limit: Int = 20,
+    ): List<MemoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(memory: MemoryEntity): Long
@@ -355,6 +372,14 @@ interface MemoryDao {
 
     @Query("DELETE FROM memories WHERE companionId = :companionId")
     suspend fun deleteByCompanion(companionId: Long)
+
+    /** 清掉某个角色下低于阈值的待确认记忆（不动用户确认过的）。 */
+    @Query("DELETE FROM memories WHERE companionId = :companionId AND confirmed = 0 AND confidence < :threshold")
+    suspend fun deleteLowConfidencePending(companionId: Long, threshold: Double): Int
+
+    /** 冷启动全局清理历史遗留的低可信度待确认记忆。 */
+    @Query("DELETE FROM memories WHERE confirmed = 0 AND confidence < :threshold")
+    suspend fun deleteAllLowConfidencePending(threshold: Double): Int
 }
 
 @Dao

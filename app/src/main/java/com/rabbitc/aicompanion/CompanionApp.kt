@@ -4,6 +4,7 @@ import android.app.Application
 import com.rabbitc.aicompanion.core.data.ConversationConsolidator
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.local.LocalModels
+import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.platform.ProactiveWorker
@@ -34,7 +35,10 @@ class CompanionApp : Application() {
         LocalModels.init(this)
         UserPrefs.init(this)
         appScope.launch {
-            ConversationConsolidator.merge(AppDatabase.get(this@CompanionApp))
+            val db = AppDatabase.get(this@CompanionApp)
+            ConversationConsolidator.merge(db)
+            // 低可信度候选会一直堆在「待确认」里，冷启动时顺手清掉历史遗留
+            db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CONFIDENCE)
         }
         // 下面三件事以前挂在 MainActivity 上。首页改成独立 Activity 后，谁先被打开不确定
         // （通知点进来会直接落在聊天页），所以挪到这里，冷启动就一定执行到。

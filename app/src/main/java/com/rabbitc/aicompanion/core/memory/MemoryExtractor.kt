@@ -17,6 +17,14 @@ import kotlinx.serialization.json.Json
  */
 object MemoryExtractor {
 
+    /**
+     * 进入「待确认」的最低置信度。
+     *
+     * 低于 0.85 的候选直接丢掉：模型经常给出 0.6～0.8 的模糊猜测，
+     * 全塞进待确认会把列表刷满，反而让真正值得记住的事被淹没。
+     */
+    const val MIN_CONFIDENCE = 0.85
+
     @Serializable
     data class Candidate(
         val content: String,
@@ -32,6 +40,7 @@ object MemoryExtractor {
             "（身份、偏好、重要事件、关系信息、习惯等）。\n" +
             "只输出一个 JSON 数组，不要输出其他内容。每个元素格式：" +
             "{\"content\":\"简短陈述\",\"category\":\"基本信息|偏好|事件|关系|其他\",\"confidence\":0.0到1.0,\"sourceMessageId\":消息id数字}\n" +
+            "只提取置信度 ≥0.85 的候选；不确定、只是猜测就不要输出。\n" +
             "没有可提取内容时输出 []。不要提取临时、琐碎或涉及敏感隐私（身份证号、密码等）的内容。"
 
     /** 组装提取请求消息。消息列表需包含 id 信息。 */
@@ -53,8 +62,11 @@ object MemoryExtractor {
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(1024)),
             buildPrompt(recentMessages),
         )
-        return parse(raw)
+        return parse(raw).filter { isReliable(it.confidence) }
     }
+
+    /** 这条候选够不够可信，够才进待确认。 */
+    fun isReliable(confidence: Double): Boolean = confidence >= MIN_CONFIDENCE
 
     /** 解析模型输出（容忍代码块包裹）。 */
     fun parse(raw: String): List<Candidate> {

@@ -247,7 +247,7 @@
         </LinearLayout>
 
         <!-- 底部工具条：只留「说话相关」的动作。
-             记忆 / 灵魂画像 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
+             长期记忆 / 记忆画像 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

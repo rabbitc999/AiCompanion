@@ -81,7 +81,7 @@
                     <TextView
                         android:id="@+id/aboutVersion"
                         style="@style/QqFieldValue"
-                        android:text="v1.3.1" />
+                        android:text="v1.3.2" />
                 </LinearLayout>
             </LinearLayout>
 

@@ -35,7 +35,7 @@
             </intent-filter>
         </activity>
 
-        <!-- 记忆 / 灵魂画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
+        <!-- 长期记忆 / 记忆画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
         <activity
             android:name=".ui.memory.MemoryActivity"
             android:exported="false"

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 灵魂画像页：标题栏 + 角色筛选 + 分析开关 + 立即分析 + 洞察卡片列表。 -->
+<!-- 记忆画像页：标题栏 + 角色筛选 + 分析开关 + 立即分析 + 洞察卡片列表。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -20,7 +20,7 @@
         <TextView
             android:id="@+id/headTitle"
             style="@style/QqHeadTitle"
-            android:text="灵魂画像" />
+            android:text="记忆画像" />
     </LinearLayout>
 
     <!-- 顶部操作区：合并成一张卡片，避免角色筛选 / 开关 / 说明各占一条灰底 -->
@@ -70,11 +70,32 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <LinearLayout
+            style="@style/QqRow">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:text="记忆画像自动更新" />
+            </LinearLayout>
+
+            <com.google.android.material.materialswitch.MaterialSwitch
+                android:id="@+id/autoUpdateSwitch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content" />
+        </LinearLayout>
+
         <TextView
             style="@style/QqMuted"
             android:layout_width="match_parent"
             android:layout_marginBottom="@dimen/gap_10"
-            android:text="灵魂画像是基于聊天内容的概率性洞察，不是心理诊断。"
+            android:text="记忆画像是基于聊天内容的概率性洞察，不是心理诊断。"
             android:textSize="12sp" />
 
         <Button

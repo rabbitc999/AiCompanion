@@ -250,7 +250,7 @@ data class MemoryEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** 灵魂画像洞察。 */
+/** 记忆画像洞察。 */
 @Serializable
 @Entity(
     tableName = "soul_insights",

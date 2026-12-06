@@ -52,11 +52,29 @@ object RichContent {
             }
             cursor = end + FENCE.length
         }
-        return Parsed(text.toString().trim(), blocks)
+        return Parsed(normalize(text.toString()), blocks)
     }
+
+    /**
+     * 显示前的空行归一化：连续 3 个以上换行压成一个空行（`\n\n`）。
+     *
+     * AI 回复里常夹着 `<<REL:...>>`、`<<MOOD:...>>` 和 ```svg 围栏，剥离后会在原位置留下
+     * 一串换行；不处理的话气泡中间会出现一大段空白。只处理行尾空格和空行，不动正常分段。
+     */
+    fun normalize(raw: String): String =
+        raw.replace("\r\n", "\n")
+            .replace(TRAILING_SPACES, "\n")
+            .replace(EXTRA_BLANK_LINES, "\n\n")
+            .trim()
 
     /** 一段内容里是否带可渲染的图。 */
     fun hasBlocks(raw: String): Boolean = parse(raw).blocks.isNotEmpty()
 
     private const val FENCE = "```"
+
+    /** 行尾空格：不先清掉的话，「空行 + 空格」会绕过空行合并。 */
+    private val TRAILING_SPACES = Regex("""[ \t]+\n""")
+
+    /** 3 个以上换行（中间允许夹空格）压成一个空行。 */
+    private val EXTRA_BLANK_LINES = Regex("""(?:\n[ \t]*){3,}""")
 }

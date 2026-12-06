@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
@@ -33,6 +35,14 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** 记忆画像：和长期记忆放在同一页展示，让用户一眼看到 AI 对自己的大致印象。 */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val insights: StateFlow<List<SoulInsightEntity>> = companionId
+        .flatMapLatest { id ->
+            if (id > 0) db.soulInsightDao().observeByCompanion(id) else flowOf(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val autoLearn = MutableStateFlow(true)
 
     init {
@@ -42,6 +52,10 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
             }
         }
         viewModelScope.launch { autoLearn.value = db.appSettingsDao().getBool("auto_memory_learn", true) }
+        // 进页面再清一次：冷启动清理可能早于这次升级，这里保证低于阈值的历史待确认不会继续占列表
+        viewModelScope.launch {
+            db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CONFIDENCE)
+        }
     }
 
     fun selectCompanion(id: Long) {
@@ -81,7 +95,8 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
 
         fun filter(all: List<MemoryEntity>, tab: Int): List<MemoryEntity> = when (tab) {
             TAB_ENABLED -> all.filter { it.confirmed && it.enabled }
-            TAB_PENDING -> all.filter { !it.confirmed }
+            // 低可信度候选不进待确认（冷启动也会删，这里再挡一层，避免列表瞬间刷出来）
+            TAB_PENDING -> all.filter { !it.confirmed && MemoryExtractor.isReliable(it.confidence) }
             else -> all.filter { it.confirmed && !it.enabled }
         }
 

@@ -75,7 +75,11 @@ class GroupChatAdapter(
                 return
             }
 
-            val rich = if (isStreaming) RichContent.Parsed(msg.content, emptyList()) else RichContent.parse(msg.content)
+            val rich = if (isStreaming) {
+                RichContent.Parsed(RichContent.normalize(msg.content), emptyList())
+            } else {
+                RichContent.parse(msg.content)
+            }
             val hasText = rich.text.isNotBlank()
             b.content.text = linkifyMentions(rich.text, b.root.context)
             b.content.setTextColor(

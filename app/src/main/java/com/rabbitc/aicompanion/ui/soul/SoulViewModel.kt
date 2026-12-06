@@ -11,6 +11,8 @@ import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
+import com.rabbitc.aicompanion.core.soul.SoulStore
+import com.rabbitc.aicompanion.core.soul.SoulUpdater
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,7 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 灵魂画像页业务逻辑：分析、修改描述、停用、历史版本、证据查看。 */
+/** 记忆画像页业务逻辑：分析、修改描述、停用、历史版本、证据查看。 */
 class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     private val resolver = AiServiceResolver(db)
@@ -43,6 +45,9 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     val soulEnabled = MutableStateFlow(true)
 
+    /** 记忆画像自动更新（默认关闭）。 */
+    val autoUpdate = MutableStateFlow(false)
+
     data class HistoryState(val insight: SoulInsightEntity?, val history: List<InsightHistoryEntity> = emptyList())
     val history = MutableStateFlow(HistoryState(null))
 
@@ -59,6 +64,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
             }
         }
         viewModelScope.launch { soulEnabled.value = db.appSettingsDao().getBool("soul_enabled", true) }
+        viewModelScope.launch { autoUpdate.value = db.appSettingsDao().getBool(SoulUpdater.KEY_AUTO, false) }
     }
 
     fun selectCompanion(id: Long) {
@@ -68,6 +74,19 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
     fun setSoulEnabled(enabled: Boolean) {
         soulEnabled.value = enabled
         viewModelScope.launch { db.appSettingsDao().setBool("soul_enabled", enabled) }
+    }
+
+    /**
+     * 记忆画像自动更新开关。
+     *
+     * 打开时把当前角色的「连续未更新轮数」清零，避免之前聊了很久、一开就立刻触发一次。
+     */
+    fun setAutoUpdate(enabled: Boolean) {
+        autoUpdate.value = enabled
+        viewModelScope.launch {
+            db.appSettingsDao().setBool(SoulUpdater.KEY_AUTO, enabled)
+            if (enabled && companionId.value > 0) SoulUpdater.resetTurns(db, companionId.value)
+        }
     }
 
     /** 手动触发画像分析。 */
@@ -95,46 +114,12 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
                     return@launch
                 }
                 val validIds = recent.map { it.id }.toSet()
-                val existing = db.soulInsightDao().getByCompanion(companionId0)
-                raw.forEach { r ->
-                    val ev = r.evidence.filter { it in validIds }
-                    val match = existing.firstOrNull { it.dimension == r.dimension }
-                    if (match == null) {
-                        db.soulInsightDao().upsert(
-                            SoulInsightEntity(
-                                companionId = companionId0,
-                                dimension = r.dimension,
-                                description = r.description,
-                                evidenceMessageIds = "[" + ev.joinToString(",") + "]",
-                                evidenceCount = ev.size,
-                                confidence = r.confidence.coerceIn(0.0, 1.0),
-                                version = 1,
-                                enabled = true,
-                            ),
-                        )
-                    } else if (match.description != r.description) {
-                        db.insightHistoryDao().insert(
-                            InsightHistoryEntity(
-                                insightId = match.id,
-                                version = match.version,
-                                description = match.description,
-                                confidence = match.confidence,
-                            ),
-                        )
-                        db.soulInsightDao().upsert(
-                            match.copy(
-                                description = r.description,
-                                evidenceMessageIds = "[" + ev.joinToString(",") + "]",
-                                evidenceCount = ev.size,
-                                confidence = r.confidence.coerceIn(0.0, 1.0),
-                                version = match.version + 1,
-                                enabled = true,
-                                updatedAt = System.currentTimeMillis(),
-                            ),
-                        )
-                    }
+                val result = withContext(Dispatchers.IO) {
+                    // 手动分析是用户主动点的：停用的维度可以重新启用
+                    SoulStore.apply(db, companionId0, raw, validIds, respectDisabled = false)
                 }
-                lastResult.value = "画像已更新（${raw.size} 个维度）"
+                lastResult.value =
+                    if (result.changed == 0) "画像没有需要更新的地方" else "画像已更新（${result.changed} 个维度）"
             } catch (e: Exception) {
                 lastResult.value = "分析失败：${e.message}"
             } finally {

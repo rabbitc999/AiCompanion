@@ -22,14 +22,17 @@ import com.google.android.material.tabs.TabLayout
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
+import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
 import com.rabbitc.aicompanion.databinding.DialogMemoryEditBinding
 import com.rabbitc.aicompanion.databinding.ActivityMemoryBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.soul.SoulActivity
 import kotlinx.coroutines.launch
 
 /**
- * 记忆页：按角色隔离，分「长期记忆 / 待确认 / 已停用」三档，
- * 长期记忆默认需要用户确认后才进入 AI 上下文。
+ * 长期记忆页：按角色隔离，分「已启用 / 待确认 / 已停用」三档，
+ * 记忆默认需要用户确认后才进入 AI 上下文。
  */
 class MemoryActivity : AppCompatActivity() {
 
@@ -45,6 +48,7 @@ class MemoryActivity : AppCompatActivity() {
     )
 
     private var memories: List<MemoryEntity> = emptyList()
+    private var insights: List<SoulInsightEntity> = emptyList()
     private var tab = MemoryViewModel.TAB_ENABLED
     private var selectedCompanion = 0L
     private var autoLearn = true
@@ -78,7 +82,7 @@ class MemoryActivity : AppCompatActivity() {
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
 
-        listOf("长期记忆", "待确认", "已停用").forEach { binding.tabs.addTab(binding.tabs.newTab().setText(it)) }
+        listOf("已启用", "待确认", "已停用").forEach { binding.tabs.addTab(binding.tabs.newTab().setText(it)) }
         binding.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(t: TabLayout.Tab) {
                 tab = t.position
@@ -91,6 +95,10 @@ class MemoryActivity : AppCompatActivity() {
 
         binding.autoLearnSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked != autoLearn) vm.setAutoLearn(checked)
+        }
+        binding.portraitBox.setOnClickListener {
+            val id = if (scopeCompanionId > 0L) scopeCompanionId else selectedCompanion
+            if (id > 0L) startActivity(SoulActivity.intent(this, id))
         }
 
 
@@ -125,6 +133,12 @@ class MemoryActivity : AppCompatActivity() {
                     }
                 }
                 launch {
+                    vm.insights.collect {
+                        insights = it
+                        renderPortrait()
+                    }
+                }
+                launch {
                     vm.selectedId.collect { selectedCompanion = it }
                 }
             }
@@ -136,9 +150,7 @@ class MemoryActivity : AppCompatActivity() {
         if (scopeCompanionId > 0L) {
             binding.chipBar.isVisible = false
             binding.chipDivider.isVisible = false
-            binding.headTitle.text = items.firstOrNull { it.first == scopeCompanionId }
-                ?.let { "记忆 · ${it.second}" }
-                ?: "记忆"
+            binding.headTitle.text = "长期记忆"
             return
         }
         val group: ChipGroup = binding.companionGroup
@@ -161,6 +173,32 @@ class MemoryActivity : AppCompatActivity() {
         group.isVisible = items.isNotEmpty()
     }
 
+    /**
+     * 记忆画像概览：只取启用的维度，按固定维度顺序排，最多 4 条拼成三行以内。
+     * 完整描述、证据和历史版本点进画像页看。
+     */
+    private fun renderPortrait() {
+        val enabled = insights.filter { it.enabled }
+        binding.portraitMore.isVisible = enabled.isNotEmpty()
+        if (enabled.isEmpty()) {
+            binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
+            return
+        }
+        val ordered = enabled.sortedBy {
+            SoulAnalyzer.DIMENSIONS.indexOf(it.dimension).let { index ->
+                if (index < 0) Int.MAX_VALUE else index
+            }
+        }
+        // 不带维度标签，直接拼成一段话；句尾悬空的「并且 / 但是」由 MemoryPortraitText 削掉
+        val summary = MemoryPortraitText.summary(ordered.map { it.description })
+        if (summary.isBlank()) {
+            binding.portraitMore.isVisible = false
+            binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
+            return
+        }
+        binding.portraitText.text = summary
+    }
+
     private fun render() {
         val shown = MemoryViewModel.filter(memories, tab)
         adapter.submitList(shown)
@@ -177,7 +215,7 @@ class MemoryActivity : AppCompatActivity() {
             MemoryViewModel.filter(memories, MemoryViewModel.TAB_PENDING).size,
             MemoryViewModel.filter(memories, MemoryViewModel.TAB_DISABLED).size,
         )
-        val titles = listOf("长期记忆", "待确认", "已停用")
+        val titles = listOf("已启用", "待确认", "已停用")
         counts.forEachIndexed { index, count ->
             binding.tabs.getTabAt(index)?.text = "${titles[index]}($count)"
         }

@@ -114,7 +114,7 @@ class ChatSettingsActivity : AppCompatActivity() {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
         binding.rowRelation.root.setOnClickListener { openRelation() }
-        // 记忆 / 灵魂画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
+        // 长期记忆 / 记忆画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
         binding.rowMemory.root.setOnClickListener {
             startActivity(MemoryActivity.intent(this, companionId))
         }
@@ -184,7 +184,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         val hidden = if (isGroup) conversation?.hidden == true else companion?.hidden == true
 
         // 「关于 Ta」只对单聊存在（群没有角色设定 / 关系档案）；
-        // 记忆 / 灵魂画像的入口留在角色那边，这里再放一遍会变成两个入口互相打架
+        // 长期记忆 / 记忆画像的入口留在角色那边，这里再放一遍会变成两个入口互相打架
         binding.cardAbout.isVisible = !isGroup
         // 删角色 / 解散群聊只在各自的模式下出现
         binding.btnDeleteCompanion.isVisible = !isGroup
@@ -202,8 +202,8 @@ class ChatSettingsActivity : AppCompatActivity() {
                 title = "关系与好感度",
                 value = companion?.relationshipStage.orEmpty(),
             )
-            bindRow(binding.rowMemory, R.drawable.ic_memory, "记忆")
-            bindRow(binding.rowSoul, R.drawable.ic_insight, "灵魂画像")
+            bindRow(binding.rowMemory, R.drawable.ic_memory, "长期记忆")
+            bindRow(binding.rowSoul, R.drawable.ic_insight, "记忆画像")
             bindRow(
                 row = binding.rowCopy,
                 icon = R.drawable.ic_copy,
@@ -303,7 +303,7 @@ class ChatSettingsActivity : AppCompatActivity() {
     // ---------- 关于 Ta（关系与好感度） ----------
 
     /**
-     * 记忆 / 灵魂画像的入口统一留在角色那边；这里只留「关系」——
+     * 长期记忆 / 记忆画像的入口统一留在角色那边；这里只留「关系」——
      * 它和这段对话绑得最紧（好感度就是聊出来的），聊天时想回看曲线的频率也最高。
      */
     private fun openRelation() {
