@@ -96,15 +96,6 @@
                 android:ellipsize="end"
                 android:maxLines="3"
                 android:text="还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。" />
-
-            <TextView
-                android:id="@+id/portraitMore"
-                style="@style/QqLinkText"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:layout_marginTop="@dimen/gap_2"
-                android:text="完整画像" />
         </LinearLayout>
 
         <com.google.android.material.tabs.TabLayout
