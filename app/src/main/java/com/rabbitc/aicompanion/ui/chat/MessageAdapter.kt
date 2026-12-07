@@ -5,7 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
-import androidx.core.view.doOnLayout
+import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -307,8 +307,12 @@ class MessageAdapter(
 
     /** 引用块抬头：「发送者 HH:mm」。时间没了就只显示发送者。 */
     /**
-     * 引用块先按内容量一次，等气泡量完后再拉成气泡总宽（通栏）。
-     * 块本身用负 margin 抵消气泡内边距，所以这里回填的是 `bubble.width` 而不是内容区宽度。
+     * 引用块宽度回填成气泡内容宽度：块背景跟气泡一致，只靠左侧竖线标记引用范围，
+     * 右侧箭头贴到内容区右边；两边各留气泡自己的 padding。
+     *
+     * 必须用 `doOnNextLayout`，不能用 `doOnLayout`：holder 复用时若气泡已经 layout 过、
+     * 且当时没有 pending layout，`doOnLayout` 会立刻拿**上一条消息**的宽度回填，
+     * 等新正文把气泡撑宽后块就停在旧宽度上（表现：引用块右边比气泡短一截）。
      */
     private fun stretchQuoteBlock(block: View, bubble: View) {
         val lp = block.layoutParams
@@ -316,9 +320,10 @@ class MessageAdapter(
             lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
             block.layoutParams = lp
         }
-        bubble.doOnLayout {
-            if (bubble.width > 0 && block.layoutParams.width != bubble.width) {
-                block.layoutParams = block.layoutParams.apply { width = bubble.width }
+        bubble.doOnNextLayout {
+            val inner = bubble.width - bubble.paddingStart - bubble.paddingEnd
+            if (inner > 0 && block.layoutParams.width != inner) {
+                block.layoutParams = block.layoutParams.apply { width = inner }
             }
         }
     }
