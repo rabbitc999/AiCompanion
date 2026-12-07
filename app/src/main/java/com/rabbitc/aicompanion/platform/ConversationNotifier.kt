@@ -11,6 +11,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.voice.SpeechText
 import com.rabbitc.aicompanion.ui.chat.ChatActivity
 
 /**
@@ -84,11 +85,13 @@ object ConversationNotifier {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        // 正文里可能混着画图的 ```svg 源码，通知栏只能显示一行文字，先洗成预览
+        val preview = SpeechText.preview(content, 120)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setContentText(preview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(preview))
             .setNumber(unread)
             .setContentIntent(open)
             .setAutoCancel(true)

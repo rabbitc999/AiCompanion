@@ -31,6 +31,7 @@ import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.voice.SpeechBaseline
 import com.rabbitc.aicompanion.core.voice.SpeechOutput
+import com.rabbitc.aicompanion.core.voice.SpeechText
 import com.rabbitc.aicompanion.core.voice.SystemSpeechOutput
 import com.rabbitc.aicompanion.core.voice.VoiceSettings
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -352,9 +353,13 @@ class ChatActivity : AppCompatActivity() {
 
     /** 普通聊天只朗读最新一条 AI 回复；历史消息在首次收集时记为已读，不补读。 */
     private fun speakLatestReply(text: String) {
-        if (text.isBlank() || !VoiceSettings.isTtsEnabled(this)) return
+        if (!VoiceSettings.isTtsEnabled(this)) return
+        // 正文里可能混着画图的 svg 源码（image 数组会被还原成 ```svg 围栏存进 content），
+        // 直接念会把 <path d="..."> 一个字符一个字符读出来，所以先洗成纯文字。
+        val plain = SpeechText.clean(text)
+        if (plain.isBlank()) return
         lifecycleScope.launch {
-            ensureChatSpeech().speak(text.take(800)) {}
+            ensureChatSpeech().speak(plain.take(800)) {}
         }
     }
 
