@@ -187,7 +187,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         // 所以不再整张卡隐藏，而是逐行 + 分割线地显隐。
         val single = !isGroup
         binding.rowCompanionEdit.root.isVisible = single
-        binding.dividerCompanion.isVisible = single
         binding.rowRelation.root.isVisible = single
         binding.dividerRelation.isVisible = single
         binding.rowMemory.root.isVisible = single
@@ -228,7 +227,7 @@ class ChatSettingsActivity : AppCompatActivity() {
             )
         }
 
-        binding.cardGroup.isVisible = isGroup
+        binding.rowGroupEdit.root.isVisible = isGroup
         if (isGroup) {
             bindRow(
                 row = binding.rowGroupEdit,
