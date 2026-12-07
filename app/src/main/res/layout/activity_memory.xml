@@ -25,6 +25,13 @@
             android:id="@+id/headTitle"
             style="@style/QqHeadTitle"
             android:text="长期记忆" />
+
+        <TextView
+            android:id="@+id/btnManage"
+            style="@style/QqLinkText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="管理" />
     </LinearLayout>
 
     <!-- 整页一张卡片：筛选 + 开关 + 分页 + 列表 -->
@@ -97,6 +104,30 @@
                 android:text="还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。" />
         </LinearLayout>
 
+        <!-- 内容搜索 + 可信度筛选：两者都作用在当前分页上 -->
+        <EditText
+            android:id="@+id/memorySearch"
+            style="@style/QqInput"
+            android:hint="搜索记忆内容"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLength="60"
+            android:singleLine="true" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_6"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/confidenceGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabs"
             android:layout_width="match_parent"
@@ -134,5 +165,49 @@
                 android:paddingBottom="@dimen/gap_24"
                 android:visibility="gone" />
         </FrameLayout>
+
+        <!-- 分页条：列表超过一页时才显示 -->
+        <include
+            android:id="@+id/pagerBar"
+            layout="@layout/item_pager" />
+
+        <!-- 批量管理栏：只在「管理」模式下出现 -->
+        <LinearLayout
+            android:id="@+id/selectionBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="@dimen/gap_6"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/selectionInfo"
+                style="@style/QqMuted"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btnSelectAll"
+                style="@style/QqLinkText"
+                android:text="全选" />
+
+            <TextView
+                android:id="@+id/btnBatchEnable"
+                style="@style/QqLinkText"
+                android:text="启用" />
+
+            <TextView
+                android:id="@+id/btnBatchDisable"
+                style="@style/QqLinkText"
+                android:text="停用" />
+
+            <TextView
+                android:id="@+id/btnBatchDelete"
+                style="@style/QqLinkText.Danger"
+                android:text="删除" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

@@ -85,6 +85,8 @@ object DshContext {
         userLocation: String = "",
         /** 天气块（实况 + 3 天预报）；空 = 天气关闭。只进动态快照。 */
         weatherContext: String = "",
+        /** 单聊滚动摘要（更早对话，≤800 字）；空 = 还没有摘要。只进动态快照。 */
+        historySummary: String = "",
         history: List<MessageEntity>,
         current: MessageEntity?,
         currentImages: List<String> = emptyList(),
@@ -108,6 +110,7 @@ object DshContext {
             companion, memories, insights, relationLocked, userGender, userNickname,
             userLocation = userLocation,
             weatherContext = weatherContext,
+            historySummary = historySummary,
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,

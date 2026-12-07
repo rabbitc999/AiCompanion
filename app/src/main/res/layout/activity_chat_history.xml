@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 查找聊天记录：顶部搜索框（样式对齐聊天输入框）+ 分类页签 + 日期筛选 + 结果列表。
+     结果只在当前页展示，不回到聊天主界面显示。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="查找聊天记录" />
+    </LinearLayout>
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/tabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:tabIndicatorColor="?attr/mcAccent"
+        app:tabRippleColor="@android:color/transparent"
+        app:tabSelectedTextColor="?attr/mcAccentDeep"
+        app:tabTextColor="@color/qq_muted" />
+
+    <!-- 搜索框放在页签下面：只有「聊天记录」页签需要输入内容 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_6"
+        android:paddingEnd="@dimen/page_margin">
+
+        <EditText
+            android:id="@+id/searchInput"
+            style="@style/QqInput"
+            android:hint="搜索聊天内容"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLength="60"
+            android:singleLine="true" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingEnd="@dimen/page_margin">
+
+        <TextView
+            android:id="@+id/btnDate"
+            style="@style/QqLinkText"
+            android:text="全部日期" />
+
+        <TextView
+            android:id="@+id/btnClearDate"
+            style="@style/QqLinkText.Muted"
+            android:text="清除日期"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/gap_4"
+            android:paddingEnd="@dimen/gap_4"
+            android:paddingBottom="@dimen/gap_12"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:paddingStart="@dimen/gap_24"
+            android:paddingEnd="@dimen/gap_24"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

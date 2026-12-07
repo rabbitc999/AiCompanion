@@ -370,6 +370,14 @@ interface MemoryDao {
     @Query("DELETE FROM memories WHERE id = :id")
     suspend fun delete(id: Long)
 
+    /** 批量删除：一次删掉勾选的记忆。 */
+    @Query("DELETE FROM memories WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    /** 批量启用 / 停用：用户点过就算确认过，和单条操作口径一致。 */
+    @Query("UPDATE memories SET confirmed = 1, enabled = :enabled WHERE id IN (:ids)")
+    suspend fun setEnabledByIds(ids: List<Long>, enabled: Boolean)
+
     @Query("DELETE FROM memories WHERE companionId = :companionId")
     suspend fun deleteByCompanion(companionId: Long)
 
@@ -412,6 +420,10 @@ interface AttachmentDao {
     /** 批量取，给「历史里这些附件该显示 [图片] 还是 [文件: 名字]」用。 */
     @Query("SELECT * FROM attachments WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<AttachmentEntity>
+
+    /** 查找聊天记录：一次取全，按消息里的附件 id 还原图片 / 文件分类。 */
+    @Query("SELECT * FROM attachments")
+    suspend fun getAll(): List<AttachmentEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(attachment: AttachmentEntity): Long

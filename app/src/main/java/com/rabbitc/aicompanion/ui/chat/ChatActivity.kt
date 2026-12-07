@@ -267,6 +267,8 @@ class ChatActivity : AppCompatActivity() {
         }
         // 沉默有 3–15 分钟上限：回到聊天页时重算一次，已读状态才会按时消失
         if (!isGroup) lifecycleScope.launch { vm.refreshMood() }
+        // 聊天摘要：关着 app 期间如果攒够了轮数，回聊天页时补一次
+        if (!isGroup) vm.maybeRollSummary()
         // 从聊天设置页换了背景回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
         // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存。

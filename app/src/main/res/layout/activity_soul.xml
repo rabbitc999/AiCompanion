@@ -91,6 +91,21 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <!-- 画像可信度筛选：和记忆页同一套 90% 口径 -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_6"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/confidenceGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
         <TextView
             style="@style/QqMuted"
             android:layout_width="match_parent"
@@ -140,4 +155,9 @@
             android:text="还没有画像洞察。多聊一些，再点「立即分析」。"
             android:visibility="gone" />
     </FrameLayout>
+
+    <!-- 分页条：画像超过一页时才显示 -->
+    <include
+        android:id="@+id/pagerBar"
+        layout="@layout/item_pager" />
 </LinearLayout>

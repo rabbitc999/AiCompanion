@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
@@ -12,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -20,6 +22,8 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.common.Paging
+import com.rabbitc.aicompanion.core.memory.MemoryConfidence
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
@@ -52,6 +56,13 @@ class MemoryActivity : AppCompatActivity() {
     private var selectedCompanion = 0L
     private var autoLearn = true
 
+    /** 内容搜索 / 可信度筛选 / 批量管理 / 分页，都是页面内状态，不落库。 */
+    private var query = ""
+    private var confidence = MemoryViewModel.CONFIDENCE_ALL
+    private var selectionMode = false
+    private var page = 0
+    private var matched: List<MemoryEntity> = emptyList()
+
     /**
      * 从角色卡进来时锁定的角色；0 = 从设置页进来，可以自由切换。
      *
@@ -80,11 +91,46 @@ class MemoryActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = adapter
+        adapter.onSelectionChanged = { updateSelectionBar() }
+
+        setupConfidenceChips()
+        binding.memorySearch.doAfterTextChanged { editable ->
+            query = editable?.toString().orEmpty()
+            page = 0
+            exitSelection()
+            render()
+        }
+        binding.btnManage.setOnClickListener {
+            if (selectionMode) exitSelection() else enterSelection()
+        }
+        binding.btnSelectAll.setOnClickListener {
+            adapter.selectAll(matched.map { it.id })
+            updateSelectionBar()
+        }
+        binding.btnBatchEnable.setOnClickListener { batchSetEnabled(true) }
+        binding.btnBatchDisable.setOnClickListener { batchSetEnabled(false) }
+        binding.btnBatchDelete.setOnClickListener { confirmBatchDelete() }
+        binding.pagerBar.btnPrevPage.setOnClickListener {
+            if (page > 0) {
+                page--
+                render()
+                binding.list.scrollToPosition(0)
+            }
+        }
+        binding.pagerBar.btnNextPage.setOnClickListener {
+            if (page < Paging.pageCount(matched.size, PAGE_SIZE) - 1) {
+                page++
+                render()
+                binding.list.scrollToPosition(0)
+            }
+        }
 
         listOf("已启用", "待确认", "已停用").forEach { binding.tabs.addTab(binding.tabs.newTab().setText(it)) }
         binding.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(t: TabLayout.Tab) {
                 tab = t.position
+                page = 0
+                exitSelection()
                 render()
             }
 
@@ -193,13 +239,21 @@ class MemoryActivity : AppCompatActivity() {
     }
 
     private fun render() {
-        val shown = MemoryViewModel.filter(memories, tab)
-        adapter.submitList(shown)
+        matched = MemoryViewModel.filter(memories, tab, query, confidence)
+        page = Paging.clampPage(page, matched.size, PAGE_SIZE)
+        val shown = Paging.slice(matched, page, PAGE_SIZE)
+        // 先裁掉不可见的勾选，再提交新列表；避免在 DiffUtil 回调里 notify 引起 RecyclerView 抖动
+        adapter.retainOnly(matched.map { it.id })
+        adapter.submitList(shown) {
+            updateSelectionBar()
+        }
+        renderPager()
 
-        binding.emptyHint.isVisible = shown.isEmpty()
-        binding.emptyHint.text = when (tab) {
-            MemoryViewModel.TAB_PENDING -> "暂无待确认记忆。聊天后 AI 会提取候选记忆，或长按消息「标记记忆」。"
-            MemoryViewModel.TAB_ENABLED -> "暂无启用的长期记忆。在「待确认」中确认后才会进入 AI 上下文。"
+        binding.emptyHint.isVisible = matched.isEmpty()
+        binding.emptyHint.text = when {
+            query.isNotBlank() || confidence != MemoryViewModel.CONFIDENCE_ALL -> "没有匹配的记忆。"
+            tab == MemoryViewModel.TAB_PENDING -> "暂无待确认记忆。聊天后 AI 会提取候选记忆，或长按消息「标记记忆」。"
+            tab == MemoryViewModel.TAB_ENABLED -> "暂无启用的长期记忆。在「待确认」中确认后才会进入 AI 上下文。"
             else -> "暂无已停用记忆。"
         }
 
@@ -212,6 +266,100 @@ class MemoryActivity : AppCompatActivity() {
         counts.forEachIndexed { index, count ->
             binding.tabs.getTabAt(index)?.text = "${titles[index]}($count)"
         }
+    }
+
+    /** 只显示超过一页的分页条；页码信息统一走 [Paging]，不要页面自己拼。 */
+    private fun renderPager() {
+        val pages = Paging.pageCount(matched.size, PAGE_SIZE)
+        binding.pagerBar.root.isVisible = pages > 1
+        if (pages <= 1) return
+        binding.pagerBar.pageInfo.text = Paging.label(page, matched.size, PAGE_SIZE)
+        binding.pagerBar.btnPrevPage.isEnabled = page > 0
+        binding.pagerBar.btnNextPage.isEnabled = page < pages - 1
+        binding.pagerBar.btnPrevPage.alpha = if (page > 0) 1f else 0.4f
+        binding.pagerBar.btnNextPage.alpha = if (page < pages - 1) 1f else 0.4f
+    }
+
+    /** 三档可信度筛选：和分页筛选叠加，搜索框则叠加在两者之上。 */
+    private fun setupConfidenceChips() {
+        val threshold = "${(MemoryConfidence.THRESHOLD * 100).toInt()}%"
+        val labels = listOf("全部", "高可信 ≥$threshold", "低可信 <$threshold")
+        val group: ChipGroup = binding.confidenceGroup
+        group.removeAllViews()
+        labels.forEachIndexed { index, label ->
+            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = label
+            chip.isChecked = index == MemoryViewModel.CONFIDENCE_ALL
+            chip.setOnClickListener {
+                confidence = index
+                page = 0
+                for (i in 0 until group.childCount) {
+                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                }
+                exitSelection()
+                render()
+            }
+            group.addView(chip)
+        }
+    }
+
+    private fun enterSelection() {
+        selectionMode = true
+        adapter.setSelectionMode(true)
+        binding.btnManage.text = "完成"
+        binding.selectionBar.isVisible = true
+        updateSelectionBar()
+    }
+
+    private fun exitSelection() {
+        if (!selectionMode) return
+        selectionMode = false
+        adapter.setSelectionMode(false)
+        binding.btnManage.text = "管理"
+        binding.selectionBar.isVisible = false
+    }
+
+    private fun updateSelectionBar() {
+        if (!selectionMode) return
+        val count = adapter.selectedIds().size
+        binding.selectionInfo.text = "已选 $count 项"
+        listOf(binding.btnBatchEnable, binding.btnBatchDisable, binding.btnBatchDelete).forEach {
+            it.isEnabled = count > 0
+            it.alpha = if (count > 0) 1f else 0.4f
+        }
+    }
+
+    private fun batchSetEnabled(enabled: Boolean) {
+        val ids = adapter.selectedIds()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "先勾选记忆", Toast.LENGTH_SHORT).show()
+            return
+        }
+        vm.setEnabled(ids, enabled)
+        Toast.makeText(
+            this,
+            if (enabled) "已启用 ${ids.size} 条记忆" else "已停用 ${ids.size} 条记忆",
+            Toast.LENGTH_SHORT,
+        ).show()
+        exitSelection()
+    }
+
+    private fun confirmBatchDelete() {
+        val ids = adapter.selectedIds()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "先勾选记忆", Toast.LENGTH_SHORT).show()
+            return
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("删除所选记忆")
+            .setMessage("将删除 ${ids.size} 条记忆，无法恢复。")
+            .setPositiveButton("删除") { _, _ ->
+                vm.delete(ids)
+                exitSelection()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showEditDialog(item: MemoryEntity) {
@@ -257,6 +405,7 @@ class MemoryActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
+        private const val PAGE_SIZE = 20
 
         /** 打开这一页；`companionId > 0` 时只看这个角色的内容，0 = 不限（顶部保留角色筛选）。 */
         fun intent(context: Context, companionId: Long = 0L): Intent =

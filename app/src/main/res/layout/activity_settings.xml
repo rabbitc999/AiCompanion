@@ -136,42 +136,13 @@
                         style="@style/QqBody"
                         android:layout_width="0dp"
                         android:layout_weight="1"
-                        android:text="让 AI 知道我在哪" />
+                        android:text="让 AI 知道我的位置和当地天气" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/locationSwitch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/locationHint"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:textSize="12sp" />
-
-                <!-- 天气：依赖位置里的城市中心；只把粗略坐标发给 Open-Meteo，不传 GPS -->
-                <LinearLayout
-                    style="@style/QqRow"
-                    android:layout_marginTop="@dimen/gap_8">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="让 AI 知道天气" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/weatherSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/weatherHint"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- 配色样式：独立入口卡 -->

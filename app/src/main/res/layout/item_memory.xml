@@ -1,49 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 记忆块：内容 + 分类/可信度 + 确认 · 编辑 · 删除 + 来源消息。
-     它在「记忆」页的大卡片内部，所以用浅灰次级底，不再自己画白卡片。 -->
+     它在「记忆」页的大卡片内部，所以用浅灰次级底，不再自己画白卡片。
+     「管理」模式下左侧出现勾选框，操作行隐藏，点整块即可选中。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    style="@style/QqInnerCard">
+    style="@style/QqInnerCard"
+    android:orientation="horizontal">
 
-    <TextView
-        android:id="@+id/content"
-        style="@style/QqBody"
-        android:layout_width="match_parent"
-        android:textSize="14sp" />
+    <FrameLayout
+        android:id="@+id/selectionCheck"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center_vertical"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/selectionBox"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_check_off" />
+
+        <ImageView
+            android:id="@+id/selectionTick"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_check"
+            android:visibility="gone" />
+    </FrameLayout>
 
     <LinearLayout
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/gap_2"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
         <TextView
-            android:id="@+id/meta"
+            android:id="@+id/content"
+            style="@style/QqBody"
+            android:layout_width="match_parent"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:id="@+id/actionRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_2"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/meta"
+                style="@style/QqMuted"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/btnToggle"
+                style="@style/QqLinkText"
+                android:text="确认启用" />
+
+            <TextView
+                android:id="@+id/btnEdit"
+                style="@style/QqLinkText"
+                android:text="编辑" />
+
+            <TextView
+                android:id="@+id/btnDelete"
+                style="@style/QqLinkText.Danger"
+                android:text="删除" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/source"
             style="@style/QqMuted"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:textSize="11sp" />
-
-        <TextView
-            android:id="@+id/btnToggle"
-            style="@style/QqLinkText"
-            android:text="确认启用" />
-
-        <TextView
-            android:id="@+id/btnEdit"
-            style="@style/QqLinkText"
-            android:text="编辑" />
-
-        <TextView
-            android:id="@+id/btnDelete"
-            style="@style/QqLinkText.Danger"
-            android:text="删除" />
+            android:layout_width="match_parent"
+            android:textSize="11sp"
+            android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:id="@+id/source"
-        style="@style/QqMuted"
-        android:layout_width="match_parent"
-        android:textSize="11sp"
-        android:visibility="gone" />
 </LinearLayout>

@@ -253,6 +253,8 @@ object PromptAssembler {
         moodEnabled: Boolean = true,
         /** 天气块（实况 + 3 天预报）；空 = 天气关闭或没取到。只进动态区，别放稳定 system。 */
         weatherContext: String = "",
+        /** 单聊滚动摘要：更早（掉出最近 20 轮）的对话。只进动态区。 */
+        historySummary: String = "",
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
         val sb = StringBuilder()
@@ -281,6 +283,13 @@ object PromptAssembler {
                 kind = relation.kind,
             ),
         )
+        // 单聊滚动摘要：更早的对话，放在近期历史之后、长期记忆之前。
+        // 只进动态区：摘要更新时不会打穿 system / 历史的缓存前缀。
+        if (historySummary.isNotBlank()) {
+            sb.append("\n更早对话的摘要（最近 20 轮之前的内容，供你回忆，不要逐字复述）：\n")
+                .append(historySummary.trim())
+                .append("\n")
+        }
         val recentMemories = memories
             .sortedByDescending { it.createdAt }
             .take(MEMORY_CONTEXT_LIMIT)
