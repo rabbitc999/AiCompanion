@@ -20,10 +20,12 @@ import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.group.GroupSummarizer
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
+import com.rabbitc.aicompanion.core.summary.SummaryEntropy
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityChatSummaryBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -75,6 +77,23 @@ class ChatSummaryActivity : AppCompatActivity() {
         binding.btnRewrite.setOnClickListener { rewriteSummary() }
 
         load()
+        // AI 压缩 / 改写落库后，摘要和信息熵不用退出重进就能刷新
+        if (conversationId > 0L) {
+            lifecycleScope.launch {
+                db.conversationDao().observeById(conversationId).collect { conv ->
+                    if (conv != null) {
+                        conversation = conv
+                        summary = conv.summary.orEmpty()
+                        render()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::db.isInitialized) load()
     }
 
     private fun load() {
@@ -122,6 +141,12 @@ class ChatSummaryActivity : AppCompatActivity() {
                 "${SingleChatSummarizer.RECOMMENDED_STEP} 轮就会自动生成。"
         }
         binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
+        if (summary.isNotBlank()) {
+            binding.entropy.isVisible = true
+            binding.entropy.text = SummaryEntropy.label(SummaryEntropy.of(summary))
+        } else {
+            binding.entropy.isVisible = false
+        }
         binding.btnCompress.isVisible = !isGroup && summary.isNotBlank()
         binding.btnCompress.isEnabled = !compressing && !rewriting
         binding.btnCompress.text = if (compressing) "压缩中…" else "压缩摘要"

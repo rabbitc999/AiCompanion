@@ -82,6 +82,16 @@
                     android:paddingBottom="@dimen/gap_12"
                     android:textSize="14sp" />
 
+                <!-- 摘要信息熵：越高说明用字越分散，越低说明重复越多 -->
+                <TextView
+                    android:id="@+id/entropy"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="@dimen/gap_8"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
+
                 <!-- 手动压缩：只压已有摘要，不读新消息、不推进游标 -->
                 <Button
                     android:id="@+id/btnCompress"
