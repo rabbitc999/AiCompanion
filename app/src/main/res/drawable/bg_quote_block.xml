@@ -1,19 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 引用块：通栏到气泡边界。左右用负 margin 抵消气泡内边距，
-     顶部圆角与气泡一致（14dp），底部一条细分隔线把引用和正文分开。 -->
+<!-- 引用块：不再单独铺一层底色，背景直接跟气泡一致；
+     左侧 3dp 竖线标记引用范围，右侧箭头仍是点击跳转。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape>
-            <corners
-                android:topLeftRadius="14dp"
-                android:topRightRadius="14dp" />
-            <solid android:color="#1FFFFFFF" />
-        </shape>
-    </item>
-    <item android:gravity="bottom">
+    <item
+        android:width="3dp"
+        android:gravity="start">
         <shape android:shape="rectangle">
-            <size android:height="1dp" />
-            <solid android:color="#33FFFFFF" />
+            <solid android:color="#80FFFFFF" />
         </shape>
     </item>
 </layer-list>

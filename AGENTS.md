@@ -292,9 +292,11 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
   点它滚到原消息；**当前消息的引用块会进 prompt**（`core/context/QuoteNote`：发送者 / 时间 / 内容 /
   `[图片]`、`[文件]` 占位），历史消息不重复注入，避免同一段原文在上下文里出现两次。
   引用的快照内容在引用时就把图片 / 文件信息拼进去，所以界面引用块和模型看到的是一致的。
-  引用块通栏到气泡边界：布局里用 -12dp / -10dp 的负 margin 抵消气泡内边距，`stretchQuoteBlock()`
-  在气泡量完后把宽度回填成气泡总宽（`bubble.width`），气泡要 `clipToPadding="false"`；
-  别写死 `match_parent`（气泡本身是 wrap_content，量不出来），也别按内容区宽度回填（会留 12dp 内缩）。
+  引用块不另铺底色，背景跟气泡一致；左侧 3dp 竖线由 `bg_quote_block` 画在引文列上，竖线贴着正文
+  内边距（气泡 paddingStart），引文再缩进 12dp；`stretchQuoteBlock()` 把块宽回填成气泡内容宽
+  （`bubble.width - paddingStart - paddingEnd`），右侧箭头也停在正文内边距上。
+  **必须用 `doOnNextLayout`**：`doOnLayout` 在 holder 复用时若气泡已经 layout 过会立刻拿上一条消息的宽度，
+  新正文撑宽气泡后引用块就停在旧宽度（表现：右边比气泡短一截）。
 - 多选：输入区换成 `selectBar`（取消 / 已选 N 项 / 全选 / 复制 / 删除），勾选状态由 Activity 维护、
   适配器只负责画；批量复制只拼正文，批量删除走 `deleteByIds`。返回键先退出多选。
 - 收藏夹：消息页标题栏右侧一个「爱心文件夹」小图标（不占列表行），点进 `FavoritesActivity`；
