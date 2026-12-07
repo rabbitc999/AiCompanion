@@ -29,6 +29,7 @@ import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.voice.SpeechBaseline
 import com.rabbitc.aicompanion.core.voice.SpeechOutput
 import com.rabbitc.aicompanion.core.voice.SystemSpeechOutput
 import com.rabbitc.aicompanion.core.voice.VoiceSettings
@@ -64,8 +65,8 @@ class ChatActivity : AppCompatActivity() {
 
     /** 普通聊天回复的朗读器；只有单聊、且标题栏声音图标打开时才用。 */
     private var chatSpeech: SpeechOutput? = null
-    private var lastSpokenAssistantId = 0L
-    private var firstSpeechSnapshot = true
+    /** 播报基线：进聊天页不补读历史，只读新到的回复（判定逻辑见 [SpeechBaseline]）。 */
+    private val speechBaseline = SpeechBaseline()
 
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
     private val groupConversationId: Long by lazy { intent.getLongExtra(EXTRA_GROUP_CONVERSATION_ID, 0L) }
@@ -187,6 +188,8 @@ class ChatActivity : AppCompatActivity() {
             if (isGroup) {
                 sendGroupWithBudgetNotice(text)
             } else {
+                // 空会话里发第一条：没有历史可以当基线，回过来这条要能读出来
+                if (messages.isEmpty()) speechBaseline.startFresh()
                 vm.send(text)
             }
             binding.inputBox.setText("")
@@ -384,17 +387,8 @@ class ChatActivity : AppCompatActivity() {
                 launch {
                     vm.messages.collect {
                         messages = it
-                        val newest = it.filter { m -> m.role == "assistant" }.maxOfOrNull { m -> m.id } ?: 0L
-                        if (firstSpeechSnapshot) {
-                            lastSpokenAssistantId = newest
-                            firstSpeechSnapshot = false
-                        } else if (newest > lastSpokenAssistantId) {
-                            val fresh = it.filter { m ->
-                                m.role == "assistant" && m.id > lastSpokenAssistantId && m.content.isNotBlank()
-                            }
-                            lastSpokenAssistantId = newest
-                            if (!isGroup) fresh.lastOrNull()?.let { m -> speakLatestReply(m.content) }
-                        }
+                        // 基线判定见 SpeechBaseline：空的首帧不能当基线，否则历史会被念出来
+                        if (!isGroup) speechBaseline.consume(it)?.let { text -> speakLatestReply(text) }
                         renderMessages()
                     }
                 }

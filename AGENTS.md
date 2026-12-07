@@ -12,8 +12,8 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.7 / versionCode 33。
-- 单测 434 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.8 / versionCode 34。
+- 单测 439 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -156,6 +156,9 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
   卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
 - 语音：聊天页声音图标控制 TTS，默认关闭，**只读最新一条 AI 回复**；点开时立刻读当前最新一条，
   之后只读新到的回复。
+  「读不读」的判定收在 `core/voice/SpeechBaseline`，**不要**在 Activity 里自己比 id：
+  `messages` 是 StateFlow，初值空列表，拿空帧当基线会让历史消息一到就被当成新回复念出来
+  （表现：点进聊天 / 点角色列表就自动播报）。回归见 `SpeechBaselineTest`。
   播报固定用系统合成（`SystemSpeechOutput`），不调用服务商语音接口、不产生语音服务费；
   `VoiceSettings` 里只剩 `tts_enabled` 一个开关，不要再加「服务商引擎」这一档。
 - TTS 绑引擎的两个坑（都踩过）：`tts_default_synth` 为空时 `TextToSpeech(context, listener)` 绑不上，
@@ -261,7 +264,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 434 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 439 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
