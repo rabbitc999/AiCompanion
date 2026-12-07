@@ -34,7 +34,7 @@ class DshPromptAssemblyTest {
     fun `stable prompt excludes affinity memories and insights`() {
         val p = PromptAssembler.buildStableSystemPrompt(companion())
         assertTrue(p.contains("你是「小雪」"))
-        assertTrue(p.contains("她是我的老朋友"))
+        assertFalse("扮演长文本不能进稳定区", p.contains("她是我的老朋友"))
         assertFalse("好感度不能进稳定区", p.contains("好感度："))
         assertFalse("记忆不能进稳定区", p.contains("喜欢喝美式"))
         assertFalse("画像不能进稳定区", p.contains("倾向短句"))
@@ -44,6 +44,8 @@ class DshPromptAssemblyTest {
     @Test
     fun `volatile context keeps affinity memories and insights`() {
         val p = PromptAssembler.buildVolatileContext(companion(72), memories, insights)
+        assertTrue("扮演长文本应在动态区最前", p.trimStart().startsWith("角色设定资料"))
+        assertTrue(p.contains("她是我的老朋友"))
         assertTrue(p.contains("好感度：72/100"))
         assertTrue(p.contains("喜欢喝美式"))
         assertTrue(p.contains("倾向短句"))

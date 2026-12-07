@@ -177,12 +177,12 @@ class RelationProfileTest {
     }
 
     @Test
-    fun `roleplay is injected but truncated`() {
-        val long = "设定".repeat(RelationProfile.ROLEPLAY_LIMIT)
+    fun `roleplay is injected without truncation`() {
+        val long = "设定".repeat(10_000)
         val text = RelationCodec.describeForPrompt(RelationProfile(roleplay = long))
         assertTrue(text.contains("扮演资料"))
-        assertTrue("超长扮演资料要截断", text.contains("后文省略"))
-        assertTrue("截断后总长不该爆炸", text.length < RelationProfile.ROLEPLAY_LIMIT * 2 + 500)
+        assertTrue("扮演资料应整段注入", text.contains(long))
+        assertFalse("不应再出现截断标记", text.contains("后文省略"))
     }
 
     @Test

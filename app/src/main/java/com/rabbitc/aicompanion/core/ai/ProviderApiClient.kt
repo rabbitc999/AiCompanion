@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -79,7 +80,8 @@ data class BalanceInfo(
  * 服务商目录接口。
  *
  * `/models` 是 OpenAI 兼容的通用接口，几乎所有服务商都有；
- * `/user/balance` 是 DeepSeek 的账户接口，别的服务商可能 404，界面按「不支持」处理即可。
+ * `/user/balance` 是 DeepSeek 风格的账户接口；其他服务商的路径见 ProviderCatalog，
+ * 没有公开接口时界面按「不支持」处理即可。
  */
 object ProviderApiClient {
 
@@ -97,22 +99,55 @@ object ProviderApiClient {
         dto.data.mapNotNull { it.toRemote() }
     }
 
-    suspend fun fetchBalance(baseUrl: String, apiKey: String): BalanceInfo = withContext(Dispatchers.IO) {
-        val body = get(balanceUrl(baseUrl), apiKey)
-        val dto = runCatching { json.decodeFromString(BalanceResponse.serializer(), body) }
+    /**
+     * [balanceUrlOverride] 用于各家余额接口路径不同的情况（例如 Kimi 是 /v1/users/me/balance）。
+     * 留空时继续走 DeepSeek 风格的 `/user/balance`，兼容老的自建中转。
+     */
+    suspend fun fetchBalance(
+        baseUrl: String,
+        apiKey: String,
+        balanceUrlOverride: String? = null,
+    ): BalanceInfo = withContext(Dispatchers.IO) {
+        val url = balanceUrlOverride?.takeIf { it.isNotBlank() } ?: balanceUrl(baseUrl)
+        val body = get(url, apiKey)
+        val root = runCatching { json.parseToJsonElement(body).jsonObject }
             .getOrElse { throw AiException.Parse("余额解析失败：${it.message}") }
-        BalanceInfo(
-            available = dto.isAvailable ?: true,
-            items = dto.balanceInfos.map {
-                BalanceInfo.BalanceItem(
-                    currency = it.currency.orEmpty(),
-                    total = it.totalBalance.orEmpty(),
-                    granted = it.grantedBalance.orEmpty(),
-                    toppedUp = it.toppedUpBalance.orEmpty(),
+        when {
+            "balance_infos" in root -> {
+                val dto = json.decodeFromString(BalanceResponse.serializer(), body)
+                BalanceInfo(
+                    available = dto.isAvailable ?: true,
+                    items = dto.balanceInfos.map {
+                        BalanceInfo.BalanceItem(
+                            currency = it.currency.orEmpty(),
+                            total = it.totalBalance.orEmpty(),
+                            granted = it.grantedBalance.orEmpty(),
+                            toppedUp = it.toppedUpBalance.orEmpty(),
+                        )
+                    },
                 )
-            },
-        )
+            }
+            "data" in root -> {
+                // Kimi / Moonshot：{"data":{"available_balance":49.58,"voucher_balance":46.58,"cash_balance":3.0}}
+                val dto = json.decodeFromString(MoonshotBalanceResponse.serializer(), body)
+                val data = dto.data ?: throw AiException.Parse("余额解析失败：响应没有 data")
+                BalanceInfo(
+                    available = (data.availableBalance ?: 0.0) > 0,
+                    items = listOf(
+                        BalanceInfo.BalanceItem(
+                            currency = "CNY",
+                            total = money(data.availableBalance),
+                            granted = money(data.voucherBalance),
+                            toppedUp = money(data.cashBalance),
+                        ),
+                    ),
+                )
+            }
+            else -> throw AiException.Parse("余额解析失败：未知的响应格式")
+        }
     }
+
+    private fun money(value: Double?): String = "%.2f".format(value ?: 0.0)
 
     private fun get(url: String, apiKey: String): String {
         val request = Request.Builder()
@@ -207,4 +242,16 @@ private data class BalanceDto(
     @SerialName("total_balance") val totalBalance: String? = null,
     @SerialName("granted_balance") val grantedBalance: String? = null,
     @SerialName("topped_up_balance") val toppedUpBalance: String? = null,
+)
+
+@Serializable
+private data class MoonshotBalanceResponse(
+    val data: MoonshotBalanceDto? = null,
+)
+
+@Serializable
+private data class MoonshotBalanceDto(
+    @SerialName("available_balance") val availableBalance: Double? = null,
+    @SerialName("voucher_balance") val voucherBalance: Double? = null,
+    @SerialName("cash_balance") val cashBalance: Double? = null,
 )

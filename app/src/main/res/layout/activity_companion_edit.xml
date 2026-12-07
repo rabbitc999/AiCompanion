@@ -315,7 +315,7 @@
                     android:importantForAutofill="no"
                     android:inputType="textMultiLine|textCapSentences"
                     android:lineSpacingExtra="3dp"
-                    android:maxLength="20000"
+                    android:maxLength="100000"
                     android:maxLines="14"
                     android:minLines="6"
                     android:scrollbars="vertical" />

@@ -45,7 +45,6 @@ object PromptAssembler {
     const val MEMORY_CONTEXT_LIMIT = 30
 
     /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
-    const val LONG_DOC_CONTEXT_LIMIT = 6000
 
     // ---------------- 固定文案（稳定区与群聊共用，别在两处各写一份）----------------
 
@@ -74,6 +73,14 @@ object PromptAssembler {
             "- 只有需要复杂排版或 CSS 动效时才用 type=html，同样必须自包含（不许外链资源、不许写 <script>）；\n" +
             "- 一次回复最多两张图，text 里用 1～2 句说明画了什么；\n" +
             "- 普通闲聊**不要**输出 image 数组，也不要为了展示而画图。\n"
+
+    /** 通话是客户端能力，不让模型误以为自己能主动拍照或听见声音。 */
+    private const val VOICE_RULES =
+        "\n通话能力：\n" +
+            "- 用户可以在语音通话里说话，客户端会把识别后的文字发给你；也可以关闭播报只看文字；\n" +
+            "- 只有用户明确说「你帮我看看」这类话时，客户端才会拍照发图给你；" +
+            "没收到图片消息前不要假装看到了现场；\n" +
+            "- 一问一答即可，用户开口会打断你的播报，不要抢话或连续长篇输出。\n"
 
     private const val BOUNDARY_RULES =
         "边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；" +
@@ -169,6 +176,26 @@ object PromptAssembler {
     }
 
     /**
+     * 扮演长文本单独成块，放在动态区最前。
+     *
+     * 它容易被用户频繁修改，放进稳定 system 会让整段前缀缓存失效；
+     * 放在动态区开头，既保留「设定优先于称呼/好感度」的阅读顺序，也不打穿缓存。
+     */
+    private fun roleplayBlock(longDoc: String): String {
+        if (longDoc.isBlank()) return ""
+        return buildString {
+            append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
+            // 按用户要求整段注入，不按 6000 字截断；过长时由服务商上下文上限决定是否接受
+            append(longDoc)
+            append("\n")
+        }
+    }
+
+    /** 补充设定也会被频繁修改，和扮演长文本一起放动态区，别留在缓存前缀里。 */
+    private fun customNoteBlock(note: String): String =
+        if (note.isBlank()) "" else "\n补充设定：$note\n"
+
+    /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
      *
      * 好感度、长期记忆、画像由 [buildVolatileContext] 单独生成，作为一条
@@ -193,24 +220,11 @@ object PromptAssembler {
             sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
             sb.append("。\n")
         }
-        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
+        sb.append(VOICE_RULES)
         sb.append(BOUNDARY_RULES)
         sb.append(JSON_OUTPUT_RULES)
-        // 扮演长文本是稳定内容：放稳定区，避免每轮都因记忆/好感度变化重算
-        val longDoc = relation.roleplay.ifBlank { p.longDoc }
-        if (longDoc.isNotBlank()) {
-            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
-            sb.append(
-                if (longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
-                    longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
-                } else {
-                    longDoc
-                },
-            )
-            sb.append("\n")
-        }
         return sb.toString().trim()
     }
 
@@ -228,6 +242,8 @@ object PromptAssembler {
         userGender: String = "",
         /** 用户给自己起的昵称（设置页「我的信息」）。空 = 没设过，角色就叫「你」。 */
         userNickname: String = "",
+        /** 离线反查出的城市/区县；空 = 位置关闭或没拿到。只进动态区。 */
+        userLocation: String = "",
         /** 读取时惰性算出的情绪状态；绝不进稳定 system。 */
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
@@ -235,8 +251,17 @@ object PromptAssembler {
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
         val sb = StringBuilder()
-        // 称呼排在最前：它比好感度稳定得多，改一次只影响这一条快照的后半段
+        // 扮演长文本最容易频繁改，放动态区第一个；稳定区不再重复放一份
+        val personality = parsePersonality(companion.personalityJson)
+        sb.append(roleplayBlock(relation.roleplay.ifBlank { personality.longDoc }))
+        sb.append(customNoteBlock(personality.customNote))
+        // 称呼紧随其后：它也常改，但比长文本短得多
         sb.append(nicknameBlock(userNickname))
+        if (userLocation.isNotBlank()) {
+            sb.append("\n用户当前所在位置：")
+                .append(userLocation)
+                .append("\n")
+        }
         sb.append(RelationCodec.volatilePartOfPrompt(relation, RelationPolicy(locked = relationLocked)))
         // 情绪只能进动态区：每轮都可能变，进稳定 system 会打穿前缀缓存
         sb.append(
@@ -318,26 +343,15 @@ object PromptAssembler {
         if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
+        sb.append(VOICE_RULES)
         sb.append(BOUNDARY_RULES)
 
         // ---------- 可变区（必须排在最后）----------
+        // 扮演长文本放第一个：用户可能频繁修改，放稳定区会打穿整段缓存前缀
+        sb.append(roleplayBlock(relation.roleplay.ifBlank { p.longDoc }))
+        sb.append(customNoteBlock(p.customNote))
         // 称呼：昵称随时可能被用户改，所以只能进可变区，不能进缓存前缀
         sb.append(nicknameBlock(userNickname))
-        // 长文本人设：**单聊走这里**（群聊走 buildGroupVolatilePrompt，见那边的注释）。
-        // 兼容老数据：personalityJson.longDoc 与 relation.roleplay 两个来源都认，优先 roleplay。
-        // 放在可变区而不是稳定区，理由同群聊：上千字夹在性格标签和表达规范之间会把规范顶远。
-        val longDoc = relation.roleplay.ifBlank { p.longDoc }
-        if (longDoc.isNotBlank()) {
-            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
-            sb.append(
-                if (longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
-                    longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
-                } else {
-                    longDoc
-                },
-            )
-            sb.append("\n")
-        }
         // 好感度 + 关系标记说明（都在可变区）
         sb.append(
             RelationCodec.volatilePartOfPrompt(
@@ -399,20 +413,10 @@ object PromptAssembler {
             sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
             sb.append("。\n")
         }
-        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
-        if (p.longDoc.isNotBlank()) {
-            sb.append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
-            sb.append(
-                if (p.longDoc.length > LONG_DOC_CONTEXT_LIMIT) {
-                    p.longDoc.take(LONG_DOC_CONTEXT_LIMIT) + "\n…（后文省略）"
-                } else {
-                    p.longDoc
-                },
-            )
-            sb.append("\n")
-        }
+        // 补充设定 / 扮演长文本都在可变区（见 buildGroupVolatilePrompt），这里不再重复
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
+        sb.append(VOICE_RULES)
         sb.append(BOUNDARY_RULES)
         return sb.toString().trim()
     }
@@ -440,13 +444,8 @@ object PromptAssembler {
         val sb = StringBuilder()
         if (roleplay.isNotBlank()) {
             sb.append("\n【你的扮演资料】以下是「${companion.name}」自己的设定，优先于性格标签：\n")
-            sb.append(
-                if (roleplay.length > RelationProfile.ROLEPLAY_LIMIT) {
-                    roleplay.take(RelationProfile.ROLEPLAY_LIMIT) + "\n…（后文省略）"
-                } else {
-                    roleplay
-                },
-            )
+            // 和单聊一致：整段注入，不再按字数截断
+            sb.append(roleplay)
             sb.append("\n")
         }
         // 好感度紧跟其后（本来就在可变区）
@@ -467,6 +466,8 @@ object PromptAssembler {
     ): String {
         val relation = relationBlock(companion, relationLocked = false)
         val sb = StringBuilder()
+        // 补充设定也可能频繁改，和扮演资料一起留在动态区
+        sb.append(customNoteBlock(parsePersonality(companion.personalityJson).customNote))
         // 昵称比好感度稳定，放这一段的最前面
         sb.append(nicknameBlock(userNickname))
         // 好感度每轮都可能被 AI 改，放前面会让整个前缀失效。

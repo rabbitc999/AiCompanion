@@ -6,6 +6,7 @@ import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -128,13 +129,45 @@ class PromptPrefixStabilityTest {
     }
 
     @Test
-    fun `roleplay doc stays in the stable prefix`() {
-        // 扮演资料是稳定内容，应该在前半部分，且不能让好感度把它顶走
+    fun `roleplay doc starts the volatile zone`() {
+        // 长文本可能被频繁修改：不能进稳定 system，否则整段前缀缓存失效
+        val stable = PromptAssembler.buildStableSystemPrompt(companion(30))
+        assertFalse("扮演资料不应再进稳定区", stable.contains("她是我的老朋友"))
+
+        val volatile = PromptAssembler.buildVolatileContext(
+            companion = companion(30),
+            memories = emptyList(),
+            insights = emptyList(),
+        )
+        assertTrue(
+            "扮演资料应是动态区第一块，实际开头：${volatile.take(40)}",
+            volatile.trimStart().startsWith("角色设定资料"),
+        )
+
+        // 合并后的最终 prompt 里仍要排在好感度前面
         val p = prompt(30)
         val roleplay = p.indexOf("她是我的老朋友")
         val affinity = p.indexOf("好感度：30/100")
         assertTrue("扮演资料没注入", roleplay > 0)
         assertTrue("扮演资料应在好感度之前", roleplay < affinity)
+    }
+
+    @Test
+    fun `custom note also stays out of the stable prefix`() {
+        val c = CompanionEntity(
+            id = 1,
+            name = "小雪",
+            personalityJson = """{"customNote":"怕冷，冬天喜欢热牛奶"}""",
+        )
+        val stable = PromptAssembler.buildStableSystemPrompt(c)
+        assertFalse("补充设定不应再进稳定区", stable.contains("怕冷"))
+
+        val volatile = PromptAssembler.buildVolatileContext(
+            companion = c,
+            memories = emptyList(),
+            insights = emptyList(),
+        )
+        assertTrue("补充设定应进动态区", volatile.contains("补充设定：怕冷，冬天喜欢热牛奶"))
     }
 
     @Test

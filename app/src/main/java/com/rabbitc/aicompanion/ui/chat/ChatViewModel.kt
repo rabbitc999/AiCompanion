@@ -12,7 +12,9 @@ import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.data.db.CallSessionEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.data.db.getInt
@@ -41,10 +43,13 @@ import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
+import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.files.FileTextExtractor
 import com.rabbitc.aicompanion.core.files.PdfRasterizer
 import com.rabbitc.aicompanion.core.user.UserPrefs
+import com.rabbitc.aicompanion.core.voice.CallCards
+import com.rabbitc.aicompanion.core.voice.DeepSeekVoiceClient
 import com.rabbitc.aicompanion.platform.ConversationNotifier
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
 import com.rabbitc.aicompanion.core.soul.SoulUpdater
@@ -221,21 +226,104 @@ class ChatViewModel(
 
     /** 从系统相册选择后接入：拷贝到应用私有目录并登记附件元数据。 */
     fun addImageAttachment(context: Context, uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
+            val pending = withContext(Dispatchers.IO) { buildPendingImage(context, uri) }
+            if (pending != null) _pendingAttachments.value = _pendingAttachments.value + pending
+        }
+    }
+
+    private suspend fun buildPendingImage(context: Context, uri: Uri): PendingAttachment? =
+        withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.filesDir, "attachments").apply { mkdirs() }
                 val dest = File(dir, "img_${System.currentTimeMillis()}.jpg")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     dest.outputStream().use { input.copyTo(it) }
-                } ?: return@launch
+                } ?: return@runCatching null
                 val id = db.attachmentDao().upsert(
                     AttachmentEntity(localPath = dest.absolutePath, mimeType = "image/jpeg", sizeBytes = dest.length()),
                 )
                 val dataUrl = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(dest.readBytes())
-                _pendingAttachments.value = _pendingAttachments.value +
-                    PendingAttachment(id, dest.absolutePath, listOf(dataUrl))
-            }
+                PendingAttachment(id, dest.absolutePath, listOf(dataUrl))
+            }.getOrNull()
         }
+
+    /** 通话里说「你帮我看看」：拍完照立即带着这句话发出去，不经过待发附件栏。 */
+    fun sendPhoto(context: Context, uri: Uri, text: String) {
+        viewModelScope.launch {
+            val pending = withContext(Dispatchers.IO) { buildPendingImage(context, uri) }
+            if (pending == null) {
+                _generation.value = GenerationState(error = "照片读取失败，重新拍一次")
+                return@launch
+            }
+            _pendingAttachments.value = _pendingAttachments.value + pending
+            sendImpl(text, extraContext = "", skipBackgroundLearning = false)
+        }
+    }
+
+    // ---------- 语音通话 ----------
+
+    /** 系统引擎不依赖服务商；服务商引擎必须官方支持 ASR + TTS 才显示通话入口。 */
+    suspend fun supportsVoiceCall(providerEngine: Boolean): Boolean {
+        if (!providerEngine) return activeCompanion.value != null
+        val companion = activeCompanion.value ?: return false
+        val provider = if (companion.boundProviderId > 0) {
+            db.aiProviderDao().getById(companion.boundProviderId)
+        } else {
+            db.aiProviderDao().getDefault()
+        } ?: return false
+        return ProviderCatalog.find(provider.name, provider.baseUrl)?.supportsVoiceCall == true
+    }
+
+    private suspend fun voiceEndpoint(): AiEndpointConfig {
+        val companion = activeCompanion.value
+            ?: throw AiException.BadRequest("请先创建一个角色")
+        return resolver.resolve(companion)
+    }
+
+    suspend fun transcribeCall(file: File): Result<String> = runCatching {
+        val endpoint = voiceEndpoint()
+        DeepSeekVoiceClient.transcribe(endpoint.baseUrl, endpoint.apiKey, file)
+    }
+
+    suspend fun synthesizeCall(text: String, outFile: File): Result<File> = runCatching {
+        val endpoint = voiceEndpoint()
+        DeepSeekVoiceClient.synthesize(endpoint.baseUrl, endpoint.apiKey, text, outFile)
+    }
+
+    /** 挂断时落一条通话记录，并在聊天里插入可点击的通话卡片。 */
+    suspend fun saveCallSession(
+        startedAt: Long,
+        transcript: String,
+        turns: Int,
+        photoCount: Int,
+    ): Long {
+        val companion = activeCompanion.value ?: return 0L
+        val endedAt = System.currentTimeMillis()
+        val id = db.callSessionDao().upsert(
+            CallSessionEntity(
+                companionId = companion.id,
+                startedAt = startedAt,
+                endedAt = endedAt,
+                turns = turns,
+                photoCount = photoCount,
+                transcript = transcript,
+            ),
+        )
+        val conversation = ensureConversation(companion)
+        db.messageDao().upsert(
+            MessageEntity(
+                conversationId = conversation.id,
+                role = "system",
+                content = CallCards.encode(
+                    id,
+                    ((endedAt - startedAt) / 1000).toInt(),
+                    turns,
+                ),
+            ),
+        )
+        db.conversationDao().touch(conversation.id)
+        return id
     }
 
     /**
@@ -516,6 +604,8 @@ class ChatViewModel(
             userGender = userGender,
             // 角色叫我的昵称。只进动态快照，改一次不会打穿缓存前缀
             userNickname = UserPrefs.nickname(appContext),
+            // 位置只读缓存：发送消息时不阻塞等定位；开关关闭 / 超过 24 小时自动为空
+            userLocation = appContext?.let { LocationRepository.cachedDescription(it) }.orEmpty(),
             history = history,
             current = current,
             currentImages = imageUrls,

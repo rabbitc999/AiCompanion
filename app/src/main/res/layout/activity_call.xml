@@ -1,0 +1,179 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 语音通话：一问一答，用户开口可以打断 AI 播报；输入框不放语音按钮。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/callRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0C0C0C"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_12"
+        android:paddingTop="@dimen/gap_12"
+        android:paddingEnd="@dimen/gap_12">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="返回聊天"
+            android:src="@drawable/ic_back"
+            android:tint="@android:color/white" />
+
+        <TextView
+            android:id="@+id/callTitle"
+            android:layout_width="0dp"
+            android:layout_height="36dp"
+            android:layout_marginStart="@dimen/gap_8"
+            android:layout_weight="1"
+            android:background="@drawable/bg_call_pill"
+            android:gravity="center"
+            android:text="语音通话"
+            android:textColor="@android:color/white"
+            android:textSize="14sp" />
+
+        <ImageButton
+            android:id="@+id/btnHistory"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="@dimen/gap_8"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="通话记录"
+            android:src="@drawable/ic_phone"
+            android:tint="@android:color/white" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="48dp">
+
+            <View
+                android:id="@+id/orb"
+                android:layout_width="150dp"
+                android:layout_height="150dp"
+                android:background="@drawable/bg_call_circle" />
+
+            <TextView
+                android:id="@+id/statusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingTop="@dimen/gap_24"
+                android:text="准备通话…"
+                android:textColor="#B3FFFFFF"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:id="@+id/transcriptScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginBottom="@dimen/gap_8"
+            android:maxHeight="160dp">
+
+            <TextView
+                android:id="@+id/transcriptText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="@dimen/gap_16"
+                android:paddingEnd="@dimen/gap_16"
+                android:textColor="#E6FFFFFF"
+                android:textSize="13sp" />
+        </ScrollView>
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingBottom="@dimen/gap_8">
+
+        <ImageButton
+            android:id="@+id/btnMic"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="@dimen/gap_12"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="麦克风"
+            android:src="@drawable/ic_mic_off" />
+
+        <ImageButton
+            android:id="@+id/btnSpeaker"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="@dimen/gap_12"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="语音播报"
+            android:src="@drawable/ic_speaker_off" />
+
+        <ImageButton
+            android:id="@+id/btnCamera"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_marginEnd="@dimen/gap_12"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="拍照发送"
+            android:src="@drawable/ic_camera"
+            android:alpha="0.4" />
+
+        <ImageButton
+            android:id="@+id/btnHangup"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="挂断"
+            android:src="@drawable/ic_phone"
+            android:rotation="135"
+            android:tint="#FFFF5252" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_12"
+        android:paddingEnd="@dimen/gap_12"
+        android:paddingBottom="@dimen/gap_12">
+
+        <EditText
+            android:id="@+id/callInput"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_call_pill"
+            android:hint="也可以打字说…"
+            android:importantForAutofill="no"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_12"
+            android:textColor="@android:color/white"
+            android:textColorHint="#80FFFFFF"
+            android:textSize="14sp" />
+
+        <ImageButton
+            android:id="@+id/btnSendText"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginStart="@dimen/gap_8"
+            android:background="@drawable/bg_call_circle"
+            android:contentDescription="发送"
+            android:src="@drawable/ic_send"
+            android:tint="@android:color/white" />
+    </LinearLayout>
+</LinearLayout>

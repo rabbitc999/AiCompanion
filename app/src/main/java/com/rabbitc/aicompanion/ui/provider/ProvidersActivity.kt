@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.ui.provider
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.viewModels
@@ -16,6 +18,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.AiProtocol
+import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityProvidersBinding
@@ -49,6 +52,7 @@ class ProvidersActivity : AppCompatActivity() {
         onEdit = { openEditor(it) },
         onDelete = { confirmDelete(it) },
         onBalance = { fetchBalance(it, force = true) },
+        onRecharge = { openRecharge(it) },
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -129,7 +133,9 @@ class ProvidersActivity : AppCompatActivity() {
         balanceLoading += provider.id
         publishBalances()
         lifecycleScope.launch {
-            val result = vm.loadBalance(provider.baseUrl, "", provider)
+            // Kimi 的余额路径不是 DeepSeek 那套，按服务商目录注入官方接口
+            val balanceUrl = ProviderCatalog.find(provider.name, provider.baseUrl)?.balanceUrl
+            val result = vm.loadBalance(provider.baseUrl, "", provider, balanceUrl)
             balanceLoading -= provider.id
             balances[provider.id] = result.fold(
                 onSuccess = { it.short() },
@@ -149,6 +155,23 @@ class ProvidersActivity : AppCompatActivity() {
     private fun publishBalances() {
         adapter.balances = balances.toMap()
         adapter.balanceLoading = balanceLoading.toSet()
+    }
+
+    /**
+     * 用系统浏览器打开官方充值 / 账单页。只认能力目录里的 https 地址，
+     * 不把用户输入框里的任意 URL 直接丢给浏览器。
+     */
+    private fun openRecharge(provider: AiProviderEntity) {
+        val url = ProviderCatalog.find(provider.name, provider.baseUrl)?.rechargeUrl
+        if (url == null || !url.startsWith("https://")) {
+            Toast.makeText(this, "该服务没有已知的充值入口", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            Toast.makeText(this, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun confirmDelete(item: AiProviderEntity) {

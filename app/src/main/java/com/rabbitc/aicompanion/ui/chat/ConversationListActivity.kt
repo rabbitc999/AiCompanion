@@ -33,9 +33,7 @@ import com.rabbitc.aicompanion.databinding.PopupAddMenuBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.group.GroupEditActivity
-import com.rabbitc.aicompanion.ui.provider.ProvidersActivity
 import com.rabbitc.aicompanion.ui.settings.SettingsActivity
-import com.rabbitc.aicompanion.ui.settings.ThemeStyleActivity
 import kotlinx.coroutines.launch
 
 /**
@@ -106,14 +104,6 @@ class ConversationListActivity : AppCompatActivity() {
         // 设置是首页的二级页
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))
-        }
-        // 配色是一眼就能定的外观偏好，从首页直接进（不放进设置页再跳一层）
-        binding.btnPalette.setOnClickListener {
-            startActivity(Intent(this, ThemeStyleActivity::class.java))
-        }
-        // AI 服务同理：它决定角色会不会说话，是新用户第一件要配的事，从首页直达
-        binding.btnAi.setOnClickListener {
-            startActivity(Intent(this, ProvidersActivity::class.java))
         }
         binding.searchInput.doAfterTextChanged {
             query = it?.toString()?.trim().orEmpty()

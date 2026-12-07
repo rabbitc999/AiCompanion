@@ -126,195 +126,265 @@
                     app:chipSpacingHorizontal="@dimen/gap_6"
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
+
+                <!-- 位置：默认关闭；开启后才请求定位权限，并把城市/区县作为动态上下文 -->
+                <LinearLayout
+                    style="@style/QqRow"
+                    android:layout_marginTop="@dimen/gap_8">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="让 AI 知道我在哪" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/locationSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/locationHint"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:textSize="12sp" />
             </LinearLayout>
 
-            <!-- 主动消息 -->
+            <!-- 配色样式：独立入口卡 -->
             <LinearLayout
-                style="@style/QqCard">
+                android:id="@+id/rowThemeStyle"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="主动消息设置" />
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_palette"
+                    android:tint="?attr/mcAccentDeep" />
 
                 <LinearLayout
-                    style="@style/QqRow">
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="开启主动消息" />
+                        android:layout_width="match_parent"
+                        android:text="配色样式"
+                        android:textStyle="bold" />
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/proactiveSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="换一套界面颜色与气泡风格"
+                        android:textSize="12sp" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/proactiveBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/idleLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent" />
-
-                    <!-- 分钟为单位：最短 15 分钟，步进 15 分钟，最长 48 小时 -->
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/idleSlider"
-                        style="@style/QqSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:stepSize="15"
-                        android:valueFrom="15"
-                        android:valueTo="2880"
-                        app:labelBehavior="gone" />
-
-                    <TextView
-                        android:id="@+id/quietLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="@dimen/gap_4" />
-
-                    <!-- 开始 / 结束各占一整行：两条滑块并排放会在中间留出断口，看起来像轨道被截断 -->
-                    <TextView
-                        android:id="@+id/quietStartLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="@dimen/gap_6"
-                        android:text="开始 22:00" />
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/quietStartSlider"
-                        style="@style/QqSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:stepSize="1"
-                        android:valueFrom="0"
-                        android:valueTo="23"
-                        app:labelBehavior="gone" />
-
-                    <TextView
-                        android:id="@+id/quietEndLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="@dimen/gap_2"
-                        android:text="结束 08:00" />
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/quietEndSlider"
-                        style="@style/QqSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:stepSize="1"
-                        android:valueFrom="0"
-                        android:valueTo="23"
-                        app:labelBehavior="gone" />
-
-                    <TextView
-                        android:id="@+id/permissionWarning"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="尚未授予通知权限，主动消息不会提醒"
-                        android:textColor="@color/qq_danger"
-                        android:textSize="12sp"
-                        android:visibility="gone" />
-                </LinearLayout>
-
-                <LinearLayout
-                    style="@style/QqRow">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="你不在的时候让群慢慢继续聊" />
-
-                    <!-- 和「主动消息」「自动检查更新」统一用 MaterialSwitch：
-                         SwitchMaterial 是旧控件，画出来是「大黑圆点 + 无主色轨道」，和别处不一致 -->
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/groupProactiveSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/groupProactiveBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/groupIdleLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="@dimen/gap_8"
-                        android:text="群安静 2 小时后继续聊" />
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/groupIdleSlider"
-                        style="@style/QqSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:stepSize="30"
-                        android:value="120"
-                        android:valueFrom="30"
-                        android:valueTo="1440" />
-                </LinearLayout>
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
             </LinearLayout>
 
-            <!-- 更新 -->
-            <LinearLayout style="@style/QqCard">
+            <!-- AI 服务：独立入口卡 -->
+            <LinearLayout
+                android:id="@+id/rowAiService"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="更新" />
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_robot"
+                    android:tint="?attr/mcAccentDeep" />
 
-                <LinearLayout style="@style/QqRow">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/QqBody"
-                            android:layout_width="match_parent"
-                            android:text="检查更新" />
-
-                        <TextView
-                            android:id="@+id/updateStatus"
-                            style="@style/QqMuted"
-                            android:layout_width="match_parent"
-                            android:paddingTop="2dp"
-                            android:text="当前版本 v1.0.0" />
-                    </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnCheckUpdate"
-                        style="@style/QqLinkText"
-                        android:text="检查" />
-                </LinearLayout>
-
-                <LinearLayout style="@style/QqRow">
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
 
                     <TextView
                         style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="自动检查更新" />
+                        android:layout_width="match_parent"
+                        android:text="AI 服务"
+                        android:textStyle="bold" />
 
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/updateAutoSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="配 Key、选模型、本机模型"
+                        android:textSize="12sp" />
                 </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <!-- 主动消息：入口卡，具体开关与滑块在 ProactiveSettingsActivity -->
+            <LinearLayout
+                android:id="@+id/rowProactive"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_notification"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="主动消息设置"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="主动消息、群聊自动聊天与免打扰"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <!-- 更新：入口卡，具体开关在 UpdateActivity -->
+            <LinearLayout
+                android:id="@+id/rowUpdate"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_update"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="更新"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/updateSummary"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="检查版本与自动更新"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <!-- 语音通话：入口卡，具体引擎开关在 VoiceCallSettingsActivity -->
+            <LinearLayout
+                android:id="@+id/rowVoiceCall"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_phone"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="语音通话"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="系统引擎免费 / 服务商引擎按量计费"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
             </LinearLayout>
 
             <!-- 数据中心：一张卡就是一行（左图标 / 中标题+说明 / 右箭头）。

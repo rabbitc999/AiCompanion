@@ -26,7 +26,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.voice.SpeechOutput
+import com.rabbitc.aicompanion.core.voice.SystemSpeechOutput
+import com.rabbitc.aicompanion.core.voice.VoiceSettings
+import com.rabbitc.aicompanion.core.voice.WavSpeechOutput
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -57,6 +62,11 @@ class ChatActivity : AppCompatActivity() {
     private lateinit var binding: ActivityChatBinding
     private lateinit var db: AppDatabase
 
+    /** 普通聊天回复的朗读器；只有单聊、且标题栏声音图标打开时才用。 */
+    private var chatSpeech: SpeechOutput? = null
+    private var lastSpokenAssistantId = 0L
+    private var firstSpeechSnapshot = true
+
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
     private val groupConversationId: Long by lazy { intent.getLongExtra(EXTRA_GROUP_CONVERSATION_ID, 0L) }
 
@@ -82,6 +92,9 @@ class ChatActivity : AppCompatActivity() {
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
         onOpenFile = { path -> showFileHint(path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
+        onOpenCall = { callId ->
+            startActivity(CallHistoryActivity.intent(this, companionId, callId))
+        },
     )
 
     private val groupAdapter by lazy {
@@ -191,6 +204,14 @@ class ChatActivity : AppCompatActivity() {
         // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
         binding.avatar.setOnClickListener { openRelation() }
         binding.btnChatSettings.setOnClickListener { openChatSettings() }
+        binding.btnVoice.setOnClickListener {
+            val enabled = !VoiceSettings.isTtsEnabled(this)
+            VoiceSettings.setTtsEnabled(this, enabled)
+            renderVoiceIcon()
+            if (!enabled) chatSpeech?.stop()
+            Toast.makeText(this, if (enabled) "AI 回复会朗读出来" else "已关闭语音播报", Toast.LENGTH_SHORT).show()
+        }
+        binding.btnCall.setOnClickListener { openCall() }
         binding.btnClearAttachment.setOnClickListener {
             vm.pendingAttachments.value.forEach { vm.removePendingAttachment(it.attachmentId) }
         }
@@ -216,9 +237,14 @@ class ChatActivity : AppCompatActivity() {
             // 单聊、群聊都用同一个「≡」进设置页：群聊原来那个 ⋮ 已经去掉，
             // 两套图标做同一件事只会让人以为点了会出不同的东西
             binding.btnRetry.isVisible = false
+            binding.btnVoice.isVisible = false
+            binding.btnCall.isVisible = false
             binding.inputBox.hint = "在群里说点什么，@ 可以点名…"
             observeGroup()
         } else {
+            // 单聊才显示语音播报；默认关闭，点一下才开启
+            binding.btnVoice.isVisible = true
+            renderVoiceIcon()
             observe()
         }
         loadBackground()
@@ -237,11 +263,16 @@ class ChatActivity : AppCompatActivity() {
         if (!isGroup) lifecycleScope.launch { vm.refreshMood() }
         // 从聊天设置页换了背景回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
+        // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存
+        if (!isGroup && LocationRepository.isEnabled(this)) {
+            lifecycleScope.launch { LocationRepository.refresh(this@ChatActivity) }
+        }
         // 群名 / 世界观 / 群头像可能在设置页或群设置里改过，回来同步一次标题栏
         if (isGroup) groupVm.reload()
     }
 
     override fun onPause() {
+        chatSpeech?.stop()
         ConversationPresence.clear()
         super.onPause()
     }
@@ -260,6 +291,62 @@ class ChatActivity : AppCompatActivity() {
                 ChatSettingsActivity.intentSingle(this, companionId)
             },
         )
+    }
+
+    private fun renderVoiceIcon() {
+        val on = VoiceSettings.isTtsEnabled(this)
+        binding.btnVoice.setImageResource(if (on) R.drawable.ic_volume_on else R.drawable.ic_volume_off)
+        binding.btnVoice.alpha = if (on) 1f else 0.6f
+    }
+
+    private fun ensureChatSpeech(): SpeechOutput {
+        chatSpeech?.let { return it }
+        val output = if (VoiceSettings.useProviderEngine(this)) {
+            WavSpeechOutput(this) { text, out -> vm.synthesizeCall(text, out) }
+        } else {
+            SystemSpeechOutput(this)
+        }
+        chatSpeech = output
+        return output
+    }
+
+    /** 普通聊天只朗读最新一条 AI 回复；历史消息在首次收集时记为已读，不补读。 */
+    private fun speakLatestReply(text: String) {
+        if (text.isBlank() || !VoiceSettings.isTtsEnabled(this)) return
+        lifecycleScope.launch {
+            ensureChatSpeech().speak(text.take(800)) {}
+        }
+    }
+
+    /**
+     * 系统引擎不花钱，直接进；服务商引擎要先说清楚「一问一答也会多次调用模型」，
+     * 三种选择：进入 / 取消 / 不再提示（仍然进入）。
+     */
+    private fun openCall() {
+        if (!VoiceSettings.useProviderEngine(this)) {
+            startActivity(CallActivity.intent(this, companionId))
+            return
+        }
+        val prefs = getSharedPreferences("local_ui", MODE_PRIVATE)
+        fun launch() = startActivity(CallActivity.intent(this, companionId))
+        if (prefs.getBoolean("call_cost_asked", false)) {
+            launch()
+            return
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("通话会花更多钱")
+            .setMessage(
+                "服务商语音引擎会把每一句识别、每一次朗读都单独计费，\n" +
+                    "一问一答的通话比普通聊天更容易累积费用。\n\n" +
+                    "说「你帮我看看」拍照时，还会额外消耗视觉模型的 Token。",
+            )
+            .setPositiveButton("进入") { _, _ -> launch() }
+            .setNegativeButton("取消", null)
+            .setNeutralButton("不再提示") { _, _ ->
+                prefs.edit().putBoolean("call_cost_asked", true).apply()
+                launch()
+            }
+            .show()
     }
 
     private fun observe() {
@@ -286,11 +373,29 @@ class ChatActivity : AppCompatActivity() {
                         adapter.companionAvatarRef = it?.avatarUri
                         AvatarLoader.bind(binding.avatar, id, it?.avatarUri)
                         renderHeader()
+                        lifecycleScope.launch {
+                            val supported =
+                                vm.supportsVoiceCall(VoiceSettings.useProviderEngine(this@ChatActivity))
+                            binding.btnCall.isVisible = supported
+                            // 服务商引擎不支持语音时，播报图标和通话入口一起收起
+                            binding.btnVoice.isVisible = supported
+                        }
                     }
                 }
                 launch {
                     vm.messages.collect {
                         messages = it
+                        val newest = it.filter { m -> m.role == "assistant" }.maxOfOrNull { m -> m.id } ?: 0L
+                        if (firstSpeechSnapshot) {
+                            lastSpokenAssistantId = newest
+                            firstSpeechSnapshot = false
+                        } else if (newest > lastSpokenAssistantId) {
+                            val fresh = it.filter { m ->
+                                m.role == "assistant" && m.id > lastSpokenAssistantId && m.content.isNotBlank()
+                            }
+                            lastSpokenAssistantId = newest
+                            if (!isGroup) fresh.lastOrNull()?.let { m -> speakLatestReply(m.content) }
+                        }
                         renderMessages()
                     }
                 }
@@ -872,6 +977,8 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        chatSpeech?.destroy()
+        chatSpeech = null
         binding.messageList.adapter = null
         super.onDestroy()
     }

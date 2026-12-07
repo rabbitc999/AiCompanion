@@ -491,3 +491,19 @@ interface MoodEventDao {
     @Query("DELETE FROM mood_events WHERE companionId = :companionId")
     suspend fun clearFor(companionId: Long)
 }
+
+/** 通话记录：只是一段可回看的文字历史，不参与模型上下文。 */
+@Dao
+interface CallSessionDao {
+    @Query("SELECT * FROM call_sessions WHERE companionId = :companionId ORDER BY startedAt DESC")
+    fun observeFor(companionId: Long): Flow<List<CallSessionEntity>>
+
+    @Query("SELECT * FROM call_sessions WHERE id = :id")
+    suspend fun getById(id: Long): CallSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(session: CallSessionEntity): Long
+
+    @Query("DELETE FROM call_sessions WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

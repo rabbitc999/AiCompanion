@@ -93,8 +93,8 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "服从倾向")
         val STAGES = listOf("初识", "熟悉", "亲密", "稳定")
 
-        /** 文字扮演长文本存储上限（字符）。 */
-        const val LONG_DOC_LIMIT = 20_000
+        /** 文字扮演材料存储上限（字符）：可存 10 万字，注入时仍按上下文预算截断。 */
+        const val LONG_DOC_LIMIT = 100_000
 
         /** 互相矛盾的标签组合（说明为何矛盾）。 */
         private val CONFLICT_PAIRS = listOf(

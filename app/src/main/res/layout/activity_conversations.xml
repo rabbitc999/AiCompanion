@@ -15,22 +15,6 @@
             style="@style/QqHeadTitle"
             android:text="消息" />
 
-        <!-- AI 服务：配 Key、选模型是「让角色会说话」的准备动作，和加号一样属于日常入口，
-             所以直接放首页标题栏；设置页里不再重复放一个。 -->
-        <ImageButton
-            android:id="@+id/btnAi"
-            style="@style/QqHeadIconButton"
-            android:contentDescription="AI 服务"
-            android:src="@drawable/ic_robot" />
-
-        <!-- 配色：直接进配色样式页。不做成设置里的一个二级入口——它属于「今天想让它像谁」，
-             是一次就能定的外观偏好，多跳一层没有必要。 -->
-        <ImageButton
-            android:id="@+id/btnPalette"
-            style="@style/QqHeadIconButton"
-            android:contentDescription="配色样式"
-            android:src="@drawable/ic_palette" />
-
         <ImageButton
             android:id="@+id/btnSettings"
             style="@style/QqHeadIconButton"

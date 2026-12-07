@@ -12,8 +12,8 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.4 / versionCode 29。
-- 单测 418 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.4.0 / versionCode 30。
+- 单测 442 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -24,7 +24,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
   消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
   配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
-- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 关于；
+- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 语音通话 / 关于；
   聊天页 → 聊天设置 → 长期记忆 / 记忆画像。
   要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
 - 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
@@ -83,8 +83,8 @@ forward = 一次性背景（extraContext），独立 user 消息，只在转发�
 current = 当前 user + 当前轮图片
 ```
 
-- 稳定 system：身份、关系称谓、风格、规范、画图、边界、长文本。
-- 动态上下文：称呼、好感度、relation 字段说明、情绪状态、长期记忆、记忆画像；放在历史之后、当前消息之前，整体用 `<system-reminder>` 包住。
+- 稳定 system：身份、关系称谓、风格、规范、画图、边界。
+- 动态上下文：**扮演长文本（第一个）→ 补充设定 → 称呼 → 好感度 → relation 字段说明 → 情绪 → 记忆 → 画像**；放在历史之后、当前消息之前，整体用 `<system-reminder>` 包住。长文本和补充设定都容易被频繁修改，绝不能进稳定区。
 - 时间块：当前时间（ISO + 偏移 + IANA 时区 + 星期）、距上一条模型可见消息的时长；独立 user 消息，紧挨当前消息。
   不用 DeepSeek 专有的 `latest_reminder` 角色——本应用要兼容任意 OpenAI 服务商。
 - 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
@@ -112,7 +112,7 @@ send → 先写 user 消息 → getLatest(160).asReversed() → DshContext.assem
 
 ## 5. 数据模型
 
-Room 2.6.1，12 张表，schema 10，迁移链 1→10：
+Room 2.6.1，13 张表，schema 11，迁移链 1→11：
 
 - `companions` / `conversations` / `messages` / `group_members`
 - `memories` / `soul_insights` / `insight_history`
@@ -149,10 +149,23 @@ Room 2.6.1，12 张表，schema 10，迁移链 1→10：
 - HTTP 错误统一走 `classifyHttpError`（聊天 / 群聊 / 记忆 / 画像 / 文件解析共用）：
   400 格式、401 认证、402 余额、408 超时、413 过大、422 参数、429 限流、500/503/504 服务端；
   402 是 `AiException.Balance`，不重试。
-- 服务商目录：`ProviderApiClient` 调 `GET /models`（模型元数据）与 `GET /user/balance`（DeepSeek 余额）；
+- 服务商目录：`ProviderApiClient` 调 `GET /models`（模型元数据）与余额接口（DeepSeek 风格 `/user/balance`，
+  Kimi 为 `/v1/users/me/balance`，由 `ProviderCatalog.balanceUrl` 注入；两家响应格式都支持）；
   编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
+- `ProviderCatalog` 统一维护 10 个预设的官方充值页 / 余额接口 / 联网搜索与 Files API 地址；
+  卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
+- 语音：聊天页声音图标控制 TTS，默认关闭；设置页「使用服务商语音引擎」默认关（系统引擎免费）。
+  系统引擎用 `SystemSpeechInput/Output`；服务商引擎用 DeepSeek `POST /v1/tools/asr` 与 `/v1/tools/tts`，
+  只在 `ProviderCatalog.supportsVoiceCall=true` 时显示通话入口；服务商引擎进入前弹费用确认（进入/取消/不再提示）。
+- 通话是一问一答：用户开口 `onSpeechStart` 立即停掉 TTS；说「你帮我看看」等显式触发词才拍照发送，
+  拍照调用 `ChatViewModel.sendPhoto()` 带着原话发视觉消息。挂断写 `call_sessions` 并在聊天里插一张
+  `[[CALL:id]]` 系统卡片，点卡片进通话记录页；卡片颜色走主题 attr，不写死粉色。
+- 位置：设置页默认关闭；开启才请求前台定位（`ACCESS_FINE/COARSE_LOCATION`，不申请后台权限），
+  `LocationProvider` 先取 10 分钟内缓存、没有再单次请求并 8 秒超时；`OfflineGeocoder` 用
+  `assets/locations/*.json` 做 Haversine 最近邻，城市必取、区县 80km 内才取。只把
+  `国家/城市 · 区县` 写进 `buildVolatileContext` 的动态区，精确坐标只在本机，不进 prompt；缓存 24 小时过期。
 - 视觉：provider 勾了 `supportsVision` 才发图片；否则文字占位。
-- 长文本存 2 万字，注入截断 6000 字。
+- 长文本最多存 10 万字，注入时整段发送、不再截断；过长时可能触发服务商上下文上限，这是用户明确选择的取舍。
 - 单聊输出 JSON：`ChatReply` 解析 `{text, silent, image[], file[], second, relation, mood}`；`silent=true` 表示沉默已读。
   `text` 只放正文，不要 Markdown（星号加粗 / 标题 / 列表 / 表格 / 代码围栏）；图片放 `image`（`type` 为 svg/html，`content` 放源码），文件放 `file`（`name/content`）。
 - 主聊天请求统一带 `response_format={"type":"json_object"}`，不按服务商 / 模型名特判；开启联网工具时不带（DeepSeek 只支持 text），后台任务也不带。返回空内容时关闭 JSON 模式重试一次。
@@ -212,7 +225,7 @@ Room 2.6.1，12 张表，schema 10，迁移链 1→10：
 ## 7.9 消息列表交互
 
 - 会话行侧滑露出「置顶 / 隐藏会话」（**没有「标为已读」**：未读在打开聊天时自动清零，不做手动入口）；置顶后第一个按钮变为「取消置顶」，置顶行带浅灰底色；长按弹同一组菜单。
-- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 10）；列表先按置顶再按更新时间排。
+- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 11）；列表先按置顶再按更新时间排。
 - 「隐藏会话」不是删除：角色 / 群和聊天记录都保留，只从主列表收起，底部出现一个「隐藏会话」聚合入口，未读数是所有隐藏会话之和。
 - 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
 - 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
@@ -240,14 +253,18 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 418 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 442 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
   `MoodCurveTest` / `AppraisalTest` / `MoodMockServerTest` / `SilenceContextTest`，
   本机模型服务联动的 `LocalModelServiceBindingTest`，消息列表的 `ConversationListUiTest`，
   文件卡片的 `FileCardsTest`，以及关于页的 `AboutStoryTest`（解析 / 摘要 / 字数 / 节数）、
-  性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径）。
+  性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径），
+  以及服务商能力目录的 `ProviderCatalogTest`（充值 / 余额 / 联网 / Files 地址）和
+  `ProviderApiClientTest` 新增的显式余额 URL、Kimi 余额格式解析，
+  语音链路的 `CameraTriggerTest` / `CallCardsTest` / `DeepSeekVoiceClientTest`，
+  以及位置链路的 `OfflineGeocoderTest`（Haversine 最近邻 / 城市区县文案）。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
   见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，

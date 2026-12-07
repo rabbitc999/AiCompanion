@@ -431,9 +431,10 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.btnClearDoc.visibility = if (longDoc.isEmpty()) View.GONE else View.VISIBLE
         binding.docHint.text = if (longDoc.isEmpty()) {
             "未导入。可上传 txt / md / json 等文本文件作为角色小传、世界观或说话范本，" +
-                "最长 ${CompanionsViewModel.LONG_DOC_LIMIT} 字，会随每次对话一起发送给 AI。"
+                "最多保存 ${CompanionsViewModel.LONG_DOC_LIMIT} 字；每轮对话会整段发送，不截断。"
         } else {
-            "已导入 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字），会随每次对话一起发送给 AI。"
+            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）；" +
+                "每轮对话整段发送给 AI，不截断，过长时可能超出模型上下文。"
         }
     }
 
