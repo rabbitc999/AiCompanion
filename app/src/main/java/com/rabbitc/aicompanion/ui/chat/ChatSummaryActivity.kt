@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
 /**
  * 聊天摘要页。
  *
- * 单聊：20 轮之外的旧对话压成 ≤800 字摘要，默认开启、每推荐 8 轮更新；可以在这里开关和看全文。
+ * 单聊：20 轮之外的旧对话压成 ≤1000 字摘要，超过 800 字会要求模型压缩；默认开启、每推荐 8 轮更新；可以在这里开关、看全文、手动压缩。
  * 群聊：摘要由群聊引擎每 10 轮滚动，这里只展示，不给开关（群聊上下文依赖它）。
  */
 class ChatSummaryActivity : AppCompatActivity() {
@@ -46,6 +46,7 @@ class ChatSummaryActivity : AppCompatActivity() {
     private var companion: CompanionEntity? = null
     private var enabled = ChatSummarySettings.DEFAULT_ENABLED
     private var summary = ""
+    private var compressing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
@@ -69,6 +70,7 @@ class ChatSummaryActivity : AppCompatActivity() {
         binding.summarySwitch.setOnCheckedChangeListener { _, checked ->
             if (!isGroup && checked != enabled) setEnabled(checked)
         }
+        binding.btnCompress.setOnClickListener { compressSummary() }
 
         load()
     }
@@ -118,6 +120,58 @@ class ChatSummaryActivity : AppCompatActivity() {
                 "${SingleChatSummarizer.RECOMMENDED_STEP} 轮就会自动生成。"
         }
         binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
+        binding.btnCompress.isVisible = !isGroup && summary.isNotBlank()
+        binding.btnCompress.isEnabled = !compressing
+        binding.btnCompress.text = if (compressing) "压缩中…" else "压缩摘要"
+    }
+
+    /** 手动压缩：不读新消息、不推进游标，只把已有摘要压短。 */
+    private fun compressSummary() {
+        val comp = companion ?: return
+        val conv = conversation ?: return
+        if (compressing) return
+        if (!SingleChatSummarizer.needsCompression(summary)) {
+            Toast.makeText(
+                this@ChatSummaryActivity,
+                "当前摘要 ${summary.length} 字，还没到 800 字，不用压缩",
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        compressing = true
+        render()
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    SingleChatSummarizer.compressNow(db, AiServiceResolver(db), comp, conv.id)
+                }
+            }
+            compressing = false
+            result.onSuccess { compressed ->
+                if (compressed == null) {
+                    render()
+                    Toast.makeText(
+                        this@ChatSummaryActivity,
+                        "压缩失败：摘要可能还不够长，或模型没有返回内容",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this@ChatSummaryActivity,
+                        "已压缩到 ${compressed.length} 字",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    load()
+                }
+            }.onFailure {
+                render()
+                Toast.makeText(
+                    this@ChatSummaryActivity,
+                    "压缩失败：${it.message ?: "请稍后再试"}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     private fun setEnabled(checked: Boolean) {

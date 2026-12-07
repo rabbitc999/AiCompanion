@@ -11,8 +11,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.15 / versionCode 41。
-- 单测 495 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.16 / versionCode 42。
+- 单测 497 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -89,8 +89,12 @@ current = 当前 user + 当前轮图片
 - 时间块：当前时间（ISO + 偏移 + IANA 时区 + 星期）、距上一条模型可见消息的时长；独立 user 消息，紧挨当前消息。
   不用 DeepSeek 专有的 `latest_reminder` 角色——本应用要兼容任意 OpenAI 服务商。
 - 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
-- 单聊滚动摘要：`conversations.summary` 存「最近 20 轮窗口之外」的旧对话（≤800 字，`core/summary/SingleChatSummarizer`），
+- 单聊滚动摘要：`conversations.summary` 存「最近 20 轮窗口之外」的旧对话（≤1000 字，`core/summary/SingleChatSummarizer`），
   由 `DshContext` 作为动态上下文注入；每溢出 `RECOMMENDED_STEP`（推荐 8）轮，在回复落库后或回到聊天页时更新。
+  摘要达到 800 字（`COMPRESS_TRIGGER`）后，下一次 `buildMessages` 会明确要求模型压缩到
+  `COMPRESS_TARGET`（700 字），保留关系、约定和关键事件；不要只靠 `sanitize` 硬截。
+  「聊天摘要」页的「压缩摘要」按钮：只有达到 800 字才真正调模型，低于 800 字点击只提示不用压缩；
+  手动压缩不读新消息、不推进游标，目标 `min(700, 原文 80%)`，失败不改库。
   开关 `chat_summary_enabled` 默认开（`ChatSummarySettings`），关闭后不更新、不注入；聊天设置的「聊天摘要」
   打开独立页 `ChatSummaryActivity`（单聊可开关 + 全文预览，群聊只预览）。群聊摘要（`GroupSummarizer`，200 字 / 每 10 轮）
   也在这页看。摘要**只进动态区**，不进稳定 system。
@@ -306,7 +310,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 495 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 497 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
