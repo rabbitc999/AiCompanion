@@ -292,54 +292,6 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
-            <!-- 更新：入口卡，具体开关在 UpdateActivity -->
-            <LinearLayout
-                android:id="@+id/rowUpdate"
-                style="@style/QqCard"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_update"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="更新"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/updateSummary"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="检查版本与自动更新"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
             <!-- 数据中心：一张卡就是一行（左图标 / 中标题+说明 / 右箭头）。
                  比原来「小标题 + 一个蓝色链接」更像能点进去的东西，也不用读者先读标题再往下找链接。 -->
             <LinearLayout
@@ -431,6 +383,54 @@
                 <ImageView
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <!-- 更新：入口卡，具体开关在 UpdateActivity -->
+            <LinearLayout
+                android:id="@+id/rowUpdate"
+                style="@style/QqCard"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_row_icon"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_update"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="更新"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/updateSummary"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="检查版本与自动更新"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_chevron_right"
                     android:tint="@color/qq_muted" />
