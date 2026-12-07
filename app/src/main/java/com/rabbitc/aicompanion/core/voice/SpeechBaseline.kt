@@ -12,16 +12,19 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
  *
  * 规则：
  * - 基线只在拿到**非空**快照时确定，历史一律不补读；
+ * - 打开声音图标只是打开开关，**不朗读任何已有消息**，之后 [consume] 给出的新回复才读；
  * - 空会话里发出第一条时调 [startFresh]，回来的第一条回复要读。
  */
 class SpeechBaseline {
 
-    private var lastSpokenId = 0L
+    /** 最近一次在消息列表里看到的最大 assistant id，用来判断「有没有新回复」。 */
+    private var lastSeenId = 0L
+
     private var baselineSet = false
 
     /** 空会话里刚发出第一条：没有历史可当基线，回过来这条要读。 */
     fun startFresh() {
-        lastSpokenId = 0L
+        lastSeenId = 0L
         baselineSet = true
     }
 
@@ -29,20 +32,21 @@ class SpeechBaseline {
      * 喂一帧消息列表，返回这帧里**该朗读**的最新一条 assistant 正文；不需要读就返回 null。
      *
      * 读不读的判断放在这里，调用方只负责「拿到文本就播」。
+     * 注意：开关关着时这里也会照常推进基线——关着期间到的回复不算新，重新打开也不会补读。
      */
     fun consume(messages: List<MessageEntity>): String? {
         val newest = messages.filter { it.role == "assistant" }.maxOfOrNull { it.id } ?: 0L
         if (!baselineSet) {
             if (messages.isEmpty()) return null
-            lastSpokenId = newest
+            lastSeenId = newest
             baselineSet = true
             return null
         }
-        if (newest <= lastSpokenId) return null
+        if (newest <= lastSeenId) return null
         val fresh = messages.lastOrNull { m ->
-            m.role == "assistant" && m.id > lastSpokenId && m.content.isNotBlank()
+            m.role == "assistant" && m.id > lastSeenId && m.content.isNotBlank()
         }
-        lastSpokenId = newest
+        lastSeenId = newest
         return fresh?.content
     }
 }

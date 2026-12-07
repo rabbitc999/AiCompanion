@@ -12,8 +12,8 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.9 / versionCode 35。
-- 单测 452 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.10 / versionCode 36。
+- 单测 453 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -154,11 +154,12 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
   编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
 - `ProviderCatalog` 统一维护 10 个预设的官方充值页 / 余额接口 / 联网搜索与 Files API 地址；
   卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
-- 语音：聊天页声音图标控制 TTS，默认关闭，**只读最新一条 AI 回复**；点开时立刻读当前最新一条，
-  之后只读新到的回复。
+- 语音：聊天页声音图标控制 TTS，默认关闭，**只读之后新到的 AI 回复**；打开/重开只打开开关，
+  **不补读任何已有消息**（进聊天页、翻历史、关掉再打开都不会把旧消息念出来）。
   「读不读」的判定收在 `core/voice/SpeechBaseline`，**不要**在 Activity 里自己比 id：
   `messages` 是 StateFlow，初值空列表，拿空帧当基线会让历史消息一到就被当成新回复念出来
-  （表现：点进聊天 / 点角色列表就自动播报）。回归见 `SpeechBaselineTest`。
+  （表现：点进聊天 / 点角色列表就自动播报）；关着播报期间到的回复也照常推进基线，
+  重新打开时不会被当成新回复补读。回归见 `SpeechBaselineTest`。
   「读什么」收在 `core/voice/SpeechText`：`content` 里混着 `image` 还原出来的 ```svg / ```html
   源码，直接念会把 `<path d="...">` 逐字符读出来；朗读前必须过 `SpeechText.clean()`。
   纯画图没有文字时洗出来是空串，就不播报。回归见 `SpeechTextTest`。
@@ -267,7 +268,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 452 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 453 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /

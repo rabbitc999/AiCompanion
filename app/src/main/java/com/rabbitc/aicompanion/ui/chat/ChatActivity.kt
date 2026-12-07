@@ -66,7 +66,7 @@ class ChatActivity : AppCompatActivity() {
 
     /** 普通聊天回复的朗读器；只有单聊、且标题栏声音图标打开时才用。 */
     private var chatSpeech: SpeechOutput? = null
-    /** 播报基线：进聊天页不补读历史，只读新到的回复（判定逻辑见 [SpeechBaseline]）。 */
+    /** 播报基线：进聊天页不补读历史，打开播报也不补读，只读之后新到的回复（判定见 [SpeechBaseline]）。 */
     private val speechBaseline = SpeechBaseline()
 
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
@@ -213,14 +213,9 @@ class ChatActivity : AppCompatActivity() {
                 chatSpeech?.stop()
                 Toast.makeText(this, "已关闭语音播报", Toast.LENGTH_SHORT).show()
             } else {
-                // 开启时立刻读最新一条：只等「下一条回复」的话，用户点完没声音会以为功能坏了
-                val latest = messages.lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
-                Toast.makeText(
-                    this,
-                    if (latest == null) "已开启：下一条回复会朗读出来" else "已开启语音播报",
-                    Toast.LENGTH_SHORT,
-                ).show()
-                latest?.let { speakLatestReply(it.content) }
+                // 打开只负责打开开关：已有消息一律不补读，之后新到的回复才朗读（判定见 SpeechBaseline）。
+                // 这样关掉再打开也不会把刚取消的那条重播一遍。
+                Toast.makeText(this, "已开启语音播报", Toast.LENGTH_SHORT).show()
             }
         }
         binding.btnClearAttachment.setOnClickListener {
@@ -329,6 +324,10 @@ class ChatActivity : AppCompatActivity() {
      * 这时候只说「不可用」没用，得能把人送到系统设置里去选引擎 / 下语音包。
      */
     private fun showTtsUnavailable(reason: String) {
+        // 放掉这个起不来的引擎，下次有新回复要念时重新绑定；
+        // 否则 failed 会一直粘着，引擎修好了也永远没声。
+        chatSpeech?.destroy()
+        chatSpeech = null
         if (isFinishing || isDestroyed) return
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("语音播报打不开")
@@ -351,8 +350,12 @@ class ChatActivity : AppCompatActivity() {
         Toast.makeText(this, "这台设备没有找到语音设置页", Toast.LENGTH_SHORT).show()
     }
 
-    /** 普通聊天只朗读最新一条 AI 回复；历史消息在首次收集时记为已读，不补读。 */
-    private fun speakLatestReply(text: String) {
+    /**
+     * 朗读一条 AI 回复。
+     *
+     * 打开播报时不会调用这里；只有 [SpeechBaseline.consume] 判定「这是新到的一条」时才播。
+     */
+    private fun speakReply(text: String) {
         if (!VoiceSettings.isTtsEnabled(this)) return
         // 正文里可能混着画图的 svg 源码（image 数组会被还原成 ```svg 围栏存进 content），
         // 直接念会把 <path d="..."> 一个字符一个字符读出来，所以先洗成纯文字。
@@ -393,7 +396,7 @@ class ChatActivity : AppCompatActivity() {
                     vm.messages.collect {
                         messages = it
                         // 基线判定见 SpeechBaseline：空的首帧不能当基线，否则历史会被念出来
-                        if (!isGroup) speechBaseline.consume(it)?.let { text -> speakLatestReply(text) }
+                        if (!isGroup) speechBaseline.consume(it)?.let { text -> speakReply(text) }
                         renderMessages()
                     }
                 }
