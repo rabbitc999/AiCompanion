@@ -503,7 +503,7 @@ class ChatViewModel(
     ): List<ChatMessage> {
         // 低可信度记忆不写进提示词：宁可少记一条，也不要让模型把猜测当事实
         val memories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
-        val insights = if (db.appSettingsDao().getBool("soul_enabled", true)) {
+        val insights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
             db.soulInsightDao().getEnabled(companion.id)
         } else emptyList()
         val history = db.messageDao()
@@ -962,7 +962,7 @@ class ChatViewModel(
 
         // 自动记忆提取
         val newMemories = mutableListOf<String>()
-        if (db.appSettingsDao().getBool("auto_memory_learn", true)) {
+        if (db.appSettingsDao().getBool("auto_memory_learn", false)) {
             runCatching {
                 val endpoint = resolver.resolve(companion)
                 val recent = db.messageDao().getLatest(conversationId, 10).asReversed()
@@ -1144,7 +1144,7 @@ class ChatViewModel(
         val companion = activeCompanion.value ?: return
         viewModelScope.launch {
             runCatching {
-                if (!db.appSettingsDao().getBool("soul_enabled", true)) {
+                if (!db.appSettingsDao().getBool("soul_enabled", false)) {
                     onResult("画像分析已关闭")
                     return@launch
                 }
