@@ -339,24 +339,3 @@ data class AiProviderEntity(
     val isDefault: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
 )
-
-/**
- * 一次语音 / 拍照通话的对话记录。
- *
- * transcript 用「我：… / Ta：…」逐行存纯文本，不进模型上下文，
- * 只在通话记录页回看；会话本身仍然复用普通私聊的消息流。
- */
-@Serializable
-@Entity(
-    tableName = "call_sessions",
-    indices = [Index("companionId"), Index("startedAt")],
-)
-data class CallSessionEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val companionId: Long,
-    val startedAt: Long,
-    val endedAt: Long,
-    val turns: Int = 0,
-    val photoCount: Int = 0,
-    val transcript: String = "",
-)

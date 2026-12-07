@@ -16,13 +16,8 @@ data class UserLocation(
     val district: String? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 ) {
+    /** 有区县就用区县（更具体），没有就退回城市。 */
     fun describe(): String {
         if (district != null) { return district } else { return city }
-    }
-
-    /** 「北京市朝阳区」在城市已是「北京」时只留「朝阳区」。 */
-    private fun shortDistrict(full: String): String {
-        val prefix = "${city}市"
-        return if (city.isNotBlank() && full.startsWith(prefix)) full.removePrefix(prefix) else full
     }
 }

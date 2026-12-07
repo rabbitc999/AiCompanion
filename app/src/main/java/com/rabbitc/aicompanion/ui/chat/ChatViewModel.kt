@@ -12,9 +12,7 @@ import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
-import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
-import com.rabbitc.aicompanion.core.data.db.CallSessionEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.data.db.getInt
@@ -48,8 +46,6 @@ import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.files.FileTextExtractor
 import com.rabbitc.aicompanion.core.files.PdfRasterizer
 import com.rabbitc.aicompanion.core.user.UserPrefs
-import com.rabbitc.aicompanion.core.voice.CallCards
-import com.rabbitc.aicompanion.core.voice.DeepSeekVoiceClient
 import com.rabbitc.aicompanion.platform.ConversationNotifier
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
 import com.rabbitc.aicompanion.core.soul.SoulUpdater
@@ -248,83 +244,9 @@ class ChatViewModel(
             }.getOrNull()
         }
 
-    /** 通话里说「你帮我看看」：拍完照立即带着这句话发出去，不经过待发附件栏。 */
-    fun sendPhoto(context: Context, uri: Uri, text: String) {
-        viewModelScope.launch {
-            val pending = withContext(Dispatchers.IO) { buildPendingImage(context, uri) }
-            if (pending == null) {
-                _generation.value = GenerationState(error = "照片读取失败，重新拍一次")
-                return@launch
-            }
-            _pendingAttachments.value = _pendingAttachments.value + pending
-            sendImpl(text, extraContext = "", skipBackgroundLearning = false)
-        }
-    }
-
-    // ---------- 语音通话 ----------
-
-    /** 系统引擎不依赖服务商；服务商引擎必须官方支持 ASR + TTS 才显示通话入口。 */
-    suspend fun supportsVoiceCall(providerEngine: Boolean): Boolean {
-        if (!providerEngine) return activeCompanion.value != null
-        val companion = activeCompanion.value ?: return false
-        val provider = if (companion.boundProviderId > 0) {
-            db.aiProviderDao().getById(companion.boundProviderId)
-        } else {
-            db.aiProviderDao().getDefault()
-        } ?: return false
-        return ProviderCatalog.find(provider.name, provider.baseUrl)?.supportsVoiceCall == true
-    }
-
-    private suspend fun voiceEndpoint(): AiEndpointConfig {
-        val companion = activeCompanion.value
-            ?: throw AiException.BadRequest("请先创建一个角色")
-        return resolver.resolve(companion)
-    }
-
-    suspend fun transcribeCall(file: File): Result<String> = runCatching {
-        val endpoint = voiceEndpoint()
-        DeepSeekVoiceClient.transcribe(endpoint.baseUrl, endpoint.apiKey, file)
-    }
-
-    suspend fun synthesizeCall(text: String, outFile: File): Result<File> = runCatching {
-        val endpoint = voiceEndpoint()
-        DeepSeekVoiceClient.synthesize(endpoint.baseUrl, endpoint.apiKey, text, outFile)
-    }
-
-    /** 挂断时落一条通话记录，并在聊天里插入可点击的通话卡片。 */
-    suspend fun saveCallSession(
-        startedAt: Long,
-        transcript: String,
-        turns: Int,
-        photoCount: Int,
-    ): Long {
-        val companion = activeCompanion.value ?: return 0L
-        val endedAt = System.currentTimeMillis()
-        val id = db.callSessionDao().upsert(
-            CallSessionEntity(
-                companionId = companion.id,
-                startedAt = startedAt,
-                endedAt = endedAt,
-                turns = turns,
-                photoCount = photoCount,
-                transcript = transcript,
-            ),
-        )
-        val conversation = ensureConversation(companion)
-        db.messageDao().upsert(
-            MessageEntity(
-                conversationId = conversation.id,
-                role = "system",
-                content = CallCards.encode(
-                    id,
-                    ((endedAt - startedAt) / 1000).toInt(),
-                    turns,
-                ),
-            ),
-        )
-        db.conversationDao().touch(conversation.id)
-        return id
-    }
+    // ---------- 语音通话（已移除）----------
+    // 通话页、通话记录与 ASR/TTS 客户端都已删除；语音播报只剩聊天页的系统 TTS。
+    // 这里保留一段空注释只是为了说明「不要再加回来」。
 
     /**
      * 从系统文件管理器选文件后接入。

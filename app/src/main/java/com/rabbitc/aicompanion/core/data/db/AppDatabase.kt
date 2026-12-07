@@ -21,9 +21,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GroupMemberEntity::class,
         RelationPointEntity::class,
         MoodEventEntity::class,
-        CallSessionEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -40,7 +39,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
     abstract fun aiProviderDao(): AiProviderDao
     abstract fun appSettingsDao(): AppSettingsDao
-    abstract fun callSessionDao(): CallSessionDao
 
     companion object {
         @Volatile
@@ -258,6 +256,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 11 -> 12：删除语音通话功能。
+         *
+         * 通话记录表整张丢弃；聊天里遗留的 `[[CALL:id]]` 系统卡片一起删掉——
+         * 解析它的 `CallCards` 已经移除，留着只会在气泡里露出一串裸标记。
+         * 这些都是客户端生成的卡片，不含用户输入，删掉不丢内容。
+         */
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `call_sessions`")
+                db.execSQL("DELETE FROM `messages` WHERE `content` LIKE '[[CALL:%'")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -268,7 +280,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+                        MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()
