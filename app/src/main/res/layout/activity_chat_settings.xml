@@ -51,6 +51,9 @@
                 style="@style/QqCard"
                 android:paddingTop="@dimen/gap_4"
                 android:paddingBottom="@dimen/gap_4">
+                <include
+                    android:id="@+id/rowGroupEdit"
+                    layout="@layout/item_settings_row" />
 
                 <include
                     android:id="@+id/rowCompanionEdit"
@@ -94,20 +97,6 @@
 
                 <include
                     android:id="@+id/rowBackground"
-                    layout="@layout/item_settings_row" />
-            </LinearLayout>
-
-            <!-- ===== 群管理（只在群聊里出现） =====
-                 世界观 / 角色扮演在「群设置」页里就有，这里不再重复一份入口。 -->
-            <LinearLayout
-                android:id="@+id/cardGroup"
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4"
-                android:visibility="gone">
-
-                <include
-                    android:id="@+id/rowGroupEdit"
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 
