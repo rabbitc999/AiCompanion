@@ -307,8 +307,8 @@ class MessageAdapter(
 
     /** 引用块抬头：「发送者 HH:mm」。时间没了就只显示发送者。 */
     /**
-     * 引用块先按内容量一次，等气泡量完后再拉到气泡内容宽度。
-     * 直接写 match_parent 不行：气泡本身是 wrap_content，match_parent 子项只会量到内容宽。
+     * 引用块先按内容量一次，等气泡量完后再拉成气泡总宽（通栏）。
+     * 块本身用负 margin 抵消气泡内边距，所以这里回填的是 `bubble.width` 而不是内容区宽度。
      */
     private fun stretchQuoteBlock(block: View, bubble: View) {
         val lp = block.layoutParams
@@ -317,9 +317,8 @@ class MessageAdapter(
             block.layoutParams = lp
         }
         bubble.doOnLayout {
-            val inner = bubble.width - bubble.paddingStart - bubble.paddingEnd
-            if (inner > 0 && block.layoutParams.width != inner) {
-                block.layoutParams = block.layoutParams.apply { width = inner }
+            if (bubble.width > 0 && block.layoutParams.width != bubble.width) {
+                block.layoutParams = block.layoutParams.apply { width = bubble.width }
             }
         }
     }
