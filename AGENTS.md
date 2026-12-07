@@ -11,8 +11,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.20 / versionCode 46（跳过 1.3.17 / 43、1.3.19 / 45：17、19 是质数）。
-- 单测 515 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.21 / versionCode 47。
+- 单测 522 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -173,6 +173,11 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
   编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
 - `ProviderCatalog` 统一维护 10 个预设的官方充值页 / 余额接口 / 联网搜索与 Files API 地址；
   卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
+- 提示词模板：`app/src/main/resources/prompts/` 下的 `.tmpl` 文件，由 `core/prompt/template/TemplateEngine`
+  渲染（`{{ var }}` / `{% if %}` / `{% for %}` / `{% include %}` / `{# 注释 #}`）；模板随 APK 打包，
+  运行时从 classpath 读，不依赖外部文件。`PromptAssembler` / `GroupPromptAssembler` 只负责把数据塞进模板，
+  **不要**再把成段提示词写回 Kotlin。改模板后跑 `PromptAssemblerTest` / `TemplateEngineTest` /
+  `GroupPromptAssemblerTest`。
 - 语音：聊天页声音图标控制 TTS，默认关闭，**只读之后新到的 AI 回复**；打开/重开只打开开关，
   **不补读任何已有消息**（进聊天页、翻历史、关掉再打开都不会把旧消息念出来）。
   「读不读」的判定收在 `core/voice/SpeechBaseline`，**不要**在 Activity 里自己比 id：
@@ -184,6 +189,8 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
   纯画图没有文字时洗出来是空串，就不播报。回归见 `SpeechTextTest`。
   播报固定用系统合成（`SystemSpeechOutput`），不调用服务商语音接口、不产生语音服务费；
   `VoiceSettings` 里只剩 `tts_enabled` 一个开关，不要再加「服务商引擎」这一档。
+  播报开着时，动态区会注入【语音】提示（`voiceEnabled` → volatile 模板），让模型知道用户真能听到它说话；
+  只进可变区，别写进稳定 system，也别让模型每句都强调。
 - TTS 绑引擎的两个坑（都踩过）：`tts_default_synth` 为空时 `TextToSpeech(context, listener)` 绑不上，
   日志是 `stop failed: not bound to TTS engine`，一句都念不出来——所以初始化失败会
   `queryIntentServices(TTS_SERVICE)` 取第一个引擎包名显式重绑一次；清单里必须有
@@ -285,6 +292,8 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
   点它滚到原消息；**当前消息的引用块会进 prompt**（`core/context/QuoteNote`：发送者 / 时间 / 内容 /
   `[图片]`、`[文件]` 占位），历史消息不重复注入，避免同一段原文在上下文里出现两次。
   引用的快照内容在引用时就把图片 / 文件信息拼进去，所以界面引用块和模型看到的是一致的。
+  引用块要在气泡内容宽度内通栏：`stretchQuoteBlock()` 在气泡量完后按内容宽度回填，别写死 `match_parent`
+  （气泡本身是 wrap_content，match_parent 子项量不出来）。
 - 多选：输入区换成 `selectBar`（取消 / 已选 N 项 / 全选 / 复制 / 删除），勾选状态由 Activity 维护、
   适配器只负责画；批量复制只拼正文，批量删除走 `deleteByIds`。返回键先退出多选。
 - 收藏夹：消息页标题栏右侧一个「爱心文件夹」小图标（不占列表行），点进 `FavoritesActivity`；
@@ -336,7 +345,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 515 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 522 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -352,7 +361,7 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   以及单聊滚动摘要的 `SingleChatSummarizerTest` / `SummaryPromptTest`、信息熵的 `SummaryEntropyTest`、
   记忆筛选的 `MemoryFilterTest`、分页的 `PagingTest`、查找聊天记录的 `HistoryDatesTest`、
   裸图片兜底的 `RichContentTest`，以及引用进 prompt 的 `QuoteNoteTest` 和 `DshContextRegressionTest`
-  里「引用块只注入当前消息」的用例、收藏筛选的 `FavoritesFilterTest`。
+  里「引用块只注入当前消息」的用例、收藏筛选的 `FavoritesFilterTest`、模板引擎的 `TemplateEngineTest`。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
   见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，

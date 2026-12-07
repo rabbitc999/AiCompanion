@@ -87,6 +87,8 @@ object DshContext {
         weatherContext: String = "",
         /** 单聊滚动摘要（更早对话，≤1000 字）；空 = 还没有摘要。只进动态快照。 */
         historySummary: String = "",
+        /** 用户开了语音播报：ta 能真正听到模型的声音。只进动态快照。 */
+        voiceEnabled: Boolean = false,
         history: List<MessageEntity>,
         current: MessageEntity?,
         currentImages: List<String> = emptyList(),
@@ -111,6 +113,7 @@ object DshContext {
             userLocation = userLocation,
             weatherContext = weatherContext,
             historySummary = historySummary,
+            voiceEnabled = voiceEnabled,
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,

@@ -134,4 +134,37 @@ class PromptAssemblerTest {
         val stable = PromptAssembler.buildStableSystemPrompt(companion())
         assertFalse(stable.contains("北京 · 朝阳区"))
     }
+
+    @Test
+    fun `voice hint only when tts enabled and never in stable system`() {
+        val on = PromptAssembler.buildVolatileContext(
+            companion = companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+            voiceEnabled = true,
+        )
+        val off = PromptAssembler.buildVolatileContext(
+            companion = companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+            voiceEnabled = false,
+        )
+
+        assertTrue("开了语音播报要告诉模型用户听得到", on.contains("语音播报已开启"))
+        assertFalse(off.contains("语音播报已开启"))
+        assertFalse(
+            "语音是动态状态，不能进稳定 system",
+            PromptAssembler.buildStableSystemPrompt(companion()).contains("语音播报"),
+        )
+    }
+
+    @Test
+    fun `json rules are in chat system prompt but not in legacy proactive prompt`() {
+        val stable = PromptAssembler.buildStableSystemPrompt(companion())
+        assertTrue(stable.contains("输出格式（必须是合法 json）"))
+
+        // ProactiveWorker 走旧入口，只要一句自然的话，不该带 JSON 输出规范
+        val legacy = PromptAssembler.buildSystemPrompt(companion(), emptyList(), emptyList())
+        assertFalse(legacy.contains("输出格式（必须是合法 json）"))
+    }
 }
