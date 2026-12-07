@@ -136,7 +136,7 @@
                     style="@style/QqInput"
                     android:hint="sk-前缀开头的 API-KEY，加密存储"
                     android:importantForAutofill="no"
-                    android:inputType="textVisiblePassword"
+                    android:inputType="textPassword"
                     android:maxLines="1" />
             </LinearLayout>
 

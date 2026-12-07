@@ -119,4 +119,37 @@ class SingleChatSummarizerTest {
         assertTrue(user.contains("旧摘要"))
         assertTrue(user.contains("用户：你好"))
     }
+
+    @Test
+    fun `recent transcript keeps only the last twenty complete turns`() {
+        val messages = (1..25).flatMap { i ->
+            listOf(
+                msg(2L * i - 1, "user", "第${i}轮"),
+                msg(2L * i, "assistant", "回${i}"),
+            )
+        }
+        val text = SingleChatSummarizer.recentTranscript(messages)
+        assertTrue(text.startsWith("用户：第6轮"))
+        assertTrue(text.contains("用户：第25轮"))
+        assertFalse("更早的轮次不该进近期判据", text.contains("用户：第5轮"))
+    }
+
+    @Test
+    fun `compress and rewrite prompts carry recent transcript and abstraction rule`() {
+        val recent = "用户：最近在忙搬家\n你：需要帮忙吗"
+        val compress = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 600, recent)
+        assertTrue(compress.first().content.contains("最近 20 轮原文"))
+        assertTrue(compress.first().content.contains("多处相关信息"))
+        assertTrue(compress.first().content.contains("零星"))
+        assertTrue(compress.first().content.contains("抽象画像"))
+        assertTrue(compress.last().content.contains(recent))
+
+        val rewrite = SingleChatSummarizer.buildRewriteMessages("旧摘要", 500, recent)
+        assertTrue(rewrite.first().content.contains("人物性格"))
+        assertTrue(rewrite.last().content.contains(recent))
+
+        val roll = SingleChatSummarizer.buildMessages("旧摘要", "用户：你好", recent)
+        assertTrue(roll.first().content.contains("抽象画像"))
+        assertTrue(roll.last().content.contains(recent))
+    }
 }
