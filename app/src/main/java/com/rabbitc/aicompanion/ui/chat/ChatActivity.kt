@@ -28,6 +28,7 @@ import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.location.LocationRepository
+import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.voice.SpeechBaseline
 import com.rabbitc.aicompanion.core.voice.SpeechOutput
@@ -268,9 +269,15 @@ class ChatActivity : AppCompatActivity() {
         if (!isGroup) lifecycleScope.launch { vm.refreshMood() }
         // 从聊天设置页换了背景回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
-        // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存
+        // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存。
+        // 天气用地是位置缓存里的城市中心，所以等定位刷新完再拉天气，避免拿旧城市查天气。
         if (!isGroup && LocationRepository.isEnabled(this)) {
-            lifecycleScope.launch { LocationRepository.refresh(this@ChatActivity) }
+            lifecycleScope.launch {
+                LocationRepository.refresh(this@ChatActivity)
+                if (WeatherRepository.isEnabled(this@ChatActivity)) {
+                    WeatherRepository.refresh(this@ChatActivity)
+                }
+            }
         }
         // 群名 / 世界观 / 群头像可能在设置页或群设置里改过，回来同步一次标题栏
         if (isGroup) groupVm.reload()

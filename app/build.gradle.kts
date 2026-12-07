@@ -15,8 +15,8 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 36
-        versionName = "1.3.10"
+        versionCode = 37
+        versionName = "1.3.11"
 
         // arm64 是真机，x86_64 是模拟器。不发 x86/armeabi-v7a：没机型会用，白占体积
         ndk {

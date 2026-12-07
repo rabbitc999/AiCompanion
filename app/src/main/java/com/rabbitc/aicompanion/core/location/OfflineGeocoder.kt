@@ -42,6 +42,8 @@ object OfflineGeocoder {
             city = city.first.name,
             cityRegion = city.first.region,
             district = district?.first?.name,
+            cityLat = city.first.lat,
+            cityLon = city.first.lon,
         )
     }
 
