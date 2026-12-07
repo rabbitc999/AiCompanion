@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import android.view.View
 import androidx.activity.OnBackPressedCallback
@@ -204,8 +205,19 @@ class ChatActivity : AppCompatActivity() {
             val enabled = !VoiceSettings.isTtsEnabled(this)
             VoiceSettings.setTtsEnabled(this, enabled)
             renderVoiceIcon()
-            if (!enabled) chatSpeech?.stop()
-            Toast.makeText(this, if (enabled) "AI 回复会朗读出来" else "已关闭语音播报", Toast.LENGTH_SHORT).show()
+            if (!enabled) {
+                chatSpeech?.stop()
+                Toast.makeText(this, "已关闭语音播报", Toast.LENGTH_SHORT).show()
+            } else {
+                // 开启时立刻读最新一条：只等「下一条回复」的话，用户点完没声音会以为功能坏了
+                val latest = messages.lastOrNull { it.role == "assistant" && it.content.isNotBlank() }
+                Toast.makeText(
+                    this,
+                    if (latest == null) "已开启：下一条回复会朗读出来" else "已开启语音播报",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                latest?.let { speakLatestReply(it.content) }
+            }
         }
         binding.btnClearAttachment.setOnClickListener {
             vm.pendingAttachments.value.forEach { vm.removePendingAttachment(it.attachmentId) }
@@ -293,12 +305,46 @@ class ChatActivity : AppCompatActivity() {
         binding.btnVoice.alpha = if (on) 1f else 0.6f
     }
 
-    /** 播报固定走系统合成：不调用服务商语音接口，也不产生语音服务费。 */
+    /**
+     * 播报固定走系统合成：不调用服务商语音接口，也不产生语音服务费。
+     *
+     * 引擎起不来（没设默认引擎 / 没装中文语音包）时弹一次 Toast 说明原因，
+     * 否则用户点了声音图标只会得到一片安静。
+     */
     private fun ensureChatSpeech(): SpeechOutput {
         chatSpeech?.let { return it }
-        val output = SystemSpeechOutput(this)
+        val output = SystemSpeechOutput(this) { reason -> showTtsUnavailable(reason) }
         chatSpeech = output
         return output
+    }
+
+    /**
+     * 系统 TTS 起不来时的兜底。
+     *
+     * 常见于 `tts_default_synth` 为空（没设默认引擎）或没下载中文语音包：
+     * 这时候只说「不可用」没用，得能把人送到系统设置里去选引擎 / 下语音包。
+     */
+    private fun showTtsUnavailable(reason: String) {
+        if (isFinishing || isDestroyed) return
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("语音播报打不开")
+            .setMessage("$reason\n\n可以到系统设置里启用「文字转语音」引擎，并下载中文语音包，再回来试。")
+            .setPositiveButton("去设置") { _, _ -> openTtsSettings() }
+            .setNegativeButton("知道了", null)
+            .show()
+    }
+
+    /** TTS 设置页没有公开常量，先试厂商 / 系统那个，失败再退到无障碍设置。 */
+    private fun openTtsSettings() {
+        val candidates = listOf(
+            Intent("com.android.settings.TTS_SETTINGS"),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { startActivity(intent) }.isSuccess) return
+        }
+        Toast.makeText(this, "这台设备没有找到语音设置页", Toast.LENGTH_SHORT).show()
     }
 
     /** 普通聊天只朗读最新一条 AI 回复；历史消息在首次收集时记为已读，不补读。 */

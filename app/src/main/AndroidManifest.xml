@@ -20,6 +20,13 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- Android 11+ 要能看见系统语音合成服务：没有默认引擎时按包名显式绑定 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".CompanionApp"
         android:label="@string/app_name"
