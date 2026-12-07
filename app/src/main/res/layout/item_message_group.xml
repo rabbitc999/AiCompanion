@@ -115,21 +115,28 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_bubble_ai"
+                android:clipToPadding="false"
                 android:orientation="vertical"
                 android:paddingStart="@dimen/gap_12"
                 android:paddingTop="@dimen/gap_10"
                 android:paddingEnd="@dimen/gap_12"
                 android:paddingBottom="@dimen/gap_10">
 
-                <!-- 引用块：自己在群里引用某条消息时出现，样式和单聊一致 -->
+                <!-- 引用块：自己在群里引用某条消息时出现，通栏到气泡边界 -->
                 <FrameLayout
                     android:id="@+id/quoteBlock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="-12dp"
+                    android:layout_marginTop="-10dp"
+                    android:layout_marginEnd="-12dp"
                     android:background="@drawable/bg_quote_block"
                     android:clickable="true"
                     android:focusable="true"
-                    android:padding="@dimen/gap_8"
+                    android:paddingStart="@dimen/gap_12"
+                    android:paddingTop="@dimen/gap_8"
+                    android:paddingEnd="@dimen/gap_12"
+                    android:paddingBottom="@dimen/gap_8"
                     android:visibility="gone">
 
                     <LinearLayout

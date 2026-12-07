@@ -1,11 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 气泡里的引用块：半透明白底 + 一圈更亮的细边。
-     只用在用户气泡（强调色底）上，所以颜色写死白色透明度，不参与换色；
-     换成浅色气泡时仍然能靠描边看出边界。 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <corners android:radius="8dp" />
-    <solid android:color="#1FFFFFFF" />
-    <stroke
-        android:width="1dp"
-        android:color="#33FFFFFF" />
-</shape>
+<!-- 引用块：通栏到气泡边界。左右用负 margin 抵消气泡内边距，
+     顶部圆角与气泡一致（14dp），底部一条细分隔线把引用和正文分开。 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <corners
+                android:topLeftRadius="14dp"
+                android:topRightRadius="14dp" />
+            <solid android:color="#1FFFFFFF" />
+        </shape>
+    </item>
+    <item android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <size android:height="1dp" />
+            <solid android:color="#33FFFFFF" />
+        </shape>
+    </item>
+</layer-list>
