@@ -59,21 +59,22 @@ class SingleChatSummarizerTest {
         assertFalse("画图源码不该进摘要", text.contains("<path"))
     }
 
-    fun `summary cap is one thousand and compression starts over eight hundred`() {
+    fun `summary cap is one thousand and compression starts at eight hundred`() {
         assertEquals(1000, SingleChatSummarizer.SUMMARY_LIMIT)
         assertEquals(800, SingleChatSummarizer.COMPRESS_TRIGGER)
-        assertEquals(700, SingleChatSummarizer.COMPRESS_TARGET)
+        assertEquals(600, SingleChatSummarizer.compressTarget(1000))
+        assertEquals(480, SingleChatSummarizer.compressTarget(800))
     }
 
     @Test
-    fun `manual target is always shorter than the source`() {
-        assertEquals(700, SingleChatSummarizer.manualTarget(1000))
-        assertEquals(240, SingleChatSummarizer.manualTarget(300))
-        assertEquals(1, SingleChatSummarizer.manualTarget(1))
-        val messages = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 700)
-        assertTrue(messages.first().content.contains("700 字"))
-        assertTrue(messages.first().content.contains("不要引入"))
-        assertTrue(messages.last().content.contains("必须比原文短"))
+    fun `manual compression target is sixty percent of the source`() {
+        assertEquals(600, SingleChatSummarizer.manualTarget(1000))
+        assertEquals(480, SingleChatSummarizer.manualTarget(800))
+        assertEquals(180, SingleChatSummarizer.manualTarget(300))
+        val messages = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 600)
+        assertTrue(messages.first().content.contains("600 字"))
+        assertTrue(messages.first().content.contains("60%"))
+        assertTrue(messages.last().content.contains("60%"))
     }
 
     @Test
@@ -101,9 +102,10 @@ class SingleChatSummarizerTest {
 
         val compressed = SingleChatSummarizer.buildMessages(atTrigger, "用户：你好")
         assertTrue(compressed.first().content.contains("必须压缩"))
-        assertTrue(compressed.first().content.contains("${SingleChatSummarizer.COMPRESS_TARGET} 字"))
+        assertTrue(compressed.first().content.contains("480 字"))
+        assertTrue(compressed.first().content.contains("60%"))
         assertTrue(compressed.last().content.contains("压缩合并"))
-        assertTrue(compressed.last().content.contains("${SingleChatSummarizer.COMPRESS_TARGET} 字"))
+        assertTrue(compressed.last().content.contains("480 字"))
     }
 
     @Test
