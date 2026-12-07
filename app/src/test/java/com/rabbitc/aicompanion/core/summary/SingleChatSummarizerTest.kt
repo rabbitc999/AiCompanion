@@ -59,11 +59,45 @@ class SingleChatSummarizerTest {
         assertFalse("画图源码不该进摘要", text.contains("<path"))
     }
 
+    fun `summary cap is one thousand and compression starts over eight hundred`() {
+        assertEquals(1000, SingleChatSummarizer.SUMMARY_LIMIT)
+        assertEquals(800, SingleChatSummarizer.COMPRESS_TRIGGER)
+        assertEquals(700, SingleChatSummarizer.COMPRESS_TARGET)
+    }
+
+    @Test
+    fun `manual target is always shorter than the source`() {
+        assertEquals(700, SingleChatSummarizer.manualTarget(1000))
+        assertEquals(240, SingleChatSummarizer.manualTarget(300))
+        assertEquals(1, SingleChatSummarizer.manualTarget(1))
+        val messages = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 700)
+        assertTrue(messages.first().content.contains("700 字"))
+        assertTrue(messages.first().content.contains("不要引入"))
+        assertTrue(messages.last().content.contains("必须比原文短"))
+    }
+
+    @Test
+    fun `summary at eight hundred asks the model to compress`() {
+        val justUnder = "字".repeat(SingleChatSummarizer.COMPRESS_TRIGGER - 1)
+        val atTrigger = "字".repeat(SingleChatSummarizer.COMPRESS_TRIGGER)
+        assertFalse(SingleChatSummarizer.needsCompression(justUnder))
+        assertTrue(SingleChatSummarizer.needsCompression(atTrigger))
+
+        val normal = SingleChatSummarizer.buildMessages(justUnder, "用户：你好")
+        assertFalse(normal.first().content.contains("必须压缩"))
+
+        val compressed = SingleChatSummarizer.buildMessages(atTrigger, "用户：你好")
+        assertTrue(compressed.first().content.contains("必须压缩"))
+        assertTrue(compressed.first().content.contains("${SingleChatSummarizer.COMPRESS_TARGET} 字"))
+        assertTrue(compressed.last().content.contains("压缩合并"))
+        assertTrue(compressed.last().content.contains("${SingleChatSummarizer.COMPRESS_TARGET} 字"))
+    }
+
     @Test
     fun `summary prompt limits length and forbids lists`() {
         val messages = SingleChatSummarizer.buildMessages("旧摘要", "用户：你好")
         val system = messages.first().content
-        assertTrue(system.contains("800 字"))
+        assertTrue(system.contains("${SingleChatSummarizer.SUMMARY_LIMIT} 字"))
         assertTrue(system.contains("不要评价"))
         assertTrue(system.contains("不要分段"))
         val user = messages.last().content

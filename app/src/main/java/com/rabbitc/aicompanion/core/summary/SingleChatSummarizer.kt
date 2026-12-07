@@ -27,8 +27,14 @@ import kotlinx.coroutines.withContext
  */
 object SingleChatSummarizer {
 
-    /** 需求明确：最多 800 字。 */
-    const val SUMMARY_LIMIT = 800
+    /** 摘要上限：最多 1000 字。 */
+    const val SUMMARY_LIMIT = 1000
+
+    /** 超过 800 字（上限的 80%）就进入「压缩模式」，下次更新必须压短。 */
+    const val COMPRESS_TRIGGER = 800
+
+    /** 压缩模式的目标长度：压回 700 字，留出余量。 */
+    const val COMPRESS_TARGET = 700
 
     /** 推荐更新步长：每溢出 8 轮合并一次（20 轮窗口之外再累积 8 轮就滚）。 */
     const val RECOMMENDED_STEP = 8
@@ -107,19 +113,90 @@ object SingleChatSummarizer {
         return sb.toString().trim()
     }
 
+    /** 已有摘要达到 80%（800 字）就需要在这次更新里主动压缩。 */
+    fun needsCompression(summary: String): Boolean = summary.length >= COMPRESS_TRIGGER
+
+    /** 手动压缩的目标：最多 700 字，且至少比原文短 20%。 */
+    fun manualTarget(length: Int): Int =
+        minOf(COMPRESS_TARGET, (length * 4 / 5).coerceAtLeast(1))
+
+    /** 手动压缩专用的 prompt：只压已有摘要，不引入新内容。 */
+    fun buildCompressMessages(existingSummary: String, target: Int): List<ChatMessage> {
+        val system = "你在压缩一段单聊的既有滚动摘要。只保留人物关系、重要约定、关键事件和情绪转折，" +
+            "合并重复、删掉次要细节。不要引入摘要里没有的新内容，不要评价、不要分段、不要列表。" +
+            "只输出一段不超过 $target 字的中文摘要。"
+        val user = buildString {
+            append("已有摘要：\n")
+            append(existingSummary)
+            append("\n\n请把它压缩到 $target 字以内，必须比原文短。")
+        }
+        return listOf(ChatMessage("system", system), ChatMessage("user", user))
+    }
+
     /** 摘要调用的 system / user 消息，单独抽出来方便单测约束字数与口吻。 */
     fun buildMessages(existingSummary: String, transcript: String): List<ChatMessage> {
-        val system = "你在帮用户整理一段单聊的滚动摘要。用「用户」指代用户、用「你」指代角色，只写事实：" +
-            "聊了什么、关系或情绪有什么变化、有没有说定的事。不要评价、不要分段、不要列表、不要引号。" +
-            "输出一段不超过 $SUMMARY_LIMIT 字的中文摘要。"
+        val compress = needsCompression(existingSummary)
+        val system = buildString {
+            append("你在帮用户整理一段单聊的滚动摘要。用「用户」指代用户、用「你」指代角色，只写事实：")
+            append("聊了什么、关系或情绪有什么变化、有没有说定的事。不要评价、不要分段、不要列表、不要引号。")
+            if (compress) {
+                append("已有摘要已经达到 $COMPRESS_TRIGGER 字（上限 $SUMMARY_LIMIT 字的 80%），这次必须压缩：合并重复信息，")
+                append("删掉次要细节和已经过时的情绪，保留人物关系、重要约定和关键事件。")
+                append("输出一段不超过 $COMPRESS_TARGET 字的中文摘要。")
+            } else {
+                append("输出一段不超过 $SUMMARY_LIMIT 字的中文摘要。")
+            }
+        }
         val user = buildString {
             append("已有摘要：\n")
             append(existingSummary.ifBlank { "（还没有）" })
             append("\n\n最近的对话：\n")
             append(transcript)
-            append("\n\n请把它合并成一段新的摘要，不要超过 $SUMMARY_LIMIT 字。")
+            if (compress) {
+                append("\n\n已有摘要达到 $COMPRESS_TRIGGER 字，请压缩合并：删掉次要细节，保留关系、约定和关键事件，")
+                append("不要超过 $COMPRESS_TARGET 字。")
+            } else {
+                append("\n\n请把它合并成一段新的摘要，不要超过 $SUMMARY_LIMIT 字。")
+            }
         }
         return listOf(ChatMessage("system", system), ChatMessage("user", user))
+    }
+
+    /**
+     * 手动压缩一次；返回压缩后的摘要，失败 / 没有摘要 / 群聊返回 null。
+     *
+     * 和自动滚动分开：这里不读新消息、不推进游标，只把已有摘要压短。
+     */
+    suspend fun compressNow(
+        db: AppDatabase,
+        resolver: AiServiceResolver,
+        companion: CompanionEntity,
+        conversationId: Long,
+    ): String? {
+        val conversation = db.conversationDao().getById(conversationId) ?: return null
+        if (conversation.isGroup) return null
+        val existing = conversation.summary.trim()
+        if (existing.isBlank()) return null
+        // 没到 800 字不需要压缩；入口在页面上也会先提示
+        if (!needsCompression(existing)) return null
+
+        val target = manualTarget(existing.length)
+        val endpoint = resolver.resolve(companion)
+        val client = AiClient(AiClient.Lane.AUX)
+        val raw = withContext(Dispatchers.IO) {
+            client.completeChat(
+                endpoint.copy(streaming = false, maxOutputTokens = target * 2),
+                buildCompressMessages(existing, target),
+            )
+        }
+        var summary = sanitize(raw)
+        if (summary.isBlank()) return null
+        // 模型没压短就按目标硬收一次，保证「手动压缩」一定变短
+        if (summary.length >= existing.length) summary = summary.take(target)
+        if (summary.isBlank() || summary.length >= existing.length) return null
+
+        db.conversationDao().setSummary(conversationId, summary, conversation.summaryCursor)
+        return summary
     }
 
     /**
