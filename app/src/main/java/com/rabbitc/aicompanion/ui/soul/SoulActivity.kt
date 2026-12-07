@@ -22,6 +22,7 @@ import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.databinding.DialogTextEditBinding
+import com.rabbitc.aicompanion.core.voice.SpeechText
 import com.rabbitc.aicompanion.databinding.ActivitySoulBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
@@ -197,7 +198,8 @@ class SoulActivity : AppCompatActivity() {
         if (evidenceShown) return
         evidenceShown = true
         val text = state.messages.joinToString("\n\n") { m ->
-            "${if (m.role == "user") "用户" else "角色"}：${m.content.take(120)}"
+            // 证据消息可能带画图源码，弹窗里只给预览（图片用 [图片] 占位）
+            "${if (m.role == "user") "用户" else "角色"}：${SpeechText.preview(m.content, 120)}"
         }
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("证据消息")

@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.ui.chat
 
+import com.rabbitc.aicompanion.core.voice.SpeechText
+
 /**
  * 把一条消息拆成「普通文字」和「代码块」两部分。
  *
@@ -69,6 +71,14 @@ object RichContent {
 
     /** 一段内容里是否带可渲染的图。 */
     fun hasBlocks(raw: String): Boolean = parse(raw).blocks.isNotEmpty()
+
+    /**
+     * 消息列表用的一行预览。
+     *
+     * 列表里绝不能直接摊 `content`：画图的 ```svg 源码会显示成一屏尖括号。
+     * 实现统一放在 [SpeechText.preview]（通知栏、证据弹窗共用同一套规则）。
+     */
+    fun preview(raw: String, maxChars: Int = 60): String = SpeechText.preview(raw, maxChars)
 
     private const val FENCE = "```"
 

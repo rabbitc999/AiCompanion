@@ -129,8 +129,7 @@ class ConversationListAdapter(
                     AvatarLoader.bind(b.avatar, row.companionId, row.avatarRef)
                     b.name.text = row.companionName
                     b.preview.text = row.lastMessage
-                        ?.replace('\n', ' ')
-                        ?.take(60)
+                        ?.let { RichContent.preview(it, 60) }
                         ?.takeIf { it.isNotBlank() }
                         ?: "还没有聊天，去打个招呼吧"
                     b.time.text = formatTime(row.updatedAt)
@@ -149,9 +148,8 @@ class ConversationListAdapter(
                     b.name.text = "${row.title}（${row.memberCount + 1}）"
                     val who = row.lastSenderName?.takeIf { it.isNotBlank() }
                     b.preview.text = row.lastMessage
-                        ?.replace('\n', ' ')
-                        ?.let { if (who != null) "$who：$it" else it }
-                        ?.take(60)
+                        ?.let { RichContent.preview(it, if (who != null) 54 else 60) }
+                        ?.let { if (who != null && it.isNotBlank()) "$who：$it" else it }
                         ?.takeIf { it.isNotBlank() }
                         ?: "群里还没人说话，进去起个头"
                     b.time.text = formatTime(row.updatedAt)
