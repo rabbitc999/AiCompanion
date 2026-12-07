@@ -74,13 +74,16 @@ object PromptAssembler {
             "- 一次回复最多两张图，text 里用 1～2 句说明画了什么；\n" +
             "- 普通闲聊**不要**输出 image 数组，也不要为了展示而画图。\n"
 
-    /** 通话是客户端能力，不让模型误以为自己能主动拍照或听见声音。 */
-    private const val VOICE_RULES =
-        "\n通话能力：\n" +
-            "- 用户可以在语音通话里说话，客户端会把识别后的文字发给你；也可以关闭播报只看文字；\n" +
-            "- 只有用户明确说「你帮我看看」这类话时，客户端才会拍照发图给你；" +
-            "没收到图片消息前不要假装看到了现场；\n" +
-            "- 一问一答即可，用户开口会打断你的播报，不要抢话或连续长篇输出。\n"
+    /**
+     * 图片边界：模型听不见声音、也看不见现场。
+     *
+     * 刻意**不提**语音播报——播报是纯客户端行为（系统 TTS 朗读正文），
+     * 让模型知道只会引出「我在给你朗读」这类出戏的话。
+     */
+    private const val IMAGE_RULES =
+        "\n图片：\n" +
+            "- 你听不见声音、也看不见画面：只有用户真的发来图片或文件时你才知道那些内容，" +
+            "没收到图片前不要假装看到了现场，也不要描述语气、表情或环境。\n"
 
     private const val BOUNDARY_RULES =
         "边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；" +
@@ -222,7 +225,7 @@ object PromptAssembler {
         }
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
-        sb.append(VOICE_RULES)
+        sb.append(IMAGE_RULES)
         sb.append(BOUNDARY_RULES)
         sb.append(JSON_OUTPUT_RULES)
         return sb.toString().trim()
@@ -343,7 +346,7 @@ object PromptAssembler {
         if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
-        sb.append(VOICE_RULES)
+        sb.append(IMAGE_RULES)
         sb.append(BOUNDARY_RULES)
 
         // ---------- 可变区（必须排在最后）----------
@@ -416,7 +419,7 @@ object PromptAssembler {
         // 补充设定 / 扮演长文本都在可变区（见 buildGroupVolatilePrompt），这里不再重复
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
-        sb.append(VOICE_RULES)
+        sb.append(IMAGE_RULES)
         sb.append(BOUNDARY_RULES)
         return sb.toString().trim()
     }

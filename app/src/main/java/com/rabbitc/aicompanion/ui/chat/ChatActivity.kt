@@ -31,7 +31,6 @@ import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.voice.SpeechOutput
 import com.rabbitc.aicompanion.core.voice.SystemSpeechOutput
 import com.rabbitc.aicompanion.core.voice.VoiceSettings
-import com.rabbitc.aicompanion.core.voice.WavSpeechOutput
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -92,9 +91,6 @@ class ChatActivity : AppCompatActivity() {
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
         onOpenFile = { path -> showFileHint(path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
-        onOpenCall = { callId ->
-            startActivity(CallHistoryActivity.intent(this, companionId, callId))
-        },
     )
 
     private val groupAdapter by lazy {
@@ -211,7 +207,6 @@ class ChatActivity : AppCompatActivity() {
             if (!enabled) chatSpeech?.stop()
             Toast.makeText(this, if (enabled) "AI 回复会朗读出来" else "已关闭语音播报", Toast.LENGTH_SHORT).show()
         }
-        binding.btnCall.setOnClickListener { openCall() }
         binding.btnClearAttachment.setOnClickListener {
             vm.pendingAttachments.value.forEach { vm.removePendingAttachment(it.attachmentId) }
         }
@@ -238,7 +233,6 @@ class ChatActivity : AppCompatActivity() {
             // 两套图标做同一件事只会让人以为点了会出不同的东西
             binding.btnRetry.isVisible = false
             binding.btnVoice.isVisible = false
-            binding.btnCall.isVisible = false
             binding.inputBox.hint = "在群里说点什么，@ 可以点名…"
             observeGroup()
         } else {
@@ -299,13 +293,10 @@ class ChatActivity : AppCompatActivity() {
         binding.btnVoice.alpha = if (on) 1f else 0.6f
     }
 
+    /** 播报固定走系统合成：不调用服务商语音接口，也不产生语音服务费。 */
     private fun ensureChatSpeech(): SpeechOutput {
         chatSpeech?.let { return it }
-        val output = if (VoiceSettings.useProviderEngine(this)) {
-            WavSpeechOutput(this) { text, out -> vm.synthesizeCall(text, out) }
-        } else {
-            SystemSpeechOutput(this)
-        }
+        val output = SystemSpeechOutput(this)
         chatSpeech = output
         return output
     }
@@ -316,37 +307,6 @@ class ChatActivity : AppCompatActivity() {
         lifecycleScope.launch {
             ensureChatSpeech().speak(text.take(800)) {}
         }
-    }
-
-    /**
-     * 系统引擎不花钱，直接进；服务商引擎要先说清楚「一问一答也会多次调用模型」，
-     * 三种选择：进入 / 取消 / 不再提示（仍然进入）。
-     */
-    private fun openCall() {
-        if (!VoiceSettings.useProviderEngine(this)) {
-            startActivity(CallActivity.intent(this, companionId))
-            return
-        }
-        val prefs = getSharedPreferences("local_ui", MODE_PRIVATE)
-        fun launch() = startActivity(CallActivity.intent(this, companionId))
-        if (prefs.getBoolean("call_cost_asked", false)) {
-            launch()
-            return
-        }
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("通话会花更多钱")
-            .setMessage(
-                "服务商语音引擎会把每一句识别、每一次朗读都单独计费，\n" +
-                    "一问一答的通话比普通聊天更容易累积费用。\n\n" +
-                    "说「你帮我看看」拍照时，还会额外消耗视觉模型的 Token。",
-            )
-            .setPositiveButton("进入") { _, _ -> launch() }
-            .setNegativeButton("取消", null)
-            .setNeutralButton("不再提示") { _, _ ->
-                prefs.edit().putBoolean("call_cost_asked", true).apply()
-                launch()
-            }
-            .show()
     }
 
     private fun observe() {
@@ -373,13 +333,6 @@ class ChatActivity : AppCompatActivity() {
                         adapter.companionAvatarRef = it?.avatarUri
                         AvatarLoader.bind(binding.avatar, id, it?.avatarUri)
                         renderHeader()
-                        lifecycleScope.launch {
-                            val supported =
-                                vm.supportsVoiceCall(VoiceSettings.useProviderEngine(this@ChatActivity))
-                            binding.btnCall.isVisible = supported
-                            // 服务商引擎不支持语音时，播报图标和通话入口一起收起
-                            binding.btnVoice.isVisible = supported
-                        }
                     }
                 }
                 launch {

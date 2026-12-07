@@ -12,8 +12,8 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.4.0 / versionCode 30。
-- 单测 442 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.5 / versionCode 31。
+- 单测 434 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -24,7 +24,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
   消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
   配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
-- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 语音通话 / 关于；
+- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 关于；
   聊天页 → 聊天设置 → 长期记忆 / 记忆画像。
   要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
 - 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
@@ -112,7 +112,7 @@ send → 先写 user 消息 → getLatest(160).asReversed() → DshContext.assem
 
 ## 5. 数据模型
 
-Room 2.6.1，13 张表，schema 11，迁移链 1→11：
+Room 2.6.1，12 张表，schema 12，迁移链 1→12：
 
 - `companions` / `conversations` / `messages` / `group_members`
 - `memories` / `soul_insights` / `insight_history`
@@ -154,16 +154,17 @@ Room 2.6.1，13 张表，schema 11，迁移链 1→11：
   编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
 - `ProviderCatalog` 统一维护 10 个预设的官方充值页 / 余额接口 / 联网搜索与 Files API 地址；
   卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
-- 语音：聊天页声音图标控制 TTS，默认关闭；设置页「使用服务商语音引擎」默认关（系统引擎免费）。
-  系统引擎用 `SystemSpeechInput/Output`；服务商引擎用 DeepSeek `POST /v1/tools/asr` 与 `/v1/tools/tts`，
-  只在 `ProviderCatalog.supportsVoiceCall=true` 时显示通话入口；服务商引擎进入前弹费用确认（进入/取消/不再提示）。
-- 通话是一问一答：用户开口 `onSpeechStart` 立即停掉 TTS；说「你帮我看看」等显式触发词才拍照发送，
-  拍照调用 `ChatViewModel.sendPhoto()` 带着原话发视觉消息。挂断写 `call_sessions` 并在聊天里插一张
-  `[[CALL:id]]` 系统卡片，点卡片进通话记录页；卡片颜色走主题 attr，不写死粉色。
+- 语音：聊天页声音图标控制 TTS，默认关闭，**只读最新一条 AI 回复**。
+  播报固定用系统合成（`SystemSpeechOutput`），不调用服务商语音接口、不产生语音服务费；
+  `VoiceSettings` 里只剩 `tts_enabled` 一个开关，不要再加「服务商引擎」这一档。
+- 语音通话功能已**整体删除**：通话页、通话记录页、通话设置页、`call_sessions` 表、
+  `[[CALL:id]]` 卡片、ASR（`SpeechInput`/`SystemSpeechInput`/`ProviderSpeechInput`）、
+  服务商 TTS（`WavSpeechOutput`/`DeepSeekVoiceClient`）以及「你帮我看看」拍照触发都不在了。
+  数据库 schema 12 用 `MIGRATION_11_12` 丢表并清掉遗留卡片消息。别再建回来。
 - 位置：设置页默认关闭；开启才请求前台定位（`ACCESS_FINE/COARSE_LOCATION`，不申请后台权限），
   `LocationProvider` 先取 10 分钟内缓存、没有再单次请求并 8 秒超时；`OfflineGeocoder` 用
   `assets/locations/*.json` 做 Haversine 最近邻，城市必取、区县 80km 内才取。只把
-  `国家/城市 · 区县` 写进 `buildVolatileContext` 的动态区，精确坐标只在本机，不进 prompt；缓存 24 小时过期。
+  `区县`（没有区县就退回城市）写进 `buildVolatileContext` 的动态区，精确坐标只在本机，不进 prompt；缓存 24 小时过期。
 - 视觉：provider 勾了 `supportsVision` 才发图片；否则文字占位。
 - 长文本最多存 10 万字，注入时整段发送、不再截断；过长时可能触发服务商上下文上限，这是用户明确选择的取舍。
 - 单聊输出 JSON：`ChatReply` 解析 `{text, silent, image[], file[], second, relation, mood}`；`silent=true` 表示沉默已读。
@@ -225,7 +226,7 @@ Room 2.6.1，13 张表，schema 11，迁移链 1→11：
 ## 7.9 消息列表交互
 
 - 会话行侧滑露出「置顶 / 隐藏会话」（**没有「标为已读」**：未读在打开聊天时自动清零，不做手动入口）；置顶后第一个按钮变为「取消置顶」，置顶行带浅灰底色；长按弹同一组菜单。
-- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 11）；列表先按置顶再按更新时间排。
+- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 12）；列表先按置顶再按更新时间排。
 - 「隐藏会话」不是删除：角色 / 群和聊天记录都保留，只从主列表收起，底部出现一个「隐藏会话」聚合入口，未读数是所有隐藏会话之和。
 - 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
 - 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
@@ -253,7 +254,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 442 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 434 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -263,7 +264,6 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径），
   以及服务商能力目录的 `ProviderCatalogTest`（充值 / 余额 / 联网 / Files 地址）和
   `ProviderApiClientTest` 新增的显式余额 URL、Kimi 余额格式解析，
-  语音链路的 `CameraTriggerTest` / `CallCardsTest` / `DeepSeekVoiceClientTest`，
   以及位置链路的 `OfflineGeocoderTest`（Haversine 最近邻 / 城市区县文案）。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），

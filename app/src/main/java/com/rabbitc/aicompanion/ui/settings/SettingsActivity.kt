@@ -156,9 +156,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowUpdate.setOnClickListener {
             startActivity(Intent(this, UpdateActivity::class.java))
         }
-        binding.rowVoiceCall.setOnClickListener {
-            startActivity(Intent(this, VoiceCallSettingsActivity::class.java))
-        }
         binding.updateSummary.text = "当前版本 v${BuildConfig.VERSION_NAME} · 检查与自动更新"
         binding.rowShare.setOnClickListener {
             startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(this))

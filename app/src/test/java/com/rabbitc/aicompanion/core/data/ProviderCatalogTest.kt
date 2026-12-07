@@ -1,7 +1,6 @@
 package com.rabbitc.aicompanion.core.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -30,19 +29,6 @@ class ProviderCatalogTest {
         assertEquals("https://api.moonshot.cn/v1/users/me/balance", cap.balanceUrl)
         assertEquals("https://api.moonshot.cn/v1/tools/search", cap.webSearchApi)
         assertEquals("https://api.moonshot.cn/v1/files", cap.filesApi)
-        assertFalse(cap.supportsVoiceCall)
-    }
-
-    @Test
-    fun `only providers with official asr and tts expose voice call`() {
-        val deepseek = ProviderCatalog.find("DeepSeek", "https://api.deepseek.com")
-        assertNotNull(deepseek)
-        assertTrue(deepseek!!.supportsVoiceCall)
-        assertEquals("https://api.deepseek.com/v1/tools/asr", deepseek.asrApi)
-        assertEquals("https://api.deepseek.com/v1/tools/tts", deepseek.ttsApi)
-
-        val openai = ProviderCatalog.find("OpenAI", "https://api.openai.com/v1")
-        assertFalse(openai!!.supportsVoiceCall)
     }
 
     @Test

@@ -24,13 +24,13 @@ class OfflineGeocoderTest {
     }
 
     @Test
-    fun `location text strips duplicated city prefix`() {
+    fun `location prefers district over city`() {
         val location = UserLocation(
             city = "北京",
             cityRegion = "中国",
             district = "北京市朝阳区",
         )
-        assertEquals("北京 · 朝阳区", location.describe())
+        assertEquals("北京市朝阳区", location.describe())
     }
 
     @Test
@@ -44,8 +44,8 @@ class OfflineGeocoderTest {
     }
 
     @Test
-    fun `foreign city keeps country`() {
+    fun `location falls back to city when district missing`() {
         val location = UserLocation(city = "东京", cityRegion = "日本")
-        assertEquals("日本 · 东京", location.describe())
+        assertEquals("东京", location.describe())
     }
 }

@@ -111,9 +111,13 @@ class PromptAssemblerTest {
         assertTrue(prompt.contains("text 不要 Markdown"))
         assertTrue(prompt.contains("silent"))
         assertTrue(prompt.contains("沉默已读"))
-        assertTrue(prompt.contains("通话能力"))
-        assertTrue(prompt.contains("你帮我看看"))
-        assertTrue(prompt.contains("没收到图片消息前不要假装看到了现场"))
+        // 语音通话已删除，prompt 里不能再出现「通话能力 / 你帮我看看」这类已失效的客户端能力
+        assertFalse(prompt.contains("通话能力"))
+        assertFalse(prompt.contains("你帮我看看"))
+        // 语音播报是纯客户端行为，不该让模型知道（否则会出戏地说「我在给你朗读」）
+        assertFalse(prompt.contains("语音播报"))
+        assertFalse(prompt.contains("朗读"))
+        assertTrue(prompt.contains("没收到图片前不要假装看到了现场"))
     }
 
     @Test

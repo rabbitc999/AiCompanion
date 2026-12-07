@@ -16,10 +16,6 @@ data class ProviderCapability(
     val balanceUrl: String? = null,
     val webSearchApi: String? = null,
     val filesApi: String? = null,
-    /** 官方提供独立 ASR 与 TTS 接口，才允许打开通话入口。 */
-    val asrApi: String? = null,
-    val ttsApi: String? = null,
-    val supportsVoiceCall: Boolean = false,
     val note: String = "",
 )
 
@@ -31,10 +27,7 @@ object ProviderCatalog {
             balanceUrl = "https://api.deepseek.com/user/balance",
             webSearchApi = "https://api-docs.deepseek.com/zh-cn/guides/web_search",
             filesApi = "https://api.deepseek.com/files",
-            asrApi = "https://api.deepseek.com/v1/tools/asr",
-            ttsApi = "https://api.deepseek.com/v1/tools/tts",
-            supportsVoiceCall = true,
-            note = "官方提供独立 ASR / TTS；联网工具 deepseek_web_search / deepseek_read_url 与 JSON Output 互斥。",
+            note = "联网工具 deepseek_web_search / deepseek_read_url 与 JSON Output 互斥。",
         ).withName("DeepSeek", "api.deepseek.com"),
         ProviderCapability(
             rechargeUrl = "https://platform.openai.com/account/billing",
