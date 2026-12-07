@@ -36,6 +36,9 @@ object SingleChatSummarizer {
     /** 压缩模式的目标长度：压回 700 字，留出余量。 */
     const val COMPRESS_TARGET = 700
 
+    /** 手动改写的最长目标；改写不受 800 字门槛限制，随时可以压得更短。 */
+    const val REWRITE_LIMIT = 500
+
     /** 推荐更新步长：每溢出 8 轮合并一次（20 轮窗口之外再累积 8 轮就滚）。 */
     const val RECOMMENDED_STEP = 8
 
@@ -120,6 +123,24 @@ object SingleChatSummarizer {
     fun manualTarget(length: Int): Int =
         minOf(COMPRESS_TARGET, (length * 4 / 5).coerceAtLeast(1))
 
+    /** 手动改写的目标：最多 500 字，约为原文的 60%，保证明显更短。 */
+    fun rewriteTarget(length: Int): Int =
+        minOf(REWRITE_LIMIT, (length * 3 / 5).coerceAtLeast(1))
+
+    /** 手动改写专用的 prompt：换更紧凑的说法，不引入新内容。 */
+    fun buildRewriteMessages(existingSummary: String, target: Int): List<ChatMessage> {
+        val system = "你在改写一段单聊的既有滚动摘要。用更短、更紧凑的表达保留人物关系、重要约定、" +
+            "关键事件和情绪转折；可以合并重复信息，删除没有必要的细节（寒暄、重复的情绪、已经过时的细节），" +
+            "调整语序。不要引入摘要里没有的新内容，不要评价、不要分段、不要列表。" +
+            "只输出一段不超过 $target 字的中文摘要，必须比原文短。"
+        val user = buildString {
+            append("已有摘要：\n")
+            append(existingSummary)
+            append("\n\n请把它改写得更短，不超过 $target 字。")
+        }
+        return listOf(ChatMessage("system", system), ChatMessage("user", user))
+    }
+
     /** 手动压缩专用的 prompt：只压已有摘要，不引入新内容。 */
     fun buildCompressMessages(existingSummary: String, target: Int): List<ChatMessage> {
         val system = "你在压缩一段单聊的既有滚动摘要。只保留人物关系、重要约定、关键事件和情绪转折，" +
@@ -192,6 +213,40 @@ object SingleChatSummarizer {
         var summary = sanitize(raw)
         if (summary.isBlank()) return null
         // 模型没压短就按目标硬收一次，保证「手动压缩」一定变短
+        if (summary.length >= existing.length) summary = summary.take(target)
+        if (summary.isBlank() || summary.length >= existing.length) return null
+
+        db.conversationDao().setSummary(conversationId, summary, conversation.summaryCursor)
+        return summary
+    }
+
+    /**
+     * 手动改写一次；返回改写后的摘要，失败 / 没有摘要 / 群聊返回 null。
+     *
+     * 和「压缩」分开：改写不受 800 字门槛限制，也不读新消息、不推进游标，只把已有摘要换一种更短的说法。
+     */
+    suspend fun rewriteNow(
+        db: AppDatabase,
+        resolver: AiServiceResolver,
+        companion: CompanionEntity,
+        conversationId: Long,
+    ): String? {
+        val conversation = db.conversationDao().getById(conversationId) ?: return null
+        if (conversation.isGroup) return null
+        val existing = conversation.summary.trim()
+        if (existing.length < 2) return null
+
+        val target = rewriteTarget(existing.length)
+        val endpoint = resolver.resolve(companion)
+        val client = AiClient(AiClient.Lane.AUX)
+        val raw = withContext(Dispatchers.IO) {
+            client.completeChat(
+                endpoint.copy(streaming = false, maxOutputTokens = target * 2),
+                buildRewriteMessages(existing, target),
+            )
+        }
+        var summary = sanitize(raw)
+        if (summary.isBlank()) return null
         if (summary.length >= existing.length) summary = summary.take(target)
         if (summary.isBlank() || summary.length >= existing.length) return null
 
