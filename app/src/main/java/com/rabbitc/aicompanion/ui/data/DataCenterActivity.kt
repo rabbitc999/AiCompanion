@@ -55,7 +55,6 @@ class DataCenterActivity : AppCompatActivity() {
                     BackupManager.ExportOptions(
                         companionId = selectedCompanionId,
                         includeConversations = binding.checkConversations.isChecked,
-                        favoritesOnly = binding.checkFavoritesOnly.isChecked,
                         recentDays = recentDays,
                         includeMemories = binding.checkMemories.isChecked,
                         includeInsights = binding.checkInsights.isChecked,

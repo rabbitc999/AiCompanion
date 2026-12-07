@@ -48,7 +48,8 @@ class ChatHistorySearchActivity : AppCompatActivity() {
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
 
     private val messageAdapter = MessageAdapter(
-        onLongPress = {},
+        // 搜索结果页只读，长按不弹操作菜单
+        onLongPress = { _, _ -> },
         onOpenImage = { path -> ImagePreviewDialog.show(this@ChatHistorySearchActivity, path) },
         onOpenFile = { path -> showFileHint(path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this@ChatHistorySearchActivity, block) },

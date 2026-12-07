@@ -33,6 +33,33 @@
         android:paddingTop="@dimen/gap_4"
         android:paddingBottom="@dimen/gap_4">
 
+    <!-- 多选模式的圆形勾选框：放在最前面，用户消息右对齐时自然落在气泡左侧 -->
+    <FrameLayout
+        android:id="@+id/selectionCheck"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="top"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="@dimen/gap_4"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/selectionBox"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_check_circle_off" />
+
+        <ImageView
+            android:id="@+id/selectionTick"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_check"
+            android:visibility="gone" />
+    </FrameLayout>
+
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/avatarAi"
         android:layout_width="36dp"
@@ -55,11 +82,63 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/bg_bubble_ai"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingStart="@dimen/gap_12"
             android:paddingTop="@dimen/gap_10"
             android:paddingEnd="@dimen/gap_12"
             android:paddingBottom="@dimen/gap_10">
+
+            <!-- 引用块：只在「引用某条消息发出去」的用户气泡里出现。
+                 存的是发送时的快照，原消息删了也不会空；点一下跳到原消息。 -->
+            <LinearLayout
+                android:id="@+id/quoteBlock"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_quote_block"
+                android:clickable="true"
+                android:focusable="true"
+                android:orientation="horizontal"
+                android:padding="@dimen/gap_8"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/quoteHeader"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:maxWidth="200dp"
+                        android:textColor="#B3FFFFFF"
+                        android:textSize="11sp" />
+
+                    <TextView
+                        android:id="@+id/quoteText"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:ellipsize="end"
+                        android:lineSpacingExtra="2dp"
+                        android:maxLines="2"
+                        android:maxWidth="200dp"
+                        android:textColor="#E6FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:id="@+id/quoteJump"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="top"
+                    android:layout_marginStart="@dimen/gap_6"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_arrow_up"
+                    android:tint="#CCFFFFFF" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/content"
@@ -71,16 +150,6 @@
                 android:textIsSelectable="false"
                 android:textSize="14sp" />
 
-            <ImageView
-                android:id="@+id/favIcon"
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                android:layout_gravity="bottom"
-                android:layout_marginStart="@dimen/gap_6"
-                android:contentDescription="已收藏"
-                android:src="@drawable/ic_heart"
-                android:tint="?attr/mcBubble"
-                android:visibility="gone" />
         </LinearLayout>
 
         <!-- 图片：单张按比例铺满，多张排两列；只有图片没有文字时，上面的气泡会整个隐藏 -->

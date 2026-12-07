@@ -206,10 +206,62 @@
 
     <!-- ===== 输入区 ===== -->
     <LinearLayout
+        android:id="@+id/inputArea"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/qq_card"
         android:orientation="vertical">
+
+        <!-- 引用预览：选「引用」后贴在输入框上方，发送或点关闭消失 -->
+        <LinearLayout
+            android:id="@+id/quotePreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/gap_12"
+            android:layout_marginTop="@dimen/gap_8"
+            android:layout_marginEnd="@dimen/gap_12"
+            android:background="@drawable/bg_search"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_10"
+            android:paddingTop="@dimen/gap_6"
+            android:paddingEnd="@dimen/gap_4"
+            android:paddingBottom="@dimen/gap_6"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/quotePreviewName"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:textColor="?attr/mcAccentDeep"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/quotePreviewText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/qq_text"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/btnCancelQuote"
+                style="@style/QqHeadIconButton"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:contentDescription="取消引用"
+                android:padding="6dp"
+                android:src="@drawable/ic_close"
+                android:tint="@color/qq_muted" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/inputBar"
@@ -290,5 +342,47 @@
                 android:contentDescription="表情"
                 android:src="@drawable/ic_emoji" />
         </LinearLayout>
+    </LinearLayout>
+
+    <!-- ===== 多选操作栏：进入多选后顶替输入区，离开时恢复 ===== -->
+    <LinearLayout
+        android:id="@+id/selectBar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="@color/qq_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_6"
+        android:paddingEnd="@dimen/gap_6"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/btnExitSelect"
+            style="@style/QqLinkText"
+            android:text="取消" />
+
+        <TextView
+            android:id="@+id/selectInfo"
+            style="@style/QqMuted"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:paddingStart="@dimen/gap_4"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/btnSelectAll"
+            style="@style/QqLinkText"
+            android:text="全选" />
+
+        <TextView
+            android:id="@+id/btnCopySelected"
+            style="@style/QqLinkText"
+            android:text="复制" />
+
+        <TextView
+            android:id="@+id/btnDeleteSelected"
+            style="@style/QqLinkText.Danger"
+            android:text="删除" />
     </LinearLayout>
 </LinearLayout>

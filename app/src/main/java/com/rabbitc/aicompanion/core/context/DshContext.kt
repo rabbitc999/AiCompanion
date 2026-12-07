@@ -157,7 +157,7 @@ object DshContext {
         current?.let {
             messages += ChatMessage(
                 role = "user",
-                content = currentContent(it, currentFiles, attachmentLabels),
+                content = currentContent(it, currentFiles, attachmentLabels, zoneId),
                 images = currentImages,
                 fileIds = currentFiles.mapNotNull { doc ->
                     doc.remoteFileId.takeIf { id -> id.isNotBlank() }
@@ -273,12 +273,33 @@ object DshContext {
     }
 
     /**
-     * 当前轮的正文：用户打的字 + 文件正文。
+     * 当前轮的正文：引用块 + 用户打的字 + 文件正文。
+     *
+     * 引用块只加在**当前**消息上：历史里被引用的那条原文本来就在上下文里，
+     * 每条历史消息都再带一遍引用块只会白烧 token。
+     */
+    private fun currentContent(
+        m: MessageEntity,
+        files: List<FileDoc>,
+        labels: Map<Long, String>,
+        zoneId: ZoneId,
+    ): String {
+        val body = currentBody(m, files, labels)
+        val quote = QuoteNote.render(m.quoteSender, m.quoteTime, m.quoteContent, zoneId)
+        return when {
+            quote.isEmpty() -> body
+            body.isBlank() -> quote
+            else -> quote + "\n\n" + body
+        }
+    }
+
+    /**
+     * 用户打的字 + 文件正文。
      *
      * 文件内容排在用户文字**之后**：先让人看到「他说了什么」，再给材料。
      * 顺序反过来时，模型容易把文件当成「用户刚说的那句话」，然后接着复述文件。
      */
-    private fun currentContent(
+    private fun currentBody(
         m: MessageEntity,
         files: List<FileDoc>,
         labels: Map<Long, String>,

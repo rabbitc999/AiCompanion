@@ -195,4 +195,37 @@ class DshContextRegressionTest {
         assertEquals("[图片]", current.content)
         assertEquals(1, current.images.size)
     }
+
+    @Test
+    fun `current quote note carries content time and image marker into prompt`() {
+        val current = msg(3, "user", "毕竟我是真能听到你的声音").copy(
+            quoteId = 2,
+            quoteSender = "糖糖",
+            quoteTime = 1_700_000_000_000L,
+            quoteContent = "我感觉你声音好好听 [图片]",
+        )
+        val p = plan(emptyList(), current)
+        val text = p.messages.last().content
+
+        assertTrue("引用块要带发送者和时间", text.contains("【引用消息 糖糖 "))
+        assertTrue("引用内容里要带图片占位", text.contains("我感觉你声音好好听 [图片]"))
+        assertTrue("引用块要排在用户正文之前", text.indexOf("【引用结束】") < text.indexOf("毕竟我是真能听到你的声音"))
+    }
+
+    @Test
+    fun `historical quote is not injected twice`() {
+        val history = listOf(
+            msg(1, "user", "旧消息").copy(
+                quoteId = 9,
+                quoteSender = "糖糖",
+                quoteTime = 1L,
+                quoteContent = "更早的内容",
+            ),
+            msg(2, "assistant", "收到"),
+        )
+        val p = plan(history, msg(3, "user", "新消息"))
+        val text = p.messages.joinToString("\n") { it.content }
+
+        assertFalse("历史轮不要再注入引用块", text.contains("【引用消息"))
+    }
 }

@@ -163,7 +163,7 @@ data class MessageEntity(
     val attachmentIds: String = "",
     /** 是否已被记忆提取流程分析。 */
     val analyzed: Boolean = false,
-    /** 收藏消息。 */
+    /** 历史列：收藏功能已移除，仅保留兼容旧库 / 旧备份；不要再写入或展示。 */
     val favorite: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     /** 群聊发送者：0 = 人类（单聊恒为 0），其余是 companions.id。 */
@@ -178,6 +178,55 @@ data class MessageEntity(
     val relationDelta: Int = 0,
     /** 本轮情绪变化提示；空 = 没有明显变化。 */
     val moodHint: String = "",
+    /** 引用消息 id；0 = 没有引用。原消息删了也不影响气泡里的引用块。 */
+    val quoteId: Long = 0,
+    /** 引用快照：发送时原消息的发送者名字。 */
+    val quoteSender: String = "",
+    /** 引用快照：原消息时间。 */
+    val quoteTime: Long = 0,
+    /** 引用快照：原消息正文（已剥掉关系 / 情绪哨兵）。 */
+    val quoteContent: String = "",
+)
+
+/**
+ * 发送引用时带上的快照。
+ *
+ * 只用于「气泡里画引用块 + 落库」，不参与 prompt：被引用的消息本来就还在历史里，
+ * 没必要再把同一段文字塞给模型一遍。
+ */
+data class QuoteSnapshot(
+    val messageId: Long,
+    val sender: String,
+    val time: Long,
+    val content: String,
+)
+
+/**
+ * 收藏消息（schema 13）。
+ *
+ * 存的是**快照**而不是消息 id 的引用：消息被删、聊天记录被清、甚至角色被删之后，
+ * 收藏夹里的内容仍然在。这也是「爱心文件夹」能当独立目录用的前提。
+ */
+@Serializable
+@Entity(
+    tableName = "favorites",
+    indices = [Index("savedAt"), Index("messageId")],
+)
+data class FavoriteEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** 来源消息 id；仅用于去重，消息删了也不影响这一条。 */
+    val messageId: Long = 0,
+    val conversationId: Long = 0,
+    /** user / assistant（system 收藏不了）。 */
+    val role: String = "user",
+    /** 发送者名字快照。 */
+    val senderName: String = "",
+    /** 正文快照（已剥掉关系 / 情绪哨兵）。 */
+    val content: String = "",
+    /** 原消息时间。 */
+    val createdAt: Long = 0,
+    /** 收藏时间：收藏夹按它倒序。 */
+    val savedAt: Long = System.currentTimeMillis(),
 )
 
 /** 群成员。 */

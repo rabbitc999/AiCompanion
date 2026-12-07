@@ -15,6 +15,13 @@
             style="@style/QqHeadTitle"
             android:text="消息" />
 
+        <!-- 收藏：小图标入口（爱心文件夹），不占列表一行 -->
+        <ImageButton
+            android:id="@+id/btnFavorites"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="收藏"
+            android:src="@drawable/ic_folder_heart" />
+
         <ImageButton
             android:id="@+id/btnSettings"
             style="@style/QqHeadIconButton"

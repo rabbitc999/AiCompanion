@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「爱心文件夹」入口图标：文件夹中间镂空一个爱心，一眼能看出是收藏。
+     evenOdd 让第二个子路径变成洞，颜色由调用方的 tint 决定。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M3,4h6l2,2h10a2,2 0 0 1 2,2v10a2,2 0 0 1 -2,2H3a2,2 0 0 1 -2,-2V6a2,2 0 0 1 2,-2zM12,16.8l-2.7,-2.6C8.3,13.3 7.8,12.6 7.8,11.8c0,-0.9 0.7,-1.6 1.6,-1.6c0.6,0 1.1,0.3 1.5,0.7l1.1,1.1l1.1,-1.1c0.4,-0.4 0.9,-0.7 1.5,-0.7c0.9,0 1.6,0.7 1.6,1.6c0,0.8 -0.5,1.5 -1.5,2.4z" />
+</vector>

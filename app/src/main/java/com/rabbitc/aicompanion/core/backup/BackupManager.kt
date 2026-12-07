@@ -26,8 +26,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         /** 0 = 全部角色。 */
         val companionId: Long = 0,
         val includeConversations: Boolean = true,
-        /** 仅导出收藏消息。 */
-        val favoritesOnly: Boolean = false,
         /** 0 = 不限；否则只导出最近 N 天的消息与会话。 */
         val recentDays: Int = 0,
         val includeMemories: Boolean = true,
@@ -56,7 +54,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
 
         val messages = if (options.includeConversations) {
             convIds.flatMap { db.messageDao().getByConversation(it) }
-                .filter { (!options.favoritesOnly || it.favorite) && it.createdAt >= timeFloor }
+                .filter { it.createdAt >= timeFloor }
         } else emptyList()
 
         val memories = if (options.includeMemories) {
@@ -204,10 +202,13 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         }
 
         envelope.messages.forEach { m ->
-            val newId = db.messageDao().upsert(
-                m.copy(id = 0, conversationId = convIdMap[m.conversationId] ?: m.conversationId),
+            db.messageDao().upsert(
+                m.copy(
+                    id = 0,
+                    conversationId = convIdMap[m.conversationId] ?: m.conversationId,
+                    favorite = false,
+                ),
             )
-            if (m.favorite) db.messageDao().setFavorite(newId, true)
         }
 
         if (strategy != ImportStrategy.MERGE || envelope.memories.isNotEmpty()) {
@@ -257,6 +258,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
     }
 
     private suspend fun clearAll() {
+        // 收藏是消息快照，覆盖式导入时一起清掉，免得旧库的收藏混进新库
+        db.favoriteDao().deleteAll()
         db.companionDao().getAll().forEach { c ->
             db.memoryDao().deleteByCompanion(c.id)
             db.conversationDao().getByCompanion(c.id).forEach { conv ->

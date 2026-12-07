@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.group
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.context.QuoteNote
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
@@ -223,7 +224,14 @@ object GroupPromptAssembler {
                 else -> {
                     val name = displayName(m.senderId, m.senderName)
                     val body = m.content.ifBlank { "（发了一张图）" }
-                    ChatMessage("user", "【$name】$body", images)
+                    // 引用块跟着那条消息一起给模型看：群里的引用同样是「他在接哪句话」的线索
+                    val quoted = if (m.role == "user") {
+                        QuoteNote.render(m.quoteSender, m.quoteTime, m.quoteContent)
+                    } else {
+                        ""
+                    }
+                    val text = if (quoted.isEmpty()) body else quoted + "\n" + body
+                    ChatMessage("user", "【$name】$text", images)
                 }
             }
         }

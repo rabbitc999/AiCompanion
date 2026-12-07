@@ -110,6 +110,12 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- 收藏夹：消息页的「爱心文件夹」，按收藏时间倒序分页展示 -->
+        <activity
+            android:name=".ui.favorites.FavoritesActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- 查找聊天记录（按内容 / 日期 / 图片 / 文件），单聊与群聊共用 -->
         <activity
             android:name=".ui.chat.ChatHistorySearchActivity"
