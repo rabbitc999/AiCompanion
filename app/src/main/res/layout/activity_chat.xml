@@ -57,6 +57,21 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
+        <!-- 声音图标：默认关闭，点开才播报 AI 回复；电话图标进一问一答通话 -->
+        <ImageButton
+            android:id="@+id/btnVoice"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="语音播报"
+            android:src="@drawable/ic_volume_off"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btnCall"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="语音通话"
+            android:src="@drawable/ic_phone"
+            android:visibility="gone" />
+
         <!-- 聊天设置：背景、置顶、导出、删记录都在这一页（原来这里是调色板按钮）。
              群聊里换成 ⋮ 菜单，同样能找到「聊天设置」，标题栏就不会挤两个图标。 -->
         <ImageButton

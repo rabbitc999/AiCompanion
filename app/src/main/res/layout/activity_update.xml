@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqSectionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginBottom="0dp"
+            android:text="更新" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/gap_16">
+
+            <LinearLayout style="@style/QqCard">
+
+                <LinearLayout style="@style/QqRow">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/QqBody"
+                            android:layout_width="match_parent"
+                            android:text="检查更新" />
+
+                        <TextView
+                            android:id="@+id/updateStatus"
+                            style="@style/QqMuted"
+                            android:layout_width="match_parent"
+                            android:paddingTop="2dp"
+                            android:text="当前版本 v1.0.0" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnCheckUpdate"
+                        style="@style/QqLinkText"
+                        android:text="检查" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="自动检查更新" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/updateAutoSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:paddingTop="@dimen/gap_12"
+                android:text="自动检查只读取版本信息，不会上传聊天数据。"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

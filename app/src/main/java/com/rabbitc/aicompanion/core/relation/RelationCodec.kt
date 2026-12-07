@@ -84,10 +84,11 @@ object RelationCodec {
      * - 两者冲突时以**档位**为准——关系称谓是用户设的，温度是实际处出来的。
      */
     fun describeForPrompt(profile: RelationProfile): String =
-        stablePartOfPrompt(profile) + volatilePartOfPrompt(profile)
+        stablePartOfPrompt(profile) + roleplayPartOfPrompt(profile) + volatilePartOfPrompt(profile)
 
     /**
-     * 关系档案里**不会随聊天变化**的部分：性别、称谓、扮演资料。
+     * 关系档案里**不会随聊天变化**的部分：性别、称谓。
+     * 扮演资料单独见 [roleplayPartOfPrompt]，由调用方决定放稳定还是动态区。
      *
      * 单独拆出来是为了**缓存前缀**。DeepSeek 按「输入前缀匹配」算缓存命中，
      * 命中价只有未命中的 1/50。原来整段档案（含好感度数值）排在 system prompt 第 2 段，
@@ -140,14 +141,23 @@ object RelationCodec {
                 "好感度低的时候，即使是情侣也会冷淡；好感度高的时候，即使只是朋友也会很亲近。\n",
         )
 
-        if (profile.roleplay.isNotBlank()) {
-            val body = profile.roleplay.take(RelationProfile.ROLEPLAY_LIMIT)
-            sb.append("\n【扮演资料】以下是你和对方之间的设定，优先于你的性格标签：\n")
-            sb.append(body)
-            if (profile.roleplay.length > RelationProfile.ROLEPLAY_LIMIT) sb.append("\n…（后文省略）")
-            sb.append('\n')
-        }
         return sb.toString()
+    }
+
+    /**
+     * 扮演资料单独抽出来：它容易被频繁修改，不能留在稳定前缀里。
+     *
+     * `describeForPrompt` 仍按「稳定 → 扮演 → 好感度」拼接；
+     * 真正的聊天请求由 [PromptAssembler] 把它放到动态区最前。
+     */
+    fun roleplayPartOfPrompt(profile: RelationProfile): String {
+        if (profile.roleplay.isBlank()) return ""
+        return buildString {
+            append("\n【扮演资料】以下是你和对方之间的设定，优先于你的性格标签：\n")
+            // 用户要求不截断：整段注入，长度由保存上限和服务商上下文决定
+            append(profile.roleplay)
+            append('\n')
+        }
     }
 
     /**

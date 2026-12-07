@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqSectionTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginBottom="0dp"
+            android:text="主动消息设置" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/gap_16">
+
+            <LinearLayout style="@style/QqCard">
+
+                <LinearLayout style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="开启主动消息" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/proactiveSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/proactiveBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/idleLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/idleSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="15"
+                        android:valueFrom="15"
+                        android:valueTo="2880"
+                        app:labelBehavior="gone" />
+
+                    <TextView
+                        android:id="@+id/quietLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="@dimen/gap_4" />
+
+                    <TextView
+                        android:id="@+id/quietStartLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="@dimen/gap_6"
+                        android:text="开始 22:00" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/quietStartSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="1"
+                        android:valueFrom="0"
+                        android:valueTo="23"
+                        app:labelBehavior="gone" />
+
+                    <TextView
+                        android:id="@+id/quietEndLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="@dimen/gap_2"
+                        android:text="结束 08:00" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/quietEndSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="1"
+                        android:valueFrom="0"
+                        android:valueTo="23"
+                        app:labelBehavior="gone" />
+
+                    <TextView
+                        android:id="@+id/permissionWarning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="尚未授予通知权限，主动消息不会提醒"
+                        android:textColor="@color/qq_danger"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="你不在的时候让群慢慢继续聊" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/groupProactiveSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/groupProactiveBox"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/groupIdleLabel"
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="@dimen/gap_8"
+                        android:text="群安静 2 小时后继续聊" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/groupIdleSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="30"
+                        android:value="120"
+                        android:valueFrom="30"
+                        android:valueTo="1440" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:paddingTop="@dimen/gap_12"
+                android:text="主动消息会在后台调用模型，即使你没在聊天也可能消耗 Token。"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

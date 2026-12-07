@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.core.ai.AiProtocol
+import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ItemProviderBinding
 
@@ -18,6 +19,7 @@ class ProviderAdapter(
     private val onEdit: (AiProviderEntity) -> Unit,
     private val onDelete: (AiProviderEntity) -> Unit,
     private val onBalance: (AiProviderEntity) -> Unit = {},
+    private val onRecharge: (AiProviderEntity) -> Unit = {},
 ) : ListAdapter<AiProviderEntity, ProviderAdapter.VH>(DIFF) {
 
     /** 卡片上的余额文案；null = 还没查到。 */
@@ -93,6 +95,12 @@ class ProviderAdapter(
             b.btnTest.setOnClickListener { onTest(item) }
             b.btnEdit.setOnClickListener { onEdit(item) }
             b.btnDelete.setOnClickListener { onDelete(item) }
+
+            // 自定义服务 / 本机模型没有可信任的充值入口，直接不显示按钮
+            val recharge = ProviderCatalog.find(item.name, item.baseUrl)?.rechargeUrl
+            b.btnRecharge.isVisible = !local && recharge != null
+            if (recharge != null) b.btnRecharge.setOnClickListener { onRecharge(item) }
+
             if (item.protocol == AiProtocol.LOCAL_LLAMA) {
                 b.btnEdit.visibility = View.GONE
                 b.btnDelete.visibility = View.GONE

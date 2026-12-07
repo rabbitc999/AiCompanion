@@ -134,7 +134,7 @@ object ThemeStyle {
      *
      * 为什么不直接 `recreate()`：首页 / 聊天页 / 设置页是不同 Activity，它们不会跟着重建，
      * 结果就是「刚换的那一页变粉了、退回首页还是蓝的」。清栈重进虽然重一点，但一定一致。
-     * 配色入口就在首页标题栏，所以回首页正好是用户来的地方。
+     * 配色入口在设置页，清栈回首页后再让用户自己回设置；至少不会出现半新半旧的界面。
      */
     fun restartHome(context: Context) {
         val intent = Intent(context, ConversationListActivity::class.java).apply {

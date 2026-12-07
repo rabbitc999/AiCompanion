@@ -4,7 +4,7 @@
 
 聊天记录、长期记忆、记忆画像都落在本机 Room 数据库；API Key 用 Android Keystore 加密。除了你配置的模型服务商，没有第三方服务器参与。
 
-> 当前版本 **1.3.4**（`versionCode 29`），个人开发中的可侧载版本，尚未上架。
+> 当前版本 **1.4.0**（`versionCode 30`），个人开发中的可侧载版本，尚未上架。
 
 ## 能做什么
 
@@ -54,9 +54,13 @@
 
 **AI 服务**
 
-- 服务商预设 + 自定义：baseUrl、模型、温度、最大输出、流式、视觉、思考模式
+- 服务商预设 + 自定义：DeepSeek / OpenAI / Gemini / Kimi / 智谱 / 百炼 / MiniMax / 硅基流动 / OpenRouter / Groq；baseUrl、模型、温度、最大输出、流式、视觉、思考模式均可改
 - 可选能力：联网搜索（DeepSeek server tool）、模型文件解析（文件交服务商解析，不走本地抽取）
-- 编辑页可拉取 `/models` 模型列表（上下文 / 输出上限 / 模态 / effort），也可查询 `/user/balance` 余额
+- 服务卡片有「充值」按钮，一键用浏览器打开该服务商官方充值 / 账单页（自定义服务不显示）
+- 编辑页可拉取 `/models` 模型列表（上下文 / 输出上限 / 模态 / effort），也可查询余额（DeepSeek、Kimi 有公开接口）
+- 语音通话：一问一答、说话可打断播报；说「你帮我看看」才会拍照发图。聊天记录里有电话气泡，点开看通话文字记录
+- 语音播报默认关闭，聊天页声音图标开启；设置页可选系统引擎（免费）或服务商引擎（DeepSeek ASR/TTS，按量计费，进入前提示费用）
+- 位置默认关闭；开启后前台取一次坐标，离线反查城市/区县并作为动态上下文告诉 AI，精确坐标不出本机
 - 每个角色可绑定不同服务；未绑定跟随默认
 - 温度上限 1.2，超过 1.0 会提示输出可能失稳
 
@@ -171,7 +175,7 @@ doc/                使用与开发文档
 JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-当前 `418` 项单测，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 `DEEPSEEK_API_KEY` 自动跳过）。
+当前 `442` 项单测，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 `DEEPSEEK_API_KEY` 自动跳过）。
 
 DSH 回归重点：
 

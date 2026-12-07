@@ -121,7 +121,5 @@ data class RelationProfile(
         const val KEY_COMPANION_GENDER = "companionGender"
         const val KEY_USER_GENDER = "userGender"
 
-        /** 扮演资料的长度上限，和长文本一样截断注入，别整篇塞进 prompt。 */
-        const val ROLEPLAY_LIMIT = 4000
     }
 }

@@ -81,6 +81,8 @@ object DshContext {
         userGender: String = "",
         /** 用户昵称（「我的信息」里填的）。只进动态快照，不进稳定 system。 */
         userNickname: String = "",
+        /** 离线反查出的城市/区县；空 = 位置关闭。只进动态快照。 */
+        userLocation: String = "",
         history: List<MessageEntity>,
         current: MessageEntity?,
         currentImages: List<String> = emptyList(),
@@ -102,6 +104,7 @@ object DshContext {
         val system = PromptAssembler.buildStableSystemPrompt(companion, relationLocked, userGender)
         val volatile = PromptAssembler.buildVolatileContext(
             companion, memories, insights, relationLocked, userGender, userNickname,
+            userLocation = userLocation,
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,

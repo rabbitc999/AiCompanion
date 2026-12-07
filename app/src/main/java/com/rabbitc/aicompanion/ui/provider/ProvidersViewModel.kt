@@ -128,13 +128,14 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         baseUrl: String,
         apiKeyInput: String,
         existing: AiProviderEntity?,
+        balanceUrl: String? = null,
     ): Result<BalanceInfo> {
         val key = resolveKey(apiKeyInput, existing)
             ?: return Result.failure(AiException.Auth("API Key 未配置或解密失败，请重新填写"))
         if (baseUrl.isBlank()) {
             return Result.failure(AiException.BadRequest("请先填写 API Base URL"))
         }
-        return runCatching { ProviderApiClient.fetchBalance(baseUrl, key) }
+        return runCatching { ProviderApiClient.fetchBalance(baseUrl, key, balanceUrl) }
     }
 
     private fun resolveKey(apiKeyInput: String, existing: AiProviderEntity?): String? {

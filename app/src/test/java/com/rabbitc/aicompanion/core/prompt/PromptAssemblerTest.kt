@@ -111,5 +111,23 @@ class PromptAssemblerTest {
         assertTrue(prompt.contains("text 不要 Markdown"))
         assertTrue(prompt.contains("silent"))
         assertTrue(prompt.contains("沉默已读"))
+        assertTrue(prompt.contains("通话能力"))
+        assertTrue(prompt.contains("你帮我看看"))
+        assertTrue(prompt.contains("没收到图片消息前不要假装看到了现场"))
+    }
+
+    @Test
+    fun `location goes into volatile context only`() {
+        val volatile = PromptAssembler.buildVolatileContext(
+            companion = companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+            userLocation = "北京 · 朝阳区",
+        )
+        assertTrue(volatile.contains("用户当前所在位置"))
+        assertTrue(volatile.contains("北京 · 朝阳区"))
+
+        val stable = PromptAssembler.buildStableSystemPrompt(companion())
+        assertFalse(stable.contains("北京 · 朝阳区"))
     }
 }

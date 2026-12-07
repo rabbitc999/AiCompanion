@@ -61,6 +61,17 @@
             android:paddingEnd="@dimen/gap_12"
             android:paddingBottom="@dimen/gap_10">
 
+            <ImageView
+                android:id="@+id/callIcon"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:layout_gravity="center_vertical"
+                android:layout_marginEnd="@dimen/gap_6"
+                android:contentDescription="通话记录"
+                android:src="@drawable/ic_phone"
+                android:tint="?attr/mcAccent"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/content"
                 android:layout_width="wrap_content"

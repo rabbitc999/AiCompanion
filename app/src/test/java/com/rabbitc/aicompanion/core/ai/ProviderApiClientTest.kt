@@ -79,4 +79,41 @@ class ProviderApiClientTest {
         assertTrue(balance.summary().contains("¥110.00"))
         assertTrue(balance.summary().contains("赠金"))
     }
+
+    @Test
+    fun `uses explicit balance url`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"8.00"}]}""",
+            ),
+        )
+
+        val balance = ProviderApiClient.fetchBalance(
+            "https://example.invalid/v1",
+            "sk-test",
+            server.url("/v1/users/me/balance").toString(),
+        )
+
+        assertEquals("/v1/users/me/balance", server.takeRequest().path)
+        assertTrue(balance.short().contains("¥8.00"))
+    }
+
+    @Test
+    fun `parses kimi balance shape`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"code":123,"data":{"available_balance":49.58894,"voucher_balance":46.58893,"cash_balance":3.00001},"status":true}""",
+            ),
+        )
+
+        val balance = ProviderApiClient.fetchBalance(
+            server.url("/v1").toString(),
+            "sk-test",
+            server.url("/v1/users/me/balance").toString(),
+        )
+
+        assertTrue(balance.available)
+        assertTrue(balance.summary().contains("¥49.59"))
+        assertTrue(balance.summary().contains("赠金 ¥46.59"))
+    }
 }

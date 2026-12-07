@@ -13,6 +13,7 @@ import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.relation.RelationDirective
+import com.rabbitc.aicompanion.core.voice.CallCards
 import com.rabbitc.aicompanion.databinding.ItemMessageBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
@@ -32,6 +33,7 @@ class MessageAdapter(
     private val onOpenImage: (String) -> Unit,
     private val onOpenFile: (String) -> Unit,
     private val onOpenBlock: (RichContent.Block) -> Unit,
+    private val onOpenCall: (Long) -> Unit = {},
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
 
     /** 当前角色 id，用于挑选头像。set 时重绘列表。 */
@@ -99,6 +101,36 @@ class MessageAdapter(
             UserAvatarStore.bind(b.avatarUser, b.root.context)
         }
 
+        private fun bindCallCard(
+            msg: MessageEntity,
+            callId: Long,
+            previousAt: Long?,
+            showTime: Boolean,
+        ) {
+            b.timeHeader.isVisible = showTime
+            if (showTime) b.timeHeader.text = ChatTimeLabels.label(msg.createdAt)
+            bindAvatar()
+            b.avatarAi.isVisible = true
+            b.avatarUser.isVisible = false
+            b.messageRow.gravity = Gravity.START
+            b.bubbleContainer.gravity = Gravity.START
+            b.bubble.isVisible = true
+            b.bubble.setBackgroundResource(R.drawable.bg_bubble_ai)
+            b.callIcon.isVisible = true
+            b.content.text = CallCards.label(msg.content)
+            b.content.setTextColor(ContextCompat.getColor(b.root.context, R.color.qq_text))
+            b.favIcon.isVisible = false
+            b.imageGrid.isVisible = false
+            b.fileCards.isVisible = false
+            b.codeContainer.isVisible = false
+            b.affinityHint.isVisible = false
+            b.moodHint.isVisible = false
+            b.readReceipt.isVisible = false
+            b.silenceText.isVisible = false
+            b.bubble.setOnClickListener { onOpenCall(callId) }
+            b.bubbleContainer.setOnLongClickListener { false }
+        }
+
         fun bind(msg: MessageEntity, previousAt: Long?) {
             val isUser = msg.role == "user"
             bindAvatar()
@@ -107,6 +139,16 @@ class MessageAdapter(
             val showTime = ChatTimeLabels.startsGroup(previousAt, msg.createdAt)
             b.timeHeader.isVisible = showTime
             if (showTime) b.timeHeader.text = ChatTimeLabels.label(msg.createdAt)
+
+            b.callIcon.isVisible = false
+            b.bubble.setOnClickListener(null)
+
+            // 通话卡片：role=system，不会进模型上下文；点气泡回看通话文字记录。
+            val callId = CallCards.parse(msg.content)
+            if (callId != null) {
+                bindCallCard(msg, callId, previousAt, showTime)
+                return
+            }
 
             // 一次性说明用 system 临时消息显示：不是 Toast / 横幅，也不落库。
             if (msg.role == "system") {
