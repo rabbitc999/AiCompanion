@@ -47,6 +47,7 @@ class ChatSummaryActivity : AppCompatActivity() {
     private var enabled = ChatSummarySettings.DEFAULT_ENABLED
     private var summary = ""
     private var compressing = false
+    private var rewriting = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
@@ -71,6 +72,7 @@ class ChatSummaryActivity : AppCompatActivity() {
             if (!isGroup && checked != enabled) setEnabled(checked)
         }
         binding.btnCompress.setOnClickListener { compressSummary() }
+        binding.btnRewrite.setOnClickListener { rewriteSummary() }
 
         load()
     }
@@ -121,8 +123,11 @@ class ChatSummaryActivity : AppCompatActivity() {
         }
         binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
         binding.btnCompress.isVisible = !isGroup && summary.isNotBlank()
-        binding.btnCompress.isEnabled = !compressing
+        binding.btnCompress.isEnabled = !compressing && !rewriting
         binding.btnCompress.text = if (compressing) "压缩中…" else "压缩摘要"
+        binding.btnRewrite.isVisible = !isGroup && summary.isNotBlank()
+        binding.btnRewrite.isEnabled = !compressing && !rewriting
+        binding.btnRewrite.text = if (rewriting) "改写中…" else "改写得更短"
     }
 
     /** 手动压缩：不读新消息、不推进游标，只把已有摘要压短。 */
@@ -168,6 +173,47 @@ class ChatSummaryActivity : AppCompatActivity() {
                 Toast.makeText(
                     this@ChatSummaryActivity,
                     "压缩失败：${it.message ?: "请稍后再试"}",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    /** 手动改写：不受 800 字限制，换更短的说法，不读新消息、不推进游标。 */
+    private fun rewriteSummary() {
+        val comp = companion ?: return
+        val conv = conversation ?: return
+        if (compressing || rewriting) return
+        rewriting = true
+        render()
+        lifecycleScope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    SingleChatSummarizer.rewriteNow(db, AiServiceResolver(db), comp, conv.id)
+                }
+            }
+            rewriting = false
+            result.onSuccess { rewritten ->
+                if (rewritten == null) {
+                    render()
+                    Toast.makeText(
+                        this@ChatSummaryActivity,
+                        "改写失败：摘要还太短，或模型没有返回更短的内容",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        this@ChatSummaryActivity,
+                        "已改写为 ${rewritten.length} 字",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                    load()
+                }
+            }.onFailure {
+                render()
+                Toast.makeText(
+                    this@ChatSummaryActivity,
+                    "改写失败：${it.message ?: "请稍后再试"}",
                     Toast.LENGTH_SHORT,
                 ).show()
             }

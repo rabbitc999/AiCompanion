@@ -12,7 +12,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 ```
 
 - 当前版本 1.3.16 / versionCode 42。
-- 单测 497 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 单测 498 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -95,6 +95,8 @@ current = 当前 user + 当前轮图片
   `COMPRESS_TARGET`（700 字），保留关系、约定和关键事件；不要只靠 `sanitize` 硬截。
   「聊天摘要」页的「压缩摘要」按钮：只有达到 800 字才真正调模型，低于 800 字点击只提示不用压缩；
   手动压缩不读新消息、不推进游标，目标 `min(700, 原文 80%)`，失败不改库。
+  「改写得更短」按钮随时可用（不受 800 字限制）：允许合并重复信息、删除寒暄 / 重复情绪 / 过时细节，
+  目标 `min(500, 原文 60%)`；同样不读新消息、不推进游标。
   开关 `chat_summary_enabled` 默认开（`ChatSummarySettings`），关闭后不更新、不注入；聊天设置的「聊天摘要」
   打开独立页 `ChatSummaryActivity`（单聊可开关 + 全文预览，群聊只预览）。群聊摘要（`GroupSummarizer`，200 字 / 每 10 轮）
   也在这页看。摘要**只进动态区**，不进稳定 system。
@@ -310,7 +312,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 497 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 498 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /

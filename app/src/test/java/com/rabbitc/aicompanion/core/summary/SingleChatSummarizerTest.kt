@@ -24,7 +24,7 @@ class SingleChatSummarizerTest {
     }
 
     @Test
-    fun `sanitize flattens output and caps at 800 chars`() {
+    fun `sanitize flattens output and caps at 1000 chars`() {
         val raw = "摘要：用户今天很累。\n\n- 你们聊了工作\n- 说好周末去散步"
         assertEquals("用户今天很累。 你们聊了工作 说好周末去散步", SingleChatSummarizer.sanitize(raw))
         val long = "字".repeat(1000)
@@ -74,6 +74,19 @@ class SingleChatSummarizerTest {
         assertTrue(messages.first().content.contains("700 字"))
         assertTrue(messages.first().content.contains("不要引入"))
         assertTrue(messages.last().content.contains("必须比原文短"))
+    }
+
+    @Test
+    fun `manual rewrite target is shorter and capped`() {
+        assertEquals(500, SingleChatSummarizer.rewriteTarget(1000))
+        assertEquals(480, SingleChatSummarizer.rewriteTarget(800))
+        assertEquals(180, SingleChatSummarizer.rewriteTarget(300))
+        val messages = SingleChatSummarizer.buildRewriteMessages("旧摘要".repeat(200), 500)
+        assertTrue(messages.first().content.contains("改写"))
+        assertTrue(messages.first().content.contains("500 字"))
+        assertTrue(messages.first().content.contains("不要引入"))
+        assertTrue(messages.first().content.contains("删除没有必要"))
+        assertTrue(messages.last().content.contains("改写得更短"))
     }
 
     @Test
