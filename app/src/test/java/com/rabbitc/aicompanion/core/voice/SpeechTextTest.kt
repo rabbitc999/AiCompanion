@@ -47,6 +47,13 @@ class SpeechTextTest {
     }
 
     @Test
+    fun `bare image json is not read and previews as image`() {
+        val raw = """{"type":"html","content":"<div>卡片</div>"}"""
+        assertTrue(SpeechText.clean(raw).isBlank())
+        assertEquals("[图片]", SpeechText.preview(raw))
+    }
+
+    @Test
     fun `image plus text only reads the text part`() {
         val raw = "```svg\n<svg><rect/></svg>\n```\n\n顺手说一句，早点睡。"
         assertEquals("顺手说一句，早点睡。", SpeechText.clean(raw))

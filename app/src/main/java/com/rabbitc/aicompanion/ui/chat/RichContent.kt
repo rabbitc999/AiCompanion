@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.ui.chat
 
+import com.rabbitc.aicompanion.core.reply.BareImageJson
 import com.rabbitc.aicompanion.core.voice.SpeechText
 
 /**
@@ -19,6 +20,10 @@ object RichContent {
     private val RENDERABLE = setOf("svg", "html", "htm", "xml")
 
     fun parse(raw: String): Parsed {
+        // 老消息里存过裸的 {"type":"svg","content":"..."}：渲染时同样当图，别把 JSON 摊出来
+        BareImageJson.parse(raw)?.let {
+            return Parsed("", listOf(Block(it.type, it.content)))
+        }
         val blocks = mutableListOf<Block>()
         val text = StringBuilder()
         var cursor = 0

@@ -215,13 +215,11 @@ class ChatSettingsActivity : AppCompatActivity() {
                 row = binding.rowMemory,
                 icon = R.drawable.ic_memory,
                 title = "长期记忆",
-                subtitle = "AI 从聊天里提取的事实，确认后才进入上下文",
             )
             bindRow(
                 row = binding.rowSoul,
                 icon = R.drawable.ic_insight,
                 title = "记忆画像",
-                subtitle = "AI 对你的长期印象与证据，可修正或停用",
             )
             bindRow(
                 row = binding.rowCopy,

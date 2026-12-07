@@ -89,6 +89,10 @@ data class ChatReply(
             }
 
             parseJson(trimmed)?.let { return it }
+            // 模型偶尔只回一个裸的图片对象：把它当图，别当正文
+            BareImageJson.parse(trimmed)?.let {
+                return ChatReply("", images = listOf(ReplyImage(it.type, it.content)))
+            }
 
             // 被截断的 JSON：至少把 text 抠出来，别把 `{"text":` 显示给用户
             if (trimmed.trimStart().startsWith("{")) {
@@ -110,6 +114,8 @@ data class ChatReply(
         fun streamPreview(raw: String): String {
             if (raw.isBlank()) return ""
             parseJson(raw)?.let { return it.text.ifBlank { it.second } }
+            // 裸图片对象没有可上屏的文字；流式期间别把 JSON 露出来
+            if (BareImageJson.parse(raw) != null) return ""
 
             val body = stripFence(raw)
             if (!body.trimStart().startsWith("{")) return clean(body)
