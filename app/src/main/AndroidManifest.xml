@@ -110,6 +110,19 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- 查找聊天记录（按内容 / 日期 / 图片 / 文件），单聊与群聊共用 -->
+        <activity
+            android:name=".ui.chat.ChatHistorySearchActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 聊天摘要（单聊可开关 / 预览，群聊只预览） -->
+        <activity
+            android:name=".ui.chat.ChatSummaryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- 配色样式：五套人群配色，从设置页进入 -->
         <activity
             android:name=".ui.settings.ThemeStyleActivity"

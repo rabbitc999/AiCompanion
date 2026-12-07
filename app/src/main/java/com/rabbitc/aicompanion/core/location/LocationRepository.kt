@@ -81,12 +81,12 @@ object LocationRepository {
     }
 
     fun hint(context: Context): String {
-        if (!isEnabled(context)) return "默认关闭，开启后会请求定位权限"
+        if (!isEnabled(context)) return "已关闭定位权限"
         val cached = cachedDescription(context)
         return if (cached.isBlank()) {
             "已开启，正在获取位置…"
         } else {
-            "AI 现在会知道你在$cached"
+            "AI知道你在$cached"
         }
     }
 

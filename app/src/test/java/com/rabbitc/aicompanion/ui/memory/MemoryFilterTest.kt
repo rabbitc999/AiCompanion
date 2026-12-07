@@ -4,50 +4,81 @@ import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/**
- * 长期记忆页三个分页的过滤口径。
- *
- * 待确认里不能再出现低可信度候选——即使数据库里还有历史遗留，UI 也要先挡住。
- */
+/** 记忆页筛选：分页 + 内容 + 可信度三者叠加。 */
 class MemoryFilterTest {
 
     private fun memory(
+        id: Long,
         content: String,
         confidence: Double,
-        confirmed: Boolean = false,
-        enabled: Boolean = false,
+        confirmed: Boolean = true,
+        enabled: Boolean = true,
     ) = MemoryEntity(
+        id = id,
         companionId = 1,
         content = content,
+        category = "偏好",
         confidence = confidence,
         confirmed = confirmed,
         enabled = enabled,
     )
 
+    private val all = listOf(
+        memory(1, "喜欢喝美式咖啡", 0.95),
+        memory(2, "不喜欢太甜的饮料", 0.70),
+        memory(3, "周末常去爬山", 0.90, confirmed = false, enabled = false),
+        memory(4, "咖啡因不耐受", 0.60, enabled = false),
+        memory(5, "可能喜欢下雨天", 0.50, confirmed = false, enabled = false),
+    )
+
     @Test
-    fun `pending hides low confidence candidates`() {
-        val all = listOf(
-            memory("高可信", 0.9),
-            memory("刚好达标", 0.85),
-            memory("低可信", 0.84),
-            memory("已确认", 0.95, confirmed = true, enabled = true),
-        )
-
-        val pending = MemoryViewModel.filter(all, MemoryViewModel.TAB_PENDING)
-
-        assertEquals(2, pending.size)
-        assertEquals(listOf("高可信", "刚好达标"), pending.map { it.content })
+    fun `query filters content case insensitively`() {
+        val shown = MemoryViewModel.filter(all, MemoryViewModel.TAB_ENABLED, query = "咖啡")
+        assertEquals(listOf(1L), shown.map { it.id })
     }
 
     @Test
-    fun `confirmed low confidence stays visible in its own tab`() {
-        val all = listOf(
-            memory("我确认过", 0.6, confirmed = true, enabled = true),
-            memory("我停用了", 0.7, confirmed = true, enabled = false),
-            memory("待确认", 0.95),
+    fun `confidence filter splits at the reliable threshold`() {
+        val high = MemoryViewModel.filter(
+            all, MemoryViewModel.TAB_ENABLED, query = "", confidence = MemoryViewModel.CONFIDENCE_HIGH,
         )
+        assertEquals(listOf(1L), high.map { it.id })
+        val low = MemoryViewModel.filter(
+            all, MemoryViewModel.TAB_DISABLED, query = "", confidence = MemoryViewModel.CONFIDENCE_LOW,
+        )
+        assertEquals(listOf(4L), low.map { it.id })
+    }
 
-        assertEquals(1, MemoryViewModel.filter(all, MemoryViewModel.TAB_ENABLED).size)
-        assertEquals(1, MemoryViewModel.filter(all, MemoryViewModel.TAB_DISABLED).size)
+    @Test
+    fun `tab query and confidence combine`() {
+        val shown = MemoryViewModel.filter(
+            all,
+            MemoryViewModel.TAB_DISABLED,
+            query = "咖啡",
+            confidence = MemoryViewModel.CONFIDENCE_HIGH,
+        )
+        assertEquals(emptyList<Long>(), shown.map { it.id })
+    }
+
+    @Test
+    fun `confidence filter uses the ninety percent boundary`() {
+        val boundary = listOf(
+            memory(10, "刚好九成", 0.90),
+            memory(11, "差一点", 0.899),
+        )
+        val high = MemoryViewModel.filter(
+            boundary, MemoryViewModel.TAB_ENABLED, confidence = MemoryViewModel.CONFIDENCE_HIGH,
+        )
+        assertEquals(listOf(10L), high.map { it.id })
+        val low = MemoryViewModel.filter(
+            boundary, MemoryViewModel.TAB_ENABLED, confidence = MemoryViewModel.CONFIDENCE_LOW,
+        )
+        assertEquals(listOf(11L), low.map { it.id })
+    }
+
+    @Test
+    fun `pending tab still hides unreliable candidates`() {
+        val pending = MemoryViewModel.filter(all, MemoryViewModel.TAB_PENDING)
+        assertEquals(listOf(3L), pending.map { it.id })
     }
 }

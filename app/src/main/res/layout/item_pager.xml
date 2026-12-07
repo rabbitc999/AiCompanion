@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 列表底部分页条：上一页 / 第 x/y 页 · 共 n 条 / 下一页。记忆页与画像页共用。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/gap_4"
+    android:paddingTop="@dimen/gap_2"
+    android:paddingEnd="@dimen/gap_4"
+    android:paddingBottom="@dimen/gap_2">
+
+    <TextView
+        android:id="@+id/btnPrevPage"
+        style="@style/QqLinkText"
+        android:text="上一页" />
+
+    <TextView
+        android:id="@+id/pageInfo"
+        style="@style/QqMuted"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/btnNextPage"
+        style="@style/QqLinkText"
+        android:text="下一页" />
+</LinearLayout>

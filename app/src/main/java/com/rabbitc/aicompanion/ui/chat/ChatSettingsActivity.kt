@@ -23,6 +23,8 @@ import com.rabbitc.aicompanion.core.data.db.AppSettingsEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.group.GroupSummarizer
+import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.companion.CompanionDuplicator
 import com.rabbitc.aicompanion.core.export.ConversationExporter
 import com.rabbitc.aicompanion.databinding.ActivityChatSettingsBinding
@@ -127,6 +129,8 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowGroupEdit.root.setOnClickListener {
             startActivity(GroupEditActivity.intent(this, conversationId))
         }
+        binding.rowSearch.root.setOnClickListener { openHistorySearch() }
+        binding.rowSummary.root.setOnClickListener { openChatSummary() }
         binding.rowBackground.root.setOnClickListener { showBackgroundPicker() }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
         binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }
@@ -179,35 +183,50 @@ class ChatSettingsActivity : AppCompatActivity() {
     )
 
     private fun render() {
-        val pinned = if (isGroup) conversation?.pinned == true else companion?.pinned == true
-        val hidden = if (isGroup) conversation?.hidden == true else companion?.hidden == true
-
-        // 「关于 Ta」只对单聊存在（群没有角色设定 / 关系档案）；
-        // 长期记忆 / 记忆画像的入口留在角色那边，这里再放一遍会变成两个入口互相打架
-        binding.cardAbout.isVisible = !isGroup
+        // 「关于 Ta」里的角色/关系/记忆只对单聊存在；聊天摘要和背景群聊也要用，
+        // 所以不再整张卡隐藏，而是逐行 + 分割线地显隐。
+        val single = !isGroup
+        binding.rowCompanionEdit.root.isVisible = single
+        binding.dividerCompanion.isVisible = single
+        binding.rowRelation.root.isVisible = single
+        binding.dividerRelation.isVisible = single
+        binding.rowMemory.root.isVisible = single
+        binding.dividerMemory.isVisible = single
+        binding.rowSoul.root.isVisible = single
+        binding.dividerSoul.isVisible = single
+        // 「复制这个角色」只对单聊有意义；群聊把这一行和它后面的分割线一起藏掉
+        binding.rowCopy.root.isVisible = single
+        binding.dividerCopy.isVisible = single
         // 删角色 / 解散群聊只在各自的模式下出现
-        binding.btnDeleteCompanion.isVisible = !isGroup
+        binding.btnDeleteCompanion.isVisible = single
         binding.btnDissolveGroup.isVisible = isGroup
-        if (!isGroup) {
+        if (single) {
             bindRow(
                 row = binding.rowCompanionEdit,
                 icon = R.drawable.ic_settings,
                 title = "角色设置",
-                value = "性格 / 表达方式",
             )
             bindRow(
                 row = binding.rowRelation,
                 icon = R.drawable.ic_heart,
                 title = "关系与好感度",
-                value = companion?.relationshipStage.orEmpty(),
             )
-            bindRow(binding.rowMemory, R.drawable.ic_memory, "长期记忆")
-            bindRow(binding.rowSoul, R.drawable.ic_insight, "记忆画像")
+            bindRow(
+                row = binding.rowMemory,
+                icon = R.drawable.ic_memory,
+                title = "长期记忆",
+                subtitle = "AI 从聊天里提取的事实，确认后才进入上下文",
+            )
+            bindRow(
+                row = binding.rowSoul,
+                icon = R.drawable.ic_insight,
+                title = "记忆画像",
+                subtitle = "AI 对你的长期印象与证据，可修正或停用",
+            )
             bindRow(
                 row = binding.rowCopy,
                 icon = R.drawable.ic_copy,
                 title = "复制这个角色",
-                value = "关系从初识开始",
             )
         }
 
@@ -217,19 +236,29 @@ class ChatSettingsActivity : AppCompatActivity() {
                 row = binding.rowGroupEdit,
                 icon = R.drawable.ic_edit,
                 title = "群设置",
-                value = if (memberCount > 0) "${memberCount + 1} 人" else "",
             )
         }
+
+        bindRow(
+            row = binding.rowSearch,
+            icon = R.drawable.ic_search,
+            title = "查找聊天记录",
+        )
+
+        bindRow(
+            row = binding.rowSummary,
+            icon = R.drawable.ic_memory,
+            title = "聊天摘要",
+        )
 
         bindRow(
             row = binding.rowBackground,
             icon = R.drawable.ic_palette,
             title = "聊天背景",
-            value = ChatBackgrounds.labelOf(backgroundIndex),
         )
 
-        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown", value = "分享给别人看")
-        bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本", value = "存档 / 打印")
+        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")
+        bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本")
     }
 
     /** 一行的通用绑定：图标 + 标题 +（可选）右侧值 + 箭头。 */
@@ -238,47 +267,16 @@ class ChatSettingsActivity : AppCompatActivity() {
         icon: Int,
         title: String,
         value: String = "",
+        subtitle: String = "",
     ) {
         row.rowIcon.setImageResource(icon)
         row.rowTitle.text = title
+        row.rowSubtitle.text = subtitle
+        row.rowSubtitle.isVisible = subtitle.isNotBlank()
         row.rowValue.text = value
         row.rowValue.isVisible = value.isNotBlank()
         row.rowSwitch.isVisible = false
         row.rowArrow.isVisible = true
-    }
-
-    // ---------- 会话状态 ----------
-
-    private fun setPinned(pinned: Boolean) {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                if (isGroup) db.conversationDao().setPinned(conversationId, pinned)
-                else db.companionDao().setPinned(companionId, pinned)
-            }
-            Toast.makeText(
-                this@ChatSettingsActivity,
-                if (pinned) "已置顶，会排在最上面" else "已取消置顶",
-                Toast.LENGTH_SHORT,
-            ).show()
-            load()
-        }
-    }
-
-    /** 隐藏是「从消息列表收起来」，不是删除：角色 / 群和消息都还在。 */
-    private fun toggleHidden() {
-        val hidden = if (isGroup) conversation?.hidden == true else companion?.hidden == true
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                if (isGroup) db.conversationDao().setHidden(conversationId, !hidden)
-                else db.companionDao().setHidden(companionId, !hidden)
-            }
-            Toast.makeText(
-                this@ChatSettingsActivity,
-                if (hidden) "已从「隐藏会话」放回消息列表" else "已收起，可在消息列表底部「隐藏会话」找回",
-                Toast.LENGTH_SHORT,
-            ).show()
-            load()
-        }
     }
 
     // ---------- 关于 Ta（关系与好感度） ----------
@@ -293,6 +291,27 @@ class ChatSettingsActivity : AppCompatActivity() {
             return
         }
         startActivity(RelationActivity.intent(this, companionId))
+    }
+
+    /** 查找聊天记录：单聊 / 群聊都进同一页；还没有会话行时直接提示，不打开空白页。 */
+    private fun openHistorySearch() {
+        val target = conversation ?: run {
+            Toast.makeText(this, "这段聊天还没有记录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        startActivity(ChatHistorySearchActivity.intent(this, target.id, companionId))
+    }
+
+    /** 聊天摘要单独一页：单聊可开关，群聊只预览。 */
+    private fun openChatSummary() {
+        startActivity(
+            ChatSummaryActivity.intent(
+                context = this,
+                companionId = companionId,
+                conversationId = conversation?.id ?: 0L,
+                isGroup = isGroup,
+            ),
+        )
     }
 
     /**

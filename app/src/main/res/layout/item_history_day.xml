@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 图片 / 文件分类查找里的日期分隔行 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/dayLabel"
+    style="@style/QqMuted"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="@dimen/gap_10"
+    android:paddingTop="@dimen/gap_10"
+    android:paddingEnd="@dimen/gap_10"
+    android:paddingBottom="@dimen/gap_4"
+    android:textSize="12sp" />

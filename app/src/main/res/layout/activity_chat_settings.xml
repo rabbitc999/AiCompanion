@@ -56,28 +56,44 @@
                     android:id="@+id/rowCompanionEdit"
                     layout="@layout/item_settings_row" />
 
-                <View style="@style/QqRowDivider" />
+                <View
+                    android:id="@+id/dividerCompanion"
+                    style="@style/QqRowDivider" />
 
                 <include
                     android:id="@+id/rowRelation"
                     layout="@layout/item_settings_row" />
 
-                <View style="@style/QqRowDivider" />
+                <View
+                    android:id="@+id/dividerRelation"
+                    style="@style/QqRowDivider" />
 
                 <include
                     android:id="@+id/rowMemory"
                     layout="@layout/item_settings_row" />
 
-                <View style="@style/QqRowDivider" />
+                <View
+                    android:id="@+id/dividerMemory"
+                    style="@style/QqRowDivider" />
 
                 <include
                     android:id="@+id/rowSoul"
                     layout="@layout/item_settings_row" />
 
-                <View style="@style/QqRowDivider" />
+                <View
+                    android:id="@+id/dividerSoul"
+                    style="@style/QqRowDivider" />
 
                 <include
-                    android:id="@+id/rowCopy"
+                    android:id="@+id/rowSummary"
+                    layout="@layout/item_settings_row" />
+
+                <View
+                    android:id="@+id/dividerSummary"
+                    style="@style/QqRowDivider" />
+
+                <include
+                    android:id="@+id/rowBackground"
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 
@@ -95,14 +111,14 @@
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 
-            <!-- ===== 聊天背景 ===== -->
+            <!-- ===== 查找聊天记录（QQ 分类查找：内容 / 日期 / 图片 / 文件） ===== -->
             <LinearLayout
                 style="@style/QqCard"
                 android:paddingTop="@dimen/gap_4"
                 android:paddingBottom="@dimen/gap_4">
 
                 <include
-                    android:id="@+id/rowBackground"
+                    android:id="@+id/rowSearch"
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 
@@ -111,6 +127,13 @@
                 style="@style/QqCard"
                 android:paddingTop="@dimen/gap_4"
                 android:paddingBottom="@dimen/gap_4">
+                <include
+                    android:id="@+id/rowCopy"
+                    layout="@layout/item_settings_row" />
+
+                <View
+                    android:id="@+id/dividerCopy"
+                    style="@style/QqRowDivider" />
 
                 <include
                     android:id="@+id/rowExportMd"

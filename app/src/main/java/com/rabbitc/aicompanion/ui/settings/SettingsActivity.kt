@@ -54,9 +54,6 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
 
-    /** 程序化改开关状态时吞掉回调，别把「位置关了 → 天气自动关」再写一遍。 */
-    private var syncingWeatherSwitch = false
-
     private val vm: SettingsViewModel by viewModels { SettingsViewModel.factory(this) }
 
     /** 选一张图当「我」的头像：先交给裁剪页确认构图，再存本地私有目录。 */
@@ -94,16 +91,14 @@ class SettingsActivity : AppCompatActivity() {
     private val locationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
             LocationRepository.setEnabled(this, true)
-            renderWeather()
             refreshLocation()
         } else {
             LocationRepository.setEnabled(this, false)
-            WeatherRepository.setEnabled(this, false)
+            WeatherRepository.clear(this)
             binding.locationSwitch.isChecked = false
             Toast.makeText(this, "没有定位权限，已保持关闭", Toast.LENGTH_SHORT).show()
         }
         renderLocationHint()
-        renderWeather()
     }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -145,38 +140,10 @@ class SettingsActivity : AppCompatActivity() {
                 }
             } else {
                 LocationRepository.setEnabled(this, false)
-                WeatherRepository.setEnabled(this, false)
+                WeatherRepository.clear(this)
                 renderLocationHint()
-                renderWeather()
             }
         }
-        renderLocationHint()
-        if (LocationRepository.isEnabled(this)) refreshLocation()
-
-        // 天气：依赖位置里的城市中心；程序化改状态时用 syncingWeatherSwitch 吞掉回调
-        binding.weatherSwitch.isChecked = WeatherRepository.isEnabled(this)
-        binding.weatherSwitch.setOnCheckedChangeListener { _, checked ->
-            if (syncingWeatherSwitch) return@setOnCheckedChangeListener
-            if (checked && !LocationRepository.isEnabled(this)) {
-                syncingWeatherSwitch = true
-                binding.weatherSwitch.isChecked = false
-                syncingWeatherSwitch = false
-                Toast.makeText(this, "先开启上面的位置开关", Toast.LENGTH_SHORT).show()
-                renderWeather()
-                return@setOnCheckedChangeListener
-            }
-            WeatherRepository.setEnabled(this, checked)
-            if (checked) {
-                lifecycleScope.launch {
-                    binding.weatherHint.text = "正在获取天气…"
-                    WeatherRepository.refresh(this@SettingsActivity, force = true)
-                    renderWeatherHint()
-                }
-            } else {
-                renderWeatherHint()
-            }
-        }
-        renderWeather()
 
         binding.rowAiService.setOnClickListener {
             startActivity(Intent(this, ProvidersActivity::class.java))
@@ -222,37 +189,17 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun refreshLocation() {
         lifecycleScope.launch {
-            binding.locationHint.text = "正在定位…"
             LocationRepository.refresh(this@SettingsActivity)
             renderLocationHint()
-            renderWeather()
-            // 天气要等位置缓存里有城市中心再拉；拿不到就保持「正在获取 / 稍后重试」的提示
+            // 天气随位置自动获取：位置刷新完成后顺带拉一次；拿不到就显示「稍后重试」
             if (WeatherRepository.isEnabled(this@SettingsActivity)) {
                 WeatherRepository.refresh(this@SettingsActivity)
-                renderWeatherHint()
             }
         }
     }
 
-    /** 位置关掉时天气也一起关：没有城市就查不了天气，留个开着但永远没数据的开关只会误导。 */
-    private fun renderWeather() {
-        val locationOn = LocationRepository.isEnabled(this)
-        binding.weatherSwitch.isEnabled = locationOn
-        if (!locationOn && binding.weatherSwitch.isChecked) {
-            syncingWeatherSwitch = true
-            binding.weatherSwitch.isChecked = false
-            syncingWeatherSwitch = false
-            WeatherRepository.setEnabled(this, false)
-        }
-        renderWeatherHint()
-    }
-
-    private fun renderWeatherHint() {
-        binding.weatherHint.text = WeatherRepository.hint(this)
-    }
-
     private fun renderLocationHint() {
-        binding.locationHint.text = LocationRepository.hint(this)
+        Toast.makeText(this,  LocationRepository.hint(this), Toast.LENGTH_SHORT).show()
     }
 
     private fun fillUserNickname() {

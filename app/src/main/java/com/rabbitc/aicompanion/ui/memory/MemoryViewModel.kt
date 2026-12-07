@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
+import com.rabbitc.aicompanion.core.memory.MemoryConfidence
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
@@ -75,8 +76,20 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         viewModelScope.launch { db.memoryDao().setConfirmed(memory.id, confirmed = true, enabled = enabled) }
     }
 
+    /** 批量启用 / 停用：和单条一样，点过就算确认过。 */
+    fun setEnabled(ids: List<Long>, enabled: Boolean) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { db.memoryDao().setEnabledByIds(ids, enabled) }
+    }
+
     fun delete(memory: MemoryEntity) {
         viewModelScope.launch { db.memoryDao().delete(memory.id) }
+    }
+
+    /** 批量删除：一次事务删掉勾选的记忆，避免逐条回调把列表刷花。 */
+    fun delete(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { db.memoryDao().deleteByIds(ids) }
     }
 
     fun edit(memory: MemoryEntity, content: String, category: String) {
@@ -93,11 +106,39 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         const val TAB_PENDING = 1
         const val TAB_DISABLED = 2
 
-        fun filter(all: List<MemoryEntity>, tab: Int): List<MemoryEntity> = when (tab) {
+        fun filterTab(all: List<MemoryEntity>, tab: Int): List<MemoryEntity> = when (tab) {
             TAB_ENABLED -> all.filter { it.confirmed && it.enabled }
             // 低可信度候选不进待确认（冷启动也会删，这里再挡一层，避免列表瞬间刷出来）
             TAB_PENDING -> all.filter { !it.confirmed && MemoryExtractor.isReliable(it.confidence) }
             else -> all.filter { it.confirmed && !it.enabled }
+        }
+
+        /** 可信度筛选：0 = 全部，1 = 高可信，2 = 低可信。 */
+        const val CONFIDENCE_ALL = 0
+        const val CONFIDENCE_HIGH = 1
+        const val CONFIDENCE_LOW = 2
+
+        /**
+         * 分页 + 内容搜索 + 可信度筛选，一次算完。
+         *
+         * 抽成纯函数是为了能单测：UI 只负责把 query / confidence 传进来。
+         */
+        fun filter(
+            all: List<MemoryEntity>,
+            tab: Int,
+            query: String = "",
+            confidence: Int = CONFIDENCE_ALL,
+        ): List<MemoryEntity> {
+            val keyword = query.trim()
+            return filterTab(all, tab)
+                .filter { keyword.isBlank() || it.content.contains(keyword, ignoreCase = true) }
+                .filter {
+                    when (confidence) {
+                        CONFIDENCE_HIGH -> it.confidence >= MemoryConfidence.THRESHOLD
+                        CONFIDENCE_LOW -> it.confidence < MemoryConfidence.THRESHOLD
+                        else -> true
+                    }
+                }
         }
 
         fun factory(context: Context) = DbViewModelFactory(context) { MemoryViewModel(it) }

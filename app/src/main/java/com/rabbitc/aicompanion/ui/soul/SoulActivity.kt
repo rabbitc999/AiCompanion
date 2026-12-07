@@ -19,6 +19,8 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.common.Paging
+import com.rabbitc.aicompanion.core.memory.MemoryConfidence
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.databinding.DialogTextEditBinding
@@ -52,6 +54,11 @@ class SoulActivity : AppCompatActivity() {
     private var historyShown = false
     private var evidenceShown = false
 
+    /** 可信度筛选 + 分页：和长期记忆页同一套口径（高可信 ≥90%）。 */
+    private var confidence = CONFIDENCE_ALL
+    private var page = 0
+    private var matched: List<SoulInsightEntity> = emptyList()
+
     /** 从角色卡进来时锁定的角色；0 = 从设置页进来，可以自由切换（同 [MemoryFragment]）。 */
     private val scopeCompanionId: Long by lazy {
         intent.getLongExtra(EXTRA_COMPANION_ID, 0L)
@@ -83,6 +90,21 @@ class SoulActivity : AppCompatActivity() {
         binding.autoUpdateSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked != autoUpdate) vm.setAutoUpdate(checked)
         }
+        setupConfidenceChips()
+        binding.pagerBar.btnPrevPage.setOnClickListener {
+            if (page > 0) {
+                page--
+                renderInsights()
+                binding.list.scrollToPosition(0)
+            }
+        }
+        binding.pagerBar.btnNextPage.setOnClickListener {
+            if (page < Paging.pageCount(matched.size, PAGE_SIZE) - 1) {
+                page++
+                renderInsights()
+                binding.list.scrollToPosition(0)
+            }
+        }
 
 
         // 锁定角色要在 vm 的 init 之前设进去：init 只会在「还没选过」时才默认选第一个
@@ -100,13 +122,16 @@ class SoulActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { vm.companions.collect { renderCompanionChips(it.map { c -> c.id to c.name }) } }
                 launch {
-                    vm.selectedId.collect { selectedCompanion = it }
+                    vm.selectedId.collect {
+                        selectedCompanion = it
+                        page = 0
+                        renderInsights()
+                    }
                 }
                 launch {
                     vm.insights.collect {
                         insights = it
-                        adapter.submitList(it)
-                        binding.emptyHint.isVisible = it.isEmpty()
+                        renderInsights()
                     }
                 }
                 launch {
@@ -139,8 +164,60 @@ class SoulActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderCompanionChips(items: List<Pair<Long, String>>) {
-        // 只看一个人的时候不画筛选条：没有第二个选项，画出来只会让人以为还能切
+    /** 可信度筛选：与长期记忆页同一个 90% 分界。 */
+    private fun setupConfidenceChips() {
+        val threshold = "${(MemoryConfidence.THRESHOLD * 100).toInt()}%"
+        val labels = listOf("全部", "高可信 ≥$threshold", "低可信 <$threshold")
+        val group: ChipGroup = binding.confidenceGroup
+        group.removeAllViews()
+        labels.forEachIndexed { index, label ->
+            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
+            chip.id = View.generateViewId()
+            chip.text = label
+            chip.isChecked = index == CONFIDENCE_ALL
+            chip.setOnClickListener {
+                confidence = index
+                page = 0
+                for (i in 0 until group.childCount) {
+                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                }
+                renderInsights()
+            }
+            group.addView(chip)
+        }
+    }
+
+    /** 筛选 + 分页一起算；画像是按维度存的，一页 10 条足够，超了才出现分页条。 */
+    private fun renderInsights() {
+        matched = insights.filter {
+            when (confidence) {
+                CONFIDENCE_HIGH -> it.confidence >= MemoryConfidence.THRESHOLD
+                CONFIDENCE_LOW -> it.confidence < MemoryConfidence.THRESHOLD
+                else -> true
+            }
+        }
+        page = Paging.clampPage(page, matched.size, PAGE_SIZE)
+        adapter.submitList(Paging.slice(matched, page, PAGE_SIZE))
+
+        val pages = Paging.pageCount(matched.size, PAGE_SIZE)
+        binding.pagerBar.root.isVisible = pages > 1
+        if (pages > 1) {
+            binding.pagerBar.pageInfo.text = Paging.label(page, matched.size, PAGE_SIZE)
+            binding.pagerBar.btnPrevPage.isEnabled = page > 0
+            binding.pagerBar.btnNextPage.isEnabled = page < pages - 1
+            binding.pagerBar.btnPrevPage.alpha = if (page > 0) 1f else 0.4f
+            binding.pagerBar.btnNextPage.alpha = if (page < pages - 1) 1f else 0.4f
+        }
+
+        binding.emptyHint.isVisible = matched.isEmpty()
+        binding.emptyHint.text = if (confidence != CONFIDENCE_ALL && matched.isEmpty()) {
+            "没有符合可信度筛选的画像。"
+        } else {
+            "还没有画像洞察。多聊一些，再点「立即分析」。"
+        }
+    }
+
+    private fun renderCompanionChips(items: List<Pair<Long, String>>) {        // 只看一个人的时候不画筛选条：没有第二个选项，画出来只会让人以为还能切
         if (scopeCompanionId > 0L) {
             binding.chipBar.isVisible = false
             binding.chipDivider.isVisible = false
@@ -243,6 +320,11 @@ class SoulActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
+        private const val PAGE_SIZE = 10
+
+        private const val CONFIDENCE_ALL = 0
+        private const val CONFIDENCE_HIGH = 1
+        private const val CONFIDENCE_LOW = 2
 
         /** 打开这一页；`companionId > 0` 时只看这个角色的内容，0 = 不限（顶部保留角色筛选）。 */
         fun intent(context: Context, companionId: Long = 0L): Intent =

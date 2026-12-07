@@ -33,13 +33,29 @@
         android:scaleType="centerInside"
         android:tint="?attr/mcAccentDeep" />
 
-    <TextView
-        android:id="@+id/rowTitle"
+    <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_weight="1"
-        android:textColor="@color/qq_text"
-        android:textSize="15sp" />
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/rowTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/qq_text"
+            android:textSize="15sp" />
+
+        <!-- 可选说明：记忆 / 画像这类入口用一行小字解释「点进去能得到什么」 -->
+        <TextView
+            android:id="@+id/rowSubtitle"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="@dimen/gap_2"
+            android:textSize="12sp"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/rowValue"

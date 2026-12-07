@@ -8,6 +8,8 @@ import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
+import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
+import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
@@ -531,6 +533,14 @@ class ChatViewModel(
             userLocation = appContext?.let { LocationRepository.cachedDescription(it) }.orEmpty(),
             // 天气也只读缓存：进聊天页时后台刷新；没数据时注入「不知道」兜底，别让模型猜
             weatherContext = appContext?.let { WeatherRepository.cachedPrompt(it) }.orEmpty(),
+            // 单聊滚动摘要：最近 20 轮之外的旧对话，掉出窗口后靠它保持连续；开关关闭时不注入
+            historySummary = if (db.appSettingsDao()
+                    .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
+            ) {
+                db.conversationDao().getById(conversationId)?.summary.orEmpty()
+            } else {
+                ""
+            },
             history = history,
             current = current,
             currentImages = imageUrls,
@@ -996,6 +1006,34 @@ class ChatViewModel(
                     relationChanged = relationChanged,
                     moodChanged = moodChanged,
                 )
+            }
+        }
+
+        // 单聊滚动摘要：每 10 轮溢出更新一次；开关关闭时跳过，失败静默，不打断聊天。
+        if (db.appSettingsDao()
+                .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
+        ) {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    SingleChatSummarizer.rollIfDue(db, resolver, companion, conversationId)
+                }
+            }
+        }
+    }
+
+    /** 回到聊天页时补一次：如果关着 app 的这段时间刚好攒够轮数，打开就把摘要补上。 */
+    fun maybeRollSummary() {
+        val companion = activeCompanion.value ?: return
+        val conversationId = selectedConversationId.value
+        if (conversationId <= 0L) return
+        viewModelScope.launch {
+            val enabled = db.appSettingsDao()
+                .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
+            if (!enabled) return@launch
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    SingleChatSummarizer.rollIfDue(db, resolver, companion, conversationId)
+                }
             }
         }
     }
