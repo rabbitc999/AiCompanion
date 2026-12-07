@@ -11,7 +11,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.13 / versionCode 39。
+- 当前版本 1.3.15 / versionCode 41。
 - 单测 495 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
@@ -132,6 +132,7 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
 - 附件只存本地路径；`encryptedRef` 预留未用。
 - 长期记忆：抽取候选 `confidence < 0.85` 直接丢弃，不入库；注入 prompt 也只取 ≥0.85；
   冷启动清掉历史遗留的低可信度待确认（`confirmed = 0`），用户确认过的不动。
+  **自动学习记忆 `auto_memory_learn` 默认关闭**，用户在长期记忆页打开后才在回复后抽取。
 - AI 服务能力：`supportsVision` / `supportsWebSearch` / `supportsFileParsing`。
   联网搜索勾选只是允许；只有消息命中 `WebSearchTrigger`（帮我搜索 / 搜一下 / 查一下等）才声明 `deepseek_web_search` + `deepseek_read_url`；
   模型文件解析走 `/files` 拿 `file_id`，附件表存 `remoteFileId`，**不再走本地抽取**；
@@ -266,7 +267,7 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
 
 ## 7.10 记忆画像
 
-- 手动「立即分析」仍是整量：最近 80 条、最多 1500 tokens，停用的维度会被重新启用。
+- **画像分析总开关 `soul_enabled` 默认关闭**；关闭时不注入画像、不自动更新、手动「立即分析」也会提示已关闭。
 - 自动更新是增量：最近 12 条 + 当前启用维度 + 本轮新记忆，`maxOutputTokens ≤ 600`，只输出变化的维度，没变化返回 `[]`。
 - 触发信号（任一）：本轮新增长期记忆 / 关系变化 / 情绪事件（|Δv| ≥ 0.15）/ 连续 6 轮未更新。
 - 开关 `soul_auto_update` 默认关；同一角色 10 分钟冷却、每天最多 20 次；失败静默，不影响聊天。

@@ -44,7 +44,7 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val autoLearn = MutableStateFlow(true)
+    val autoLearn = MutableStateFlow(false)
 
     init {
         viewModelScope.launch {
@@ -52,7 +52,7 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
                 if (list.isNotEmpty() && companionId.value == 0L) companionId.value = list.first().id
             }
         }
-        viewModelScope.launch { autoLearn.value = db.appSettingsDao().getBool("auto_memory_learn", true) }
+        viewModelScope.launch { autoLearn.value = db.appSettingsDao().getBool("auto_memory_learn", false) }
         // 进页面再清一次：冷启动清理可能早于这次升级，这里保证低于阈值的历史待确认不会继续占列表
         viewModelScope.launch {
             db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CONFIDENCE)

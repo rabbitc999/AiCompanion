@@ -43,7 +43,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val soulEnabled = MutableStateFlow(true)
+    val soulEnabled = MutableStateFlow(false)
 
     /** 记忆画像自动更新（默认关闭）。 */
     val autoUpdate = MutableStateFlow(false)
@@ -63,7 +63,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
                 if (list.isNotEmpty() && companionId.value == 0L) companionId.value = list.first().id
             }
         }
-        viewModelScope.launch { soulEnabled.value = db.appSettingsDao().getBool("soul_enabled", true) }
+        viewModelScope.launch { soulEnabled.value = db.appSettingsDao().getBool("soul_enabled", false) }
         viewModelScope.launch { autoUpdate.value = db.appSettingsDao().getBool(SoulUpdater.KEY_AUTO, false) }
     }
 
@@ -96,7 +96,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
         analyzing.value = true
         viewModelScope.launch {
             try {
-                if (!db.appSettingsDao().getBool("soul_enabled", true)) {
+                if (!db.appSettingsDao().getBool("soul_enabled", false)) {
                     lastResult.value = "画像分析已关闭"
                     return@launch
                 }

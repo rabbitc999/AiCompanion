@@ -68,7 +68,7 @@ object SoulUpdater {
         val day = dayFormat.format(Date(now))
         val storedDay = db.appSettingsDao().getString(KEY_DAY)
         val todayCount = if (storedDay == day) db.appSettingsDao().getInt(KEY_DAY_COUNT, 0) else 0
-        val soulEnabled = db.appSettingsDao().getBool("soul_enabled", true)
+        val soulEnabled = db.appSettingsDao().getBool("soul_enabled", false)
 
         if (!SoulUpdatePolicy.canRun(autoEnabled, soulEnabled, important, now, lastAt, todayCount)) {
             return false

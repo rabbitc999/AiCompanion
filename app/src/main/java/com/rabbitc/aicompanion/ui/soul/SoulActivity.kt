@@ -49,7 +49,7 @@ class SoulActivity : AppCompatActivity() {
 
     private var insights: List<SoulInsightEntity> = emptyList()
     private var selectedCompanion = 0L
-    private var soulEnabled = true
+    private var soulEnabled = false
     private var autoUpdate = false
     private var historyShown = false
     private var evidenceShown = false
