@@ -235,12 +235,6 @@
                     style="@style/QqFormLabel"
                     android:text="性格强度" />
 
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginBottom="@dimen/gap_6"
-                    android:text="0 为几乎不体现，100 为极致；填 50 表示中等" />
-
                 <LinearLayout
                     android:id="@+id/sliderContainer"
                     android:layout_width="match_parent"
