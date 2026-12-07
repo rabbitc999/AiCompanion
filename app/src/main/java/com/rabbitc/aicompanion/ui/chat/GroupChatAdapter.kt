@@ -10,6 +10,7 @@ import android.view.View
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
@@ -120,6 +121,7 @@ class GroupChatAdapter(
                 b.quoteBlock.setOnClickListener {
                     if (selectMode) onToggleSelect?.invoke(msg) else onQuoteClick(msg)
                 }
+                stretchQuoteBlock(b.quoteBlock, b.bubble)
             } else {
                 b.quoteBlock.setOnClickListener(null)
             }
@@ -264,6 +266,24 @@ class GroupChatAdapter(
             }
             b.bubble.setOnLongClickListener { longPressBubble(if (hasText) b.bubble else b.bubbleContainer) }
             b.bubbleContainer.setOnLongClickListener { longPressBubble(b.bubbleContainer) }
+        }
+    }
+
+    /**
+     * 引用块先按内容量一次，等气泡量完后再拉到气泡内容宽度。
+     * 直接写 match_parent 不行：气泡本身是 wrap_content，match_parent 子项只会量到内容宽。
+     */
+    private fun stretchQuoteBlock(block: View, bubble: View) {
+        val lp = block.layoutParams
+        if (lp.width != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+            block.layoutParams = lp
+        }
+        bubble.doOnLayout {
+            val inner = bubble.width - bubble.paddingStart - bubble.paddingEnd
+            if (inner > 0 && block.layoutParams.width != inner) {
+                block.layoutParams = block.layoutParams.apply { width = inner }
+            }
         }
     }
 

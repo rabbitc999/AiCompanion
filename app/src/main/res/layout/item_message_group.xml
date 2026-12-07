@@ -122,20 +122,20 @@
                 android:paddingBottom="@dimen/gap_10">
 
                 <!-- 引用块：自己在群里引用某条消息时出现，样式和单聊一致 -->
-                <LinearLayout
+                <FrameLayout
                     android:id="@+id/quoteBlock"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:background="@drawable/bg_quote_block"
                     android:clickable="true"
                     android:focusable="true"
-                    android:orientation="horizontal"
                     android:padding="@dimen/gap_8"
                     android:visibility="gone">
 
                     <LinearLayout
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="22dp"
                         android:orientation="vertical">
 
                         <TextView
@@ -165,12 +165,11 @@
                         android:id="@+id/quoteJump"
                         android:layout_width="16dp"
                         android:layout_height="16dp"
-                        android:layout_gravity="top"
-                        android:layout_marginStart="@dimen/gap_6"
+                        android:layout_gravity="top|end"
                         android:contentDescription="@null"
                         android:src="@drawable/ic_arrow_up"
                         android:tint="#CCFFFFFF" />
-                </LinearLayout>
+                </FrameLayout>
 
                 <TextView
                     android:id="@+id/content"

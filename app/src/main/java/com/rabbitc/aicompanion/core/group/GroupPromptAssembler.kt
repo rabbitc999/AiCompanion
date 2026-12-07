@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.core.group
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.context.QuoteNote
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
@@ -152,39 +153,40 @@ object GroupPromptAssembler {
         // ⑤ 称呼 + 好感度（可变）
         val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights, userNickname)
 
-        val sb = StringBuilder(stable)
         val me = members.firstOrNull { it.companionId == speaker.id }
-
-        // ② 群聊信息（稳定区，接在角色设定之后、好感度之前）
-        sb.append("\n\n【群聊场合】\n")
-        sb.append("你现在在一个群聊里，不是在私聊。群里的人格是「公开版」：能开玩笑、会互怼，不黏人、不暧昧——")
-        sb.append("这里的语气和私聊完全不同，不要对每个人用私聊那套专属亲密口吻。\n")
-        sb.append("你的身份：${speaker.name}（在群里，${GroupRole.label(me?.role ?: GroupRole.MEMBER)}）\n")
-        sb.append("群名：${profile.title}\n")
-        if (profile.setting.isNotBlank()) {
-            sb.append("【这个群的世界观】\n${profile.setting.take(SETTING_LIMIT)}\n")
-            sb.append("以上世界观优先于你的性格标签：场景、称呼、规矩都按它来，但性格和立场还是你自己的。\n")
-        }
-        sb.append("群里其他人：${names.filterKeys { it != speaker.id }.values.joinToString("、").ifBlank { "（暂时只有你）" }}。")
-        sb.append("不要对用户一个人连说好几轮；接完一句就把话头交给下面列出的别人。\n")
-        if (profile.topic.isNotBlank()) sb.append("群话题：${profile.topic.take(TOPIC_LIMIT)}\n")
-        sb.append("群成员（方括号里是他们的性格标签，用来判断该跟谁抬杠、该接谁的话）：\n")
-        sb.append(describeMembers(profile, selfId = speaker.id)).append("\n")
-        (me?.stance ?: "").takeIf { it.isNotBlank() }?.let {
-            sb.append("你在群里的立场：${it.take(MEMBER_LINE_LIMIT)}。每次发言都要带着这个立场，不要变成谁都附和的老好人。\n")
-        }
-        if (profile.summary.isNotBlank()) {
-            sb.append("群聊到这里之前的摘要：\n${profile.summary.take(1200)}\n")
-        }
-        sb.append("本群规矩：\n")
-        sb.append("- 你只代表你自己，不替别人说话；不要复述别人刚说过的话；\n")
-        sb.append("- 回复里禁止出现 @ 符号、禁止写「XX说：」这种前缀；\n")
-        sb.append("- 想接谁的话，用结构字段 next 指定，不要写进正文；\n")
-        sb.append("- 你可以在这一轮选择不说话（speak=false），不要为了说话而说话；\n")
-        sb.append("- 一次只说 1～3 句，像在群里随手回一句，不要长篇大论。\n")
-        sb.append("输出格式：只输出一个 JSON 对象，不要任何解释、不要代码块：\n")
-        sb.append("{\"speak\": true, \"text\": \"正文\", \"next\": \"想接话的成员名字或空字符串\"}\n")
-        sb.append("不想说话时就输出 {\"speak\": false, \"text\": \"\", \"next\": \"\"}。\n")
+        // ② 群聊信息（固定文案在 prompts/group_profile.tmpl，模型里只放当次数据）
+        val groupProfile = PromptTemplates.render(
+            "group_profile",
+            mapOf(
+                "identity" to "${speaker.name}（在群里，${GroupRole.label(me?.role ?: GroupRole.MEMBER)}）",
+                "title" to profile.title,
+                "setting_block" to if (profile.setting.isNotBlank()) {
+                    "【这个群的世界观】\n${profile.setting.take(SETTING_LIMIT)}\n" +
+                        "以上世界观优先于你的性格标签：场景、称呼、规矩都按它来，但性格和立场还是你自己的。\n"
+                } else {
+                    ""
+                },
+                "others" to names.filterKeys { it != speaker.id }.values
+                    .joinToString("、").ifBlank { "（暂时只有你）" },
+                "topic_block" to if (profile.topic.isNotBlank()) {
+                    "群话题：${profile.topic.take(TOPIC_LIMIT)}\n"
+                } else {
+                    ""
+                },
+                "members" to describeMembers(profile, selfId = speaker.id),
+                "stance_block" to (me?.stance ?: "").takeIf { it.isNotBlank() }?.let {
+                    "你在群里的立场：${it.take(MEMBER_LINE_LIMIT)}。每次发言都要带着这个立场，" +
+                        "不要变成谁都附和的老好人。\n"
+                }.orEmpty(),
+                "summary_block" to if (profile.summary.isNotBlank()) {
+                    "群聊到这里之前的摘要：\n${profile.summary.take(1200)}\n"
+                } else {
+                    ""
+                },
+            ),
+        )
+        val sb = StringBuilder(stable)
+        sb.append("\n\n").append(groupProfile)
 
         // ⑤ 好感度 / 记忆 / 画像（可变区，排在群聊信息之后）
         sb.append(volatile)

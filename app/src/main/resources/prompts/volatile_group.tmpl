@@ -1,0 +1,10 @@
+{% if roleplay %}
+【你的扮演资料】以下是「{{ companion.name }}」自己的设定，优先于性格标签：
+{{ roleplay }}
+{% endif %}{{ custom_note }}{{ nickname }}{{ relation_volatile }}{% if memories %}
+你长期记得的关于用户的信息：
+{% for m in memories %}- [{{ m.category }}] {{ m.content }}
+{% endfor %}{% endif %}{% if insights %}
+对用户的画像理解（概率性，仅供参考）：
+{% for i in insights %}- [{{ i.dimension }}] {{ i.description }}
+{% endfor %}{% endif %}

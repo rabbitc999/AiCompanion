@@ -552,6 +552,10 @@ class ChatViewModel(
             } else {
                 ""
             },
+            // 语音播报开着时，让模型知道用户真能听到它说话（只进可变快照）
+            voiceEnabled = appContext?.let {
+                com.rabbitc.aicompanion.core.voice.VoiceSettings.isTtsEnabled(it)
+            } ?: false,
             history = history,
             current = current,
             currentImages = imageUrls,

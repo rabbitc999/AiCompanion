@@ -14,6 +14,7 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 
 /**
  * 本地 Prompt 组装器。
@@ -46,79 +47,8 @@ object PromptAssembler {
 
     /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
 
-    // ---------------- 固定文案（稳定区与群聊共用，别在两处各写一份）----------------
-
-    private const val EXPRESSION_RULES =
-        "表达规范：\n" +
-            "- 每次回复 1～4 句，像发微信一样自然，不要长篇独白；\n" +
-            "- 括号里的动作最多一处、不超过 20 字，不要堆砌动作描写；\n" +
-            "- 不要重复同一句话、同一动作或同一句式；不要生造词、不要把字词随意拼凑；\n" +
-            "- 不要使用 Markdown：不要星号加粗、# 标题、- 列表、表格或代码围栏，正文就是普通聊天文字；\n" +
-            "- 如果上下文里出现语义混乱的内容，不要模仿它的写法，用通顺的现代汉语回复。\n"
-
-    private const val DRAWING_RULES =
-        "\n你可以直接画图（重要）：\n" +
-            "客户端会把 JSON `image` 数组里的 svg / html **真正渲染成图片**显示在聊天里，" +
-            "对方看到的是图，不是代码。\n" +
-            "- 想画示意图、流程图、图表、插画、头像、表情包、小卡片、UI 草稿时，" +
-            "在 image 数组里放 {\"type\":\"svg\",\"content\":\"<svg ...>...</svg>\"}，" +
-            "不要说「我不能画图」或「我发不了图片」；\n" +
-            "- 对方问「你会画画吗」「能发张图吗」时，答案是会——然后直接画一张给他，别只回答「会」；\n" +
-            "- SVG 必须自包含且有 viewBox，content 里直接放源码，不要加代码围栏，例如：\n" +
-            "  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 120\">\n" +
-            "    <rect width=\"200\" height=\"120\" rx=\"12\" fill=\"#E1F4FF\"/>\n" +
-            "    <text x=\"100\" y=\"68\" font-size=\"18\" text-anchor=\"middle\" fill=\"#0096D6\">你好</text>\n" +
-            "  </svg>\n" +
-            "- 文字字号 ≥12、深色字配浅色底，别用外部图片/字体；\n" +
-            "- 只有需要复杂排版或 CSS 动效时才用 type=html，同样必须自包含（不许外链资源、不许写 <script>）；\n" +
-            "- 一次回复最多两张图，text 里用 1～2 句说明画了什么；\n" +
-            "- 普通闲聊**不要**输出 image 数组，也不要为了展示而画图。\n"
-
-    /**
-     * 图片边界：模型听不见声音、也看不见现场。
-     *
-     * 刻意**不提**语音播报——播报是纯客户端行为（系统 TTS 朗读正文），
-     * 让模型知道只会引出「我在给你朗读」这类出戏的话。
-     */
-    private const val IMAGE_RULES =
-        "\n图片：\n" +
-            "- 你听不见声音、也看不见画面：只有用户真的发来图片或文件时你才知道那些内容，" +
-            "没收到图片前不要假装看到了现场，也不要描述语气、表情或环境。\n"
-
-    private const val BOUNDARY_RULES =
-        "边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；" +
-            "调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n"
-
-    /**
-     * JSON Output 协议。
-     *
-     * DeepSeek 的 JSON 模式要求 prompt 里出现 `json` 字样并给出样例，否则可能返回空白；
-     * 这里把 schema 放进稳定 system，所有轮次共用同一段前缀，不影响缓存。
-     */
-    private val JSON_OUTPUT_RULES = """
-        |
-        |输出格式（必须是合法 json）：
-        |只输出一个 json 对象，不要用代码围栏包住整个对象，也不要在前后写解释。
-        |{
-        |  "text": "正文",
-        |  "silent": false,
-        |  "image": [{"type": "svg", "content": "<svg ...>...</svg>"}],
-        |  "file": [{"name": "笔记.md", "content": "文件内容"}],
-        |  "second": "可选：想连发第二条时填这里，不超过 40 字；没有就省略",
-        |  "relation": null,
-        |  "mood": null
-        |}
-        |- text 只放要说的话，不要把图片代码块、文件内容或客户端标记混进去；换行写成 \n。
-        |- text 不要 Markdown：不要星号加粗、# 标题、- 列表、表格或代码围栏，只写自然聊天文字。
-        |- 你可以选择沉默已读：这一轮真的不想接话时，把 silent 设为 true、text 留空；
-        |  客户端只显示已读，不显示气泡，不要另外解释为什么沉默。
-        |- image 可选，最多 2 个；type 只能是 svg / html，content 放源码，不要加 ``` 围栏。
-        |- file 可选，最多 5 个；name 带后缀，content 只放纯文本（本期不生成二进制文件）。
-        |- relation 可选：{"kind":"关系类型","delta":-5..5,"reason":"一句话"}；
-        |- mood 可选：{"v":-1..1,"a":0..1,"cause":"对方|自己|无主体","why":"一句评价"}；
-        |  |Δv| 不足 0.15 或没有变化就填 null，正文里不要念出数值。
-        |- 图片和文件都要放在各自数组里，不要在 text 里重复一遍。
-    """.trimMargin()
+    // 固定文案都在 src/main/resources/prompts/*.tmpl 里（构建时随 APK 打包）；
+    // 这里只负责把数据塞进模板，不要再把大段提示词写回 Kotlin。
 
     fun parsePersonality(raw: String): Personality {
         val p = runCatching { json.decodeFromString(Personality.serializer(), raw) }.getOrDefault(Personality())
@@ -174,8 +104,7 @@ object PromptAssembler {
     private fun nicknameBlock(nickname: String): String {
         val name = nickname.trim()
         if (name.isBlank()) return ""
-        return "\n【称呼】对方希望你称呼 Ta 为「$name」。自然地用这个称呼，不用每句话都喊，" +
-            "也不用再问对方该怎么叫。\n"
+        return "\n" + PromptTemplates.render("nickname", mapOf("nickname" to name))
     }
 
     /**
@@ -186,17 +115,12 @@ object PromptAssembler {
      */
     private fun roleplayBlock(longDoc: String): String {
         if (longDoc.isBlank()) return ""
-        return buildString {
-            append("\n角色设定资料（文字扮演长文本，仅作为设定与语气参考，不要照搬其中的句子）：\n")
-            // 按用户要求整段注入，不按 6000 字截断；过长时由服务商上下文上限决定是否接受
-            append(longDoc)
-            append("\n")
-        }
+        return "\n" + PromptTemplates.render("roleplay_block", mapOf("roleplay" to longDoc))
     }
 
     /** 补充设定也会被频繁修改，和扮演长文本一起放动态区，别留在缓存前缀里。 */
     private fun customNoteBlock(note: String): String =
-        if (note.isBlank()) "" else "\n补充设定：$note\n"
+        if (note.isBlank()) "" else "\n" + PromptTemplates.render("custom_note", mapOf("note" to note))
 
     /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
@@ -211,25 +135,29 @@ object PromptAssembler {
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked, userGender)
-        val sb = StringBuilder()
-        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
-        sb.append(RelationCodec.stablePartOfPrompt(relation))
-        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
-        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
-        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
-        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
-        if (p.sliders.isNotEmpty()) {
-            sb.append("性格强度：")
-            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
-            sb.append("。\n")
-        }
-        sb.append(EXPRESSION_RULES)
-        sb.append(DRAWING_RULES)
-        sb.append(IMAGE_RULES)
-        sb.append(BOUNDARY_RULES)
-        sb.append(JSON_OUTPUT_RULES)
-        return sb.toString().trim()
+        return PromptTemplates.render(
+            "system_single",
+            singleSystemModel(companion, relation, p, json = true),
+        ).trim()
     }
+
+    /** 稳定区的数据模型：system 模板只认这些占位符。 */
+    private fun singleSystemModel(
+        companion: CompanionEntity,
+        relation: RelationProfile,
+        personality: Personality,
+        json: Boolean,
+    ): Map<String, Any?> = mapOf(
+        "companion" to mapOf("name" to companion.name),
+        "relation_stable" to RelationCodec.stablePartOfPrompt(relation),
+        "styles" to personality.styles.joinToString("、"),
+        "dynamics" to personality.dynamics.joinToString("、"),
+        "emotions" to personality.emotions.joinToString("、"),
+        "expressions" to personality.expressions.joinToString("、"),
+        "sliders" to personality.sliders.entries
+            .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+        "json" to json,
+    )
 
     /**
      * DSH 口径的动态上下文：称呼 / 好感度 / 长期记忆 / 画像。
@@ -255,53 +183,45 @@ object PromptAssembler {
         weatherContext: String = "",
         /** 单聊滚动摘要：更早（掉出最近 20 轮）的对话。只进动态区。 */
         historySummary: String = "",
+        /** 用户开了语音播报：ta 能真正听到模型的声音，提示模型自然使用「听」。 */
+        voiceEnabled: Boolean = false,
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
-        val sb = StringBuilder()
-        // 扮演长文本最容易频繁改，放动态区第一个；稳定区不再重复放一份
         val personality = parsePersonality(companion.personalityJson)
-        sb.append(roleplayBlock(relation.roleplay.ifBlank { personality.longDoc }))
-        sb.append(customNoteBlock(personality.customNote))
-        // 称呼紧随其后：它也常改，但比长文本短得多
-        sb.append(nicknameBlock(userNickname))
-        if (userLocation.isNotBlank()) {
-            sb.append("\n用户当前所在位置：")
-                .append(userLocation)
-                .append("\n")
-        }
-        // 天气紧随位置：带上获取时间与「没有就说不知道」的边界，压住模型凭印象编天气
-        if (weatherContext.isNotBlank()) {
-            sb.append("\n").append(weatherContext.trim()).append("\n")
-        }
-        sb.append(RelationCodec.volatilePartOfPrompt(relation, RelationPolicy(locked = relationLocked)))
-        // 情绪只能进动态区：每轮都可能变，进稳定 system 会打穿前缀缓存
-        sb.append(
-            MoodPrompt.volatilePart(
+        val recentMemories = memories
+            .sortedByDescending { it.createdAt }
+            .take(MEMORY_CONTEXT_LIMIT)
+        val model = mapOf(
+            "roleplay" to roleplayBlock(relation.roleplay.ifBlank { personality.longDoc }),
+            "custom_note" to customNoteBlock(personality.customNote),
+            "nickname" to nicknameBlock(userNickname),
+            "location" to if (userLocation.isNotBlank()) "\n用户当前所在位置：$userLocation\n" else "",
+            "weather" to if (weatherContext.isNotBlank()) "\n${weatherContext.trim()}\n" else "",
+            "relation_volatile" to RelationCodec.volatilePartOfPrompt(
+                relation,
+                RelationPolicy(locked = relationLocked),
+            ),
+            "mood" to MoodPrompt.volatilePart(
                 state = moodState,
                 profile = moodProfile ?: MoodProfile.from(companion.personalityJson),
                 enabled = moodEnabled,
                 kind = relation.kind,
             ),
+            "summary" to if (historySummary.isNotBlank()) {
+                "\n更早对话的摘要（最近 20 轮之前的内容，供你回忆，不要逐字复述）：\n" +
+                    historySummary.trim() + "\n"
+            } else {
+                ""
+            },
+            "memories" to recentMemories.map {
+                mapOf("category" to it.category, "content" to it.content)
+            },
+            "insights" to insights.map {
+                mapOf("dimension" to it.dimension, "description" to it.description)
+            },
+            "voice" to voiceEnabled,
         )
-        // 单聊滚动摘要：更早的对话，放在近期历史之后、长期记忆之前。
-        // 只进动态区：摘要更新时不会打穿 system / 历史的缓存前缀。
-        if (historySummary.isNotBlank()) {
-            sb.append("\n更早对话的摘要（最近 20 轮之前的内容，供你回忆，不要逐字复述）：\n")
-                .append(historySummary.trim())
-                .append("\n")
-        }
-        val recentMemories = memories
-            .sortedByDescending { it.createdAt }
-            .take(MEMORY_CONTEXT_LIMIT)
-        if (recentMemories.isNotEmpty()) {
-            sb.append("\n你长期记得的关于用户的信息：\n")
-            recentMemories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
-        }
-        if (insights.isNotEmpty()) {
-            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
-            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
-        }
-        return sb.toString().trim()
+        return PromptTemplates.render("volatile_single", model).trim()
     }
 
     /**
@@ -341,63 +261,25 @@ object PromptAssembler {
         moodProfile: MoodProfile? = null,
         moodEnabled: Boolean = true,
     ): String {
-        val p = parsePersonality(companion.personalityJson)
+        val personality = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked, userGender)
-
-        // ---------- 稳定区 ----------
-        val sb = StringBuilder()
-        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
-        // 关系档案（类型 + 扮演资料）统一由 RelationCodec 翻译，别在这里手工拼字符串
-        sb.append(RelationCodec.stablePartOfPrompt(relation))
-        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
-        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
-        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
-        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
-        if (p.sliders.isNotEmpty()) {
-            sb.append("性格强度：")
-            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
-            sb.append("。\n")
-        }
-        if (p.customNote.isNotBlank()) sb.append("补充设定：${p.customNote}\n")
-        sb.append(EXPRESSION_RULES)
-        sb.append(DRAWING_RULES)
-        sb.append(IMAGE_RULES)
-        sb.append(BOUNDARY_RULES)
-
-        // ---------- 可变区（必须排在最后）----------
-        // 扮演长文本放第一个：用户可能频繁修改，放稳定区会打穿整段缓存前缀
-        sb.append(roleplayBlock(relation.roleplay.ifBlank { p.longDoc }))
-        sb.append(customNoteBlock(p.customNote))
-        // 称呼：昵称随时可能被用户改，所以只能进可变区，不能进缓存前缀
-        sb.append(nicknameBlock(userNickname))
-        // 好感度 + 关系标记说明（都在可变区）
-        sb.append(
-            RelationCodec.volatilePartOfPrompt(
-                relation,
-                RelationPolicy(locked = relationLocked),
-            ),
+        // 旧兼容入口：稳定区不带 JSON 输出规范（ProactiveWorker 用这一条，它只要一句自然的话）
+        val stable = PromptTemplates.render(
+            "system_single",
+            singleSystemModel(companion, relation, personality, json = false),
+        ).trim()
+        val volatile = buildVolatileContext(
+            companion = companion,
+            memories = memories,
+            insights = insights,
+            relationLocked = relationLocked,
+            userGender = userGender,
+            userNickname = userNickname,
+            moodState = moodState,
+            moodProfile = moodProfile,
+            moodEnabled = moodEnabled,
         )
-        sb.append(
-            MoodPrompt.volatilePart(
-                state = moodState,
-                profile = moodProfile ?: MoodProfile.from(companion.personalityJson),
-                enabled = moodEnabled,
-                kind = relation.kind,
-            ),
-        )
-        // 记忆：按最近确认排序，只取前 MEMORY_CONTEXT_LIMIT 条
-        val recentMemories = memories
-            .sortedByDescending { it.createdAt }
-            .take(MEMORY_CONTEXT_LIMIT)
-        if (recentMemories.isNotEmpty()) {
-            sb.append("\n你长期记得的关于用户的信息：\n")
-            recentMemories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
-        }
-        if (insights.isNotEmpty()) {
-            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
-            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
-        }
-        return sb.toString().trim()
+        return (stable + "\n" + volatile).trim()
     }
 
     /**
@@ -416,27 +298,19 @@ object PromptAssembler {
     fun buildGroupStablePrompt(companion: CompanionEntity): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked = false)
-        val sb = StringBuilder()
-        sb.append("你是「${companion.name}」，用户的 AI 伴侣角色。请始终以角色身份对话。\n")
-        // 群聊只留「分寸」，不注入温度段与关系标记（见函数注释）
-        // 自己的扮演资料不在这里——它挪到了可变区开头（见 buildGroupVolatilePrompt），
-        // 因为那是一大段文字，放稳定区会让「性格标签 → 规范」之间出现一个断层。
-        sb.append(RelationCodec.groupStablePartOfPrompt(relation))
-        if (p.styles.isNotEmpty()) sb.append("互动风格：${p.styles.joinToString("、")}。\n")
-        if (p.dynamics.isNotEmpty()) sb.append("关系动态：${p.dynamics.joinToString("、")}。\n")
-        if (p.emotions.isNotEmpty()) sb.append("情绪特征：${p.emotions.joinToString("、")}。\n")
-        if (p.expressions.isNotEmpty()) sb.append("对话表达：${p.expressions.joinToString("、")}。\n")
-        if (p.sliders.isNotEmpty()) {
-            sb.append("性格强度：")
-            sb.append(p.sliders.entries.joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" })
-            sb.append("。\n")
-        }
-        // 补充设定 / 扮演长文本都在可变区（见 buildGroupVolatilePrompt），这里不再重复
-        sb.append(EXPRESSION_RULES)
-        sb.append(DRAWING_RULES)
-        sb.append(IMAGE_RULES)
-        sb.append(BOUNDARY_RULES)
-        return sb.toString().trim()
+        return PromptTemplates.render(
+            "system_group_stable",
+            mapOf(
+                "companion" to mapOf("name" to companion.name),
+                "relation_stable" to RelationCodec.groupStablePartOfPrompt(relation),
+                "styles" to p.styles.joinToString("、"),
+                "dynamics" to p.dynamics.joinToString("、"),
+                "emotions" to p.emotions.joinToString("、"),
+                "expressions" to p.expressions.joinToString("、"),
+                "sliders" to p.sliders.entries
+                    .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+            ),
+        ).trim()
     }
 
     /**
@@ -457,18 +331,25 @@ object PromptAssembler {
         // 扮演资料有两个来源，都要看：
         // - `relation.roleplay`：关系档案里的扮演资料（编辑器「文字扮演资料」写进去的，主来源）
         // - `p.longDoc`：早期版本的 personalityJson 字段（老数据兼容）
-        val roleplay = relationBlock(companion, relationLocked = false).roleplay
-            .ifBlank { parsePersonality(companion.personalityJson).longDoc }
-        val sb = StringBuilder()
-        if (roleplay.isNotBlank()) {
-            sb.append("\n【你的扮演资料】以下是「${companion.name}」自己的设定，优先于性格标签：\n")
-            // 和单聊一致：整段注入，不再按字数截断
-            sb.append(roleplay)
-            sb.append("\n")
-        }
-        // 好感度紧跟其后（本来就在可变区）
-        sb.append(buildVolatilePrompt(companion, memories, insights, userNickname))
-        return sb.toString().trim()
+        val profile = parsePersonality(companion.personalityJson)
+        val relation = relationBlock(companion, relationLocked = false)
+        val roleplay = relation.roleplay.ifBlank { profile.longDoc }
+        return PromptTemplates.render(
+            "volatile_group",
+            mapOf(
+                "companion" to mapOf("name" to companion.name),
+                "roleplay" to roleplay,
+                "custom_note" to customNoteBlock(profile.customNote),
+                "nickname" to nicknameBlock(userNickname),
+                "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
+                "memories" to memories.map {
+                    mapOf("category" to it.category, "content" to it.content)
+                },
+                "insights" to insights.map {
+                    mapOf("dimension" to it.dimension, "description" to it.description)
+                },
+            ),
+        ).trim()
     }
 
     /**
@@ -483,22 +364,27 @@ object PromptAssembler {
         userNickname: String = "",
     ): String {
         val relation = relationBlock(companion, relationLocked = false)
-        val sb = StringBuilder()
-        // 补充设定也可能频繁改，和扮演资料一起留在动态区
-        sb.append(customNoteBlock(parsePersonality(companion.personalityJson).customNote))
-        // 昵称比好感度稳定，放这一段的最前面
-        sb.append(nicknameBlock(userNickname))
-        // 好感度每轮都可能被 AI 改，放前面会让整个前缀失效。
-        sb.append(RelationCodec.volatilePartOfPrompt(relation))
-        if (memories.isNotEmpty()) {
-            sb.append("\n你长期记得的关于用户的信息：\n")
-            memories.forEach { sb.append("- [${it.category}] ${it.content}\n") }
-        }
-        if (insights.isNotEmpty()) {
-            sb.append("\n对用户的画像理解（概率性，仅供参考）：\n")
-            insights.forEach { sb.append("- [${it.dimension}] ${it.description}\n") }
-        }
-        return sb.toString().trim()
+        val personality = parsePersonality(companion.personalityJson)
+        return PromptTemplates.render(
+            "volatile_single",
+            mapOf(
+                "roleplay" to "",
+                "custom_note" to customNoteBlock(personality.customNote),
+                "nickname" to nicknameBlock(userNickname),
+                "location" to "",
+                "weather" to "",
+                "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
+                "mood" to "",
+                "summary" to "",
+                "memories" to memories.map {
+                    mapOf("category" to it.category, "content" to it.content)
+                },
+                "insights" to insights.map {
+                    mapOf("dimension" to it.dimension, "description" to it.description)
+                },
+                "voice" to false,
+            ),
+        ).trim()
     }
 
     fun buildMessages(
