@@ -152,9 +152,9 @@ class PromptPrefixStabilityTest {
 
     @Test
     fun `directive instruction is kept`() {
-        // 这条最容易被重构弄丢：丢了模型就永远不输出 <<REL:>>
+        // 这条最容易被重构弄丢：丢了模型就永远不填 relation
         val p = prompt(50)
-        assertTrue("缺少关系标记说明", p.contains("<<REL:"))
+        assertTrue("缺少 relation 字段说明", p.contains("relation 字段"))
     }
 
     @Test
@@ -162,7 +162,7 @@ class PromptPrefixStabilityTest {
         val locked = PromptAssembler.buildSystemPrompt(
             companion(50), emptyList(), emptyList(), relationLocked = true,
         )
-        assertTrue("锁定时不该教模型改关系", !locked.contains("<<REL:delta"))
+        assertTrue("锁定时不该教模型改关系", !locked.contains("\"delta\""))
         assertTrue("锁定时应说明已锁", locked.contains("锁定"))
     }
 

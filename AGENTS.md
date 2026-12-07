@@ -12,8 +12,8 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.2 / versionCode 27。
-- 单测 359 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.3 / versionCode 28。
+- 单测 418 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
 ## 1. 项目是什么
@@ -77,13 +77,16 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 ```text
 system = PromptAssembler.buildStableSystemPrompt()
 history = 完整 user→assistant turns
-dynamic = PromptAssembler.buildVolatileContext()  // user-role
+dynamic = PromptAssembler.buildVolatileContext()  // user-role，<system-reminder> 包住
+time = RuntimeTimeContext.render()                // 当前消息前的时钟块
 forward = 一次性背景（extraContext），独立 user 消息，只在转发轮出现
 current = 当前 user + 当前轮图片
 ```
 
 - 稳定 system：身份、关系称谓、风格、规范、画图、边界、长文本。
-- 动态上下文：称呼、好感度、关系标记说明、情绪状态、长期记忆、记忆画像；放在历史之后、当前消息之前。
+- 动态上下文：称呼、好感度、relation 字段说明、情绪状态、长期记忆、记忆画像；放在历史之后、当前消息之前，整体用 `<system-reminder>` 包住。
+- 时间块：当前时间（ISO + 偏移 + IANA 时区 + 星期）、距上一条模型可见消息的时长；独立 user 消息，紧挨当前消息。
+  不用 DeepSeek 专有的 `latest_reminder` 角色——本应用要兼容任意 OpenAI 服务商。
 - 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
 - 只发完整轮：半截 user、孤儿 assistant 丢弃。
 - 历史图片只留 `[图片]`；只有当前轮带 data-url。
@@ -91,7 +94,7 @@ current = 当前 user + 当前轮图片
 - 压缩按整轮淘汰：默认 20 轮 / 24k 字符，不拆轮。
 - `PromptAssembler.buildMessages()` 是旧兼容入口，不是聊天入口。
 
-**回归**：`DshContextRegressionTest` 10 项、`DshPromptAssemblyTest` 4 项。改上下文必须全绿。
+**回归**：`DshContextRegressionTest`、`DshPromptAssemblyTest`、`RuntimeTimeContextTest`。改上下文必须全绿。
 
 ## 4. 发送流程
 
@@ -109,7 +112,7 @@ send → 先写 user 消息 → getLatest(160).asReversed() → DshContext.assem
 
 ## 5. 数据模型
 
-Room 2.6.1，12 张表，schema 8，迁移链 1→8：
+Room 2.6.1，12 张表，schema 10，迁移链 1→10：
 
 - `companions` / `conversations` / `messages` / `group_members`
 - `memories` / `soul_insights` / `insight_history`
@@ -123,6 +126,10 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 - 附件只存本地路径；`encryptedRef` 预留未用。
 - 长期记忆：抽取候选 `confidence < 0.85` 直接丢弃，不入库；注入 prompt 也只取 ≥0.85；
   冷启动清掉历史遗留的低可信度待确认（`confirmed = 0`），用户确认过的不动。
+- AI 服务能力：`supportsVision` / `supportsWebSearch` / `supportsFileParsing`。
+  联网搜索勾选只是允许；只有消息命中 `WebSearchTrigger`（帮我搜索 / 搜一下 / 查一下等）才声明 `deepseek_web_search` + `deepseek_read_url`；
+  模型文件解析走 `/files` 拿 `file_id`，附件表存 `remoteFileId`，**不再走本地抽取**；
+  关闭时保持原来的本地文本 / PDF 路径。
 
 **单聊只有一个会话**：
 
@@ -139,9 +146,19 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 - 温度硬夹 `0.0..1.2`；UI 超过 1.0 提示可能失稳。
 - `frequency_penalty=0.3`、`presence_penalty=0.2`。
 - 思考模式：跟随服务商 / 关闭 / 开启。
+- HTTP 错误统一走 `classifyHttpError`（聊天 / 群聊 / 记忆 / 画像 / 文件解析共用）：
+  400 格式、401 认证、402 余额、408 超时、413 过大、422 参数、429 限流、500/503/504 服务端；
+  402 是 `AiException.Balance`，不重试。
+- 服务商目录：`ProviderApiClient` 调 `GET /models`（模型元数据）与 `GET /user/balance`（DeepSeek 余额）；
+  编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
 - 视觉：provider 勾了 `supportsVision` 才发图片；否则文字占位。
 - 长文本存 2 万字，注入截断 6000 字。
-- 关系标记 `<<REL:...>>`：客户端解析并隐藏；锁定后不改；单次 ±5；改类型必须给理由。
+- 单聊输出 JSON：`ChatReply` 解析 `{text, silent, image[], file[], second, relation, mood}`；`silent=true` 表示沉默已读。
+  `text` 只放正文，不要 Markdown（星号加粗 / 标题 / 列表 / 表格 / 代码围栏）；图片放 `image`（`type` 为 svg/html，`content` 放源码），文件放 `file`（`name/content`）。
+- 主聊天请求统一带 `response_format={"type":"json_object"}`，不按服务商 / 模型名特判；开启联网工具时不带（DeepSeek 只支持 text），后台任务也不带。返回空内容时关闭 JSON 模式重试一次。
+- 旧 `<<REL:>>` / `<<MOOD:>>` / `<<SPLIT>>` 只保留兼容解析，不再写进 prompt；
+  `messages.relationDelta` 保存本轮好感度增量，`moodHint` 保存情绪变化提示，都显示在气泡下方。
+- 关系锁定后不改；单次 ±5；改类型必须给理由。
 
 ## 7. 群聊
 
@@ -178,7 +195,7 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 
 - 纯 append 的 `mood_events`（schema 7）：v / a / tension / why / cause，按角色参数惰性衰减，不写回、不跑后台衰减任务。
 - 角色参数从 `personalityJson` 推：冷淡 / 中性 / 敏感三档 τ 与 variability，依恋风格控制「抗议 / 回避」表达方式。
-- 模型在回复末尾写 `<<MOOD:v=...,a=...,cause=...,why=...>>`；客户端解析、剥掉、落表。`why` 必须是评价不是事件原文。
+- 模型在 JSON 的 mood 字段里写 v/a/cause/why；客户端解析、落表。`why` 必须是评价不是事件原文。
 - 只有 `|Δv| ≥ 0.15` 才落记录；同一评价 6 小时内重复，第二次起减半；tension 平时只增，只有哄好才清零。
 - AI 主动性成套：沉默默认关（24h 冷却、3–15 分钟封顶、只能由伤害性事件触发）、已读状态位（不落库，从 tension + 最后用户消息推导）、哄（复用评价层，小额 +2 好感度）、连发两条（一次调用拆两个气泡，群聊禁用）。
 - 沉默期间 UI 只显示「已读」：不显示「正在输入」、不显示占位文字、不做一次性说明、不做推送。
@@ -195,7 +212,7 @@ Room 2.6.1，12 张表，schema 8，迁移链 1→8：
 ## 7.9 消息列表交互
 
 - 会话行侧滑露出「置顶 / 隐藏会话」（**没有「标为已读」**：未读在打开聊天时自动清零，不做手动入口）；置顶后第一个按钮变为「取消置顶」，置顶行带浅灰底色；长按弹同一组菜单。
-- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 8）；列表先按置顶再按更新时间排。
+- 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 10）；列表先按置顶再按更新时间排。
 - 「隐藏会话」不是删除：角色 / 群和聊天记录都保留，只从主列表收起，底部出现一个「隐藏会话」聚合入口，未读数是所有隐藏会话之和。
 - 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
 - 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
@@ -223,7 +240,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 359 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 418 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /

@@ -50,9 +50,9 @@ class PersonalityConflictsTest {
             dynamics = emptyList(),
             emotions = emptyList(),
             expressions = emptyList(),
-            sliders = mapOf("支配倾向" to 80, "服从倾向" to 80),
+            sliders = mapOf("主动程度" to 80, "黏人程度" to 10),
         )
-        assertTrue(conflicts.any { it.contains("支配倾向") })
+        assertTrue(conflicts.any { it.contains("主动程度") })
     }
 
     @Test

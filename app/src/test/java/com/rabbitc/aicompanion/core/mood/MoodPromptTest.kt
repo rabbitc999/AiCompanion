@@ -17,9 +17,12 @@ class MoodPromptTest {
         val volatile = com.rabbitc.aicompanion.core.prompt.PromptAssembler
             .buildVolatileContext(companion, emptyList(), emptyList(), moodEnabled = true)
 
-        assertFalse(stable.contains("MOOD"))
+        // 稳定区只教 JSON 字段格式，不注入「你此刻的情绪」和评分规则
+        assertFalse(stable.contains("你此刻的情绪"))
         assertFalse(stable.contains("评价规则"))
-        assertTrue(volatile.contains("MOOD"))
+        assertFalse(stable.contains("why 写评价"))
+        assertTrue(stable.contains("\"mood\""))
+        assertTrue(volatile.contains("mood"))
         assertTrue(volatile.contains("评价规则"))
     }
 
@@ -28,7 +31,7 @@ class MoodPromptTest {
         val volatile = com.rabbitc.aicompanion.core.prompt.PromptAssembler.buildVolatileContext(
             companion, emptyList(), emptyList(), moodEnabled = false,
         )
-        assertFalse(volatile.contains("MOOD"))
+        assertFalse(volatile.contains("mood"))
         assertFalse(volatile.contains("评价规则"))
     }
 

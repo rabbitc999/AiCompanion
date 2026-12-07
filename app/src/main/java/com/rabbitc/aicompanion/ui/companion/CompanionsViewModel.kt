@@ -90,7 +90,7 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         val DYNAMICS_OPTIONS = listOf("主动型", "被动型", "占有欲", "容易吃醋", "保护欲", "支配型", "反差型", "朋友式陪伴", "恋人式陪伴")
         val EMOTION_OPTIONS = listOf("情绪稳定", "敏感", "细腻", "乐观", "浪漫", "容易害羞", "安慰型", "鼓励型", "共情强", "现实主义", "戏剧化表达")
         val EXPRESSION_OPTIONS = listOf("短句", "长篇陪伴", "频繁提问", "使用昵称", "使用表情", "偶尔暧昧", "轻松玩笑", "文艺表达", "直白表达", "口语化", "正式克制")
-        val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "支配倾向", "服从倾向")
+        val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "服从倾向")
         val STAGES = listOf("初识", "熟悉", "亲密", "稳定")
 
         /** 文字扮演长文本存储上限（字符）。 */
@@ -128,9 +128,6 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
                 .filter { (a, b, _) -> a in all && b in all }
                 .map { (a, b, why) -> "$a × $b：$why" }
                 .toMutableList()
-            if ((sliders["支配倾向"] ?: 0) >= 70 && (sliders["服从倾向"] ?: 0) >= 70) {
-                result += "支配倾向与服从倾向滑块都很高：角色会在主导与顺从间摇摆"
-            }
             if ((sliders["主动程度"] ?: 0) >= 70 && (sliders["黏人程度"] ?: 0) <= 20) {
                 result += "主动程度很高但黏人程度很低：主动找你却又不粘人，行为动机可能不一致"
             }

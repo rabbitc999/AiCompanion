@@ -17,7 +17,22 @@ class ProviderAdapter(
     private val onTest: (AiProviderEntity) -> Unit,
     private val onEdit: (AiProviderEntity) -> Unit,
     private val onDelete: (AiProviderEntity) -> Unit,
+    private val onBalance: (AiProviderEntity) -> Unit = {},
 ) : ListAdapter<AiProviderEntity, ProviderAdapter.VH>(DIFF) {
+
+    /** 卡片上的余额文案；null = 还没查到。 */
+    var balances: Map<Long, String> = emptyMap()
+        set(value) {
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
+
+    /** 正在查余额的服务 id，卡片上显示「查询中…」。 */
+    var balanceLoading: Set<Long> = emptySet()
+        set(value) {
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
 
     /**
      * 正在测试的服务 id（0 = 没有）。
@@ -51,6 +66,18 @@ class ProviderAdapter(
             b.model.text = item.model
             b.baseUrl.text = item.baseUrl
             b.baseUrl.visibility = if (item.baseUrl.isEmpty()) View.GONE else View.VISIBLE
+
+            // 本机模型没有账户余额，整行不显示；云端服务把余额放在卡片上
+            val local = item.protocol == AiProtocol.LOCAL_LLAMA
+            b.balance.isVisible = !local
+            if (!local) {
+                b.balance.text = when {
+                    item.id in balanceLoading -> "余额：查询中…"
+                    balances[item.id] != null -> "余额：${balances[item.id]}"
+                    else -> "余额：未查询"
+                }
+                b.balance.setOnClickListener { onBalance(item) }
+            }
 
             b.thinking.isVisible = item.thinkingMode != 0
             if (item.thinkingMode != 0) {

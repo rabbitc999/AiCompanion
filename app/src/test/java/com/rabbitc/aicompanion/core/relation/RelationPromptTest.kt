@@ -85,14 +85,14 @@ class RelationPromptTest {
             emptyList(),
             relationLocked = true,
         )
-        assertFalse("锁定时不该告诉模型它能改关系", locked.contains("<<REL:"))
+        assertFalse("锁定时不该告诉模型它能改关系", locked.contains("\"delta\""))
         assertTrue(locked.contains("锁定"))
     }
 
     @Test
-    fun `unlocked relation teaches the sentinel format`() {
+    fun `unlocked relation teaches the json field`() {
         val text = prompt(RelationProfile(RelationKind.FRIEND, 50))
-        assertTrue("要教模型怎么写哨兵", text.contains("<<REL:"))
+        assertTrue("要教模型怎么填 relation", text.contains("relation 字段"))
         assertTrue("要给出合法类型名", text.contains("BESTIE") || text.contains("LOVER"))
     }
 }

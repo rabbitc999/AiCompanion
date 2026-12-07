@@ -22,7 +22,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RelationPointEntity::class,
         MoodEventEntity::class,
     ],
-    version = 8,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -194,6 +194,32 @@ abstract class AppDatabase : RoomDatabase() {
         }
     }
 
+    /**
+     * 8 -> 9：AI 服务新增「联网搜索 / 模型文件解析」能力标记，附件记录服务商 file_id。
+     *
+     * 两个能力都默认 0：老配置升级后仍然走本地解析、不联网，行为不变。
+     * `remoteFileId` 只有开启模型文件解析并上传成功后才有值。
+     */
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `ai_providers` ADD COLUMN `supportsWebSearch` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `ai_providers` ADD COLUMN `supportsFileParsing` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `attachments` ADD COLUMN `remoteFileId` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `relationDelta` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    /**
+     * 9 -> 10：消息新增情绪变化提示。
+     *
+     * 默认空串，老消息不会凭空多出一行「情绪」。
+     */
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `messages` ADD COLUMN `moodHint` TEXT NOT NULL DEFAULT ''")
+        }
+    }
+
     private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN setting TEXT NOT NULL DEFAULT ''")
@@ -210,6 +236,7 @@ abstract class AppDatabase : RoomDatabase() {
                     .addMigrations(
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
+                        MIGRATION_8_9, MIGRATION_9_10,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

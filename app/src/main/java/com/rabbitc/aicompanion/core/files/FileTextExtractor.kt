@@ -20,6 +20,8 @@ data class FileDoc(
     val pages: Int = 0,
     /** 超过 [FileTextExtractor.TEXT_LIMIT] 被截断过。 */
     val truncated: Boolean = false,
+    /** 服务商 Files API 的 file_id；非空表示「模型文件解析」，正文不再走本地抽取。 */
+    val remoteFileId: String = "",
 ) {
     enum class Kind { TEXT, DOCX, XLSX, PDF }
 

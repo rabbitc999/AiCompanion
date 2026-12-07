@@ -600,7 +600,8 @@ class CompanionEditActivity : AppCompatActivity() {
             dynamics = dynamics.toList(),
             emotions = emotions.toList(),
             expressions = expressions.toList(),
-            sliders = sliders.toMap(),
+            // 只落当前五个滑块；旧「支配倾向 / 掌控感」等键不再写回
+            sliders = CompanionsViewModel.SLIDERS.associateWith { sliders[it] ?: 50 },
             customNote = binding.customNote.text.toString().trim(),
             longDoc = longDoc,
         )

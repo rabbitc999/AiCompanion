@@ -39,6 +39,14 @@
         android:maxLines="1" />
 
     <TextView
+        android:id="@+id/balance"
+        style="@style/QqMuted"
+        android:layout_width="match_parent"
+        android:paddingTop="@dimen/gap_2"
+        android:text="余额：未查询"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/thinking"
         style="@style/QqMuted"
         android:layout_width="match_parent"

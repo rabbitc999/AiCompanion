@@ -36,6 +36,8 @@ data class BackupProvider(
     val maxOutputTokens: Int,
     val streaming: Boolean,
     val supportsVision: Boolean,
+    val supportsWebSearch: Boolean = false,
+    val supportsFileParsing: Boolean = false,
     val thinkingMode: Int = 0,
     val isDefault: Boolean,
 )

@@ -6,7 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
+import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
+import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
@@ -30,6 +32,8 @@ import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
+import com.rabbitc.aicompanion.core.reply.ChatReply
+import com.rabbitc.aicompanion.core.reply.ReplyFile
 import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
@@ -109,7 +113,6 @@ class ChatViewModel(
 
     data class GenerationState(
         val generating: Boolean = false,
-        val streamingText: String = "",
         /** 模型正在输出思维链（思考模式）。 */
         val thinking: Boolean = false,
         val error: String = "",
@@ -264,18 +267,38 @@ class ChatViewModel(
                 } ?: return@launch
 
                 val kind = FileTextExtractor.kindOf(name)
-                // PDF 只渲染一次：页图和总页数都从同一次结果里取，别为了拿页数再炸一遍
-                val pdf = if (kind == FileDoc.Kind.PDF) PdfRasterizer.rasterize(dest) else null
-                if (pdf != null && pdf.rendered == 0) {
-                    _generation.value = _generation.value.copy(error = "这份 PDF 打不开（可能加密或损坏），换个文件试试")
-                    return@launch
-                }
-                val doc = if (pdf != null) {
-                    FileDoc(name = name, text = "", kind = kind, pages = pdf.totalPages)
+                val companion = activeCompanion.value
+                val endpoint = companion?.let { runCatching { resolver.resolve(it) }.getOrNull() }
+                // 开了「模型文件解析」就不走本地抽取：原文件交服务商，拿 file_id 引用
+                val modelParsing = endpoint?.supportsFileParsing == true
+
+                val doc: FileDoc
+                val dataUrls: List<String>
+                if (modelParsing) {
+                    val fileId = runCatching { DocumentUploader.upload(endpoint!!, dest, name) }
+                        .getOrElse { e ->
+                            dest.delete()
+                            _generation.value = _generation.value.copy(
+                                error = "模型解析失败：${e.message}。可在 AI 服务里关闭「模型文件解析」改用本地解析",
+                            )
+                            return@launch
+                        }
+                    doc = FileDoc(name = name, text = "", kind = kind, remoteFileId = fileId)
+                    dataUrls = emptyList()
                 } else {
-                    FileTextExtractor.extract(name, dest.readBytes())
+                    // PDF 只渲染一次：页图和总页数都从同一次结果里取，别为了拿页数再炸一遍
+                    val pdf = if (kind == FileDoc.Kind.PDF) PdfRasterizer.rasterize(dest) else null
+                    if (pdf != null && pdf.rendered == 0) {
+                        _generation.value = _generation.value.copy(error = "这份 PDF 打不开（可能加密或损坏），换个文件试试")
+                        return@launch
+                    }
+                    doc = if (pdf != null) {
+                        FileDoc(name = name, text = "", kind = kind, pages = pdf.totalPages)
+                    } else {
+                        FileTextExtractor.extract(name, dest.readBytes())
+                    }
+                    dataUrls = pdf?.pages.orEmpty()
                 }
-                val dataUrls = pdf?.pages.orEmpty()
                 val mime = when (kind) {
                     FileDoc.Kind.PDF -> "application/pdf"
                     FileDoc.Kind.DOCX -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -283,7 +306,12 @@ class ChatViewModel(
                     FileDoc.Kind.TEXT -> "text/plain"
                 }
                 val id = db.attachmentDao().upsert(
-                    AttachmentEntity(localPath = dest.absolutePath, mimeType = mime, sizeBytes = dest.length()),
+                    AttachmentEntity(
+                        localPath = dest.absolutePath,
+                        mimeType = mime,
+                        sizeBytes = dest.length(),
+                        remoteFileId = doc.remoteFileId,
+                    ),
                 )
                 _pendingAttachments.value = _pendingAttachments.value +
                     PendingAttachment(id, dest.absolutePath, dataUrls, doc)
@@ -409,11 +437,29 @@ class ChatViewModel(
                     extraContext = extraContext,
                 )
 
-                val reply = if (endpoint.streaming) {
-                    streamReply(conversation.id, endpoint, payload)
-                } else {
-                    client.completeChat(endpoint, payload)
+                android.util.Log.d(
+                    TAG,
+                    "发送请求: model=${endpoint.model} streaming=${endpoint.streaming} " +
+                        "webSearch=${endpoint.supportsWebSearch} fileParsing=${endpoint.supportsFileParsing} " +
+                        "messages=${payload.size}",
+                )
+                val trigger = WebSearchTrigger.matches(input)
+                val webSearch = endpoint.supportsWebSearch && trigger
+                android.util.Log.d(
+                    TAG,
+                    "联网判定: supports=${endpoint.supportsWebSearch} trigger=$trigger webSearch=$webSearch " +
+                        "input=${input.take(80)}",
+                )
+                if (trigger && !endpoint.supportsWebSearch) {
+                    appContext?.let {
+                        android.widget.Toast.makeText(
+                            it,
+                            "这条消息想联网，但当前 AI 服务没开「支持联网搜索」",
+                            android.widget.Toast.LENGTH_LONG,
+                        ).show()
+                    }
                 }
+                val reply = requestReply(conversation.id, endpoint, payload, webSearch)
                 afterReply(companion, skipBackgroundLearning, reply)
                 _generation.value = GenerationState()
             } catch (e: AiException) {
@@ -461,6 +507,7 @@ class ChatViewModel(
         val moodEnabled = db.appSettingsDao().getBool(
             ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
         )
+        val hints = attachmentHints(history + current)
         return DshContext.assemble(
             companion = companion,
             memories = memories,
@@ -473,7 +520,8 @@ class ChatViewModel(
             current = current,
             currentImages = imageUrls,
             currentFiles = files,
-            attachmentLabels = attachmentLabels(history + current),
+            attachmentLabels = hints.labels,
+            attachmentFileIds = hints.fileIds,
             extraContext = extraContext,
             moodState = if (moodEnabled) _moodState.value else null,
             moodProfile = MoodProfile.from(companion.personalityJson),
@@ -481,25 +529,81 @@ class ChatViewModel(
         ).messages
     }
 
+    private data class AttachmentHints(
+        val labels: Map<Long, String>,
+        val fileIds: Map<Long, String>,
+    )
+
     /**
-     * 附件 id → 历史占位文字（`[图片]` / `[文件: 名字]`）。
+     * 附件 id → 历史占位文字（`[图片]` / `[文件: 名字]`）与服务商 file_id。
      *
-     * 为什么要查库：`MessageEntity` 里只存了 id，光凭 id 分不清是图还是文档。
-     * 为这点信息加冗余字段不值，每次发消息按 id 批量查一次就够了。
+     * 为什么要查库：`MessageEntity` 里只存了 id，光凭 id 分不清是图还是文档，也拿不到
+     * 服务商解析返回的 file_id。一次批量查询把两件事都取回来。
      */
-    private suspend fun attachmentLabels(messages: List<MessageEntity>): Map<Long, String> {
+    private suspend fun attachmentHints(messages: List<MessageEntity>): AttachmentHints {
         val ids = messages.asSequence()
             .flatMap { it.attachmentIds.split(",").asSequence() }
             .mapNotNull { it.trim().toLongOrNull() }
             .distinct()
             .toList()
-        if (ids.isEmpty()) return emptyMap()
-        return db.attachmentDao().getByIds(ids).associate { a ->
+        if (ids.isEmpty()) return AttachmentHints(emptyMap(), emptyMap())
+        val rows = db.attachmentDao().getByIds(ids)
+        val labels = rows.associate { a ->
             a.id to if (a.mimeType.startsWith("image/")) {
                 "[图片]"
             } else {
                 "[文件: ${File(a.localPath).name}]"
             }
+        }
+        val fileIds = rows.filter { it.remoteFileId.isNotBlank() }
+            .associate { it.id to it.remoteFileId }
+        return AttachmentHints(labels, fileIds)
+    }
+
+    /**
+     * 发一次聊天请求。
+     *
+     * JSON Output 把非 JSON 内容替换成空格时，content 可能只剩空白（DeepSeek 文档明确提过）。
+     * 这种情况下关闭 `response_format` 再试一次，仍按 JSON prompt / 解析器兜底，避免直接报「未返回内容」。
+     */
+    private suspend fun requestReply(
+        conversationId: Long,
+        endpoint: AiEndpointConfig,
+        payload: List<ChatMessage>,
+        webSearch: Boolean,
+    ): String {
+        val requestPayload = if (webSearch) withWebSearchHint(payload) else payload
+        var raw = if (endpoint.streaming) {
+            streamReply(conversationId, endpoint, requestPayload, jsonOutput = true, webSearch = webSearch)
+        } else {
+            client.completeChat(
+                endpoint, requestPayload, allowTools = true, jsonOutput = true, webSearch = webSearch,
+            )
+        }
+        val parsed = ChatReply.parse(raw)
+        if (!endpoint.isLocal && !webSearch && !parsed.silent &&
+            parsed.displayText.isBlank() && parsed.files.isEmpty()
+        ) {
+            android.util.Log.w(TAG, "模型返回空内容，关闭 response_format 重试一次；raw=${raw.take(400)}")
+            raw = if (endpoint.streaming) {
+                streamReply(conversationId, endpoint, requestPayload, jsonOutput = false, webSearch = webSearch)
+            } else {
+                client.completeChat(
+                    endpoint, requestPayload, allowTools = true, jsonOutput = false, webSearch = webSearch,
+                )
+            }
+        }
+        return raw
+    }
+
+    /** 在最后一条用户消息末尾加一句系统提示，确保模型真的调用联网工具，而不是回答「不能联网」。 */
+    private fun withWebSearchHint(payload: List<ChatMessage>): List<ChatMessage> {
+        val index = payload.indexOfLast { it.role == "user" }
+        if (index < 0) return payload
+        val current = payload[index]
+        val hint = "\n\n[系统提示：用户已明确要求联网搜索，请调用联网搜索工具获取最新信息；不要回答无法联网。]"
+        return payload.toMutableList().also {
+            it[index] = current.copy(content = current.content.trimEnd() + hint)
         }
     }
 
@@ -508,21 +612,25 @@ class ChatViewModel(
         conversationId: Long,
         endpoint: AiEndpointConfig,
         payload: List<ChatMessage>,
+        jsonOutput: Boolean = true,
+        webSearch: Boolean = false,
     ): String {
+        var raw = ""
         var fullText = ""
-        client.streamChat(endpoint, payload).collect { event ->
+        client.streamChat(
+            endpoint, payload, allowTools = true, jsonOutput = jsonOutput, webSearch = webSearch,
+        ).collect { event ->
             when (event) {
                 is OpenAiCompatibleClient.StreamEvent.Delta -> {
-                    _generation.value = _generation.value.copy(
-                        streamingText = _generation.value.streamingText + event.text,
-                        thinking = false,
-                    )
+                    raw += event.text
+                    // 不再渲染流式临时气泡，这里只更新「思考中」状态
+                    _generation.value = _generation.value.copy(thinking = false)
                 }
                 is OpenAiCompatibleClient.StreamEvent.ReasoningDelta -> {
                     _generation.value = _generation.value.copy(thinking = true)
                 }
                 is OpenAiCompatibleClient.StreamEvent.Completed -> {
-                    fullText = event.fullText.ifBlank { _generation.value.streamingText }
+                    fullText = event.fullText.ifBlank { raw }
                 }
             }
         }
@@ -530,19 +638,40 @@ class ChatViewModel(
     }
 
     /** 一次调用拆出的两条气泡：第一条立刻落，第二条隔 0.6–1.2 秒再落。 */
-    private suspend fun persistReply(conversationId: Long, raw: String) {
+    private suspend fun persistReply(
+        conversationId: Long,
+        reply: ChatReply,
+        moodHint: String = "",
+    ) {
         val splitEnabled = db.appSettingsDao().getBool(
             ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT,
         )
-        val parts = MoodDirective.splitReply(raw, splitEnabled)
+        val parts = if (splitEnabled && reply.second.isNotBlank()) {
+            listOf(reply.displayText, reply.second.take(40))
+        } else {
+            listOf(reply.displayText)
+        }
         val body = parts.firstOrNull().orEmpty()
-        if (body.isBlank()) {
+        val generated = saveReplyFiles(reply.files)
+        if (body.isBlank() && generated.isEmpty()) {
             _generation.value = GenerationState(error = "AI 未返回内容")
             return
         }
-        db.messageDao().upsert(
-            MessageEntity(conversationId = conversationId, role = "assistant", content = body),
+        val messageId = db.messageDao().upsert(
+            MessageEntity(
+                conversationId = conversationId,
+                role = "assistant",
+                content = body,
+                attachmentIds = generated.joinToString(",") { it.toString() },
+                relationDelta = reply.relation?.delta ?: 0,
+                moodHint = moodHint,
+            ),
         )
+        generated.forEach { id ->
+            db.attachmentDao().getById(id)?.let {
+                db.attachmentDao().upsert(it.copy(messageId = messageId))
+            }
+        }
         db.conversationDao().touch(conversationId)
 
         // 用户已经退出这个会话时，消息算未读并给一条系统通知；还在聊天页就不打扰。
@@ -554,7 +683,7 @@ class ChatViewModel(
                     context = it,
                     companionId = companion.id,
                     companionName = companion.name,
-                    content = body,
+                    content = body.ifBlank { "发来了 ${generated.size} 个文件" },
                 )
             }
         }
@@ -567,6 +696,36 @@ class ChatViewModel(
             db.conversationDao().touch(conversationId)
         }
     }
+
+    /**
+     * JSON 里的 `file` 数组落成本地附件卡片。
+     *
+     * 本期只收纯文本（模型不生成 docx / pdf）；文件名做路径清洗，
+     * 内容上限 20 万字，避免一份超大输出把数据库和列表拖垮。
+     */
+    private suspend fun saveReplyFiles(files: List<ReplyFile>): List<Long> =
+        withContext(Dispatchers.IO) {
+            val ctx = appContext ?: return@withContext emptyList()
+            files.mapIndexedNotNull { index, file ->
+                runCatching {
+                    val dir = File(File(ctx.filesDir, "attachments"), "out_${System.currentTimeMillis()}_$index")
+                        .apply { mkdirs() }
+                    val safe = file.name
+                        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                        .take(60)
+                        .ifBlank { "输出_$index.txt" }
+                    val dest = File(dir, safe)
+                    dest.writeText(file.content)
+                    db.attachmentDao().upsert(
+                        AttachmentEntity(
+                            localPath = dest.absolutePath,
+                            mimeType = "text/plain",
+                            sizeBytes = dest.length(),
+                        ),
+                    )
+                }.getOrNull()
+            }
+        }
 
     /**
      * 沉默闸门：返回 true 表示这一轮已经被沉默接管，不要再调 API。
@@ -667,12 +826,14 @@ class ChatViewModel(
     }
 
     /**
-     * 把模型最后一条回复里的 `<<REL:...>>` 表态落到实处。
-     * 哨兵从原始回复里解析，不依赖已经落库的正文（情绪/连发协议会先被剥掉）。
+     * 把 JSON 里的 `relation` 表态落到实处。
+     * 指令从 [ChatReply] 里取，不再扫正文哨兵。
      */
     /** @return 本轮关系是否真的变了；记忆画像拿它当「重要轮次」信号。 */
-    private suspend fun applyRelationDirective(companion: CompanionEntity, rawReply: String): Boolean {
-        val (_, directive) = RelationDirective.parseAndStrip(MoodDirective.stripAll(rawReply))
+    private suspend fun applyRelationDirective(
+        companion: CompanionEntity,
+        directive: RelationDirective?,
+    ): Boolean {
         val fresh = db.companionDao().getById(companion.id) ?: return false
         val current = RelationCodec.read(fresh.personalityJson)
         val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
@@ -693,9 +854,34 @@ class ChatViewModel(
         rawReply: String,
     ) {
         val conversationId = selectedConversationId.value
+        android.util.Log.d(TAG, "原始回复(${rawReply.length}): ${rawReply.take(1500)}")
+        // 一次解析，正文 / 关系 / 情绪都从这里取，不再各自扫一遍哨兵
+        val reply = ChatReply.parse(rawReply)
+        android.util.Log.d(
+            TAG,
+            "ChatReply: text=${reply.text.length} second=${reply.second.length} " +
+                "images=${reply.images.size} files=${reply.files.size} " +
+                "relation=${reply.relation} mood=${reply.mood} silent=${reply.silent}",
+        )
+        // 模型主动选择沉默已读：只落一条占位，不显示气泡，也不跑情绪 / 关系 / 记忆
+        if (reply.silent) {
+            _generation.value = GenerationState()
+            _silenceActive.value = true
+            insertSilencePlaceholder(conversationId, "")
+            return
+        }
+        if (reply.displayText.isBlank() && reply.files.isEmpty()) {
+            android.util.Log.e(TAG, "解析后正文为空，原始回复=${rawReply.take(1500)}")
+        } else {
+            // 正文已经在手，先收掉 id=-1 的流式临时气泡；
+            // 否则落库后的正式气泡会和它同时显示，出现两条一模一样的消息。
+            _generation.value = GenerationState()
+        }
 
         /** 这一轮是否记录了情绪事件（|Δv| ≥ 0.15），记忆画像用它当重要信号。 */
         var moodChanged = false
+        /** 挂在气泡下的情绪变化提示；空 = 这一轮没有明显变化。 */
+        var moodHint = ""
 
         if (!skipBackgroundLearning) {
             val moodEnabled = db.appSettingsDao().getBool(
@@ -709,7 +895,7 @@ class ChatViewModel(
             val profile = MoodProfile.from(companion.personalityJson)
 
             if (moodEnabled) {
-                val (_, directive) = MoodDirective.parseAndStrip(rawReply)
+                val directive = reply.mood
                 if (directive != null) {
                     val state = MoodDynamics.at(events, profile, now)
                     val event = MoodDynamics
@@ -720,6 +906,12 @@ class ChatViewModel(
                         events = events + event
                         moodChanged = true
                         val after = MoodDynamics.at(events, profile, now)
+                        val dv = after.v - state.v
+                        moodHint = if (dv >= 0.05 || dv <= -0.05) {
+                            "情绪 ${if (dv > 0) "+" else ""}${String.format("%.1f", dv)} · ${after.label}"
+                        } else {
+                            "情绪：${after.label}"
+                        }
                         if (SilenceController.shouldStart(
                                 after, directive, profile, companion.id, events, now, silenceEnabled,
                             )) {
@@ -737,10 +929,10 @@ class ChatViewModel(
             }
         }
 
-        persistReply(conversationId, rawReply)
+        persistReply(conversationId, reply, moodHint)
         if (skipBackgroundLearning) return
 
-        val relationChanged = applyRelationDirective(companion, rawReply)
+        val relationChanged = applyRelationDirective(companion, reply.relation)
         refreshMood(companion)
 
         // 自动记忆提取
@@ -831,11 +1023,13 @@ class ChatViewModel(
                     input = lastUser.content,
                     imageUrls = imageUrlsFor(lastUser),
                 )
-                val reply = if (endpoint.streaming) {
-                    streamReply(lastUser.conversationId, endpoint, payload)
-                } else {
-                    client.completeChat(endpoint, payload)
-                }
+                val trigger = WebSearchTrigger.matches(lastUser.content)
+                val webSearch = endpoint.supportsWebSearch && trigger
+                android.util.Log.d(
+                    TAG,
+                    "重试联网判定: supports=${endpoint.supportsWebSearch} trigger=$trigger webSearch=$webSearch",
+                )
+                val reply = requestReply(lastUser.conversationId, endpoint, payload, webSearch)
                 afterReply(companion, skipBackgroundLearning = false, rawReply = reply)
                 _generation.value = GenerationState()
             } catch (e: AiException) {

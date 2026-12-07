@@ -95,9 +95,11 @@ class DshContextRegressionTest {
         val p = plan(history, current, memories = listOf(memory("喜欢喝美式")))
 
         val roles = p.messages.map { it.role }
-        assertEquals(listOf("system", "user", "assistant", "user", "user"), roles)
-        assertTrue(p.messages[3].content.startsWith(DshContext.CONTEXT_HEADER.trim()))
+        assertEquals(listOf("system", "user", "assistant", "user", "user", "user"), roles)
+        assertTrue(p.messages[3].content.startsWith(DshContext.CONTEXT_HEADER))
         assertTrue(p.messages[3].content.contains("喜欢喝美式"))
+        assertTrue("时间块应紧挨当前消息", p.messages[4].content.startsWith(RuntimeTimeContext.HEADER))
+        assertTrue(p.messages[4].content.contains("当前时间："))
         assertEquals("抱抱", p.messages.last().content)
     }
 

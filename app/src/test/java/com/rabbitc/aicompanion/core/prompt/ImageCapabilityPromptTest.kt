@@ -38,7 +38,7 @@ class ImageCapabilityPromptTest {
     @Test
     fun `prompt gives a minimal svg template`() {
         val p = prompt()
-        assertTrue("缺少 svg 代码块示例", p.contains("```svg"))
+        assertTrue("缺少 image 数组里的 svg 示例", p.contains("\"type\":\"svg\""))
         assertTrue("示例缺少 viewBox", p.contains("viewBox"))
         assertTrue("示例缺少 xmlns", p.contains("xmlns"))
     }
@@ -46,7 +46,7 @@ class ImageCapabilityPromptTest {
     @Test
     fun `prompt mentions html fallback and its restriction`() {
         val p = prompt()
-        assertTrue("缺少 html 用法", p.contains("```html"))
+        assertTrue("缺少 html 用法", p.contains("type=html"))
         assertTrue("要禁止 script", p.contains("<script>"))
     }
 

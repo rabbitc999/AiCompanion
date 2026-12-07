@@ -158,9 +158,7 @@ class ConversationListAdapter(
                     b.front.setOnClickListener { onOpenGroup(row) }
                 }
                 is ConversationRow.Hidden -> {
-                    b.avatar.setImageResource(
-                        com.rabbitc.aicompanion.ui.avatar.AvatarPresets.at(0),
-                    )
+                    b.avatar.setImageResource(R.drawable.ic_hidden_session)
                     b.name.text = "隐藏会话"
                     b.preview.text = if (item.unreadCount > 0) {
                         "${item.sessions.size} 个会话有新消息"

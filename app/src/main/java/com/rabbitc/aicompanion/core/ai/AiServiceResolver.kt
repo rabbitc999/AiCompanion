@@ -37,8 +37,10 @@ class AiServiceResolver(private val db: AppDatabase) {
             streaming = provider.streaming,
             apiKey = key,
             thinkingMode = provider.thinkingMode,
-            // 本机模型不支持视觉：让它走「文字占位」降级，别把 base64 塞进 prompt
+            // 本机模型不支持视觉 / 联网 / 服务商文件解析：这些能力都走云端口径
             supportsVision = if (local) false else provider.supportsVision,
+            supportsWebSearch = if (local) false else provider.supportsWebSearch,
+            supportsFileParsing = if (local) false else provider.supportsFileParsing,
             protocol = provider.protocol,
         )
     }

@@ -8,6 +8,9 @@ import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.AiProtocol
+import com.rabbitc.aicompanion.core.ai.BalanceInfo
+import com.rabbitc.aicompanion.core.ai.ProviderApiClient
+import com.rabbitc.aicompanion.core.ai.RemoteModel
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.security.AndroidApiKeyVault
@@ -71,6 +74,8 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         maxTokens: Int,
         streaming: Boolean,
         vision: Boolean,
+        webSearch: Boolean,
+        fileParsing: Boolean,
         thinkingMode: Int,
         onDone: () -> Unit,
     ) {
@@ -88,6 +93,8 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
                 maxOutputTokens = maxTokens,
                 streaming = streaming,
                 supportsVision = vision,
+                supportsWebSearch = webSearch,
+                supportsFileParsing = fileParsing,
                 thinkingMode = thinkingMode,
                 apiKeyRef = keyRef,
                 isDefault = existing?.isDefault ?: false,
@@ -98,6 +105,43 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
             if (currentDefault == null) db.aiProviderDao().setDefault(id)
             onDone()
         }
+    }
+
+    /**
+     * 拉服务商模型列表。Key 优先用输入框里新填的；留空则解密已有配置。
+     * 新服务还没保存时也能用，方便先选模型再保存。
+     */
+    suspend fun loadModels(
+        baseUrl: String,
+        apiKeyInput: String,
+        existing: AiProviderEntity?,
+    ): Result<List<RemoteModel>> {
+        val key = resolveKey(apiKeyInput, existing)
+            ?: return Result.failure(AiException.Auth("API Key 未配置或解密失败，请重新填写"))
+        if (baseUrl.isBlank()) {
+            return Result.failure(AiException.BadRequest("请先填写 API Base URL"))
+        }
+        return runCatching { ProviderApiClient.listModels(baseUrl, key) }
+    }
+
+    suspend fun loadBalance(
+        baseUrl: String,
+        apiKeyInput: String,
+        existing: AiProviderEntity?,
+    ): Result<BalanceInfo> {
+        val key = resolveKey(apiKeyInput, existing)
+            ?: return Result.failure(AiException.Auth("API Key 未配置或解密失败，请重新填写"))
+        if (baseUrl.isBlank()) {
+            return Result.failure(AiException.BadRequest("请先填写 API Base URL"))
+        }
+        return runCatching { ProviderApiClient.fetchBalance(baseUrl, key) }
+    }
+
+    private fun resolveKey(apiKeyInput: String, existing: AiProviderEntity?): String? {
+        if (apiKeyInput.isNotBlank()) return apiKeyInput.trim()
+        val ref = existing?.apiKeyRef.orEmpty()
+        if (ref.isBlank()) return null
+        return vault.decrypt(ref)?.takeIf { it.isNotBlank() }
     }
 
     fun delete(provider: AiProviderEntity) {

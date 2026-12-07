@@ -32,17 +32,27 @@ class AiClient(
         config: AiEndpointConfig,
         messages: List<ChatMessage>,
         maxRetries: Int = 1,
+        /** 只有主聊天请求才带 server tools；本机模型忽略。 */
+        allowTools: Boolean = false,
+        jsonOutput: Boolean = true,
+        webSearch: Boolean = false,
     ): Flow<OpenAiCompatibleClient.StreamEvent> =
         if (config.isLocal) {
             local.streamChat(config, messages)
         } else {
-            remote.streamChat(config, messages, maxRetries)
+            remote.streamChat(config, messages, maxRetries, allowTools, jsonOutput, webSearch)
         }
 
-    suspend fun completeChat(config: AiEndpointConfig, messages: List<ChatMessage>): String =
+    suspend fun completeChat(
+        config: AiEndpointConfig,
+        messages: List<ChatMessage>,
+        allowTools: Boolean = false,
+        jsonOutput: Boolean = true,
+        webSearch: Boolean = false,
+    ): String =
         if (config.isLocal) {
             local.completeChat(config, messages)
         } else {
-            remote.completeChat(config, messages)
+            remote.completeChat(config, messages, allowTools, jsonOutput, webSearch)
         }
 }
