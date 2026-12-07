@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.core.voice
 
+import com.rabbitc.aicompanion.core.reply.BareImageJson
+
 /**
  * 把一条 AI 回复压成「能读出来的文字」。
  *
@@ -40,6 +42,8 @@ object SpeechText {
     /** 洗成能朗读的纯文字；没有可读内容时返回空串（调用方据此不播报）。 */
     fun clean(raw: String): String {
         if (raw.isBlank()) return ""
+        // 裸图片 JSON 没有可读正文，别让 TTS 把字段名念出来
+        if (BareImageJson.parse(raw) != null) return ""
         var s = raw
         s = FENCED.replace(s, "\n")
         s = SVG.replace(s, "\n")
@@ -53,7 +57,8 @@ object SpeechText {
 
     /** 这条消息里有没有图（决定预览要不要挂 `[图片]`）。 */
     fun hasImage(raw: String): Boolean =
-        IMAGE_FENCE.containsMatchIn(raw) || IMAGE_TAG.containsMatchIn(raw)
+        BareImageJson.parse(raw) != null ||
+            IMAGE_FENCE.containsMatchIn(raw) || IMAGE_TAG.containsMatchIn(raw)
 
     /**
      * 一行预览：消息列表、通知栏、证据弹窗都用它。

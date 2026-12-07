@@ -11,8 +11,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.12 / versionCode 38。
-- 单测 491 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.13 / versionCode 39。
+- 单测 495 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -197,6 +197,9 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
 - 单聊输出 JSON：`ChatReply` 解析 `{text, silent, image[], file[], second, relation, mood}`；`silent=true` 表示沉默已读。
   `text` 只放正文，不要 Markdown（星号加粗 / 标题 / 列表 / 表格 / 代码围栏）；图片放 `image`（`type` 为 svg/html，`content` 放源码），文件放 `file`（`name/content`）。
 - 主聊天请求统一带 `response_format={"type":"json_object"}`，不按服务商 / 模型名特判；开启联网工具时不带（DeepSeek 只支持 text），后台任务也不带。返回空内容时关闭 JSON 模式重试一次。
+- 模型偶尔只回裸的 `{"type":"svg|html","content":"..."}`（不带 `text` / `image` 外壳）：`BareImageJson` 会把它当图，
+  `ChatReply` 解析时转成 image、`RichContent` 渲染老消息时转成代码块、`SpeechText` 预览显示 `[图片]` 且不朗读。
+  别让这种 JSON 落成正文。
 - 旧 `<<REL:>>` / `<<MOOD:>>` / `<<SPLIT>>` 只保留兼容解析，不再写进 prompt；
   `messages.relationDelta` 保存本轮好感度增量，`moodHint` 保存情绪变化提示，都显示在气泡下方。
 - 关系锁定后不改；单次 ±5；改类型必须给理由。
@@ -302,7 +305,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 491 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 495 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -316,7 +319,8 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   以及天气链路的 `WeatherTextTest` / `WeatherParserTest` / `WeatherPromptTest` /
   `WeatherCachePolicyTest` / `WeatherClientTest`，
   以及单聊滚动摘要的 `SingleChatSummarizerTest` / `SummaryPromptTest`、
-  记忆筛选的 `MemoryFilterTest`、分页的 `PagingTest`、查找聊天记录的 `HistoryDatesTest`。
+  记忆筛选的 `MemoryFilterTest`、分页的 `PagingTest`、查找聊天记录的 `HistoryDatesTest`、
+  裸图片兜底的 `RichContentTest`。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
   见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，

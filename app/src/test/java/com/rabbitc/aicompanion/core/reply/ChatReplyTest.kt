@@ -52,6 +52,36 @@ class ChatReplyTest {
     }
 
     @Test
+    fun `bare image object is treated as an image not text`() {
+        val reply = ChatReply.parse(
+            """{"type":"svg","content":"<svg viewBox=\"0 0 10 10\"></svg>"}""",
+        )
+        assertEquals("", reply.text)
+        assertEquals(1, reply.images.size)
+        assertEquals("svg", reply.images[0].type)
+        assertTrue(reply.displayText.startsWith("```svg"))
+        assertFalse(reply.displayText.startsWith("{"))
+    }
+
+    @Test
+    fun `bare image array uses its first image`() {
+        val reply = ChatReply.parse(
+            """[{"type":"html","content":"<div>卡片</div>"}]""",
+        )
+        assertEquals(1, reply.images.size)
+        assertEquals("html", reply.images[0].type)
+        assertTrue(reply.displayText.contains("<div>"))
+    }
+
+    @Test
+    fun `stream preview hides bare image json`() {
+        assertEquals(
+            "",
+            ChatReply.streamPreview("""{"type":"svg","content":"<svg></svg>"}"""),
+        )
+    }
+
+    @Test
     fun `fenced json and surrounding prose are tolerated`() {
         val raw = "好的，这是 json：\n```json\n{\"text\":\"收到\",\"second\":\"早点睡\"}\n```"
         val reply = ChatReply.parse(raw)
