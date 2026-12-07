@@ -101,6 +101,10 @@ class ConversationListActivity : AppCompatActivity() {
 
         binding.btnAdd.setOnClickListener { showAddMenu() }
         binding.btnAddSamples.setOnClickListener { confirmAddSamples() }
+        // 收藏：标题栏里的小图标，点进去是分页的收藏列表
+        binding.btnFavorites.setOnClickListener {
+            startActivity(com.rabbitc.aicompanion.ui.favorites.FavoritesActivity.intent(this))
+        }
         // 设置是首页的二级页
         binding.btnSettings.setOnClickListener {
             startActivity(Intent(this, SettingsActivity::class.java))

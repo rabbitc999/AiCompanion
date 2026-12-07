@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 收藏夹页：标题栏 + 一张卡片，卡片里是搜索 / 时间筛选 / 收藏列表与底部分页条。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="收藏" />
+
+        <TextView
+            android:id="@+id/btnManage"
+            style="@style/QqLinkText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="管理" />
+    </LinearLayout>
+
+    <LinearLayout
+        style="@style/QqCard"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginStart="@dimen/page_margin"
+        android:layout_marginTop="@dimen/gap_8"
+        android:layout_marginEnd="@dimen/page_margin">
+
+        <TextView
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="长按聊天里的消息，点「收藏」就会收进这里。"
+            android:textSize="12sp" />
+
+        <!-- 内容搜索 + 时间筛选：两者叠加后再分页 -->
+        <EditText
+            android:id="@+id/favoriteSearch"
+            style="@style/QqInput"
+            android:layout_marginTop="@dimen/gap_8"
+            android:hint="搜索收藏内容"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:maxLength="60"
+            android:singleLine="true" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/gap_6"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/timeGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="@dimen/gap_6"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="@dimen/gap_4"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingBottom="@dimen/gap_4"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/emptyHint"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:paddingStart="@dimen/gap_16"
+                android:paddingEnd="@dimen/gap_16"
+                android:text="还没有收藏。长按一条消息，点「收藏」试试。"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <include
+            android:id="@+id/pagerBar"
+            layout="@layout/item_pager" />
+
+        <!-- 管理模式的批量操作栏：只在点「管理」后出现 -->
+        <LinearLayout
+            android:id="@+id/selectionBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="@dimen/gap_6"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/selectionInfo"
+                style="@style/QqMuted"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/btnSelectAll"
+                style="@style/QqLinkText"
+                android:text="全选" />
+
+            <TextView
+                android:id="@+id/btnBatchDelete"
+                style="@style/QqLinkText.Danger"
+                android:text="删除" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

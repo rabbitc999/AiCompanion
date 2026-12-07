@@ -138,7 +138,7 @@
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_4"
-                    android:text="❌ 不会分享：聊天记录、消息、收藏" />
+                    android:text="❌ 不会分享：聊天记录、消息" />
 
                 <TextView
                     style="@style/QqMuted"

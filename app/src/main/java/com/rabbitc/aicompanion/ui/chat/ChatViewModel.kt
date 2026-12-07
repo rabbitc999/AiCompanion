@@ -39,6 +39,7 @@ import com.rabbitc.aicompanion.core.reply.ReplyFile
 import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.context.DshContext
@@ -359,8 +360,8 @@ class ChatViewModel(
 
     // ---------- 发送 ----------
 
-    fun send(input: String) {
-        sendImpl(input, extraContext = "", skipBackgroundLearning = false)
+    fun send(input: String, quote: QuoteSnapshot? = null) {
+        sendImpl(input, extraContext = "", skipBackgroundLearning = false, quote = quote)
     }
 
     /**
@@ -406,7 +407,12 @@ class ChatViewModel(
         }
     }
 
-    private fun sendImpl(input: String, extraContext: String, skipBackgroundLearning: Boolean) {
+    private fun sendImpl(
+        input: String,
+        extraContext: String,
+        skipBackgroundLearning: Boolean,
+        quote: QuoteSnapshot? = null,
+    ) {
         val companion = activeCompanion.value ?: run {
             _generation.value = GenerationState(error = "请先创建一个角色")
             return
@@ -424,6 +430,11 @@ class ChatViewModel(
                     attachmentIds = pendingImages.joinToString(",") { it.attachmentId.toString() },
                     // 转发那一轮的消息不参与记忆抽取（文档 §3.2 防护第二条）
                     analyzed = skipBackgroundLearning,
+                    // 引用快照只用于气泡展示；被引用的原消息本来就在历史里，不重复注入 prompt
+                    quoteId = quote?.messageId ?: 0,
+                    quoteSender = quote?.sender.orEmpty(),
+                    quoteTime = quote?.time ?: 0,
+                    quoteContent = quote?.content.orEmpty(),
                 )
                 val userMsgId = db.messageDao().upsert(userMessage)
                 pendingImages.forEach { p ->
@@ -1117,8 +1128,10 @@ class ChatViewModel(
         viewModelScope.launch { db.messageDao().deleteById(message.id) }
     }
 
-    fun toggleFavorite(message: MessageEntity) {
-        viewModelScope.launch { db.messageDao().setFavorite(message.id, !message.favorite) }
+    /** 多选批量删除：一次删掉勾选的消息，失败也不要逐条报错。 */
+    fun deleteMessages(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { db.messageDao().deleteByIds(ids) }
     }
 
     /** 标记记忆：把该消息内容生成一条候选长期记忆（待确认）。 */

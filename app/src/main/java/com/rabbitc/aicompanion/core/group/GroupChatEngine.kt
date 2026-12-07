@@ -10,6 +10,7 @@ import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 
 /**
  * 群聊编排（Room 版）。
@@ -58,6 +59,7 @@ class GroupChatEngine(
         conversationId: Long,
         text: String,
         attachmentIds: List<Long> = emptyList(),
+        quote: QuoteSnapshot? = null,
     ): MessageEntity {
         val members = db.groupMemberDao().getByConversation(conversationId)
         val speakers = members.mapNotNull { m ->
@@ -73,6 +75,10 @@ class GroupChatEngine(
             mentions = if (mentions.isEmpty()) "" else mentions.joinToString(",", "[", "]"),
             turnIndex = 0,
             attachmentIds = attachmentIds.joinToString(",") { it.toString() },
+            quoteId = quote?.messageId ?: 0,
+            quoteSender = quote?.sender.orEmpty(),
+            quoteTime = quote?.time ?: 0,
+            quoteContent = quote?.content.orEmpty(),
         )
         val id = db.messageDao().upsert(message)
         // 附件反向登记到消息上（单聊同一套，删除消息时一起清）

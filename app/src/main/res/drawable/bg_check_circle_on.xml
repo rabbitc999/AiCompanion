@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 多选模式的圆形勾选框：选中态实心圆，白色对勾由 ic_check 叠在上面 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="?attr/mcAccent" />
+</shape>

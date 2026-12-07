@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import android.view.View
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.data.db.FavoriteEntity
+import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
+import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -91,20 +95,22 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private val adapter = MessageAdapter(
-        onLongPress = { showMessageActions(it) },
+        onLongPress = { msg, anchor -> showMessageActions(msg, anchor) },
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
         onOpenFile = { path -> showFileHint(path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
-    )
+        onQuoteClick = { msg -> jumpToQuote(msg) },
+    ).apply { onToggleSelect = { msg -> toggleSelect(msg) } }
 
     private val groupAdapter by lazy {
         GroupChatAdapter(
             companionAvatars = { groupAvatars },
-            onLongPress = { showGroupMessageActions(it) },
+            onLongPress = { msg, anchor -> showMessageActions(msg, anchor) },
             onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
             onOpenFile = { path -> showFileHint(path) },
             onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
-        )
+            onQuoteClick = { msg -> jumpToQuote(msg) },
+        ).apply { onToggleSelect = { msg -> toggleSelect(msg) } }
     }
 
     /** 群成员 id → (companionId, 头像引用)。 */
@@ -118,6 +124,13 @@ class ChatActivity : AppCompatActivity() {
     private var generation = ChatViewModel.GenerationState()
     private var groupState = GroupChatViewModel.State()
     private var active: CompanionEntity? = null
+
+    /** 待发送的引用：点「引用」时记下，发送成功 / 点关闭时清掉。 */
+    private var pendingQuote: QuoteSnapshot? = null
+
+    /** 多选模式：输入区换成操作栏，点消息勾选，底部批量复制 / 删除。 */
+    private var selectMode = false
+    private val selectedIds = linkedSetOf<Long>()
 
     /** 角色是否已经读到过一次：用来区分「还没加载」和「真的被删了」。 */
     private var companionLoaded = false
@@ -134,7 +147,7 @@ class ChatActivity : AppCompatActivity() {
                 val id = groupVm.addImage(this@ChatActivity, uri)
                 if (id > 0L) {
                 // 发图同样会触发一轮，先问预算
-                sendGroupWithBudgetNotice(binding.inputBox.text.toString(), listOf(id))
+                sendGroupWithBudgetNotice(binding.inputBox.text.toString(), listOf(id), pendingQuote)
             }
                 else Toast.makeText(this@ChatActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
             }
@@ -181,19 +194,26 @@ class ChatActivity : AppCompatActivity() {
         binding.messageList.layoutManager = LinearLayoutManager(this)
         binding.messageList.adapter = if (isGroup) groupAdapter else adapter
 
-        binding.btnBack.setOnClickListener { goBack() }
+        binding.btnBack.setOnClickListener {
+            if (selectMode) exitSelectMode() else goBack()
+        }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() = goBack()
+            override fun handleOnBackPressed() {
+                // 多选时系统返回先退出多选，不要直接离开聊天页
+                if (selectMode) exitSelectMode() else goBack()
+            }
         })
         binding.btnSend.setOnClickListener {
             val text = binding.inputBox.text.toString()
+            val quote = pendingQuote
             if (isGroup) {
-                sendGroupWithBudgetNotice(text)
+                sendGroupWithBudgetNotice(text, quote = quote)
             } else {
                 // 空会话里发第一条：没有历史可以当基线，回过来这条要能读出来
                 if (messages.isEmpty()) speechBaseline.startFresh()
-                vm.send(text)
+                vm.send(text, quote)
             }
+            if (quote != null && !isGroup) clearQuote()
             binding.inputBox.setText("")
         }
         binding.btnStop.setOnClickListener { if (isGroup) groupVm.stop() else vm.stop() }
@@ -202,6 +222,11 @@ class ChatActivity : AppCompatActivity() {
         binding.btnPickImage.setOnClickListener { sendOrPickImage() }
         binding.btnPickFile.setOnClickListener { pickFile() }
         binding.btnEmoji.setOnClickListener { showEmojiPicker() }
+        binding.btnCancelQuote.setOnClickListener { clearQuote() }
+        binding.btnExitSelect.setOnClickListener { exitSelectMode() }
+        binding.btnSelectAll.setOnClickListener { selectAllMessages() }
+        binding.btnCopySelected.setOnClickListener { copySelectedMessages() }
+        binding.btnDeleteSelected.setOnClickListener { confirmDeleteSelected() }
         // 长期记忆 / 记忆画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
         // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
         binding.avatar.setOnClickListener { openRelation() }
@@ -485,6 +510,7 @@ class ChatActivity : AppCompatActivity() {
         val items = messages.filter {
             com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
         }.toMutableList()
+        if (selectMode) retainSelection()
         // 流式临时气泡不再进列表：正文生成完后直接落库显示正式气泡，
         // 避免它和正式消息同时出现两条一模一样的内容。
         adapter.submitList(items) {
@@ -616,6 +642,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun renderGroupMessages() {
         val items = messages.toMutableList()
+        if (selectMode) retainSelection()
         if (groupState.streamingId != 0L) {
             // 正在流式的那条：id = -1 的临时消息，气泡显示已经解析出来的正文
             items += MessageEntity(
@@ -734,30 +761,7 @@ class ChatActivity : AppCompatActivity() {
         box.setSelection(box.text.length)
     }
 
-    /** 群聊长按菜单：收藏 / 复制 / 删除（不做「重新生成」——群里那条是这个人当时说的，重生成别人也听不到）。 */
-    private fun showGroupMessageActions(msg: MessageEntity) {
-        val labels = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        if (msg.role != "system") {
-            labels += if (msg.favorite) "取消收藏" else "收藏"
-            actions += {
-                lifecycleScope.launch { groupVm.setFavorite(msg, !msg.favorite) }
-            }
-            labels += "复制"
-            actions += {
-                getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("message", msg.content))
-            }
-        }
-        labels += "删除这条消息"
-        actions += { lifecycleScope.launch { groupVm.deleteMessage(msg.id) } }
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("消息操作")
-            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-            .setNegativeButton("关闭", null)
-            .show()
-    }
-
+    /** 群聊长按菜单已并入 [showMessageActions]：群聊只是少「重新生成 / 标记记忆」两项。 */
     private fun updateSendState() {
         // 群聊里「有人在说」时仍然允许发送：那是在插话（发送会先叫停当前这一轮再重开）
         val canSend = (binding.inputBox.text.isNotBlank() || (!isGroup && vm.pendingAttachments.value.isNotEmpty())) &&
@@ -861,37 +865,254 @@ class ChatActivity : AppCompatActivity() {
 
     // ---------- 消息操作 ----------
 
-    private fun showMessageActions(msg: MessageEntity) {
-        val labels = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
+    /**
+     * 长按菜单：复制 / 引用 / 收藏 / 多选 /（重新生成）/（标记记忆）/ 删除。
+     *
+     * 群聊不出现「重新生成」「标记记忆」：群里那条是成员当时说的话，重生成别人也听不到；
+     * 群聊也不抽长期记忆。system 提示只留删除。
+     */
+    private fun showMessageActions(msg: MessageEntity, anchor: View) {
+        if (msg.id <= 0) return
+        val items = mutableListOf<MessageActionPopup.Item>()
+        val copyText = plainText(msg)
+        val isSystem = msg.role == "system"
 
-        labels += if (msg.favorite) "取消收藏" else "收藏"
-        actions += { vm.toggleFavorite(msg) }
-
-        labels += "复制"
-        actions += {
-            val text = com.rabbitc.aicompanion.core.relation.RelationDirective
-                .parseAndStrip(msg.content).first
-            getSystemService(ClipboardManager::class.java)
-                ?.setPrimaryClip(ClipData.newPlainText("message", text))
+        if (!isSystem && copyText.isNotBlank()) {
+            items += MessageActionPopup.Item("复制", R.drawable.ic_copy) { copyToClipboard(copyText) }
         }
-
-        if (msg.role == "assistant") {
-            labels += "重新生成"
-            actions += { vm.retryLast() }
+        if (!isSystem) {
+            items += MessageActionPopup.Item("引用", R.drawable.ic_quote) { startQuote(msg) }
+            items += MessageActionPopup.Item("收藏", R.drawable.ic_heart) { favorite(msg) }
+            items += MessageActionPopup.Item("多选", R.drawable.ic_multi_select) { enterSelectMode(msg.id) }
         }
-        if (msg.role == "user") {
-            labels += "标记记忆"
-            actions += { vm.markAsMemory(msg) }
+        if (!isGroup && msg.role == "assistant") {
+            items += MessageActionPopup.Item("重新生成", R.drawable.ic_retry) { vm.retryLast() }
         }
+        if (!isGroup && msg.role == "user") {
+            items += MessageActionPopup.Item("标记记忆", R.drawable.ic_memory) { vm.markAsMemory(msg) }
+        }
+        items += MessageActionPopup.Item("删除", R.drawable.ic_delete) {
+            if (isGroup) lifecycleScope.launch { groupVm.deleteMessage(msg.id) } else vm.deleteMessage(msg)
+        }
+        MessageActionPopup.show(this, binding.messageList, anchor, items)
+    }
 
-        labels += "删除这条消息"
-        actions += { vm.deleteMessage(msg) }
+    // ---------- 引用 ----------
 
+    /** 点「引用」：输入框上方出现引用预览，发出去的消息会带上这份快照。 */
+    private fun startQuote(msg: MessageEntity) {
+        val content = displayText(msg)
+        if (content.isBlank()) {
+            Toast.makeText(this, "这条消息没有可以引用的文字", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val quote = QuoteSnapshot(
+            messageId = msg.id,
+            sender = senderLabel(msg),
+            time = msg.createdAt,
+            content = content.take(600),
+        )
+        pendingQuote = quote
+        binding.quotePreview.isVisible = true
+        binding.quotePreviewName.text = "引用 ${quote.sender}"
+        binding.quotePreviewText.text = quote.content
+        binding.inputBox.requestFocus()
+    }
+
+    private fun clearQuote() {
+        pendingQuote = null
+        binding.quotePreview.isVisible = false
+        binding.quotePreviewName.text = ""
+        binding.quotePreviewText.text = ""
+    }
+
+    /** 点引用块：滚到被引用的原消息；原消息已删就提示。 */
+    private fun jumpToQuote(msg: MessageEntity) {
+        val targetId = msg.quoteId
+        if (targetId <= 0) return
+        val list = if (isGroup) groupAdapter.currentList else adapter.currentList
+        val index = list.indexOfFirst { it.id == targetId }
+        if (index < 0) {
+            Toast.makeText(this, "原消息已删除，引用内容只能在这里看", Toast.LENGTH_SHORT).show()
+            return
+        }
+        (binding.messageList.layoutManager as? LinearLayoutManager)
+            ?.scrollToPositionWithOffset(index, binding.messageList.height / 3)
+    }
+
+    /**
+     * 消息展示 / 引用用的正文：剥掉关系、情绪哨兵和画图围栏；
+     * 带图片或文件时把 `[图片]` / `[文件]` 一起带上——引用和收藏都要让 AI 与用户知道
+     * 「这条里还有图 / 文件」，而不是只剩一行文字。
+     */
+    private fun displayText(msg: MessageEntity): String {
+        val rich = RichContent.parse(
+            com.rabbitc.aicompanion.core.relation.RelationDirective.parseAndStrip(msg.content).first,
+        )
+        val text = rich.text.trim()
+        val paths = msg.attachmentIds.split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .mapNotNull { attachmentPath(it) }
+        // AI 画的图在 content 的代码围栏里；用户发的图 / 文件在附件表里
+        val hasImage = rich.blocks.isNotEmpty() || paths.any { FileCards.isImage(it) }
+        val hasFile = paths.any { !FileCards.isImage(it) }
+        val marker = buildList {
+            if (hasImage) add("[图片]")
+            if (hasFile) add("[文件]")
+        }.joinToString(" ")
+        return when {
+            text.isBlank() -> marker
+            marker.isBlank() -> text
+            else -> "$text $marker"
+        }
+    }
+
+    /** 附件 id → 本地路径；单聊与群聊的映射挂在不同的地方。 */
+    private fun attachmentPath(id: Long): String? =
+        if (isGroup) groupAdapter.attachmentPaths[id] else vm.attachments.value[id]
+
+    /** 只取真正可读的文字：用于「复制」——不把 [图片] 这种占位当内容。 */
+    private fun plainText(msg: MessageEntity): String =
+        RichContent.parse(
+            com.rabbitc.aicompanion.core.relation.RelationDirective.parseAndStrip(msg.content).first,
+        ).text.trim()
+
+    /** 引用抬头 / 收藏夹里显示的发信人。 */
+    private fun senderLabel(msg: MessageEntity): String = when {
+        msg.role == "user" -> UserPrefs.nickname(this).ifBlank { "我" }
+        isGroup -> msg.senderName.ifBlank { "群成员" }
+        else -> active?.name ?: msg.senderName.ifBlank { "Ta" }
+    }
+
+    private fun copyToClipboard(text: String) {
+        getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("message", text))
+    }
+
+    // ---------- 收藏 ----------
+
+    private fun favorite(msg: MessageEntity) {
+        val content = displayText(msg)
+        if (content.isBlank()) {
+            Toast.makeText(this, "这条消息没有可以收藏的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            if (db.favoriteDao().countByMessage(msg.id) > 0) {
+                Toast.makeText(this@ChatActivity, "已经收藏过了", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            db.favoriteDao().insert(
+                FavoriteEntity(
+                    messageId = msg.id,
+                    conversationId = msg.conversationId,
+                    role = msg.role,
+                    senderName = senderLabel(msg),
+                    content = content,
+                    createdAt = msg.createdAt,
+                ),
+            )
+            Toast.makeText(this@ChatActivity, "已收藏，可在消息页「收藏」里查看", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---------- 多选 ----------
+
+    private fun enterSelectMode(initialId: Long) {
+        if (selectMode) return
+        selectMode = true
+        selectedIds.clear()
+        if (initialId > 0) selectedIds.add(initialId)
+        // 输入区被操作栏顶掉，先把键盘收起来，免得它压着新出现的操作栏
+        getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(binding.inputBox.windowToken, 0)
+        binding.inputArea.isVisible = false
+        binding.selectBar.isVisible = true
+        adapter.setSelectMode(true)
+        groupAdapter.setSelectMode(true)
+        syncSelection()
+    }
+
+    private fun exitSelectMode() {
+        if (!selectMode) return
+        selectMode = false
+        selectedIds.clear()
+        binding.inputArea.isVisible = true
+        binding.selectBar.isVisible = false
+        adapter.setSelectMode(false)
+        groupAdapter.setSelectMode(false)
+        syncSelection()
+    }
+
+    private fun toggleSelect(msg: MessageEntity) {
+        if (!selectMode || msg.id <= 0) return
+        if (!selectedIds.remove(msg.id)) selectedIds.add(msg.id)
+        syncSelection()
+    }
+
+    /** 消息刷新 / 删除后，丢掉已经不在会话里的勾选，避免批量操作打到看不见的消息。 */
+    private fun retainSelection() {
+        val valid = messages.map { it.id }.toSet()
+        if (selectedIds.retainAll(valid)) syncSelection()
+    }
+
+    private fun syncSelection() {
+        val ids = selectedIds.toSet()
+        adapter.setSelectedIds(ids)
+        groupAdapter.setSelectedIds(ids)
+        if (!selectMode) return
+        binding.selectInfo.text = "已选 ${ids.size} 项"
+        val enabled = ids.isNotEmpty()
+        listOf(binding.btnCopySelected, binding.btnDeleteSelected).forEach {
+            it.isEnabled = enabled
+            it.alpha = if (enabled) 1f else 0.4f
+        }
+    }
+
+    /** 全选当前会话里可以操作的消息；已经全选时再点一次取消。 */
+    private fun selectAllMessages() {
+        val all = messages.filter {
+            it.id > 0 && it.role != "system" &&
+                com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
+        }.map { it.id }.toSet()
+        if (selectedIds.containsAll(all)) {
+            selectedIds.clear()
+        } else {
+            selectedIds.clear()
+            selectedIds.addAll(all)
+        }
+        syncSelection()
+    }
+
+    private fun copySelectedMessages() {
+        val picked = messages.filter {
+            it.id in selectedIds && it.role != "system" &&
+                com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
+        }
+        val texts = picked.map { plainText(it) }.filter { it.isNotBlank() }
+        if (texts.isEmpty()) {
+            Toast.makeText(this, "选中的消息没有文字可复制", Toast.LENGTH_SHORT).show()
+            return
+        }
+        copyToClipboard(texts.joinToString("\n"))
+        Toast.makeText(this, "已复制 ${texts.size} 条消息", Toast.LENGTH_SHORT).show()
+        exitSelectMode()
+    }
+
+    private fun confirmDeleteSelected() {
+        val ids = selectedIds.toList()
+        if (ids.isEmpty()) {
+            Toast.makeText(this, "先勾选消息", Toast.LENGTH_SHORT).show()
+            return
+        }
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("消息操作")
-            .setItems(labels.toTypedArray()) { _, which -> actions[which].invoke() }
-            .setNegativeButton("关闭", null)
+            .setTitle("删除所选消息")
+            .setMessage("将删除 ${ids.size} 条消息，无法恢复。")
+            .setPositiveButton("删除") { _, _ ->
+                if (isGroup) groupVm.deleteMessages(ids) else vm.deleteMessages(ids)
+                exitSelectMode()
+            }
+            .setNegativeButton("取消", null)
             .show()
     }
 
@@ -917,7 +1138,11 @@ class ChatActivity : AppCompatActivity() {
      * 1. **首次发送**：让他知道这个机制，可以勾「不再提示」；
      * 2. **累计用量接近上限**：必须确认，防止连发把额度耗尽。
      */
-    private fun sendGroupWithBudgetNotice(text: String, attachmentIds: List<Long> = emptyList()) {
+    private fun sendGroupWithBudgetNotice(
+        text: String,
+        attachmentIds: List<Long> = emptyList(),
+        quote: QuoteSnapshot? = null,
+    ) {
         if (text.isBlank() && attachmentIds.isEmpty()) return
         val est = groupVm.estimate()
         val usage = groupVm.budget.value
@@ -938,7 +1163,7 @@ class ChatActivity : AppCompatActivity() {
                 )
                 .setPositiveButton("继续") { _, _ ->
                     groupVm.resetBudget()
-                    groupVm.send(text, attachmentIds)
+                    sendGroupNow(text, attachmentIds, quote)
                 }
                 .setNegativeButton("取消", null)
                 .show()
@@ -947,7 +1172,7 @@ class ChatActivity : AppCompatActivity() {
 
         // 已经提示过就不再打扰
         if (asked) {
-            groupVm.send(text, attachmentIds)
+            sendGroupNow(text, attachmentIds, quote)
             return
         }
 
@@ -962,14 +1187,20 @@ class ChatActivity : AppCompatActivity() {
             )
             .setPositiveButton("知道了，发送") { _, _ ->
                 prefs.edit().putBoolean(budgetAskedKey, true).apply()
-                groupVm.send(text, attachmentIds)
+                sendGroupNow(text, attachmentIds, quote)
             }
             .setNegativeButton("取消", null)
             .setNeutralButton("不再提示") { _, _ ->
                 prefs.edit().putBoolean(budgetAskedKey, true).apply()
-                groupVm.send(text, attachmentIds)
+                sendGroupNow(text, attachmentIds, quote)
             }
             .show()
+    }
+
+    /** 群聊真正发出去：一并清掉引用预览（取消预算提示时引用还留着）。 */
+    private fun sendGroupNow(text: String, attachmentIds: List<Long>, quote: QuoteSnapshot?) {
+        clearQuote()
+        groupVm.send(text, attachmentIds, quote)
     }
 
     private fun openRelation() {

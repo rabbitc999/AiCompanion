@@ -21,8 +21,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GroupMemberEntity::class,
         RelationPointEntity::class,
         MoodEventEntity::class,
+        FavoriteEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun moodEventDao(): MoodEventDao
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
+    abstract fun favoriteDao(): FavoriteDao
     abstract fun groupMemberDao(): GroupMemberDao
     abstract fun memoryDao(): MemoryDao
     abstract fun soulInsightDao(): SoulInsightDao
@@ -270,6 +272,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 12 -> 13：引用消息 + 收藏夹。
+         *
+         * 消息只加四个带默认值的快照列（老消息 quoteId=0，界面不会多出引用块）；
+         * 收藏夹是一张独立的快照表，消息被删 / 聊天记录被清都不影响已经收藏的内容。
+         * 索引名必须和 Room 生成的一致（`index_<表>_<列>`），否则启动时 schema 校验失败。
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteId` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteSender` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteTime` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteContent` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `favorites` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`messageId` INTEGER NOT NULL, " +
+                        "`conversationId` INTEGER NOT NULL, " +
+                        "`role` TEXT NOT NULL, " +
+                        "`senderName` TEXT NOT NULL, " +
+                        "`content` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`savedAt` INTEGER NOT NULL)",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_favorites_savedAt` ON `favorites` (`savedAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_favorites_messageId` ON `favorites` (`messageId`)")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -281,6 +312,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
+                        MIGRATION_12_13,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

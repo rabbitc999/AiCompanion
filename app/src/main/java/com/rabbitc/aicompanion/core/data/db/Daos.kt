@@ -254,6 +254,10 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    /** 多选批量删除：一次删掉勾选的消息，避免逐条回调把列表刷花。 */
+    @Query("DELETE FROM messages WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: MessageEntity): Long
 
@@ -269,9 +273,6 @@ interface MessageDao {
     /** 合并会话用：把旧会话的消息一次性改挂到保留的会话上。 */
     @Query("UPDATE messages SET conversationId = :to WHERE conversationId IN (:from)")
     suspend fun reassignConversation(from: List<Long>, to: Long)
-
-    @Query("UPDATE messages SET favorite = :favorite WHERE id = :id")
-    suspend fun setFavorite(id: Long, favorite: Boolean)
 
     /** 群聊群摘要增量更新用：数一下这个会话里人类发言过几轮。 */
     @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId AND role = 'user'")
@@ -292,6 +293,32 @@ interface MessageDao {
 
     @Query("SELECT MAX(createdAt) FROM messages WHERE conversationId IN (SELECT id FROM conversations WHERE companionId = :companionId)")
     suspend fun lastMessageTime(companionId: Long): Long?
+}
+
+@Dao
+interface FavoriteDao {
+    @Query("SELECT * FROM favorites ORDER BY savedAt DESC")
+    fun observeAll(): Flow<List<FavoriteEntity>>
+
+    @Query("SELECT * FROM favorites ORDER BY savedAt DESC")
+    suspend fun getAll(): List<FavoriteEntity>
+
+    /** 收藏时的去重依据：同一条消息只收一次。 */
+    @Query("SELECT COUNT(*) FROM favorites WHERE messageId = :messageId AND messageId > 0")
+    suspend fun countByMessage(messageId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(favorite: FavoriteEntity): Long
+
+    @Query("DELETE FROM favorites WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    /** 收藏夹「管理」模式的批量删除。 */
+    @Query("DELETE FROM favorites WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("DELETE FROM favorites")
+    suspend fun deleteAll()
 }
 
 @Dao

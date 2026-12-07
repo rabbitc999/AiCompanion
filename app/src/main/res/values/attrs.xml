@@ -13,7 +13,7 @@
     <attr name="mcAccentDeep" format="color" />
     <!-- 浅主色底：次级按钮、标签、瓷片 -->
     <attr name="mcAccentSoft" format="color" />
-    <!-- 浮层底：主界面「＋」气泡卡、收藏心形这类次级强调面 -->
+    <!-- 浮层底：主界面「＋」气泡卡、心形图标这类次级强调面 -->
     <attr name="mcBubble" format="color" />
     <!-- 浮层前景：气泡卡里的图标 -->
     <attr name="mcBubbleDeep" format="color" />

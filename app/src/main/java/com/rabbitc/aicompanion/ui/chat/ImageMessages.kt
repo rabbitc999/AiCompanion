@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.util.LruCache
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
@@ -46,15 +47,16 @@ object ImageMessages {
      *
      * @param maxWidthPx 气泡允许的最大宽度（像素）
      * @param onOpen 点某张图时回调，交给上层做全屏预览
-     * @param onLongPress 长按某张图时回调。图片自己消费了触摸事件，必须显式往上传，
-     *                    否则「收藏 / 复制 / 删除这条消息」的菜单在图片消息上永远出不来。
+     * @param onLongPress 长按某张图时回调，参数是被长按的图片本身（菜单要贴着它弹）。
+     *                    图片自己消费了触摸事件，必须显式往上传，
+     *                    否则「复制 / 删除这条消息」的菜单在图片消息上永远出不来。
      */
     fun render(
         container: LinearLayout,
         paths: List<String>,
         maxWidthPx: Int,
         onOpen: (String) -> Unit,
-        onLongPress: () -> Unit,
+        onLongPress: (View) -> Unit,
     ) {
         container.removeAllViews()
         val shown = paths.take(MAX_IMAGES)
@@ -103,7 +105,7 @@ object ImageMessages {
         height: Int,
         corner: Float,
         onOpen: (String) -> Unit,
-        onLongPress: () -> Unit,
+        onLongPress: (View) -> Unit,
     ): ShapeableImageView {
         val view = ShapeableImageView(context)
         view.layoutParams = LinearLayout.LayoutParams(width, height)
@@ -120,7 +122,7 @@ object ImageMessages {
         }
         view.setOnClickListener { onOpen(path) }
         view.setOnLongClickListener {
-            onLongPress()
+            onLongPress(view)
             true
         }
         return view

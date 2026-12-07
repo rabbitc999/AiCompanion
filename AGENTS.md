@@ -11,8 +11,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.18 / versionCode 44（跳过 1.3.17 / 43：17 是质数）。
-- 单测 505 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.20 / versionCode 46（跳过 1.3.17 / 43、1.3.19 / 45：17、19 是质数）。
+- 单测 515 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -129,11 +129,12 @@ send → 先写 user 消息 → getLatest(160).asReversed() → DshContext.assem
 
 ## 5. 数据模型
 
-Room 2.6.1，12 张表，schema 12，迁移链 1→12：
+Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 
 - `companions` / `conversations` / `messages` / `group_members`
 - `memories` / `soul_insights` / `insight_history`
 - `attachments` / `relation_history` / `ai_providers` / `app_settings` / `mood_events`
+- `favorites`（schema 13，消息收藏快照；消息删了收藏还在）
 
 硬约束：
 
@@ -275,6 +276,24 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
 - 首次进主页申请 `POST_NOTIFICATIONS`；用户已在你正在看的会话里时，Worker 和聊天回复都不加未读、不发通知。
 - 气泡正文显示前统一走 `RichContent.normalize()`：连续 3 个以上换行压成一个空行。
   关系 / 情绪哨兵和 SVG 围栏被剥离后会在原位置留下空行，不归一化就会在气泡中间出现一大段空白。
+- 消息长按菜单：`复制 / 引用 / 收藏 / 多选 /（重新生成）/（标记记忆）/ 删除`。
+  重新生成只给单聊 assistant，标记记忆只给单聊 user，system 提示只留删除。`favorite` 列仍是历史遗留，
+  收藏走 `favorites` 表（快照），**不要**再用消息上的 `favorite` 列。菜单列宽固定 64dp，
+  最后一行不足四个时靠左对齐；**不要**用裸 `View` + `WRAP_CONTENT` 高度补占位——裸 View 在
+  AT_MOST 下会量成整个可用高度，把菜单拉成一整屏。
+- 引用：`messages.quoteId / quoteSender / quoteTime / quoteContent` 存发送时的快照，气泡里画引用块、
+  点它滚到原消息；**当前消息的引用块会进 prompt**（`core/context/QuoteNote`：发送者 / 时间 / 内容 /
+  `[图片]`、`[文件]` 占位），历史消息不重复注入，避免同一段原文在上下文里出现两次。
+  引用的快照内容在引用时就把图片 / 文件信息拼进去，所以界面引用块和模型看到的是一致的。
+- 多选：输入区换成 `selectBar`（取消 / 已选 N 项 / 全选 / 复制 / 删除），勾选状态由 Activity 维护、
+  适配器只负责画；批量复制只拼正文，批量删除走 `deleteByIds`。返回键先退出多选。
+- 收藏夹：消息页标题栏右侧一个「爱心文件夹」小图标（不占列表行），点进 `FavoritesActivity`；
+  每页 20 条，页码统一走 `Paging`。支持内容搜索 + 时间筛选（全部 / 今天 / 近 7 天 / 近 30 天，
+  按收藏时间的本地自然日算，纯函数在 `FavoritesFilter`）；点一条复制、长按可选复制 / 删除，
+  「管理」模式可多选删除（只删收藏，不动聊天记录）。
+- 文字气泡本体和 `bubbleContainer` 都要挂长按：只挂容器时 TextView 可能先吃掉事件；图片走 `ImageMessages.render(onLongPress)`，别重复触发。
+- 长按菜单走 `MessageActionPopup`（贴着气泡的 PopupWindow + 小三角，下方放不下才翻到上方，菜单不压住被长按的气泡），**不要用 Dialog**：
+  回调要把被长按的 View 一起传进来当锚点，列表一滚就 dismiss；三角位置按 popup left 算，不是屏幕坐标。
 
 ## 7.10 记忆画像
 
@@ -317,7 +336,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 505 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 515 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -332,7 +351,8 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   `WeatherCachePolicyTest` / `WeatherClientTest`，
   以及单聊滚动摘要的 `SingleChatSummarizerTest` / `SummaryPromptTest`、信息熵的 `SummaryEntropyTest`、
   记忆筛选的 `MemoryFilterTest`、分页的 `PagingTest`、查找聊天记录的 `HistoryDatesTest`、
-  裸图片兜底的 `RichContentTest`。
+  裸图片兜底的 `RichContentTest`，以及引用进 prompt 的 `QuoteNoteTest` 和 `DshContextRegressionTest`
+  里「引用块只注入当前消息」的用例、收藏筛选的 `FavoritesFilterTest`。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
   见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，

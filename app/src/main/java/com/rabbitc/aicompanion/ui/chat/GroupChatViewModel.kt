@@ -10,6 +10,7 @@ import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.group.GroupChatEngine
@@ -176,7 +177,11 @@ class GroupChatViewModel(
         _budget.value = _budget.value.reset()
     }
 
-    fun send(text: String, attachmentIds: List<Long> = emptyList()) {
+    fun send(
+        text: String,
+        attachmentIds: List<Long> = emptyList(),
+        quote: QuoteSnapshot? = null,
+    ) {
         val content = text.trim()
         if (content.isEmpty() && attachmentIds.isEmpty()) return
         if (_state.value.running) {
@@ -186,7 +191,7 @@ class GroupChatViewModel(
         job?.cancel()
         job = viewModelScope.launch {
             _state.value = State(running = true)
-            val human = engine.appendHumanMessage(conversationId, content, attachmentIds)
+            val human = engine.appendHumanMessage(conversationId, content, attachmentIds, quote)
             val mentions = GroupChatEngine.mentions(human.mentions)
             var turns = 0
             engine.startRound(GroupRun(conversationId, initialTurnIndex = 0), mentions).collect { event ->
@@ -244,8 +249,11 @@ class GroupChatViewModel(
         if (id > 0) db.messageDao().deleteById(id)
     }
 
-    suspend fun setFavorite(message: MessageEntity, favorite: Boolean) =
-        db.messageDao().setFavorite(message.id, favorite)
+    /** 多选批量删除：一次删掉勾选的群消息。 */
+    fun deleteMessages(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        viewModelScope.launch { db.messageDao().deleteByIds(ids) }
+    }
 
     companion object {
         fun factory(context: Context, conversationId: Long) = DbViewModelFactory(context) {

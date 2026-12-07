@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.ui.chat
 
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -25,14 +26,39 @@ import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
  * - `START`：头像(左) → 气泡
  * - `END`：气泡 → 头像(右)
  *
- * 长按消息回调交给 Activity 弹出「收藏 / 复制 / 重新生成 / 标记记忆」。
+ * 长按消息回调交给 Activity 弹出会话操作菜单（复制 / 引用 / 收藏 / 多选 …）；
+ * 多选模式只负责画勾选框，选中状态由 Activity 维护。
  */
 class MessageAdapter(
-    private val onLongPress: (MessageEntity) -> Unit,
+    private val onLongPress: (MessageEntity, View) -> Unit,
     private val onOpenImage: (String) -> Unit,
     private val onOpenFile: (String) -> Unit,
     private val onOpenBlock: (RichContent.Block) -> Unit,
+    /** 点引用块：跳到被引用那条原消息。 */
+    private val onQuoteClick: (MessageEntity) -> Unit = {},
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
+
+    /** 多选模式：显示勾选框，点整行切换选中。 */
+    var selectMode = false
+        private set
+
+    /** 当前勾选的消息 id（由 Activity 维护，适配器只负责画）。 */
+    var selectedIds: Set<Long> = emptySet()
+        private set
+
+    var onToggleSelect: ((MessageEntity) -> Unit)? = null
+
+    fun setSelectMode(enabled: Boolean) {
+        if (selectMode == enabled) return
+        selectMode = enabled
+        notifyDataSetChanged()
+    }
+
+    fun setSelectedIds(ids: Set<Long>) {
+        if (selectedIds == ids) return
+        selectedIds = ids
+        notifyDataSetChanged()
+    }
 
     /** 当前角色 id，用于挑选头像。set 时重绘列表。 */
     var companionId: Long = 0L
@@ -115,7 +141,6 @@ class MessageAdapter(
                 b.silenceText.isVisible = true
                 b.silenceText.text = msg.content
                 b.bubble.isVisible = false
-                b.favIcon.isVisible = false
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
@@ -124,6 +149,8 @@ class MessageAdapter(
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
+                b.selectionCheck.isVisible = false
+                b.messageRow.setOnClickListener(null)
                 b.messageRow.gravity = Gravity.CENTER
                 b.bubbleContainer.gravity = Gravity.CENTER
                 return
@@ -151,9 +178,44 @@ class MessageAdapter(
             b.bubble.setBackgroundResource(
                 if (isUser) R.drawable.bg_bubble_user else R.drawable.bg_bubble_ai,
             )
-            // 只发图不打字时，整块文字气泡都不该出现
-            b.bubble.isVisible = hasText
-            b.favIcon.isVisible = msg.favorite && hasText
+
+            // 引用块：存的是发送时的快照，原消息删了也还在；点一下跳到原消息
+            val hasQuote = msg.quoteContent.isNotBlank()
+            b.quoteBlock.isVisible = hasQuote
+            if (hasQuote) {
+                b.quoteHeader.text = quoteHeader(msg)
+                b.quoteText.text = msg.quoteContent
+                b.quoteJump.isVisible = msg.quoteId > 0
+                b.quoteBlock.setOnClickListener {
+                    if (selectMode) onToggleSelect?.invoke(msg) else onQuoteClick(msg)
+                }
+            } else {
+                b.quoteBlock.setOnClickListener(null)
+            }
+            (b.quoteBlock.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin =
+                ImageMessages.dp(b.root.context, if (hasText && hasQuote) 6 else 0)
+            b.quoteBlock.requestLayout()
+
+            // 只发图不打字时，整块文字气泡都不该出现；带引用的消息即使没有正文也要显示引用块
+            b.bubble.isVisible = hasText || hasQuote
+
+            // 多选勾选框：只对真实消息显示，system 提示不参与选择。
+            // 勾选框要占 36dp，气泡的 maxWidth 同步收窄，否则长消息会把勾选框顶出屏幕外。
+            val selectable = selectMode && msg.id > 0 && msg.role != "system"
+            b.content.maxWidth = ImageMessages.dp(b.root.context, if (selectMode) 200 else 244)
+            b.quoteHeader.maxWidth = ImageMessages.dp(b.root.context, if (selectMode) 168 else 200)
+            b.quoteText.maxWidth = ImageMessages.dp(b.root.context, if (selectMode) 168 else 200)
+            b.selectionCheck.isVisible = selectable
+            if (selectable) {
+                val checked = msg.id in selectedIds
+                b.selectionBox.setBackgroundResource(
+                    if (checked) R.drawable.bg_check_circle_on else R.drawable.bg_check_circle_off,
+                )
+                b.selectionTick.isVisible = checked
+            }
+            b.messageRow.setOnClickListener(
+                if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null,
+            )
 
             // 用户消息整体靠右，角色消息整体靠左；容器内部也按方向贴边，
             // 否则「文字 + 图片」的用户消息会把文字气泡留在容器左边。
@@ -206,9 +268,13 @@ class MessageAdapter(
                     container = b.imageGrid,
                     paths = images,
                     maxWidthPx = maxWidth,
-                    onOpen = onOpenImage,
-                    onLongPress = {
-                        if (msg.id > 0) onLongPress(msg)
+                    onOpen = { path ->
+                        if (selectMode) onToggleSelect?.invoke(msg) else onOpenImage(path)
+                    },
+                    onLongPress = { view ->
+                        if (msg.id > 0) {
+                            if (selectMode) onToggleSelect?.invoke(msg) else onLongPress(msg, view)
+                        }
                     },
                 )
             }
@@ -222,12 +288,30 @@ class MessageAdapter(
                 HtmlPreview.bind(b.codeContainer, rich.blocks, blockWidth, onOpenBlock)
             }
 
-            b.bubbleContainer.setOnLongClickListener {
-                // 流式临时消息（id = -1）不参与操作
-                if (msg.id > 0) onLongPress(msg)
+            // 文字气泡自己也要接长按：只靠 bubbleContainer 时，TextView 可能先消费事件，
+            // 点在正文上不弹菜单。把被长按的 View 一起传出去，菜单才能贴着气泡弹。
+            // 图片 / 文件另有各自回调，不会重复触发；流式临时消息（id = -1）不参与操作。
+            // 多选模式下长按等同于点一下：勾上 / 取消，不弹菜单。
+            val longPressBubble = { anchor: View ->
+                if (msg.id > 0) {
+                    if (selectMode) onToggleSelect?.invoke(msg) else onLongPress(msg, anchor)
+                }
                 true
             }
+            b.bubble.setOnLongClickListener { longPressBubble(if (hasText) b.bubble else b.bubbleContainer) }
+            b.bubbleContainer.setOnLongClickListener { longPressBubble(b.bubbleContainer) }
         }
+    }
+
+    /** 引用块抬头：「发送者 HH:mm」。时间没了就只显示发送者。 */
+    private fun quoteHeader(msg: MessageEntity): String {
+        val time = if (msg.quoteTime > 0) {
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(msg.quoteTime))
+        } else {
+            ""
+        }
+        return listOf(msg.quoteSender, time).filter { it.isNotBlank() }.joinToString(" ")
     }
 
     private companion object {
@@ -239,8 +323,11 @@ class MessageAdapter(
 
             override fun areContentsTheSame(oldItem: MessageEntity, newItem: MessageEntity) =
                 oldItem.content == newItem.content &&
-                    oldItem.favorite == newItem.favorite &&
-                    oldItem.attachmentIds == newItem.attachmentIds
+                    oldItem.attachmentIds == newItem.attachmentIds &&
+                    oldItem.quoteId == newItem.quoteId &&
+                    oldItem.quoteSender == newItem.quoteSender &&
+                    oldItem.quoteTime == newItem.quoteTime &&
+                    oldItem.quoteContent == newItem.quoteContent
         }
     }
 }
