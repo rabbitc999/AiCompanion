@@ -116,6 +116,16 @@
             android:textSize="11sp"
             android:visibility="gone" />
 
+        <!-- 本轮情绪变化提示；没有变化不显示 -->
+        <TextView
+            android:id="@+id/moodHint"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textSize="11sp"
+            android:textColor="@color/qq_muted"
+            android:visibility="gone" />
+
         <!-- 沉默占位 / 一次性说明：没有气泡、没有头像，但不留一片空白 -->
         <TextView
             android:id="@+id/silenceText"

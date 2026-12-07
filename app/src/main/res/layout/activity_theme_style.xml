@@ -37,15 +37,6 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:paddingBottom="@dimen/gap_10"
-                android:text="换一套配色，界面结构不变。选一个最像你想要的那种陪伴：它改的是气泡、按钮、标题栏这些地方的颜色，文字和卡片还是清爽的白底。"
-                android:textSize="12sp" />
-
             <!-- 五行由 ThemeStyleActivity 按 ThemeStyle.all() 顺序填充 -->
             <LinearLayout
                 android:id="@+id/styleList"

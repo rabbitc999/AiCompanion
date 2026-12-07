@@ -103,7 +103,6 @@ class ChatActivity : AppCompatActivity() {
 
     private var messages: List<MessageEntity> = emptyList()
     private var generation = ChatViewModel.GenerationState()
-    private var silenceActive = false
     private var groupState = GroupChatViewModel.State()
     private var active: CompanionEntity? = null
 
@@ -304,7 +303,6 @@ class ChatActivity : AppCompatActivity() {
                 }
                 launch {
                     vm.silenceActive.collect {
-                        silenceActive = it
                         adapter.readReceiptVisible = it
                         renderMessages()
                     }
@@ -326,11 +324,12 @@ class ChatActivity : AppCompatActivity() {
                         // 免得他以为整份都读完了
                         val files = it.filter { p -> p.isFile }.map { p ->
                             val doc = p.doc!!
+                            val suffix = if (doc.remoteFileId.isNotBlank()) "（服务商解析）" else ""
                             if (doc.pages > com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES) {
                                 "${doc.name}（共 ${doc.pages} 页，这次只读前 " +
                                     "${com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES} 页）"
                             } else {
-                                doc.name
+                                doc.name + suffix
                             }
                         }
                         binding.attachmentText.text = when {
@@ -371,11 +370,8 @@ class ChatActivity : AppCompatActivity() {
         val items = messages.filter {
             com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
         }.toMutableList()
-        // 沉默期间绝不显示「正在输入」：那比不回更折磨人
-        if (generation.generating && !silenceActive) {
-            val text = generation.streamingText.ifBlank { if (generation.thinking) "…" else "…" }
-            items += MessageEntity(id = -1, conversationId = 0, role = "assistant", content = text)
-        }
+        // 流式临时气泡不再进列表：正文生成完后直接落库显示正式气泡，
+        // 避免它和正式消息同时出现两条一模一样的内容。
         adapter.submitList(items) {
             if (items.isNotEmpty()) binding.messageList.scrollToPosition(items.size - 1)
         }

@@ -95,23 +95,6 @@
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 
-            <!-- ===== 会话状态 ===== -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
-
-                <include
-                    android:id="@+id/rowPin"
-                    layout="@layout/item_settings_row" />
-
-                <View style="@style/QqRowDivider" />
-
-                <include
-                    android:id="@+id/rowHide"
-                    layout="@layout/item_settings_row" />
-            </LinearLayout>
-
             <!-- ===== 聊天背景 ===== -->
             <LinearLayout
                 style="@style/QqCard"

@@ -82,6 +82,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
                     maxOutputTokens = it.maxOutputTokens,
                     streaming = it.streaming,
                     supportsVision = it.supportsVision,
+                    supportsWebSearch = it.supportsWebSearch,
+                    supportsFileParsing = it.supportsFileParsing,
                     thinkingMode = it.thinkingMode,
                     isDefault = it.isDefault,
                 )
@@ -243,6 +245,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
                         maxOutputTokens = p.maxOutputTokens,
                         streaming = p.streaming,
                         supportsVision = p.supportsVision,
+                        supportsWebSearch = p.supportsWebSearch,
+                        supportsFileParsing = p.supportsFileParsing,
                         thinkingMode = p.thinkingMode,
                         apiKeyRef = "",
                         isDefault = false,

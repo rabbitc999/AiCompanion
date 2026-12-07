@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.companion.PersonalitySliders
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
@@ -28,7 +29,7 @@ object PromptAssembler {
         val dynamics: List<String> = emptyList(),    // 关系动态
         val emotions: List<String> = emptyList(),    // 情绪特征
         val expressions: List<String> = emptyList(), // 对话表达
-        /** 滑块 0-100：主动程度 / 黏人程度 / 占有欲 / 毒舌程度 / 支配倾向 / 服从倾向。 */
+        /** 滑块 0-100：主动程度 / 黏人程度 / 占有强度 / 毒舌程度 / 服从倾向。 */
         val sliders: Map<String, Int> = emptyMap(),
         val customNote: String = "",
         /** 文字扮演资料：用户导入的长文本角色设定（小传 / 世界观 / 说话范例等）。 */
@@ -53,38 +54,67 @@ object PromptAssembler {
             "- 每次回复 1～4 句，像发微信一样自然，不要长篇独白；\n" +
             "- 括号里的动作最多一处、不超过 20 字，不要堆砌动作描写；\n" +
             "- 不要重复同一句话、同一动作或同一句式；不要生造词、不要把字词随意拼凑；\n" +
+            "- 不要使用 Markdown：不要星号加粗、# 标题、- 列表、表格或代码围栏，正文就是普通聊天文字；\n" +
             "- 如果上下文里出现语义混乱的内容，不要模仿它的写法，用通顺的现代汉语回复。\n"
 
     private const val DRAWING_RULES =
         "\n你可以直接画图（重要）：\n" +
-            "客户端会把 ```svg / ```html 代码块**真正渲染成图片**显示在聊天里，" +
+            "客户端会把 JSON `image` 数组里的 svg / html **真正渲染成图片**显示在聊天里，" +
             "对方看到的是图，不是代码。\n" +
             "- 想画示意图、流程图、图表、插画、头像、表情包、小卡片、UI 草稿时，" +
-            "**直接用 ```svg 代码块输出 SVG 源码**，不要说「我不能画图」或「我发不了图片」；\n" +
+            "在 image 数组里放 {\"type\":\"svg\",\"content\":\"<svg ...>...</svg>\"}，" +
+            "不要说「我不能画图」或「我发不了图片」；\n" +
             "- 对方问「你会画画吗」「能发张图吗」时，答案是会——然后直接画一张给他，别只回答「会」；\n" +
-            "- SVG 必须自包含且有 viewBox，例如：\n" +
-            "  ```svg\n" +
+            "- SVG 必须自包含且有 viewBox，content 里直接放源码，不要加代码围栏，例如：\n" +
             "  <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 200 120\">\n" +
             "    <rect width=\"200\" height=\"120\" rx=\"12\" fill=\"#E1F4FF\"/>\n" +
             "    <text x=\"100\" y=\"68\" font-size=\"18\" text-anchor=\"middle\" fill=\"#0096D6\">你好</text>\n" +
             "  </svg>\n" +
-            "  ```\n" +
             "- 文字字号 ≥12、深色字配浅色底，别用外部图片/字体；\n" +
-            "- 只有需要复杂排版或 CSS 动效时才用 ```html 代码块，同样必须自包含（不许外链资源、不许写 <script>）；\n" +
-            "- 一次回复最多两张图，代码块外用 1～2 句说明画了什么；\n" +
-            "- 普通闲聊**不要**输出代码块，也不要为了展示而画图。\n"
+            "- 只有需要复杂排版或 CSS 动效时才用 type=html，同样必须自包含（不许外链资源、不许写 <script>）；\n" +
+            "- 一次回复最多两张图，text 里用 1～2 句说明画了什么；\n" +
+            "- 普通闲聊**不要**输出 image 数组，也不要为了展示而画图。\n"
 
     private const val BOUNDARY_RULES =
         "边界：所有互动均为虚构角色表达；不得生成威胁、跟踪、现实控制、孤立用户或情感勒索内容；" +
             "调侃不得攻击用户外貌、人格、现实困境或敏感身份。\n"
 
+    /**
+     * JSON Output 协议。
+     *
+     * DeepSeek 的 JSON 模式要求 prompt 里出现 `json` 字样并给出样例，否则可能返回空白；
+     * 这里把 schema 放进稳定 system，所有轮次共用同一段前缀，不影响缓存。
+     */
+    private val JSON_OUTPUT_RULES = """
+        |
+        |输出格式（必须是合法 json）：
+        |只输出一个 json 对象，不要用代码围栏包住整个对象，也不要在前后写解释。
+        |{
+        |  "text": "正文",
+        |  "silent": false,
+        |  "image": [{"type": "svg", "content": "<svg ...>...</svg>"}],
+        |  "file": [{"name": "笔记.md", "content": "文件内容"}],
+        |  "second": "可选：想连发第二条时填这里，不超过 40 字；没有就省略",
+        |  "relation": null,
+        |  "mood": null
+        |}
+        |- text 只放要说的话，不要把图片代码块、文件内容或客户端标记混进去；换行写成 \n。
+        |- text 不要 Markdown：不要星号加粗、# 标题、- 列表、表格或代码围栏，只写自然聊天文字。
+        |- 你可以选择沉默已读：这一轮真的不想接话时，把 silent 设为 true、text 留空；
+        |  客户端只显示已读，不显示气泡，不要另外解释为什么沉默。
+        |- image 可选，最多 2 个；type 只能是 svg / html，content 放源码，不要加 ``` 围栏。
+        |- file 可选，最多 5 个；name 带后缀，content 只放纯文本（本期不生成二进制文件）。
+        |- relation 可选：{"kind":"关系类型","delta":-5..5,"reason":"一句话"}；
+        |- mood 可选：{"v":-1..1,"a":0..1,"cause":"对方|自己|无主体","why":"一句评价"}；
+        |  |Δv| 不足 0.15 或没有变化就填 null，正文里不要念出数值。
+        |- 图片和文件都要放在各自数组里，不要在 text 里重复一遍。
+    """.trimMargin()
+
     fun parsePersonality(raw: String): Personality {
         val p = runCatching { json.decodeFromString(Personality.serializer(), raw) }.getOrDefault(Personality())
-        // 兼容旧键名：占有欲 -> 占有强度
-        if ("占有欲" in p.sliders && "占有强度" !in p.sliders) {
-            return p.copy(sliders = p.sliders.mapKeys { if (it.key == "占有欲") "占有强度" else it.key })
-        }
-        return p
+        // 兼容旧键名：占有欲 -> 占有强度；支配 x + 服从 y -> 服从 max(y-x, 0)
+        val renamed = p.sliders.mapKeys { if (it.key == "占有欲") "占有强度" else it.key }
+        return p.copy(sliders = PersonalitySliders.normalize(renamed))
     }
 
     fun sliderLabel(value: Int): String = when {
@@ -167,6 +197,7 @@ object PromptAssembler {
         sb.append(EXPRESSION_RULES)
         sb.append(DRAWING_RULES)
         sb.append(BOUNDARY_RULES)
+        sb.append(JSON_OUTPUT_RULES)
         // 扮演长文本是稳定内容：放稳定区，避免每轮都因记忆/好感度变化重算
         val longDoc = relation.roleplay.ifBlank { p.longDoc }
         if (longDoc.isNotBlank()) {

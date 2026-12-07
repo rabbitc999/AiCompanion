@@ -174,6 +174,10 @@ data class MessageEntity(
     val mentions: String = "",
     /** 属于人类发言之后的第几轮（机器人发言条数）。 */
     val turnIndex: Int = 0,
+    /** 本轮 relation.delta；JSON Output 后不再把哨兵写进正文，好感度提示靠这个字段。 */
+    val relationDelta: Int = 0,
+    /** 本轮情绪变化提示；空 = 没有明显变化。 */
+    val moodHint: String = "",
 )
 
 /** 群成员。 */
@@ -280,6 +284,8 @@ data class AttachmentEntity(
     val localPath: String,
     val mimeType: String = "",
     val sizeBytes: Long = 0,
+    /** 服务商 Files API 返回的 file_id；空 = 走本地解析或纯图片。 */
+    val remoteFileId: String = "",
     /** 加密文件引用（预留）。 */
     val encryptedRef: String = "",
     val createdAt: Long = System.currentTimeMillis(),
@@ -322,6 +328,10 @@ data class AiProviderEntity(
     val maxOutputTokens: Int = 2048,
     val streaming: Boolean = true,
     val supportsVision: Boolean = false,
+    /** 是否声明服务端联网搜索工具（DeepSeek 的 deepseek_web_search / read_url）。 */
+    val supportsWebSearch: Boolean = false,
+    /** 是否把文件交给服务商解析。关闭 = 走本地抽取（默认，行为不变）。 */
+    val supportsFileParsing: Boolean = false,
     /** 思考模式：0=跟随服务商默认，1=关闭，2=开启（DeepSeek V4 等思考模型用）。 */
     val thinkingMode: Int = 0,
     /** 密钥安全存储引用：ks:<alias>:<ivB64>:<ctB64> */

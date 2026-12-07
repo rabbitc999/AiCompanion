@@ -127,7 +127,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowGroupEdit.root.setOnClickListener {
             startActivity(GroupEditActivity.intent(this, conversationId))
         }
-        binding.rowHide.root.setOnClickListener { toggleHidden() }
         binding.rowBackground.root.setOnClickListener { showBackgroundPicker() }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
         binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }
@@ -221,24 +220,6 @@ class ChatSettingsActivity : AppCompatActivity() {
                 value = if (memberCount > 0) "${memberCount + 1} 人" else "",
             )
         }
-
-        bindRow(binding.rowPin, R.drawable.ic_pin, "置顶聊天")
-        // 这一行是开关型：右侧只有开关，不再画箭头（两个都画会像能点进去）
-        binding.rowPin.rowArrow.isVisible = false
-        // 先摘监听再改选中态：否则 setChecked 会被当成用户点击，回写库、再弹一个 Toast
-        binding.rowPin.rowSwitch.setOnCheckedChangeListener(null)
-        binding.rowPin.rowSwitch.isChecked = pinned
-        binding.rowPin.rowSwitch.isVisible = true
-        binding.rowPin.rowSwitch.setOnCheckedChangeListener { _, checked -> setPinned(checked) }
-        // 点整行也算切换：QQ 里这一行是「点哪儿都能开」，只有开关反而难点
-        binding.rowPin.root.setOnClickListener { binding.rowPin.rowSwitch.toggle() }
-
-        bindRow(
-            row = binding.rowHide,
-            icon = R.drawable.ic_hide,
-            title = if (hidden) "取消隐藏会话" else "隐藏会话",
-            value = if (hidden) "在隐藏会话里" else "",
-        )
 
         bindRow(
             row = binding.rowBackground,

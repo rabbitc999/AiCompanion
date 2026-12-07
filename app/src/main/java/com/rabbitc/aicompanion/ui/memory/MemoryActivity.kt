@@ -27,7 +27,6 @@ import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
 import com.rabbitc.aicompanion.databinding.DialogMemoryEditBinding
 import com.rabbitc.aicompanion.databinding.ActivityMemoryBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
-import com.rabbitc.aicompanion.ui.soul.SoulActivity
 import kotlinx.coroutines.launch
 
 /**
@@ -95,10 +94,6 @@ class MemoryActivity : AppCompatActivity() {
 
         binding.autoLearnSwitch.setOnCheckedChangeListener { _, checked ->
             if (checked != autoLearn) vm.setAutoLearn(checked)
-        }
-        binding.portraitBox.setOnClickListener {
-            val id = if (scopeCompanionId > 0L) scopeCompanionId else selectedCompanion
-            if (id > 0L) startActivity(SoulActivity.intent(this, id))
         }
 
 

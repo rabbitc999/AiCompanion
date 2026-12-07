@@ -14,6 +14,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.ai.AiException
+import com.rabbitc.aicompanion.core.ai.AiProtocol
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityProvidersBinding
@@ -36,11 +38,17 @@ class ProvidersActivity : AppCompatActivity() {
     /** 已经用 Toast 提示过的那一次测试，避免回到前台重新订阅时重复弹。 */
     private var lastToastSeq = 0L
 
+    /** 当前列表快照：用来判断服务配置有没有变，变了就重新查余额。 */
+    private var providers: List<AiProviderEntity> = emptyList()
+    private val balances = mutableMapOf<Long, String>()
+    private val balanceLoading = mutableSetOf<Long>()
+
     private val adapter = ProviderAdapter(
         onDefault = { vm.setDefault(it.id) },
         onTest = { vm.testConnection(it) },
         onEdit = { openEditor(it) },
         onDelete = { confirmDelete(it) },
+        onBalance = { fetchBalance(it, force = true) },
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,9 +80,17 @@ class ProvidersActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    vm.providers.collect {
-                        adapter.submitList(it)
-                        binding.emptyHint.isVisible = it.isEmpty()
+                    vm.providers.collect { list ->
+                        // 配置改了（换 Key / 换地址 / 换模型）就让旧余额失效，重新查
+                        list.filter { p ->
+                            providers.firstOrNull { it.id == p.id } != p
+                        }.forEach { balances.remove(it.id) }
+                        providers = list
+                        adapter.submitList(list)
+                        binding.emptyHint.isVisible = list.isEmpty()
+                        publishBalances()
+                        list.filter { it.protocol != AiProtocol.LOCAL_LLAMA }
+                            .forEach { fetchBalance(it) }
                     }
                 }
                 launch {
@@ -93,6 +109,46 @@ class ProvidersActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * 查一张卡片的余额。
+     *
+     * 本机模型没有账户余额，直接跳过；同一个服务正在查时不要重复发请求。
+     * 失败不弹 Toast，卡片上写「Key 无效 / 不支持 / 查询失败」，点一下余额可以重试。
+     */
+    private fun fetchBalance(provider: AiProviderEntity, force: Boolean = false) {
+        if (provider.protocol == AiProtocol.LOCAL_LLAMA) return
+        if (provider.id in balanceLoading) return
+        if (!force && balances.containsKey(provider.id)) return
+        if (provider.baseUrl.isBlank()) {
+            balances[provider.id] = "未配置地址"
+            publishBalances()
+            return
+        }
+        balanceLoading += provider.id
+        publishBalances()
+        lifecycleScope.launch {
+            val result = vm.loadBalance(provider.baseUrl, "", provider)
+            balanceLoading -= provider.id
+            balances[provider.id] = result.fold(
+                onSuccess = { it.short() },
+                onFailure = { e ->
+                    when (e) {
+                        is AiException.Auth -> "Key 无效"
+                        is AiException.Balance -> "余额不足"
+                        is AiException.BadRequest -> "不支持"
+                        else -> "查询失败"
+                    }
+                },
+            )
+            publishBalances()
+        }
+    }
+
+    private fun publishBalances() {
+        adapter.balances = balances.toMap()
+        adapter.balanceLoading = balanceLoading.toSet()
     }
 
     private fun confirmDelete(item: AiProviderEntity) {

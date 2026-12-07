@@ -12,6 +12,7 @@ import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.mood.MoodState
 import java.security.MessageDigest
+import java.time.ZoneId
 
 /**
  * DSH 口径的上下文与发送计划。
@@ -21,16 +22,28 @@ import java.security.MessageDigest
  * 2. **上下文快照**：动态内容作为 user-role 快照放在历史之后、当前消息之前；
  * 3. **turn enclosure**：只发送完整的 user→assistant 轮，半截轮（只有用户或只有回复）不进上下文；
  * 4. **图片 spill**：历史图片只留 `[图片]` 占位，当前轮才带真正的图片 data-url；
- * 5. **压缩按轮**：超过预算时整轮丢弃，绝不把一轮拆开。
+ * 5. **压缩按轮**：超过预算时整轮丢弃，绝不把一轮拆开；
+ * 6. **时间块**：当前消息前单独注入一条 `<system-reminder>`，带时间戳 / 时区 / 距上一条消息的间隔。
+ *
+ * 注入内容统一用 `<system-reminder>` 包住（参考 DSH time-context），让它看起来像
+ * 客户端附加的运行时信息，而不是用户刚说的话。
  */
 object DshContext {
 
     const val HISTORY_FETCH_LIMIT = 160
     const val MAX_TURNS = 20
     const val MAX_CONTEXT_CHARS = 24_000
+
+    /**
+     * 注入上下文的统一外框。
+     *
+     * 用 `<system-reminder>` 而不是自定义中文表头，是 DSH 的口径：模型对这套标记更敏感，
+     * 能稳定把它当成「客户端注入」而不是用户刚说的话；GPT / Claude / DeepSeek 都认。
+     */
     const val CONTEXT_HEADER =
-        "【客户端注入的上下文快照｜不是用户新消息】\n" +
-            "以下内容是称呼、关系状态、长期记忆和画像，仅用于理解对方；不要把它当作用户刚说的话。\n"
+        "<system-reminder>\n" +
+            "以下是客户端注入的上下文，不是用户新消息，仅用于理解对方。"
+    const val CONTEXT_FOOTER = "</system-reminder>"
 
     data class Turn(val user: MessageEntity, val replies: List<MessageEntity>) {
         val complete: Boolean get() = replies.isNotEmpty()
@@ -40,6 +53,8 @@ object DshContext {
         val system: String,
         val messages: List<ChatMessage>,
         val dynamicContext: String,
+        /** 本次请求注入的时间块；没有当前消息时为空。 */
+        val timeContext: String,
         val contextHash: String,
         val includedTurns: Int,
         val droppedTurns: Int,
@@ -71,6 +86,8 @@ object DshContext {
         currentImages: List<String> = emptyList(),
         currentFiles: List<FileDoc> = emptyList(),
         attachmentLabels: Map<Long, String> = emptyMap(),
+        /** 附件 id → 服务商 file_id；开启模型文件解析时，历史里也要把文件块带上。 */
+        attachmentFileIds: Map<Long, String> = emptyMap(),
         extraContext: String = "",
         /** 情绪状态只进动态快照，和称呼/好感度一起放在历史之后。 */
         moodState: MoodState? = null,
@@ -78,6 +95,9 @@ object DshContext {
         moodEnabled: Boolean = true,
         maxTurns: Int = MAX_TURNS,
         maxContextChars: Int = MAX_CONTEXT_CHARS,
+        /** 采样时刻 / 设备时区；测试传入固定值，生产走系统默认。 */
+        now: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): Plan {
         val system = PromptAssembler.buildStableSystemPrompt(companion, relationLocked, userGender)
         val volatile = PromptAssembler.buildVolatileContext(
@@ -86,31 +106,53 @@ object DshContext {
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,
         )
-        val dynamic = if (volatile.isBlank()) "" else CONTEXT_HEADER + volatile
+        val dynamic = if (volatile.isBlank()) {
+            ""
+        } else {
+            CONTEXT_HEADER + "\n" + volatile + "\n" + CONTEXT_FOOTER
+        }
 
         val turns = completeTurns(history, current?.id)
+        // 时间块只随当前消息注入；上一条模型可见消息取最后一个完整轮的末尾
+        val lastVisibleAt = turns.lastOrNull()?.let { turn ->
+            turn.replies.lastOrNull()?.createdAt ?: turn.user.createdAt
+        }
+        val time = if (current != null) {
+            RuntimeTimeContext.render(now, zoneId, lastVisibleAt)
+        } else {
+            ""
+        }
+
         // 文件正文要占预算：先把它算进动态部分，免得「文件塞满了还硬留 20 轮历史」
         val fileChars = currentFiles.sumOf { it.text.length }
         val limited = fitBudget(
-            turns, maxTurns, maxContextChars, dynamic.length + fileChars + extraContext.length,
+            turns,
+            maxTurns,
+            maxContextChars,
+            dynamic.length + fileChars + extraContext.length + time.length,
         )
 
         val messages = ArrayList<ChatMessage>(limited.size * 2 + 4)
         messages += ChatMessage("system", system)
         limited.forEach { turn ->
-            messages += ChatMessage("user", withMarkers(turn.user, attachmentLabels))
+            messages += chatMessageOf(turn.user, attachmentLabels, attachmentFileIds)
             turn.replies.forEach {
-                messages += ChatMessage(it.role, withMarkers(it, attachmentLabels))
+                messages += chatMessageOf(it, attachmentLabels, attachmentFileIds)
             }
         }
         if (dynamic.isNotBlank()) messages += ChatMessage("user", dynamic)
         // 一次性背景：只活在这次请求里。不写 messages 表，下一轮自然消失。
         if (extraContext.isNotBlank()) messages += ChatMessage("user", extraContext)
+        // 时间块紧挨当前消息：模型最需要知道的是「这句话是什么时候说的」
+        if (time.isNotBlank()) messages += ChatMessage("user", time)
         current?.let {
             messages += ChatMessage(
                 role = "user",
                 content = currentContent(it, currentFiles, attachmentLabels),
                 images = currentImages,
+                fileIds = currentFiles.mapNotNull { doc ->
+                    doc.remoteFileId.takeIf { id -> id.isNotBlank() }
+                },
             )
         }
 
@@ -118,6 +160,7 @@ object DshContext {
             system = system,
             messages = messages,
             dynamicContext = dynamic,
+            timeContext = time,
             contextHash = hash(dynamic),
             includedTurns = limited.size,
             droppedTurns = turns.size - limited.size,
@@ -203,6 +246,23 @@ object DshContext {
         return if (content.isBlank()) suffix else content + "\n" + suffix
     }
 
+    /** 历史消息也带上服务商 file_id：多轮追问同一份文档时，模型还能看到它。 */
+    private fun chatMessageOf(
+        m: MessageEntity,
+        labels: Map<Long, String>,
+        fileIds: Map<Long, String>,
+    ): ChatMessage {
+        val remote = m.attachmentIds.split(",")
+            .mapNotNull { it.trim().toLongOrNull() }
+            .mapNotNull { fileIds[it] }
+            .distinct()
+        return ChatMessage(
+            role = m.role,
+            content = withMarkers(m, labels),
+            fileIds = remote,
+        )
+    }
+
     /**
      * 当前轮的正文：用户打的字 + 文件正文。
      *
@@ -216,10 +276,26 @@ object DshContext {
     ): String {
         val base = withMarkers(m, labels)
         if (files.isEmpty()) return base.ifBlank { labels.values.firstOrNull() ?: "[图片]" }
-        val blocks = files.joinToString("\n\n") { doc ->
+
+        // 模型文件解析的文档只有 file_id，正文由服务商在服务端展开；这里只留一句名字
+        val remote = files.filter { it.remoteFileId.isNotBlank() }
+        val local = files.filter { it.remoteFileId.isBlank() }
+        val remoteNote = remote.joinToString("\n") { "【文件: ${it.name}（服务商解析）】" }
+
+        if (local.isEmpty()) {
+            return when {
+                base.isBlank() && remoteNote.isNotBlank() -> remoteNote
+                base.isBlank() -> labels.values.firstOrNull() ?: "[图片]"
+                remoteNote.isNotBlank() -> base + "\n\n" + remoteNote
+                else -> base
+            }
+        }
+
+        val blocks = local.joinToString("\n\n") { doc ->
             doc.header() + "\n" + doc.text + "\n【文件到此结束】"
         }
-        return if (base.isBlank()) blocks else base + "\n\n" + blocks
+        val all = if (remoteNote.isNotBlank()) remoteNote + "\n\n" + blocks else blocks
+        return if (base.isBlank()) all else base + "\n\n" + all
     }
 
     private fun hash(text: String): String {

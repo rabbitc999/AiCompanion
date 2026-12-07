@@ -72,8 +72,8 @@ class PromptAssemblerTest {
         assertTrue("关系档案没注入：$prompt", prompt.contains("【关系档案】"))
         assertTrue("关系称谓没注入", prompt.contains("你们的关系"))
         assertTrue("好感度没注入", prompt.contains("好感度"))
-        // 关系演化说明也要在（否则模型永远不会输出 <<REL:>>）
-        assertTrue("缺少 <<REL: 用法说明", prompt.contains("<<REL:"))
+        // 关系演化说明也要在（否则模型永远不会填 relation）
+        assertTrue("缺少 relation 用法说明", prompt.contains("relation 字段"))
         assertTrue(prompt.contains("互动风格：温柔"))
         assertTrue(prompt.contains("黏人程度很高(90/100)"))
         assertTrue(prompt.contains("[偏好] 用户喜欢在深夜聊天"))
@@ -102,5 +102,14 @@ class PromptAssemblerTest {
         assertEquals("assistant", messages[2].role)
         assertEquals("user", messages[3].role)
         assertEquals("抱抱", messages[3].content)
+    }
+
+    @Test
+    fun `prompt forbids markdown in chat text`() {
+        val prompt = PromptAssembler.buildStableSystemPrompt(companion())
+        assertTrue(prompt.contains("不要使用 Markdown"))
+        assertTrue(prompt.contains("text 不要 Markdown"))
+        assertTrue(prompt.contains("silent"))
+        assertTrue(prompt.contains("沉默已读"))
     }
 }

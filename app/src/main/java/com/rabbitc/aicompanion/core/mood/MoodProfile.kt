@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.mood
 
+import com.rabbitc.aicompanion.core.companion.PersonalitySliders
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -55,11 +56,13 @@ data class MoodProfile(
                 hasAny(text, "回避", "独立", "不喜欢被追问", "慢热") -> AttachmentStyle.AVOIDANT
                 else -> AttachmentStyle.SECURE
             }
-            val dominanceSlider = raw.sliders["支配倾向"] ?: raw.sliders["掌控感"]
-            val obedience = raw.sliders["服从倾向"] ?: 0
+            // 旧人格先合并「支配 + 服从」；现在只有服从倾向，掌控感由它反向推导
+            val sliders = PersonalitySliders.normalize(raw.sliders)
+            val obedience = sliders[PersonalitySliders.OBEDIENCE]
+            val legacyControl = sliders[PersonalitySliders.LEGACY_CONTROL]
             val dominance = when {
-                dominanceSlider != null -> dominanceSlider / 100.0
-                obedience > 0 -> (100 - obedience) / 100.0
+                obedience != null -> (100 - obedience) / 100.0
+                legacyControl != null -> legacyControl / 100.0
                 else -> 0.5
             }.coerceIn(0.0, 1.0)
 

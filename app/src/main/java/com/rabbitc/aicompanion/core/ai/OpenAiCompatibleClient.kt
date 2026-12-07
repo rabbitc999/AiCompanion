@@ -48,6 +48,9 @@ class OpenAiCompatibleClient(
         config: AiEndpointConfig,
         messages: List<ChatMessage>,
         stream: Boolean,
+        allowTools: Boolean,
+        jsonOutput: Boolean,
+        webSearch: Boolean,
     ): JsonObject = buildJsonObject {
         put("model", config.model)
         put("messages", buildJsonArray { messages.forEach { add(it.toJsonObject()) } })
@@ -59,6 +62,21 @@ class OpenAiCompatibleClient(
         put("frequency_penalty", FREQUENCY_PENALTY)
         put("presence_penalty", PRESENCE_PENALTY)
         put("stream", stream)
+        // 联网搜索是 DeepSeek 的 server tool：模型自己决定搜不搜，客户端不执行工具。
+        // 其他 OpenAI 兼容服务商不认这组工具，所以只在用户显式勾选时发送。
+        if (allowTools && config.supportsWebSearch && webSearch) {
+            put(
+                "tools",
+                buildJsonArray {
+                    add(buildJsonObject { put("type", "deepseek_web_search") })
+                    add(buildJsonObject { put("type", "deepseek_read_url") })
+                },
+            )
+        }
+        // JSON Output：主聊天请求统一声明；真正带联网工具时关闭（服务端只支持 text）。
+        if (jsonModeEnabled(allowTools, jsonOutput, webSearch)) {
+            put("response_format", buildJsonObject { put("type", "json_object") })
+        }
         // 思考模式显式控制（DeepSeek V4 等支持；其他服务商未选择时不发送该字段）
         when (config.thinkingMode) {
             1 -> put("thinking", buildJsonObject { put("type", "disabled") })
@@ -71,8 +89,25 @@ class OpenAiCompatibleClient(
         config: AiEndpointConfig,
         messages: List<ChatMessage>,
         maxRetries: Int = 1,
+        /** 只有主聊天请求才带 server tools；记忆 / 画像 / 转发等后台任务不带。 */
+        allowTools: Boolean = false,
+        /** JSON 模式返回空内容时，调用方可以用 false 重试。 */
+        jsonOutput: Boolean = true,
+        /** 只有用户明确说「帮我搜索」时才声明联网工具。 */
+        webSearch: Boolean = false,
     ): Flow<StreamEvent> = flow {
-        val body = buildRequestBody(config, messages, stream = true).toString()
+        val body = buildRequestBody(
+            config, messages, stream = true, allowTools = allowTools,
+            jsonOutput = jsonOutput, webSearch = webSearch,
+        ).toString()
+        val toolsOn = allowTools && config.supportsWebSearch && webSearch
+        logd(
+            "流式请求 model=${config.model} url=${normalizeUrl(config.baseUrl)} " +
+                "tools=${if (toolsOn) "web_search" else "none"} " +
+                "json=${if (jsonModeEnabled(allowTools, jsonOutput, webSearch)) "on" else "off"} " +
+                "messages=${messages.size} bytes=${body.length}",
+        )
+        logd( "请求体: ${body.take(3000)}")
         val sb = StringBuilder()
         var finishReason: String? = null
         var attempt = 0
@@ -92,6 +127,7 @@ class OpenAiCompatibleClient(
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val errBody = response.body?.string().orEmpty()
+                        loge( "流式 HTTP ${response.code} ${response.message}: ${errBody.take(1200)}")
                         val ex = classifyHttpError(response.code, errBody)
                         if (ex is AiException.Network || ex is AiException.RateLimit || ex is AiException.Server) {
                             if (attempt < maxRetries) { attempt++; retried = true; return@use }
@@ -144,6 +180,7 @@ class OpenAiCompatibleClient(
                 }
                 // 可重试的 HTTP 错误在此处回到外层循环重新发起请求，而不是直接结束流。
                 if (retried) { delay(backoff(attempt)); continue }
+                logd( "流式完成 finish=$finishReason chars=${sb.length}")
                 emit(StreamEvent.Completed(sb.toString(), finishReason))
                 return@flow
             } catch (e: IOException) {
@@ -161,9 +198,26 @@ class OpenAiCompatibleClient(
     }.flowOn(Dispatchers.IO) // 阻塞式 OkHttp 调用必须离开主线程，避免 NetworkOnMainThreadException
 
     /** 非流式聊天，用于测试连接、记忆提取、画像分析等场景。 */
-    suspend fun completeChat(config: AiEndpointConfig, messages: List<ChatMessage>): String =
+    suspend fun completeChat(
+        config: AiEndpointConfig,
+        messages: List<ChatMessage>,
+        /** 只有主聊天请求才带 server tools；后台任务保持纯文本请求。 */
+        allowTools: Boolean = false,
+        jsonOutput: Boolean = true,
+        webSearch: Boolean = false,
+    ): String =
         withContext(Dispatchers.IO) { // 阻塞式 OkHttp 调用必须离开主线程
-            val body = buildRequestBody(config, messages, stream = false).toString()
+            val body = buildRequestBody(
+                config, messages, stream = false, allowTools = allowTools,
+                jsonOutput = jsonOutput, webSearch = webSearch,
+            ).toString()
+            val toolsOn = allowTools && config.supportsWebSearch && webSearch
+            logd(
+                "非流式请求 model=${config.model} url=${normalizeUrl(config.baseUrl)} " +
+                    "tools=${if (toolsOn) "web_search" else "none"} " +
+                    "messages=${messages.size} bytes=${body.length}",
+            )
+            logd( "请求体: ${body.take(3000)}")
             val request = Request.Builder()
                 .url(normalizeUrl(config.baseUrl))
                 .header("Authorization", "Bearer ${config.apiKey}")
@@ -173,15 +227,33 @@ class OpenAiCompatibleClient(
             try {
                 call.execute().use { response ->
                     val errBody = response.body?.string().orEmpty()
-                    if (!response.isSuccessful) throw classifyHttpError(response.code, errBody)
+                    if (!response.isSuccessful) {
+                        loge( "非流式 HTTP ${response.code} ${response.message}: ${errBody.take(1200)}")
+                        throw classifyHttpError(response.code, errBody)
+                    }
                     val parsed = json.decodeFromString(ChatCompletionResponse.serializer(), errBody)
-                    parsed.choices.firstOrNull()?.message?.content.orEmpty()
+                    val content = parsed.choices.firstOrNull()?.message?.content.orEmpty()
+                    logd( "非流式完成 chars=${content.length} body=${content.take(1000)}")
+                    content
                 }
             } catch (e: IOException) {
                 if (call.isCanceled()) throw AiException.Cancelled
                 throw AiException.Network("网络错误：${e.message}", e)
             }
         }
+
+    /**
+     * 主聊天统一走 JSON Output；后台任务保持普通文本请求。
+     *
+     * 联网 server tool 是例外：DeepSeek 明确返回
+     * `response_format: only text is supported together with deepseek_web_search`，
+     * 所以开启联网时只靠 prompt，不能同时声明 response_format。
+     */
+    private fun jsonModeEnabled(
+        allowTools: Boolean,
+        jsonOutput: Boolean,
+        webSearch: Boolean,
+    ): Boolean = allowTools && jsonOutput && !webSearch
 
     private fun backoff(attempt: Int) = (500L shl attempt).coerceAtMost(4000L)
 
@@ -225,7 +297,7 @@ class OpenAiCompatibleClient(
         val finish = first["finish_reason"]?.let { (it as? JsonPrimitive)?.contentOrNull }
         if (content == null && reasoning == null && finish == null) return null
 
-        Log.d(TAG, "分片结构不标准，已按 content 字段兜底解析")
+        logd( "分片结构不标准，已按 content 字段兜底解析")
         return ChatCompletionResponse(
             choices = listOf(
                 ChatCompletionChoice(
@@ -234,6 +306,15 @@ class OpenAiCompatibleClient(
                 ),
             ),
         )
+    }
+
+    /** 单元测试里 android.util.Log 是 stub，包一层避免正常请求日志把测试打挂。 */
+    private fun logd(message: String) {
+        runCatching { Log.d(TAG, message) }
+    }
+
+    private fun loge(message: String) {
+        runCatching { Log.e(TAG, message) }
     }
 
     companion object {
@@ -274,6 +355,10 @@ data class AiEndpointConfig(
     val thinkingMode: Int = 0,
     /** 这个端点是否吃得下图片（服务配置里的「支持视觉」）。群聊发图前据此决定塞图还是降级成文字。 */
     val supportsVision: Boolean = false,
+    /** 是否声明服务端联网搜索工具（DeepSeek 原生的 deepseek_web_search / read_url）。 */
+    val supportsWebSearch: Boolean = false,
+    /** 是否把文件交给服务商解析；false = 本地抽文本（默认）。 */
+    val supportsFileParsing: Boolean = false,
     /** 见 [AiProtocol]。本机端点不需要 Key，也不发 HTTP。 */
     val protocol: String = AiProtocol.OPENAI_COMPATIBLE,
     /** 本机模型的上下文窗口（tokens），远端端点忽略。 */

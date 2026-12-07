@@ -17,28 +17,41 @@ data class ChatMessage(
     val role: String,
     val content: String,
     val images: List<String> = emptyList(),
+    /** 服务商 Files API 的 file_id；非空时按 Chat Completions 的 file 块发送。 */
+    val fileIds: List<String> = emptyList(),
 ) {
     fun toJsonObject(): JsonObject = buildJsonObject {
         put("role", role)
-        if (images.isEmpty()) {
+        if (images.isEmpty() && fileIds.isEmpty()) {
             put("content", content)
         } else {
-            put(
-                "content",
-                JsonArray(
-                    listOf(
+            val parts = buildList {
+                if (content.isNotBlank()) {
+                    add(
                         buildJsonObject {
                             put("type", "text")
                             put("text", content)
                         },
-                    ) + images.map { dataUrl ->
+                    )
+                }
+                fileIds.forEach { id ->
+                    add(
+                        buildJsonObject {
+                            put("type", "file")
+                            put("file_id", id)
+                        },
+                    )
+                }
+                images.forEach { dataUrl ->
+                    add(
                         buildJsonObject {
                             put("type", "image_url")
                             put("image_url", buildJsonObject { put("url", dataUrl) })
-                        }
-                    },
-                ),
-            )
+                        },
+                    )
+                }
+            }
+            put("content", JsonArray(parts))
         }
     }
 }

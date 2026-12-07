@@ -173,21 +173,21 @@ object RelationCodec {
     /**
      * 告诉模型「你可以调整自己的关系」这件事的用法说明。
      *
-     * 不写这段，模型永远不会输出 `<<REL:>>`，功能等于没做。
-     * 措辞上强调三件事：**别滥用**、**改类型要给理由**、**这一行不会显示给用户**。
+     * 协议已经改成 JSON 的 `relation` 字段（见 PromptAssembler 的输出格式），
+     * 这里只补策略细节：**别滥用**、**改类型要给理由**、**用户看不到这个字段**。
      */
     fun directiveInstruction(policy: RelationPolicy): String {
         if (policy.locked) {
-            return "（对方已经锁定了你们的关系，你不需要也不允许输出关系标记。）\n"
+            return "（对方已经锁定了你们的关系，relation 一律填 null。）\n"
         }
         val sb = StringBuilder()
-        sb.append("\n关系标记（可选，客户端读取后隐藏，用户看不到）：\n")
-        sb.append("- 情绪真的变了，在回复最后单独一行写 <<REL:delta=3>>（-5~+5）；\n")
+        sb.append("\nrelation 字段（可选，客户端读取后隐藏，用户看不到）：\n")
+        sb.append("- 情绪真的变了，填 {\"delta\":3}（-5~+5）；\n")
         if (policy.allowKindChange) {
-            sb.append("- 关系实质变了可同时改称谓：<<REL:kind=BRO,delta=2,reason=理由>>")
+            sb.append("- 关系实质变了可同时改称谓：{\"kind\":\"BRO\",\"delta\":2,\"reason\":\"理由\"}")
             sb.append("（可用：${RelationKind.entries.joinToString("、") { it.name }}，需好感度够且给 reason）；\n")
         }
-        sb.append("- 大部分轮次不需要写，滥用会被忽略。\n")
+        sb.append("- 大部分轮次填 null，滥用会被忽略。\n")
         return sb.toString()
     }
 

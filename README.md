@@ -4,19 +4,22 @@
 
 聊天记录、长期记忆、记忆画像都落在本机 Room 数据库；API Key 用 Android Keystore 加密。除了你配置的模型服务商，没有第三方服务器参与。
 
-> 当前版本 **1.3.2**（`versionCode 27`），个人开发中的可侧载版本，尚未上架。
+> 当前版本 **1.3.3**（`versionCode 28`），个人开发中的可侧载版本，尚未上架。
 
 ## 能做什么
 
 **单聊**
 
-- 角色：人格标签、6 个强度滑块、补充设定、文字扮演长文本
-- 微信式聊天：流式输出、逐字上屏，生成中可停止
+- 角色：人格标签、5 个强度滑块、补充设定、文字扮演长文本
+- 微信式聊天：流式请求，生成中可停止，完成后落一条正式气泡
+- 时间感知：每次发送附带当前时间、时区与距上一条消息的间隔，模型知道「现在几点」
+- 结构化输出：正文 / 图片 / 文件 / 关系 / 情绪都用 JSON 字段返回，气泡里不再出现客户端标记
+- 好感度 / 情绪变化时在 AI 气泡下显示提示；AI 也可以选择 `silent=true` 沉默已读
 - 图片消息：单张按比例、多张网格，点开全屏；当前轮图片会作为多模态输入发给支持视觉的模型
 - AI 画图：模型输出 ` ```svg ` / ` ```html ` 直接在聊天里渲染，可全屏缩放；支持动图
 - 存图 / 存源文件：渲染结果存相册，SVG/HTML 源文件存 Download
 - 消息长按：收藏、复制、重新生成、删除
-- 文件消息：docx / xlsx / txt / md 抽正文，PDF 转图给模型看；文件正文只进当前轮，历史留占位
+- 文件消息：docx / xlsx / txt / md 抽正文，PDF 转图给模型看；可选「模型文件解析」改为上传服务商拿 `file_id`，不再本地抽取
 - 聊天背景：5 套渐变 + 自定义照片
 
 **AI 群聊**
@@ -34,7 +37,7 @@
 - 头像：按性别筛出的一组预设 + 自己上传（裁成 256px 方图）
 - 互动风格、关系动态、情绪特征、对话表达
 - 关系档案：关系类型、称谓、好感度、扮演资料
-- 好感度变化曲线；关系类型与好感度由 AI 用 `<<REL:...>>` 表态，客户端解析后落库
+- 好感度变化曲线；关系类型与好感度由 AI 在 JSON 的 relation 字段里表态，客户端解析后落库
 - 人格矛盾检测；关系可锁定，锁定后 AI 不再改
 
 **情绪与主动消息**
@@ -52,6 +55,8 @@
 **AI 服务**
 
 - 服务商预设 + 自定义：baseUrl、模型、温度、最大输出、流式、视觉、思考模式
+- 可选能力：联网搜索（DeepSeek server tool）、模型文件解析（文件交服务商解析，不走本地抽取）
+- 编辑页可拉取 `/models` 模型列表（上下文 / 输出上限 / 模态 / effort），也可查询 `/user/balance` 余额
 - 每个角色可绑定不同服务；未绑定跟随默认
 - 温度上限 1.2，超过 1.0 会提示输出可能失稳
 
@@ -98,7 +103,7 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 ```text
 稳定 system（身份 / 关系称谓 / 人设 / 规范 / 边界）
 → 完整 user→assistant 轮历史
-→ 动态上下文快照（好感度 / 长期记忆 / 记忆画像）
+→ 动态上下文快照（好感度 / 长期记忆 / 记忆画像）→ 当前时间块
 → 当前用户消息（仅当前轮带图片 data-url）
 ```
 
@@ -113,7 +118,7 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 ## 数据与隐私
 
 ```text
-databases/ac.db          Room 数据库（12 张表，schema 8）
+databases/ac.db          Room 数据库（12 张表，schema 9）
 files/avatar/            用户头像
 files/group_avatars/     群拼合头像
 files/attachments/       聊天图片与文件
@@ -166,7 +171,7 @@ doc/                使用与开发文档
 JAVA_HOME="/c/Program Files/Java/jdk-22" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-当前 `359` 项单测，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 `DEEPSEEK_API_KEY` 自动跳过）。
+当前 `418` 项单测，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 `DEEPSEEK_API_KEY` 自动跳过）。
 
 DSH 回归重点：
 

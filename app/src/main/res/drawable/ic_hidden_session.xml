@@ -1,0 +1,18 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48"
+    android:tint="?attr/mcAccent">
+
+    <!-- 对话气泡 -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M14,7h20c2.8,0 5,2.2 5,5v15c0,2.8 -2.2,5 -5,5H22l-7,6v-6h-1c-2.8,0 -5,-2.2 -5,-5V12c0,-2.8 2.2,-5 5,-5z" />
+
+    <!-- 右下角减号圆：evenOdd 把横条挖成透明，露出卡片底色 -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M35,26a9,9 0,1 0,0 18a9,9 0,1 0,0 -18zM31,33h8v2h-8z" />
+</vector>

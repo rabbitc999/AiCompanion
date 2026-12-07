@@ -118,6 +118,7 @@ class MessageAdapter(
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
                 b.affinityHint.isVisible = false
+                b.moodHint.isVisible = false
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
@@ -168,7 +169,8 @@ class MessageAdapter(
             b.fileCards.requestLayout()
             b.codeContainer.requestLayout()
 
-            val delta = directive?.delta ?: 0
+            // 新消息把 delta 存在字段里；旧消息没有字段值，继续从正文哨兵里读
+            val delta = msg.relationDelta.takeIf { it != 0 } ?: (directive?.delta ?: 0)
             b.affinityHint.isVisible = !isUser && delta != 0
             if (delta != 0) {
                 b.affinityHint.text = if (delta > 0) "好感度 +$delta" else "好感度 $delta"
@@ -180,6 +182,10 @@ class MessageAdapter(
                     },
                 )
             }
+
+            // 情绪和好感度一样只挂在 AI 气泡下；没有变化不占行
+            b.moodHint.isVisible = !isUser && msg.moodHint.isNotBlank()
+            if (b.moodHint.isVisible) b.moodHint.text = msg.moodHint
 
             // 只落在最新一条**真实**用户消息上：沉默占位和一次性说明都不算「AI 已开口」。
             val latestUser = currentList.lastOrNull { it.id > 0 && it.role == "user" }

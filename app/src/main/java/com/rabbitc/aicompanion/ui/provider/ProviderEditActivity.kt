@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -11,15 +12,17 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.ai.RemoteModel
 import com.rabbitc.aicompanion.core.data.ProviderPresets
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ActivityProviderEditBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import kotlinx.coroutines.launch
 
 /**
  * AI 服务配置页（独立 Activity）。
@@ -57,11 +60,11 @@ class ProviderEditActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
+        binding.btnModels.setOnClickListener { fetchModels() }
 
         buildPresets()
         buildSliders()
         buildThinkingGroup()
-        buildModelsHint()
 
         vm.load(providerId) { loaded ->
             existing = loaded
@@ -107,7 +110,6 @@ class ProviderEditActivity : AppCompatActivity() {
     private fun buildSliders() {
         binding.tempSlider.addOnChangeListener { _, value, _ ->
             binding.tempLabel.text = "温度：${"%.2f".format(value)}"
-            binding.tempWarning.isVisible = value > 1.0f
         }
         binding.tokensSlider.addOnChangeListener { _, value, _ ->
             binding.tokensLabel.text = "最大输出：${value.toInt()}"
@@ -142,21 +144,6 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 常用模型提示 ----------
-
-    private fun buildModelsHint() {
-        val commonModels = mapOf(
-            "DeepSeek" to "deepseek-flash、deepseek-v4-pro",
-        )
-        binding.nameInput.doAfterTextChanged {
-            val hint = commonModels[it?.toString().orEmpty()]
-            binding.modelsHint.isVisible = hint != null
-            if (hint != null) {
-                binding.modelsHint.text = "该服务商常用模型：$hint"
-            }
-        }
-    }
-
     // ---------- 回填 ----------
 
     private fun bindValues(item: AiProviderEntity?) {
@@ -169,11 +156,12 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.apiKeyInput.hint = if (item == null) "" else "留空保持不变"
         binding.streamingCheck.isChecked = item?.streaming ?: true
         binding.visionCheck.isChecked = item?.supportsVision ?: false
+        binding.webSearchCheck.isChecked = item?.supportsWebSearch ?: false
+        binding.fileParsingCheck.isChecked = item?.supportsFileParsing ?: false
 
         val temp = (item?.temperature ?: 0.8).toFloat().coerceIn(0f, 1.2f)
         binding.tempSlider.value = temp
         binding.tempLabel.text = "温度：${"%.2f".format(temp)}"
-        binding.tempWarning.isVisible = temp > 1.0f
 
         val tokens = (item?.maxOutputTokens ?: 2048).coerceIn(256, 8192).let { (it / 128) * 128 }
         binding.tokensSlider.value = tokens.toFloat()
@@ -196,6 +184,56 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.btnSave.alpha = if (ok) 1f else 0.35f
     }
 
+    // ---------- 模型目录 / 余额 ----------
+
+    private fun fetchModels() {
+        val baseUrl = binding.baseUrlInput.text.toString().trim()
+        if (baseUrl.isBlank()) {
+            toast("请先填写 API Base URL")
+            return
+        }
+        binding.btnModels.isEnabled = false
+        binding.btnModels.text = "获取中…"
+        lifecycleScope.launch {
+            val result = vm.loadModels(baseUrl, binding.apiKeyInput.text.toString(), existing)
+            binding.btnModels.isEnabled = true
+            binding.btnModels.text = "获取模型列表"
+            result.onSuccess { models ->
+                if (models.isEmpty()) {
+                    toast("服务商没有返回模型")
+                } else {
+                    showModelPicker(models)
+                }
+            }.onFailure { toast(it.message ?: "模型列表获取失败") }
+        }
+    }
+
+    private fun showModelPicker(models: List<RemoteModel>) {
+        val labels = models.map { it.name }.toTypedArray()
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("选择模型（${models.size}）")
+            .setItems(labels) { _, which -> applyModel(models[which]) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun applyModel(model: RemoteModel) {
+        binding.modelInput.setText(model.id)
+        // 服务商的 max_output_tokens 可能远高于滑块上限；这里只回填滑块能表达的区间
+        model.maxOutputTokens?.let { raw ->
+            val tokens = raw.coerceIn(256, 8192).let { (it / 128) * 128 }
+            binding.tokensSlider.value = tokens.toFloat()
+            binding.tokensLabel.text = "最大输出：$tokens"
+        }
+        if (model.inputModalities.isNotEmpty()) {
+            binding.visionCheck.isChecked = model.supportsVision
+        }
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     // ---------- 保存 ----------
 
     private fun save() {
@@ -203,7 +241,7 @@ class ProviderEditActivity : AppCompatActivity() {
         val baseUrl = binding.baseUrlInput.text.toString().trim()
         val model = binding.modelInput.text.toString().trim()
         if (name.isEmpty() || baseUrl.isEmpty() || model.isEmpty()) {
-            Snackbar.make(binding.root, "服务名称、Base URL、模型名称都要填", Snackbar.LENGTH_SHORT).show()
+            toast("服务名称、Base URL、模型名称都要填")
             return
         }
         binding.btnSave.isEnabled = false
@@ -217,11 +255,11 @@ class ProviderEditActivity : AppCompatActivity() {
             maxTokens = binding.tokensSlider.value.toInt(),
             streaming = binding.streamingCheck.isChecked,
             vision = binding.visionCheck.isChecked,
+            webSearch = binding.webSearchCheck.isChecked,
+            fileParsing = binding.fileParsingCheck.isChecked,
             thinkingMode = thinkingMode,
         ) {
-            Snackbar.make(binding.root, "已保存", Snackbar.LENGTH_SHORT)
-                .setAnchorView(binding.btnSave)
-                .show()
+            toast("已保存")
             finish()
         }
     }

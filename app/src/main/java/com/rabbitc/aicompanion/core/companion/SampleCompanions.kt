@@ -26,7 +26,7 @@ data class SampleCompanion(
     val dynamics: List<String> = emptyList(),
     val emotions: List<String> = emptyList(),
     val expressions: List<String> = emptyList(),
-    /** 六个滑块 0-100：主动 / 黏人 / 占有 / 毒舌 / 支配 / 服从。 */
+    /** 五个滑块 0-100：主动 / 黏人 / 占有 / 毒舌 / 服从。 */
     val sliders: Map<String, Int> = emptyMap(),
     val relationshipStage: String = "初识",
     /** 长文本人设，注入 system prompt（截断到 6000 字）。 */
@@ -37,9 +37,10 @@ object SampleCompanions {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    /** e 是旧支配值，只参与合并公式，不再落盘。 */
     private fun sl(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int) = mapOf(
         "主动程度" to a, "黏人程度" to b, "占有强度" to c,
-        "毒舌程度" to d, "支配倾向" to e, "服从倾向" to f,
+        "毒舌程度" to d, "服从倾向" to maxOf(f - e, 0),
     )
 
     /**
