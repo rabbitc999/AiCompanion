@@ -7,14 +7,14 @@
 ```bash
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleDebug --offline --console=plain
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.10 / versionCode 36。
-- 单测 453 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
-- 看 UI 用真机/模拟器截图，不要靠代码猜。
+- 当前版本 1.3.11 / versionCode 37。
+- 单测 473 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
+  `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
 ## 1. 项目是什么
 
@@ -57,6 +57,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 9. 调试入口用 `BuildConfig.DEBUG` 包住，release 不能出现。
 10. 不写 Compose；根脚本里的 compose 插件未使用。
 11. 公开类与关键方法写中文 KDoc，说明“为什么”而不只是“做了什么”。
+12. **AI 不操作手机**：只能 `adb install` 装包让用户自己测；不要用 adb 点击 / 滑动 / 输入 / UI dump / `am start`，也不要截图替用户验收。
 
 ## 2.5 性别与头像
 
@@ -179,6 +180,12 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
   `LocationProvider` 先取 10 分钟内缓存、没有再单次请求并 8 秒超时；`OfflineGeocoder` 用
   `assets/locations/*.json` 做 Haversine 最近邻，城市必取、区县 80km 内才取。只把
   `区县`（没有区县就退回城市）写进 `buildVolatileContext` 的动态区，精确坐标只在本机，不进 prompt；缓存 24 小时过期。
+- 天气：设置页开关默认关，依赖位置（用 `LocationRepository.cachedCityCenter` 的**城市中心**坐标，
+  不读 GPS）；`WeatherClient` 拉 Open-Meteo 实况 + 3 天预报，`WeatherRepository` 负责开关 / 缓存
+  （30 分钟刷新、2 小时过期、失败 5 分钟重试）。天气块只进 `buildVolatileContext` 动态区，**不进稳定 system**；
+  开启但没数据时注入 `WeatherPrompt.unknown()`，明确让模型说「不知道，别猜」。天气码 / 风向 / 风级
+  由 `WeatherText` 转中文，**别让模型换算**。回归见 `WeatherTextTest` / `WeatherParserTest` /
+  `WeatherPromptTest` / `WeatherCachePolicyTest` / `WeatherClientTest`。
 - 视觉：provider 勾了 `supportsVision` 才发图片；否则文字占位。
 - 长文本最多存 10 万字，注入时整段发送、不再截断；过长时可能触发服务商上下文上限，这是用户明确选择的取舍。
 - 单聊输出 JSON：`ChatReply` 解析 `{text, silent, image[], file[], second, relation, mood}`；`silent=true` 表示沉默已读。
@@ -268,7 +275,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 453 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 473 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -278,7 +285,9 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径），
   以及服务商能力目录的 `ProviderCatalogTest`（充值 / 余额 / 联网 / Files 地址）和
   `ProviderApiClientTest` 新增的显式余额 URL、Kimi 余额格式解析，
-  以及位置链路的 `OfflineGeocoderTest`（Haversine 最近邻 / 城市区县文案）。
+  以及位置链路的 `OfflineGeocoderTest`（Haversine 最近邻 / 城市区县文案），
+  以及天气链路的 `WeatherTextTest` / `WeatherParserTest` / `WeatherPromptTest` /
+  `WeatherCachePolicyTest` / `WeatherClientTest`。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；
   触发词见文件头（`#error` `#slow` `#think` `#dirty` `#long` `#img` `#file` `#mood`），
   见到 `【转发摘要任务】` 会回固定第三人称 JSON，`--dump <dir>` 把每次请求落盘，

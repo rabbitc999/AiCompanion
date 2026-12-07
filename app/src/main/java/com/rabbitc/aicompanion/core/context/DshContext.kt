@@ -83,6 +83,8 @@ object DshContext {
         userNickname: String = "",
         /** 离线反查出的城市/区县；空 = 位置关闭。只进动态快照。 */
         userLocation: String = "",
+        /** 天气块（实况 + 3 天预报）；空 = 天气关闭。只进动态快照。 */
+        weatherContext: String = "",
         history: List<MessageEntity>,
         current: MessageEntity?,
         currentImages: List<String> = emptyList(),
@@ -105,6 +107,7 @@ object DshContext {
         val volatile = PromptAssembler.buildVolatileContext(
             companion, memories, insights, relationLocked, userGender, userNickname,
             userLocation = userLocation,
+            weatherContext = weatherContext,
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,

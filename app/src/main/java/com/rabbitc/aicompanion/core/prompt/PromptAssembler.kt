@@ -251,6 +251,8 @@ object PromptAssembler {
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
         moodEnabled: Boolean = true,
+        /** 天气块（实况 + 3 天预报）；空 = 天气关闭或没取到。只进动态区，别放稳定 system。 */
+        weatherContext: String = "",
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
         val sb = StringBuilder()
@@ -264,6 +266,10 @@ object PromptAssembler {
             sb.append("\n用户当前所在位置：")
                 .append(userLocation)
                 .append("\n")
+        }
+        // 天气紧随位置：带上获取时间与「没有就说不知道」的边界，压住模型凭印象编天气
+        if (weatherContext.isNotBlank()) {
+            sb.append("\n").append(weatherContext.trim()).append("\n")
         }
         sb.append(RelationCodec.volatilePartOfPrompt(relation, RelationPolicy(locked = relationLocked)))
         // 情绪只能进动态区：每轮都可能变，进稳定 system 会打穿前缀缓存

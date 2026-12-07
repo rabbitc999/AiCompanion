@@ -42,6 +42,7 @@ import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
 import com.rabbitc.aicompanion.core.location.LocationRepository
+import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.files.FileTextExtractor
 import com.rabbitc.aicompanion.core.files.PdfRasterizer
@@ -528,6 +529,8 @@ class ChatViewModel(
             userNickname = UserPrefs.nickname(appContext),
             // 位置只读缓存：发送消息时不阻塞等定位；开关关闭 / 超过 24 小时自动为空
             userLocation = appContext?.let { LocationRepository.cachedDescription(it) }.orEmpty(),
+            // 天气也只读缓存：进聊天页时后台刷新；没数据时注入「不知道」兜底，别让模型猜
+            weatherContext = appContext?.let { WeatherRepository.cachedPrompt(it) }.orEmpty(),
             history = history,
             current = current,
             currentImages = imageUrls,
