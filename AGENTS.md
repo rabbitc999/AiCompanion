@@ -12,7 +12,7 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.6 / versionCode 32。
+- 当前版本 1.3.7 / versionCode 33。
 - 单测 434 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - 看 UI 用真机/模拟器截图，不要靠代码猜。
 
@@ -154,9 +154,16 @@ Room 2.6.1，12 张表，schema 12，迁移链 1→12：
   编辑页选中模型会回填模型名 / 输出上限 / 视觉开关。
 - `ProviderCatalog` 统一维护 10 个预设的官方充值页 / 余额接口 / 联网搜索与 Files API 地址；
   卡片「充值」按钮只按目录里的 https 地址开浏览器，自定义服务不显示。没有公开余额 API 的服务商不强行猜接口。
-- 语音：聊天页声音图标控制 TTS，默认关闭，**只读最新一条 AI 回复**。
+- 语音：聊天页声音图标控制 TTS，默认关闭，**只读最新一条 AI 回复**；点开时立刻读当前最新一条，
+  之后只读新到的回复。
   播报固定用系统合成（`SystemSpeechOutput`），不调用服务商语音接口、不产生语音服务费；
   `VoiceSettings` 里只剩 `tts_enabled` 一个开关，不要再加「服务商引擎」这一档。
+- TTS 绑引擎的两个坑（都踩过）：`tts_default_synth` 为空时 `TextToSpeech(context, listener)` 绑不上，
+  日志是 `stop failed: not bound to TTS engine`，一句都念不出来——所以初始化失败会
+  `queryIntentServices(TTS_SERVICE)` 取第一个引擎包名显式重绑一次；清单里必须有
+  `<queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>`，
+  否则 Android 11+ 查不到。引擎确实不可用（没引擎 / 没中文语音包）时弹窗说明并给「去设置」，
+  不能静默失败。
 - 语音通话功能已**整体删除**：通话页、通话记录页、通话设置页、`call_sessions` 表、
   `[[CALL:id]]` 卡片、ASR（`SpeechInput`/`SystemSpeechInput`/`ProviderSpeechInput`）、
   服务商 TTS（`WavSpeechOutput`/`DeepSeekVoiceClient`）以及「你帮我看看」拍照触发都不在了。
