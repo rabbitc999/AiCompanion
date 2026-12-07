@@ -12,7 +12,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 ```
 
 - 当前版本 1.3.16 / versionCode 42。
-- 单测 498 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 单测 503 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -97,6 +97,8 @@ current = 当前 user + 当前轮图片
   手动压缩不读新消息、不推进游标，目标同样是原文的 60%（`compressTarget`），失败不改库。
   「改写得更短」按钮随时可用（不受 800 字限制）：允许合并重复信息、删除寒暄 / 重复情绪 / 过时细节，
   目标 `min(500, 原文 60%)`；同样不读新消息、不推进游标。
+  摘要页展示字符级信息熵（`SummaryEntropy`，忽略空白/标点，bit/字 + 不同字数），并 `observeById` 实时跟随
+  `conversations.summary`：AI 压缩或手动改写落库后，熵值自动刷新。
   开关 `chat_summary_enabled` 默认开（`ChatSummarySettings`），关闭后不更新、不注入；聊天设置的「聊天摘要」
   打开独立页 `ChatSummaryActivity`（单聊可开关 + 全文预览，群聊只预览）。群聊摘要（`GroupSummarizer`，200 字 / 每 10 轮）
   也在这页看。摘要**只进动态区**，不进稳定 system。
@@ -312,7 +314,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 498 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 503 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
@@ -325,7 +327,7 @@ python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网�
   以及位置链路的 `OfflineGeocoderTest`（Haversine 最近邻 / 城市区县文案），
   以及天气链路的 `WeatherTextTest` / `WeatherParserTest` / `WeatherPromptTest` /
   `WeatherCachePolicyTest` / `WeatherClientTest`，
-  以及单聊滚动摘要的 `SingleChatSummarizerTest` / `SummaryPromptTest`、
+  以及单聊滚动摘要的 `SingleChatSummarizerTest` / `SummaryPromptTest`、信息熵的 `SummaryEntropyTest`、
   记忆筛选的 `MemoryFilterTest`、分页的 `PagingTest`、查找聊天记录的 `HistoryDatesTest`、
   裸图片兜底的 `RichContentTest`。
 - 假 AI 服务器：`tools/mock_ai_server.py`，OpenAI 兼容 + SSE，端口默认 8000；

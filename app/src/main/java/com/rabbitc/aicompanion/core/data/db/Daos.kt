@@ -184,6 +184,10 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
     @Query("SELECT * FROM conversations WHERE id = :id")
     suspend fun getById(id: Long): ConversationEntity?
 
+    /** 摘要页用：AI 压缩落库后，页面上的摘要与信息熵要能立刻跟着变。 */
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    fun observeById(id: Long): Flow<ConversationEntity?>
+
     @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC LIMIT 1")
     suspend fun getLatest(companionId: Long): ConversationEntity?
 
