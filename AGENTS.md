@@ -91,10 +91,10 @@ current = 当前 user + 当前轮图片
 - 情绪只进动态区，进稳定 system 会打穿缓存前缀；状态描述不给数字，只给档位和原因。
 - 单聊滚动摘要：`conversations.summary` 存「最近 20 轮窗口之外」的旧对话（≤1000 字，`core/summary/SingleChatSummarizer`），
   由 `DshContext` 作为动态上下文注入；每溢出 `RECOMMENDED_STEP`（推荐 8）轮，在回复落库后或回到聊天页时更新。
-  摘要达到 800 字（`COMPRESS_TRIGGER`）后，下一次 `buildMessages` 会明确要求模型压缩到
-  `COMPRESS_TARGET`（700 字），保留关系、约定和关键事件；不要只靠 `sanitize` 硬截。
+  摘要达到 800 字（`COMPRESS_TRIGGER`）后，下一次 `buildMessages` 会明确要求模型压缩到原文的
+  60% 左右（`compressTarget`：800→480、1000→600），保留关系、约定和关键事件；不要只靠 `sanitize` 硬截。
   「聊天摘要」页的「压缩摘要」按钮：只有达到 800 字才真正调模型，低于 800 字点击只提示不用压缩；
-  手动压缩不读新消息、不推进游标，目标 `min(700, 原文 80%)`，失败不改库。
+  手动压缩不读新消息、不推进游标，目标同样是原文的 60%（`compressTarget`），失败不改库。
   「改写得更短」按钮随时可用（不受 800 字限制）：允许合并重复信息、删除寒暄 / 重复情绪 / 过时细节，
   目标 `min(500, 原文 60%)`；同样不读新消息、不推进游标。
   开关 `chat_summary_enabled` 默认开（`ChatSummarySettings`），关闭后不更新、不注入；聊天设置的「聊天摘要」
