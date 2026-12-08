@@ -1,5 +1,15 @@
 package com.rabbitc.aicompanion.core.group
 
+import com.rabbitc.aicompanion.core.reply.DsmlToolCall
+import com.rabbitc.aicompanion.core.reply.ToolIntent
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
 /**
  * 群聊结构化回复：`{"speak": true, "text": "...", "next": "名字"}`。
  *
@@ -18,6 +28,8 @@ data class GroupReply(
     val next: String = "",
     /** 模型声称自己不说话的说明（仅供 debug 日志，不落库）。 */
     val reason: String = "",
+    /** 群聊里也可以一次调用多个插件工具。 */
+    val toolCalls: List<ToolIntent> = emptyList(),
 ) {
     companion object {
         /** 哨兵行：`<<NEXT:小兔>>`，整行匹配，落库前剥掉。 */
@@ -56,7 +68,14 @@ data class GroupReply(
         }
 
         private fun parseInternal(raw: String, names: Collection<String>, partial: Boolean): GroupReply {
-            val trimmed = raw.trim()
+            var trimmed = raw.trim()
+            // DSML 工具标记：群聊同样归一成 tool_calls，不让 `<｜｜DSML｜｜` 漏进群消息。
+            var dsmlTools = emptyList<ToolIntent>()
+            if (DsmlToolCall.contains(trimmed)) {
+                dsmlTools = DsmlToolCall.parse(trimmed)
+                trimmed = DsmlToolCall.strip(trimmed).trim()
+                if (trimmed.isEmpty()) return GroupReply(speak = false, text = "", toolCalls = dsmlTools)
+            }
             val jsonMatch = JSON_SPAN.find(trimmed) ?: JSON_UNCLOSED.find(trimmed)
             if (jsonMatch != null) {
                 val obj = jsonMatch.value
@@ -64,30 +83,60 @@ data class GroupReply(
                 val text = extractText(obj)
                 if (speakFlag == null && text == null) {
                     // 有花括号但不是我们的协议（比如模型在正文里写了一段 JSON 给人看）
-                    return plainText(trimmed, names)
+                    return plainText(trimmed, names, dsmlTools)
                 }
                 val speak = speakFlag == null || speakFlag.groupValues[2].equals("true", true) ||
                     speakFlag.groupValues[1] == "1"
                 val next = cleanNext(KEY_NEXT.find(obj)?.groupValues?.get(1).orEmpty())
                 val reason = KEY_REASON.find(obj)?.groupValues?.get(1).orEmpty()
                 val body = stripSentinel(cleanBody(text.orEmpty(), names))
-                return if (speak && body.isBlank()) {
+                val tools = parseToolCalls(obj) + dsmlTools
+                return if (speak && body.isBlank() && tools.isEmpty()) {
                     GroupReply(speak = false, text = "", next = "", reason = reason)
                 } else {
-                    GroupReply(speak = speak, text = body, next = next, reason = reason)
+                    GroupReply(speak = speak, text = body, next = next, reason = reason, toolCalls = tools)
                 }
             }
 
             // 没有 JSON：要么是纯文本，要么是截断在前面。`"speak":false` 走上面分支，这里到不了 false。
-            return if (partial) GroupReply(speak = false, text = "") else plainText(trimmed, names)
+            return if (partial) {
+                GroupReply(speak = false, text = "", toolCalls = dsmlTools)
+            } else {
+                plainText(trimmed, names, dsmlTools)
+            }
         }
 
-        private fun plainText(raw: String, names: Collection<String>): GroupReply {
+        private fun plainText(
+            raw: String,
+            names: Collection<String>,
+            tools: List<ToolIntent> = emptyList(),
+        ): GroupReply {
             val sentinel = SENTINEL.find(raw)
             val next = cleanNext(sentinel?.groupValues?.get(1).orEmpty())
             val body = stripSentinel(cleanBody(raw, names))
-            return GroupReply(speak = body.isNotBlank(), text = body, next = next)
+            return GroupReply(speak = body.isNotBlank(), text = body, next = next, toolCalls = tools)
         }
+
+        /** 从群聊 JSON 里取 tool_calls；解析失败当没有，绝不打断编排。 */
+        private fun parseToolCalls(obj: String): List<ToolIntent> = runCatching {
+            val root = Json.parseToJsonElement(obj).jsonObject
+            val arr: List<JsonObject> = when (val v = root["tool_calls"]) {
+                is JsonArray -> v.mapNotNull { it as? JsonObject }
+                is JsonObject -> listOf(v)
+                else -> emptyList()
+            }
+            arr.mapNotNull { call ->
+                val action = call["action"]?.jsonPrimitive?.content?.trim().orEmpty()
+                val name = call["name"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if (action.isBlank() || name.isBlank()) return@mapNotNull null
+                val args = when (val value = call["arguments"]) {
+                    null -> ""
+                    is JsonPrimitive -> value.content
+                    else -> value.toString()
+                }
+                ToolIntent(action, name, args)
+            }.take(8)
+        }.getOrDefault(emptyList())
 
         /** 取 `"text"` 字段；被截断（没有闭合引号）时取到末尾。 */
         private fun extractText(obj: String): String? {

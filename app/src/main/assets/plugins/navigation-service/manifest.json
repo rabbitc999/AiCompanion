@@ -1,0 +1,152 @@
+{
+  "id": "navigation-service",
+  "name": "导航服务",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "tool",
+    "prompt"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt",
+    "on_command"
+  ],
+  "commands": [
+    "当前位置",
+    "location"
+  ],
+  "tools": [
+    "amap_route",
+    "current_location"
+  ],
+  "permissions": [
+    "location",
+    "storage",
+    "secret",
+    "network:restapi.amap.com",
+    "network:nominatim.openstreetmap.org",
+    "open_uri:amapuri"
+  ],
+  "settings": [
+    {
+      "section": "高德服务",
+      "items": [
+        {
+          "key": "amap_key",
+          "type": "secret",
+          "default": "",
+          "label": "Web 服务 Key（路线 + 逆地理）"
+        },
+        {
+          "key": "default_mode",
+          "type": "choice",
+          "default": "driving",
+          "label": "路线默认方式",
+          "options": [
+            "驾车|driving",
+            "步行|walking",
+            "骑行|bicycling",
+            "公交|transit"
+          ]
+        },
+        {
+          "key": "default_city",
+          "type": "text",
+          "default": "北京",
+          "label": "公交默认城市"
+        }
+      ]
+    },
+    {
+      "section": "路线结果",
+      "items": [
+        {
+          "key": "open_in_amap",
+          "type": "bool",
+          "default": "false",
+          "label": "同时在地图 App 打开"
+        },
+        {
+          "key": "detail",
+          "type": "bool",
+          "default": "true",
+          "label": "返回路段摘要"
+        }
+      ]
+    },
+    {
+      "section": "当前位置",
+      "items": [
+        {
+          "key": "use_amap",
+          "type": "bool",
+          "default": "true",
+          "label": "用逆地理解析坐标（高德优先）"
+        },
+        {
+          "key": "use_fallback",
+          "type": "bool",
+          "default": "true",
+          "label": "高德失败时用无 Key 备用地址"
+        },
+        {
+          "key": "nearest_station",
+          "type": "bool",
+          "default": "true",
+          "label": "附带最近地铁站"
+        },
+        {
+          "key": "nearest_radius_m",
+          "type": "number",
+          "default": "3000",
+          "label": "最近站半径（米）"
+        },
+        {
+          "key": "fallback",
+          "type": "text",
+          "default": "未获取到位置",
+          "label": "无位置时提示"
+        },
+        {
+          "key": "include_time",
+          "type": "bool",
+          "default": "true",
+          "label": "附带查询时间"
+        }
+      ]
+    },
+    {
+      "section": "对话注入",
+      "items": [
+        {
+          "key": "inject",
+          "type": "bool",
+          "default": "false",
+          "label": "自动注入当前位置"
+        },
+        {
+          "key": "inject_source",
+          "type": "choice",
+          "default": "自动",
+          "label": "注入来源",
+          "options": [
+            "自动",
+            "高德",
+            "缓存"
+          ]
+        },
+        {
+          "key": "hint",
+          "type": "text",
+          "default": "位置信息：",
+          "label": "注入前缀"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

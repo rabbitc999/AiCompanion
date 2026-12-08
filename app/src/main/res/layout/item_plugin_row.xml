@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingTop="@dimen/gap_10"
+    android:paddingBottom="@dimen/gap_10">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/pluginName"
+            style="@style/QqBody"
+            android:layout_width="match_parent"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/pluginMeta"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:paddingTop="@dimen/gap_2"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/pluginSwitch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
+
+    <ImageButton
+        android:id="@+id/btnSettings"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:background="@drawable/bg_icon_ripple"
+        android:contentDescription="插件设置"
+        android:src="@drawable/ic_settings"
+        android:tint="?attr/mcAccentDeep" />
+</LinearLayout>

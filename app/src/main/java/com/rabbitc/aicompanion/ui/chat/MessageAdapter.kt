@@ -139,6 +139,28 @@ class MessageAdapter(
             b.bubble.setOnClickListener(null)
             b.selectionCheck.setOnClickListener(null)
             b.messageRow.updatePadding(left = 0)
+            b.toolCallChip.isVisible = false
+
+            // 插件工具调用提示：居中的小气泡，临时消息，不落库也不进 prompt。
+            if (msg.role == "tool") {
+                b.silenceText.isVisible = false
+                b.toolCallChip.isVisible = true
+                b.toolCallChip.text = msg.content
+                b.bubble.isVisible = false
+                b.imageGrid.isVisible = false
+                b.fileCards.isVisible = false
+                b.codeContainer.isVisible = false
+                b.affinityHint.isVisible = false
+                b.moodHint.isVisible = false
+                b.readReceipt.isVisible = false
+                b.avatarAi.isVisible = false
+                b.avatarUser.isVisible = false
+                b.selectionCheck.isVisible = false
+                b.messageRow.setOnClickListener(null)
+                b.messageRow.gravity = Gravity.CENTER
+                b.bubbleContainer.gravity = Gravity.CENTER
+                return
+            }
 
             // 一次性说明用 system 临时消息显示：不是 Toast / 横幅，也不落库。
             if (msg.role == "system") {

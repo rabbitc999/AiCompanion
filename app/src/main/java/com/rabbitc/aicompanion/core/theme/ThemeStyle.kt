@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
@@ -124,13 +125,20 @@ object ThemeStyle {
             // 下面的 View 层兜底（那条是 root 背景透出来的，改 window 颜色没用）。
             activity.window?.navigationBarColor = headColor
         }
-        // setContentView() 之后才能拿到 root；post 到主线程队列末尾即可覆盖全部页面，
-        // 不用在每个 Activity 的 insets 监听里重复写一遍。
-        activity.window?.decorView?.post {
-            val content = activity.findViewById<View>(android.R.id.content) as? ViewGroup
-            val root = content?.getChildAt(0)
-            if (root != null) MetroInsets.paintBottomBar(root)
-        }
+        // 必须在第一帧绘制前刷上手势条底色，不能用 decorView.post()：post 排在消息队列尾，
+        // 常晚于新 Activity 首帧，页面会先露出白色 root 背景再跳成主题色（切 tab 时尤其明显）。
+        // OnPreDrawListener 在 measure/layout 之后、draw 之前触发，且此时 root 已 inflate，
+        // 一帧不落地完成着色；执行后立刻摘掉监听，不影响后续绘制。
+        val decor = activity.window?.decorView ?: return
+        decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                decor.viewTreeObserver.removeOnPreDrawListener(this)
+                val content = activity.findViewById<View>(android.R.id.content) as? ViewGroup
+                val root = content?.getChildAt(0)
+                if (root != null) MetroInsets.paintBottomBar(root)
+                return true
+            }
+        })
     }
 
     /** 解析当前主题里的语义色，给代码里需要动态取色的地方用（图表、动态着色等）。 */

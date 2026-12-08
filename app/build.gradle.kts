@@ -8,13 +8,35 @@ plugins {
 android {
     namespace = "com.rabbitc.aicompanion"
     compileSdk = 35
+    // 本机已安装的 NDK；AGP 8.x 要求显式声明，否则配置期就报 NDK not configured。
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "1.3.26"
+        versionCode = 56
+        versionName = "1.4.0"
+
+        // LUA-HAL 插件引擎：插件脚本跑在 native LuaState 里，
+        // 只编 64 位，避免 32 位 ABI 上指针/jlong 转换多一套验证面。
+        externalNativeBuild {
+            cmake {
+                cppFlags("")
+                arguments("-DANDROID_STL=c++_static")
+                abiFilters("arm64-v8a", "x86_64")
+            }
+        }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            // 不写 version：让 AGP 用 local.properties 的 cmake.dir（本机系统 CMake 3.29.2）
+        }
     }
 
     signingConfigs {

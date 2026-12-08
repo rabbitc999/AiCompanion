@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:clipToPadding="false"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/headBar"
+            style="@style/QqHeadBar">
+            <ImageButton
+                android:id="@+id/btnBack"
+                android:layout_width="@dimen/head_icon_size"
+                android:layout_height="@dimen/head_icon_size"
+                android:background="@drawable/bg_icon_ripple"
+                android:contentDescription="返回"
+                android:src="@drawable/ic_back"
+                android:tint="?attr/mcAccentDeep" />
+            <TextView
+                style="@style/QqHeadTitle"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="插件详情" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/QqCard"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+            <TextView
+                style="@style/QqSectionTitle"
+                android:text="基本信息" />
+            <TextView
+                android:id="@+id/detailInfo"
+                style="@style/QqBody"
+                android:layout_width="match_parent" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/readmeCard"
+            style="@style/QqCard"
+            android:visibility="gone"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+
+            <TextView
+                style="@style/QqSectionTitle"
+                android:text="插件介绍" />
+
+            <TextView
+                android:id="@+id/detailReadme"
+                style="@style/QqBody"
+                android:layout_width="match_parent" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/QqCard"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+            <TextView
+                style="@style/QqSectionTitle"
+                android:text="权限声明" />
+            <TextView
+                android:id="@+id/detailPermissions"
+                style="@style/QqBody"
+                android:layout_width="match_parent" />
+        </LinearLayout>
+
+        <LinearLayout style="@style/QqCard"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+            <TextView
+                android:id="@+id/btnAudit"
+                style="@style/QqBody"
+                android:layout_width="match_parent"
+                android:gravity="center"
+                android:padding="@dimen/gap_12"
+                android:textSize="18sp"
+                android:text="查看审计日志"
+                android:textColor="?attr/mcAccentDeep" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/uiCard"
+            style="@style/QqCard"
+            android:visibility="gone"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+
+            <TextView
+                style="@style/QqSectionTitle"
+                android:text="插件面板" />
+
+            <TextView
+                android:id="@+id/btnOpenUi"
+                style="@style/QqBody"
+                android:layout_width="match_parent"
+                android:gravity="center"
+                android:padding="@dimen/gap_12"
+                android:textSize="18sp"
+                android:text="打开面板"
+                android:textColor="?attr/mcAccentDeep" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/uninstallCard"
+            style="@style/QqCard"
+            android:layout_marginTop="12dp"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp">
+            <TextView
+                android:id="@+id/btnUninstall"
+                style="@style/QqBody"
+                android:layout_width="match_parent"
+                android:gravity="center"
+                android:textSize="18sp"
+                android:padding="@dimen/gap_12"
+                android:text="卸载插件"
+                android:textColor="@color/qq_danger" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

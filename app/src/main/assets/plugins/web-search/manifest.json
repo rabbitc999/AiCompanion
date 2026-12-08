@@ -1,0 +1,57 @@
+{
+  "id": "web-search",
+  "name": "联网搜索",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": ["tool"],
+  "apiVersion": 1,
+  "hooks": ["on_load"],
+  "tools": ["web_search"],
+  "permissions": ["secret", "system:web_search"],
+  "settings": [
+    {
+      "section": "搜索后端",
+      "items": [
+        {
+          "key": "backend",
+          "type": "choice",
+          "default": "auto",
+          "label": "默认后端",
+          "options": [
+            "自动（DeepSeek 用官方，其他用必应）|auto",
+            "DeepSeek 搜索|deepseek",
+            "必应（免Key）|bing",
+            "Tavily（需Key）|tavily"
+          ]
+        },
+        {
+          "key": "deepseek_key",
+          "type": "secret",
+          "default": "",
+          "label": "DeepSeek API Key（可选，留空用当前服务 Key）"
+        },
+        {
+          "key": "tavily_key",
+          "type": "secret",
+          "default": "",
+          "label": "Tavily API Key（可选）"
+        }
+      ]
+    },
+    {
+      "section": "结果",
+      "items": [
+        {
+          "key": "max_results",
+          "type": "number",
+          "default": "5",
+          "label": "最多返回条数（1-8）"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

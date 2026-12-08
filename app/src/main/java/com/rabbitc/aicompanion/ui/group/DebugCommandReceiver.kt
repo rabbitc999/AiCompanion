@@ -49,6 +49,46 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 }
             }
 
+            ACTION_PLUGIN_PROBE -> {
+                // 测试专用：跑一次 on_prompt，把插件返回的片段打到 logcat。
+                val text = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val manager = (app as? com.rabbitc.aicompanion.CompanionApp)?.pluginManager
+                        val ctx = org.json.JSONObject().put("text", text).put("role", "测试角色").toString()
+                        val fragments = manager?.onPrompt(ctx).orEmpty()
+                        android.util.Log.i(
+                            "DebugCommand",
+                            "plugin probe: " + fragments.joinToString(" | ") {
+                                "id=${it.pluginId} skill=${it.injectSkill} frag=${it.fragment} skillLen=${it.skill.length}"
+                            },
+                        )
+                    } finally {
+                        result.finish()
+                    }
+                }
+            }
+
+            ACTION_OPEN_ACTIVITY -> {
+                // 测试专用：从 adb 直接打开任意页面（含未导出的 Activity）。
+                // debug 包才生效，release 首行已返回；类名必须属于本应用包名。
+                val cls = intent.getStringExtra(EXTRA_CLASS).orEmpty()
+                if (!cls.startsWith("com.rabbitc.aicompanion.")) {
+                    android.util.Log.i("DebugCommand", "拒绝跳转外部类：$cls")
+                    result.finish()
+                    return
+                }
+                runCatching {
+                    val target = Class.forName(cls)
+                    val launch = Intent(context, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(launch)
+                    android.util.Log.i("DebugCommand", "opened $cls")
+                }.onFailure {
+                    android.util.Log.i("DebugCommand", "open failed: ${it.message}")
+                }
+                result.finish()
+            }
+
             ACTION_CREATE_COMPANIONS -> {
                 // 两种输入都支持：
                 //   --es people '<json>'           小载荷、无换行时方便
@@ -136,6 +176,10 @@ class DebugCommandReceiver : BroadcastReceiver() {
         const val ACTION_DEBUG_INSTALL = "com.rabbitc.aicompanion.action.DEBUG_INSTALL"
         const val ACTION_CREATE_COMPANIONS =
             "com.rabbitc.aicompanion.action.DEBUG_CREATE_COMPANIONS"
+        const val ACTION_OPEN_ACTIVITY = "com.rabbitc.aicompanion.action.DEBUG_OPEN_ACTIVITY"
+        const val EXTRA_CLASS = "class"
+        const val ACTION_PLUGIN_PROBE = "com.rabbitc.aicompanion.action.DEBUG_PLUGIN_PROBE"
+        const val EXTRA_TEXT = "text"
         const val EXTRA_API_KEY = "api_key"
         const val EXTRA_TOPIC = "topic"
         const val EXTRA_PEOPLE = "people"

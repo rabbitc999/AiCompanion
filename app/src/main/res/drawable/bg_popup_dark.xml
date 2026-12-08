@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 消息列表长按菜单：QQ 那种深色浮层卡片。中性深色不参与人群配色切换。
+     圆角比浅色气泡菜单小一点，更像系统级操作条。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#333333" />
+    <corners android:radius="8dp" />
+</shape>

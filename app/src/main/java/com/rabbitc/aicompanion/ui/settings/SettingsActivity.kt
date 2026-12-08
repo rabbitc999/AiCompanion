@@ -163,6 +163,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowShare.setOnClickListener {
             startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(this))
         }
+        binding.rowPlugins.setOnClickListener {
+            startActivity(Intent(this, com.rabbitc.aicompanion.ui.plugin.PluginListActivity::class.java))
+        }
         binding.rowDataCenter.setOnClickListener {
             startActivity(DataCenterActivity.intent(this))
         }

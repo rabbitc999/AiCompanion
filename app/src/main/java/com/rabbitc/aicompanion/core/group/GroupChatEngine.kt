@@ -34,6 +34,8 @@ class GroupChatEngine(
     imageResolver: (String) -> List<String> = { emptyList() },
     /** 用户昵称：群里叫用户的方式（设置页「我的信息」）。 */
     userNickname: String = "",
+    /** 群聊插件工具桥接；不传就没有工具（JVM 单测保持原行为）。 */
+    pluginBridge: GroupToolBridge? = null,
     val orchestrator: GroupOrchestrator = GroupOrchestrator(
         store = RoomGroupStore(db),
         providers = RoomGroupProvider(db, resolver),
@@ -45,6 +47,7 @@ class GroupChatEngine(
         onRoundEnd = { conversationId, _, _ -> GroupSummarizer.rollIfDue(db, resolver, conversationId) },
         imageResolver = imageResolver,
         userNickname = userNickname,
+        pluginBridge = pluginBridge,
     ),
 ) {
 

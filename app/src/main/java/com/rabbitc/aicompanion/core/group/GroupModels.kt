@@ -67,6 +67,14 @@ sealed class GroupEvent {
     /** 说完了、已落库。 */
     data class Message(val message: MessageEntity) : GroupEvent()
 
+    /** 这位成员调用了插件工具；UI 显示临时气泡，不落库。 */
+    data class ToolCall(
+        val companionId: Long,
+        val senderName: String,
+        val label: String,
+        val ok: Boolean = true,
+    ) : GroupEvent()
+
     /** 这一轮潜水（speak=false、复读、超时），不落库。 */
     data class Silent(val companionId: Long, val reason: String) : GroupEvent()
 

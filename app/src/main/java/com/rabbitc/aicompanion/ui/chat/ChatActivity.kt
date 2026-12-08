@@ -33,6 +33,7 @@ import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.weather.WeatherRepository
+import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.voice.SpeechBaseline
 import com.rabbitc.aicompanion.core.voice.SpeechOutput
@@ -161,11 +162,22 @@ class ChatActivity : AppCompatActivity() {
         vm.addFileAttachment(this, uri)
     }
 
+    /** 插件执行需要系统权限（如定位）时由这里弹出系统授权框。 */
+    private val pluginPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            SystemPermissionRequester.onPermissionResult(lastRequestedPermission, granted)
+        }
+    private var lastRequestedPermission: String = android.Manifest.permission.ACCESS_FINE_LOCATION
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        SystemPermissionRequester.register { permission ->
+            lastRequestedPermission = permission
+            pluginPermissionLauncher.launch(permission)
+        }
 
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -203,17 +215,27 @@ class ChatActivity : AppCompatActivity() {
             }
         })
         binding.btnSend.setOnClickListener {
-            val text = binding.inputBox.text.toString()
-            val quote = pendingQuote
-            if (isGroup) {
-                sendGroupWithBudgetNotice(text, quote = quote)
-            } else {
-                // 空会话里发第一条：没有历史可以当基线，回过来这条要能读出来
-                if (messages.isEmpty()) speechBaseline.startFresh()
-                vm.send(text, quote)
+            val rawText = binding.inputBox.text.toString()
+            // 插件拦截在后台线程执行：Slash 命令 / 发送前改写都在这里完成。
+            // 拦截失败时 process 返回原文，聊天主流程不受影响。
+            lifecycleScope.launch {
+                val effective = PluginSendGate.process(this@ChatActivity, rawText)
+                if (effective == null) {
+                    // 命令被插件消费或发送被取消：清输入框，但不落库、不请求模型
+                    binding.inputBox.setText("")
+                    return@launch
+                }
+                val quote = pendingQuote
+                if (isGroup) {
+                    sendGroupWithBudgetNotice(effective, quote = quote)
+                } else {
+                    // 空会话里发第一条：没有历史可以当基线，回过来这条要能读出来
+                    if (messages.isEmpty()) speechBaseline.startFresh()
+                    vm.send(effective, quote)
+                }
+                if (quote != null && !isGroup) clearQuote()
+                binding.inputBox.setText("")
             }
-            if (quote != null && !isGroup) clearQuote()
-            binding.inputBox.setText("")
         }
         binding.btnStop.setOnClickListener { if (isGroup) groupVm.stop() else vm.stop() }
         binding.btnErrorClose.setOnClickListener { vm.clearError() }
@@ -1216,6 +1238,7 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        SystemPermissionRequester.unregister()
         chatSpeech?.destroy()
         chatSpeech = null
         binding.messageList.adapter = null

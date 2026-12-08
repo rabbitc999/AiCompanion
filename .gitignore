@@ -68,6 +68,9 @@ desktop.ini
 # 会话/工具本地状态
 .workbuddy/
 
-# 第三方源码（体积大，不进仓库）
-third_party/
+# LUA-HAL 是 vendored 引擎源码，需要入库（整目录不再排除）；
+# 但 native/JNI 的构建产物不入库，避免 13M 的二进制进仓库。
+third_party/LUA-HAL/build-jni/
+third_party/LUA-HAL/CMakeFiles/
+third_party/LUA-HAL/*.a
 

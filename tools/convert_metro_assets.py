@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+"""把 MetroAndroid 的十二城地图转成插件包内的紧凑 JSON。
+
+与直接复制原地图相比，这里做了三件事：
+1. 只保留路径规划需要的字段（方向键图、距离表、换乘/运营规则、站点坐标）。
+2. 按 MetroAndroid 的功率模型**预计算每个区间的运行秒数**，Lua 运行时只查表。
+3. 每城输出一个 JSON，并额外输出按城市切分的站点表供 navigation-service 用。
+
+用法：
+  python tools/convert_metro_assets.py
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = Path("D:/Desktop/Workspace/MetroAndroid/app/src/main/assets/map")
+METRO_DATA = ROOT / "app/src/main/assets/plugins/metro-planner/data"
+LOCATION_DATA = ROOT / "app/src/main/assets/plugins/navigation-service/data"
+
+CITY_FILES = {
+    "beijing": "北京地铁.json",
+    "shanghai": "上海地铁.json",
+    "guangzhou": "广州地铁.json",
+    "shenzhen": "深圳地铁.json",
+    "nanjing": "南京地铁.json",
+    "hefei": "合肥地铁.json",
+    "tianjin": "天津地铁.json",
+    "xuzhou": "徐州地铁.json",
+    "chengdu": "成都地铁.json",
+    "suzhou": "苏州地铁.json",
+    "zhengzhou": "郑州地铁.json",
+    "chongqing": "重庆地铁.json",
+}
+
+# ---------- MetroAndroid TrainTimeCalculator 的 Python 移植 ----------
+MASS_PER_CAR = {"A": 36.5, "B": 33.3, "L": 30.0, "C": 34.0, "D": 37.5}
+DAVIS = {
+    "A": (2.0895, 0.0098, 0.006),
+    "B": (1.65, 0.0247, 0.00128),
+    "L": (1.87, 0.0196, 0.00102),
+    "C": (1.80, 0.0200, 0.0015),
+    "D": (2.3, 0.012, 0.007),
+}
+DAVIS_SCALE = 1.2
+GRAVITY = 9.81
+DEFAULT_BRAKE = 0.85
+
+_DELTA_CACHE: dict[tuple, float] = {}
+_SHORT_CACHE: dict[tuple, float] = {}
+_R_CACHE: dict[tuple, float] = {}
+
+
+def formation_text(value) -> str:
+    if isinstance(value, list):
+        return " / ".join(str(v) for v in value) or "6B"
+    return str(value) if value else "6B"
+
+
+def parse_consist(consist: str | None) -> tuple[str, int]:
+    if not consist:
+        return "B", 6
+    if isinstance(consist, list):
+        consist = " / ".join(str(v) for v in consist)
+    nums = [int(n) for n in re.findall(r"\d+", consist)]
+    cars = max(nums) if nums else 6
+    if cars > 12:
+        cars = 6
+    letters = re.findall(r"[A-Za-z]", consist)
+    raw = letters[0].upper() if letters else "B"
+    return (raw if raw in MASS_PER_CAR else "B"), cars
+
+
+def resistance(car: str, mass_ton: float):
+    a, b, c = DAVIS[car]
+    a *= DAVIS_SCALE
+    b *= DAVIS_SCALE
+    c *= DAVIS_SCALE
+    weight_kn = mass_ton * GRAVITY
+    key = (car, mass_ton)
+    cached = _R_CACHE.get(key)
+    if cached is None:
+        # 用闭包保存阻力系数；缓存的是函数本身，避免每条区间重复构造。
+        def fn(v: float, a=a, b=b, c=c, w=weight_kn) -> float:
+            return (a + b * v + c * v * v) * w
+        _R_CACHE[key] = fn  # type: ignore[assignment]
+        return fn
+    return cached
+
+
+def find_power_limit_speed(power_w: float, R) -> float:
+    v = 0.1
+    while v <= 100.0:
+        if v * R(v) > power_w:
+            return v
+        v += 0.05
+    return 50.0
+
+
+def adaptive_simpson(f, a: float, b: float, eps: float, max_depth: int) -> float:
+    if a > b:
+        a, b = b, a
+    if a == b:
+        return 0.0
+    mid = (a + b) / 2
+    fa, fm, fb = f(a), f(mid), f(b)
+    whole = (b - a) * (fa + 4 * fm + fb) / 6.0
+
+    def rec(aa, bb, faa, fmm, fbb, w, depth, local_eps):
+        m = (aa + bb) / 2
+        lm, rm = (aa + m) / 2, (m + bb) / 2
+        flm, frm = f(lm), f(rm)
+        left = (m - aa) * (faa + 4 * flm + fmm) / 6.0
+        right = (bb - m) * (fmm + 4 * frm + fbb) / 6.0
+        diff = left + right - w
+        if depth >= max_depth or abs(diff) < 15 * local_eps:
+            return left + right + diff / 15.0
+        half = local_eps / 2.0
+        return (rec(aa, m, faa, flm, fmm, left, depth + 1, half)
+                + rec(m, bb, fmm, frm, fbb, right, depth + 1, half))
+
+    return rec(a, b, fa, fm, fb, whole, 0, eps)
+
+
+def calc_acceleration(v_target: float, mass_kg: float, power_w: float, R):
+    if v_target <= 0:
+        return 0.0, 0.0
+    v_eff = v_target * 0.99
+
+    def denom(v: float) -> float:
+        return power_w - v * R(v)
+
+    def ft(v: float) -> float:
+        d = denom(v)
+        return mass_kg * v / d if d > 1e-6 else 0.0
+
+    def fs(v: float) -> float:
+        d = denom(v)
+        return mass_kg * v * v / d if d > 1e-6 else 0.0
+
+    return (adaptive_simpson(ft, 0, v_eff, 1e-6, 60),
+            adaptive_simpson(fs, 0, v_eff, 1e-6, 60))
+
+
+def run_time_exact(distance_m: float, consist: str, v_max_kmh: float,
+                   power_kw: float, brake: float) -> float:
+    car, cars = parse_consist(consist)
+    mass_ton = MASS_PER_CAR[car] * cars
+    mass_kg = mass_ton * 1000.0
+    power_w = power_kw * 1000.0
+    if brake <= 0:
+        brake = DEFAULT_BRAKE
+    v_max = max(v_max_kmh, 1.0) / 3.6
+    R = resistance(car, mass_ton)
+    v_limit = find_power_limit_speed(power_w, R)
+    v_reach = min(v_max, v_limit * 0.99)
+    if v_reach <= 0:
+        return 0.0
+
+    t_acc, s_acc = calc_acceleration(v_reach, mass_kg, power_w, R)
+    t_brake = v_reach / brake
+    s_brake = v_reach * v_reach / (2 * brake)
+    if s_acc + s_brake <= distance_m:
+        return t_acc + (distance_m - s_acc - s_brake) / v_reach + t_brake
+
+    lo, hi = 0.0, v_reach
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        _, s_mid = calc_acceleration(mid, mass_kg, power_w, R)
+        if s_mid + mid * mid / (2 * brake) < distance_m:
+            lo = mid
+        else:
+            hi = mid
+    v_peak = (lo + hi) / 2
+    t_peak, _ = calc_acceleration(v_peak, mass_kg, power_w, R)
+    return t_peak + v_peak / brake
+
+
+def segment_time(distance_km: float, consist: str, v_max_kmh: float,
+                 power_kw: float, brake: float) -> float:
+    if distance_km <= 0:
+        return 0.0
+    if brake <= 0:
+        brake = DEFAULT_BRAKE
+    rounded = round(distance_km, 5)
+    key = (rounded, consist, power_kw, v_max_kmh, brake)
+    if key in _SHORT_CACHE:
+        return _SHORT_CACHE[key]
+
+    if distance_km <= 1.5:
+        result = run_time_exact(distance_km * 1000.0, consist, v_max_kmh, power_kw, brake)
+        _SHORT_CACHE[key] = result
+        return result
+
+    delta_key = (consist, power_kw, v_max_kmh, brake)
+    if delta_key not in _DELTA_CACHE:
+        ref = run_time_exact(10000.0, consist, v_max_kmh, power_kw, brake)
+        _DELTA_CACHE[delta_key] = ref - 10000.0 / (max(v_max_kmh, 1.0) / 3.6)
+    return distance_km * 1000.0 / (max(v_max_kmh, 1.0) / 3.6) + _DELTA_CACHE[delta_key]
+
+
+# ---------- 地图转换 ----------
+def num(value, default=0.0) -> float:
+    try:
+        if value is None:
+            return default
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def flatten_periods(rules, id_fields, dir_ids=None):
+    out = []
+    for rule in rules or []:
+        periods = rule.get("periods")
+        if periods:
+            for period in periods:
+                out.append(period)
+        else:
+            out.append(rule)
+    return out
+
+
+def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
+    raw = json.loads((SRC / source_name).read_text(encoding="utf-8"))
+    city = raw.get("key_city") or foreign_id
+
+    op = raw.get("operation_params") or {}
+    operation = {
+        "inner": int(num(op.get("inner_transfer_time"), 120)),
+        "out": int(num(op.get("out_station_transfer_time"), 300)),
+        "dwell": int(num(op.get("dwell_time"), 45)),
+        "entry": int(num(op.get("entry_time"), 120)),
+        "board": int(num(op.get("avg_board_time"), 3)),
+    }
+
+    # direction id -> direction key（拥挤规则用 id 引用方向）
+    dir_ids: dict[str, str] = {}
+    lines: dict[str, list] = {}
+    dirs: dict[str, dict] = {}
+    speed_limits: dict[tuple[str, str, str], float] = {}
+    for sl in raw.get("speed_limits") or []:
+        key = (sl.get("direction_key", ""), sl.get("from_station", ""), sl.get("to_station", ""))
+        speed_limits[key] = num(sl.get("speed_kmh"), 80)
+
+    for line_id, line in (raw.get("lines") or {}).items():
+        formation = formation_text(line.get("formation"))
+        speed = int(num(line.get("maxspeed"), 80)) or 80
+        power = int(num(line.get("power_kw"), 0)) or 2000
+        brake = num(line.get("brake"), 0)
+        if brake <= 0:
+            brake = 0.85
+        lines[line_id] = [
+            line.get("name") or line_id,
+            speed,
+            formation,
+            power,
+            round(brake, 3),
+            1 if line.get("special") else 0,
+        ]
+        for direction in line.get("direction") or []:
+            if direction.get("is_fast"):
+                continue
+            start, end = direction.get("start"), direction.get("end")
+            if not start or not end:
+                continue
+            dir_key = f"{line_id}|{start}|{end}"
+            if direction.get("id"):
+                dir_ids[direction["id"]] = dir_key
+            # 功率/制动沿用上面的缺省修正，0 不能进功率模型，否则会算出几小时的区间时间。
+
+            # 在建站不进图，其 next 距离并入跨站区间（MetroAndroid parseLines 口径）。
+            open_stations = []
+            pending_acc = 0.0
+            for ds in direction.get("station") or []:
+                if not ds.get("name"):
+                    continue
+                if ds.get("status") == "pending":
+                    pending_acc += num(ds.get("next"))
+                    continue
+                open_stations.append((ds, pending_acc))
+                pending_acc = 0.0
+
+            converted = []
+            for idx, (ds, bridged) in enumerate(open_stations):
+                nxt = num(ds.get("next")) if idx < len(open_stations) - 1 else 0.0
+                dist = nxt + bridged
+                measured = num(ds.get("run_time_seconds"), -1)
+                if bridged <= 0 and measured > 0:
+                    run = measured
+                elif dist > 0:
+                    limit = speed_limits.get((dir_key, ds["name"],
+                                              open_stations[idx + 1][0]["name"])) if idx < len(open_stations) - 1 else None
+                    run = segment_time(dist, formation, limit or speed, power, brake)
+                else:
+                    run = 0.0
+                dwell = num(ds.get("dwell_time"), -1)
+                status = ds.get("status") or ""
+                converted.append([
+                    ds["name"],
+                    round(dist, 4),
+                    round(dwell, 1) if dwell > 0 else 0,
+                    round(run, 1),
+                    status if status and status != "operating" else "",
+                ])
+
+            close = None
+            if direction.get("is_loop") and len(open_stations) > 1:
+                last_ds, bridged = open_stations[-1]
+                dist = num(last_ds.get("next")) + bridged
+                if dist > 0:
+                    close = [round(dist, 4),
+                             round(segment_time(dist, formation, speed, power, brake), 1)]
+
+            entry = {
+                "line": line_id,
+                "start": start,
+                "end": end,
+                "loop": 1 if direction.get("is_loop") else 0,
+                "future": 1 if direction.get("is_future") else 0,
+                "removed": 1 if direction.get("is_future_removed") else 0,
+                "type": direction.get("direction_type") or "",
+                "stations": converted,
+            }
+            if close:
+                entry["close"] = close
+            dirs[dir_key] = entry
+
+    stations: dict[str, list] = {}
+    for st in raw.get("stations") or []:
+        name = st.get("name")
+        if not name:
+            continue
+        aliases = [a for a in (st.get("otherNames") or []) if a and a != name]
+        lines_of = []
+        for entry in st.get("lines") or []:
+            if entry.get("id"):
+                lines_of.append([entry["id"], entry.get("start", ""), entry.get("end", "")])
+        row = [round(num(st.get("lon")), 6), round(num(st.get("lat")), 6), lines_of]
+        if aliases:
+            row.append(aliases[:4])
+        stations[name] = row
+
+    transfer_types = {t.get("id"): t for t in (raw.get("transfer_types") or []) if t.get("id")}
+    transfers: dict[str, dict[str, str]] = {}
+    transfer_times: dict[str, int] = {}
+    for tr in raw.get("transfers") or []:
+        station = tr.get("station")
+        frm, to = tr.get("from"), tr.get("to")
+        if not station or not frm or not to:
+            continue
+        ttype = transfer_types.get(tr.get("type")) or {}
+        status = (ttype.get("status") or tr.get("type") or "OPERATING").lower()
+        transfers.setdefault(station, {})[f"{frm}|{to}"] = status
+        transfers[station][f"{to}|{frm}"] = status
+        seconds = int(num(tr.get("time"), num(ttype.get("time"), 0)))
+        if seconds > 0:
+            transfer_times[f"{station}|{frm}|{to}"] = seconds
+            transfer_times[f"{station}|{to}|{frm}"] = seconds
+
+    virtual = []
+    for vt in raw.get("virtual_transfers") or []:
+        a, b = vt.get("station_a"), vt.get("station_b")
+        if a and b:
+            virtual.append([a, b, int(num(vt.get("time_minutes")) * 60)])
+
+    headway = []
+    for rule in raw.get("headway_rules") or []:
+        line_id = rule.get("id") or rule.get("line_id") or rule.get("lineId")
+        for period in flatten_periods([rule], None):
+            days = period.get("days") or []
+            headway.append([
+                line_id,
+                period.get("from") or period.get("start_time", "00:00"),
+                period.get("to") or period.get("end_time", "23:59"),
+                ",".join(days) if isinstance(days, list) else str(days),
+                int(num(period.get("seconds") or period.get("interval_seconds"), 120)),
+            ])
+
+    crowd = []
+    for rule in raw.get("crowd_rules") or []:
+        dir_key = dir_ids.get(rule.get("id"), rule.get("direction_key") or "")
+        for period in flatten_periods([rule], None):
+            days = period.get("days") or []
+            crowd.append([
+                dir_key,
+                period.get("from") or period.get("start_time", "00:00"),
+                period.get("to") or period.get("end_time", "23:59"),
+                ",".join(days) if isinstance(days, list) else str(days),
+                num(period.get("factor"), 1.0),
+            ])
+
+    compact = {
+        "city": city,
+        "op": operation,
+        "lines": lines,
+        "dirs": dirs,
+        "stations": stations,
+        "transfers": transfers,
+        "transfer_times": transfer_times,
+        "virtual": virtual,
+        "headway": headway,
+        "crowd": crowd,
+    }
+
+    # 供 navigation-service 用的最近站点表（坐标 + 城市 + 经过线路名）。
+    station_index = {}
+    line_names = {lid: info[0] for lid, info in lines.items()}
+    for name, row in stations.items():
+        names = []
+        for lid, _, _ in row[2]:
+            label = line_names.get(lid)
+            if label and label not in names:
+                names.append(label)
+        station_index[name] = [row[0], row[1], city, names[:6]]
+    return compact, station_index
+
+
+def main() -> None:
+    METRO_DATA.mkdir(parents=True, exist_ok=True)
+    LOCATION_DATA.mkdir(parents=True, exist_ok=True)
+    # 十二城合并一张表会超过 host_read_asset 的 256KB 上限，改为按城市切分。
+    for old in LOCATION_DATA.glob("stations*.json"):
+        old.unlink()
+    for foreign_id, source in CITY_FILES.items():
+        compact, station_index = convert_city(foreign_id, source)
+        payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
+        path = METRO_DATA / f"{foreign_id}.json"
+        path.write_text(payload, encoding="utf-8")
+        print(f"{source} -> {path.name} {len(payload.encode('utf-8'))} bytes, "
+              f"{len(compact['dirs'])} directions, {len(compact['stations'])} stations")
+        if len(payload.encode("utf-8")) > 240 * 1024:
+            raise SystemExit(f"{path.name} 超过 host_read_asset 的 256KB 限制，请进一步瘦身")
+
+        station_payload = json.dumps(station_index, ensure_ascii=False, separators=(",", ":"))
+        station_path = LOCATION_DATA / f"stations_{foreign_id}.json"
+        station_path.write_text(station_payload, encoding="utf-8")
+        print(f"  最近站点表 -> {station_path.name} {len(station_payload.encode('utf-8'))} bytes,"
+              f" {len(station_index)} stations")
+        if len(station_payload.encode("utf-8")) > 240 * 1024:
+            raise SystemExit(f"{station_path.name} 超过 host_read_asset 的 256KB 限制")
+
+
+if __name__ == "__main__":
+    main()

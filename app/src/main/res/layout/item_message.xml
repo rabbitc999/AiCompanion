@@ -188,6 +188,22 @@
             android:gravity="center"
             android:visibility="gone" />
 
+        <!-- 插件工具调用提示：临时消息，不落库、不进模型上下文 -->
+        <TextView
+            android:id="@+id/toolCallChip"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="@dimen/gap_6"
+            android:background="@drawable/bg_bubble_ai"
+            android:paddingStart="12dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="6dp"
+            android:textColor="@color/qq_text"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- 已读：只在最新一条用户消息上闪一下；AI 一开口就隐藏 -->
         <TextView
             android:id="@+id/readReceipt"

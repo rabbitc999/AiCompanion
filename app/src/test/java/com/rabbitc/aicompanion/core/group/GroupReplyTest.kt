@@ -27,6 +27,18 @@ class GroupReplyTest {
     }
 
     @Test
+    fun `group reply can carry multiple tool calls`() {
+        val r = GroupReply.parse(
+            """{"speak":true,"text":"","next":"","tool_calls":[{"action":"invoke","name":"current_location","arguments":{"refresh":true}},{"action":"load_skill","name":"metro_route"}]}""",
+            names,
+        )
+        assertEquals(2, r.toolCalls.size)
+        assertEquals("current_location", r.toolCalls[0].name)
+        assertTrue(r.toolCalls[0].arguments.contains("refresh"))
+        assertTrue(r.toolCalls[1].isLoadSkill)
+    }
+
+    @Test
     fun `speak false means silent`() {
         val r = GroupReply.parse("""{"speak": false, "text": "", "next": ""}""", names)
         assertFalse(r.speak)

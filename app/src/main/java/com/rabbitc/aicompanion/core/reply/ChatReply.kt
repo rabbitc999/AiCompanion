@@ -7,6 +7,8 @@ import com.rabbitc.aicompanion.core.relation.RelationKind
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 
 /** 模型在 JSON 里返回的一张图。 */
 data class ReplyImage(val type: String, val content: String) {
@@ -24,6 +26,22 @@ data class ReplyImage(val type: String, val content: String) {
 
 /** 模型产出的文本文件；本期只支持纯文本，不生成二进制。 */
 data class ReplyFile(val name: String, val content: String)
+
+/**
+ * 模型在 JSON 回复里给出的插件工具意图。
+ *
+ * 客户端工具不走 `tools` 数组：那会改变请求开头的提示词，打断 DeepSeek 的前缀缓存。
+ * 简表常驻 stable system，完整 SKILL 只在 load_skill / 参数不合法时追加到历史尾部。
+ */
+data class ToolIntent(
+    val action: String,
+    val name: String,
+    /** invoke 时的参数 JSON 字符串；load_skill 时为空。 */
+    val arguments: String = "",
+) {
+    val isLoadSkill: Boolean get() = action.equals("load_skill", ignoreCase = true)
+    val isInvoke: Boolean get() = action.equals("invoke", ignoreCase = true)
+}
 
 /**
  * 单聊回复的结构化结果。
@@ -55,6 +73,14 @@ data class ChatReply(
     val files: List<ReplyFile> = emptyList(),
     val relation: RelationDirective? = null,
     val mood: MoodDirective? = null,
+    /**
+     * 这一轮给出的全部工具意图。一次可以调用多个工具；为空表示正常回复。
+     *
+     * [toolCall] 保留旧字段，指向第一条，兼容历史测试与外部调用方。
+     */
+    val toolCalls: List<ToolIntent> = emptyList(),
+    /** 旧的单工具字段：等价于 `toolCalls.firstOrNull()`。 */
+    val toolCall: ToolIntent? = null,
 ) {
     /** 落库 / 显示用：正文 + 图片代码块。 */
     val displayText: String
@@ -70,6 +96,9 @@ data class ChatReply(
         }
 
     companion object {
+
+        /** 一轮最多执行 8 个工具，防止模型一次塞几十个把请求打爆。 */
+        private const val MAX_TOOL_CALLS = 8
 
         private val json = Json {
             ignoreUnknownKeys = true
@@ -88,8 +117,29 @@ data class ChatReply(
                 return ChatReply("", silent = true)
             }
 
+            // DSML 是 DeepSeek 在 Chat Completion 下偶发的工具标记，客户端协议只认 JSON。
+            // 先把它归一成 ToolIntent，别让 `<｜｜DSML｜｜...>` 原样出现在气泡里。
+            if (DsmlToolCall.contains(trimmed)) {
+                val calls = DsmlToolCall.parse(trimmed)
+                if (calls.isNotEmpty()) {
+                    return ChatReply("", toolCalls = calls, toolCall = calls.first())
+                }
+                val stripped = DsmlToolCall.strip(trimmed)
+                return if (stripped.isBlank()) ChatReply("") else parseBody(stripped)
+            }
+
+            return parseBody(trimmed)
+        }
+
+        /** 正文解析主链路：JSON → 裸图/裸文件对象 → 截断容错 → 旧哨兵协议。 */
+        private fun parseBody(trimmed: String): ChatReply {
             parseJson(trimmed)?.let { return it }
             val body = stripFence(trimmed)
+            // 裸工具意图数组/对象：旧版会整段当正文上屏，现在归一成工具调用。
+            val bareCalls = DsmlToolCall.parseBare(body)
+            if (bareCalls.isNotEmpty() && DsmlToolCall.isToolIntentOnly(body)) {
+                return ChatReply("", toolCalls = bareCalls, toolCall = bareCalls.first())
+            }
             // 模型偶尔只回一个裸的图片对象：把它当图，别当正文
             BareImageJson.parse(body)?.let {
                 return ChatReply("", images = listOf(ReplyImage(it.type, it.content)))
@@ -121,8 +171,13 @@ data class ChatReply(
         /** 流式预览：只取 JSON 的 text 字段，没解析出正文时返回空，避免把 JSON 露在气泡里。 */
         fun streamPreview(raw: String): String {
             if (raw.isBlank()) return ""
-            parseJson(raw)?.let { return it.text.ifBlank { it.second } }
-            val body = stripFence(raw)
+            // 流式时 DSML 可能还没闭合：先剥标记，别把 `<｜｜DSML｜｜` 一点一点吐给用户。
+            val source = if (DsmlToolCall.contains(raw)) DsmlToolCall.strip(raw) else raw
+            if (source.isBlank()) return ""
+            if (DsmlToolCall.contains(raw) && DsmlToolCall.parse(raw).isNotEmpty()) return ""
+            if (DsmlToolCall.isToolIntentOnly(source)) return ""
+            parseJson(source)?.let { return it.text.ifBlank { it.second } }
+            val body = stripFence(source)
             // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
             if (BareImageJson.parse(body) != null) return ""
             if (BareFileJson.parse(body) != null) return ""
@@ -139,6 +194,16 @@ data class ChatReply(
                 ?: decode(repairEscapes(body)) ?: decode(repairEscapes(span(body)))
                 ?: return null
 
+            val singles = listOfNotNull(dto.tool_call).mapNotNull { it.toIntent() }
+            val calls = (dto.tool_calls.orEmpty().mapNotNull { it.toIntent() } + singles)
+                .distinctBy { "${it.action}|${it.name}|${it.arguments}" }
+                .take(MAX_TOOL_CALLS)
+            val toolCall = calls.firstOrNull()
+
+            // 工具意图轮 text 本来就该是空的；即使模型顺手写了点东西，也以工具意图为准。
+            if (calls.isNotEmpty()) {
+                return ChatReply("", toolCalls = calls, toolCall = toolCall)
+            }
             if (dto.silent) return ChatReply("", silent = true)
 
             val first = clean(dto.text)
@@ -160,6 +225,7 @@ data class ChatReply(
                 files = files,
                 relation = relation,
                 mood = mood,
+                toolCall = toolCall,
             )
         }
 
@@ -278,7 +344,30 @@ private data class JsonReply(
     val file: List<JsonFile>? = null,
     val relation: JsonRelation? = null,
     val mood: JsonMood? = null,
+    /** 新协议：一次可以给出多个工具调用。 */
+    val tool_calls: List<JsonToolCall>? = null,
+    /** 旧协议：单个工具调用，仍然兼容。 */
+    val tool_call: JsonToolCall? = null,
 )
+
+@Serializable
+private data class JsonToolCall(
+    val action: String = "",
+    val name: String = "",
+    val arguments: JsonElement? = null,
+) {
+    fun toIntent(): ToolIntent? {
+        val action = action.trim().ifBlank { return null }
+        val name = name.trim().ifBlank { return null }
+        // 模型有时把 arguments 写成对象，有时写成 JSON 字符串，两种都吃。
+        val args = when (val value = arguments) {
+            null -> ""
+            is JsonPrimitive -> value.content
+            else -> value.toString()
+        }
+        return ToolIntent(action, name, args)
+    }
+}
 
 @Serializable
 private data class JsonImage(

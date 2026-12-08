@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 插件列表：五个根页面之外的二级页，用 QqHeadBar + 卡片，返回走系统返回栈。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/mcPageBg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="@dimen/head_icon_size"
+            android:layout_height="@dimen/head_icon_size"
+            android:background="@drawable/bg_icon_ripple"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back"
+            android:tint="?attr/mcAccentDeep" />
+        <TextView
+            style="@style/QqHeadTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="插件" />
+        <ImageButton
+            android:id="@+id/btnImport"
+            android:layout_width="@dimen/head_icon_size"
+            android:layout_height="@dimen/head_icon_size"
+            android:background="@drawable/bg_icon_ripple"
+            android:contentDescription="导入插件"
+            android:src="@drawable/ic_export"
+            android:tint="?attr/mcAccentDeep" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/pluginContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:text="插件默认关闭；开启后才会注入提示词或注册工具。"
+                android:textSize="12sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="@dimen/search_height"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:background="@drawable/bg_search_white"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingEnd="@dimen/gap_12">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_search"
+                    android:tint="@color/qq_muted" />
+
+                <EditText
+                    android:id="@+id/pluginSearch"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginStart="@dimen/gap_6"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:hint="搜索插件（名称 / ID / 工具）"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="14sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pluginList"
+                style="@style/QqCard"
+                android:orientation="vertical" />
+
+            <LinearLayout
+                android:id="@+id/pluginPager"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/pagePrev"
+                    style="@style/QqBody"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/gap_8"
+                    android:text="‹ 上一页"
+                    android:textColor="?attr/mcAccentDeep" />
+
+                <TextView
+                    android:id="@+id/pageInfo"
+                    style="@style/QqMuted"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="1 / 1" />
+
+                <TextView
+                    android:id="@+id/pageNext"
+                    style="@style/QqBody"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:padding="@dimen/gap_8"
+                    android:text="下一页 ›"
+                    android:textColor="?attr/mcAccentDeep" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/QqCard"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/btnAuditAll"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:text="审计日志 · 查看全部 ›"
+                    android:textColor="?attr/mcAccentDeep" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

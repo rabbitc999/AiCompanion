@@ -1,0 +1,65 @@
+{
+  "id": "table-view",
+  "name": "表格显示",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": ["tool"],
+  "apiVersion": 1,
+  "hooks": [],
+  "tools": ["table_show"],
+  "permissions": [],
+  "settings": [
+    {
+      "section": "外观",
+      "items": [
+        {
+          "key": "theme",
+          "type": "choice",
+          "default": "浅色",
+          "label": "表格主题",
+          "options": ["浅色", "深色", "清新", "糖果"]
+        },
+        {
+          "key": "striped",
+          "type": "bool",
+          "default": "true",
+          "label": "斑马纹"
+        },
+        {
+          "key": "border",
+          "type": "bool",
+          "default": "true",
+          "label": "显示网格线"
+        },
+        {
+          "key": "align",
+          "type": "choice",
+          "default": "自动",
+          "label": "对齐方式",
+          "options": ["自动", "左对齐", "居中"]
+        }
+      ]
+    },
+    {
+      "section": "导出",
+      "items": [
+        {
+          "key": "export",
+          "type": "bool",
+          "default": "true",
+          "label": "同时导出 CSV 文件"
+        },
+        {
+          "key": "caption",
+          "type": "bool",
+          "default": "true",
+          "label": "附带一句话说明"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

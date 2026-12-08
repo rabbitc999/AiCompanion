@@ -35,6 +35,39 @@ class ChatReplyTest {
     }
 
     @Test
+    fun `tool intent is parsed without leaking arguments into chat text`() {
+        val reply = ChatReply.parse(
+            """{"text":"","silent":false,"tool_call":{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}}""",
+        )
+        val intent = reply.toolCall!!
+        assertEquals("invoke", intent.action)
+        assertEquals("metro_route", intent.name)
+        assertTrue(intent.arguments.contains("北京"))
+        assertEquals("", reply.displayText)
+    }
+
+    @Test
+    fun `multiple tool intents are parsed in order`() {
+        val reply = ChatReply.parse(
+            """{"text":"","tool_calls":[{"action":"invoke","name":"current_location","arguments":{}},{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}]}""",
+        )
+        assertEquals(2, reply.toolCalls.size)
+        assertEquals("current_location", reply.toolCalls[0].name)
+        assertEquals("metro_route", reply.toolCalls[1].name)
+        assertEquals("current_location", reply.toolCall!!.name)
+    }
+
+    @Test
+    fun `load skill intent accepts string arguments too`() {
+        val reply = ChatReply.parse(
+            """{"text":"好的","tool_call":{"action":"load_skill","name":"current_location","arguments":"{}"}}""",
+        )
+        assertTrue(reply.toolCall!!.isLoadSkill)
+        assertEquals("current_location", reply.toolCall!!.name)
+        assertEquals("", reply.text)
+    }
+
+    @Test
     fun `image content already fenced is not double wrapped`() {
         val reply = ChatReply.parse(
             """{"text":"图","image":[{"type":"svg","content":"```svg\n<svg/>\n```"}]}""",
@@ -190,6 +223,82 @@ class ChatReplyTest {
     fun `unrecognized json object is not dumped as chat text`() {
         assertEquals("", ChatReply.parse("""{"foo":"bar"}""").text)
         assertEquals("", ChatReply.parse("""{"other":1}""").displayText)
+    }
+
+    @Test
+    fun `deepseek dsml tool call is parsed instead of shown as chat text`() {
+        // 实拍截图里的原文：模型吐了 DSML 标记的 load_skill，以前整段被当正文上屏。
+        val raw = """
+            <｜｜DSML｜｜ calls>
+            <｜｜DSML｜｜ invoke name="tool_call">
+            <｜｜DSML｜｜ parameter name="action" string="true">load_skill<|｜DSML｜｜ parameter>
+            <｜｜DSML｜｜ parameter name="name" string="true">metro_route<|｜DSML｜｜ parameter>
+            </｜｜DSML｜｜ invoke>
+            </｜｜DSML｜｜ calls>
+        """.trimIndent()
+
+        val reply = ChatReply.parse(raw)
+
+        assertEquals("", reply.text)
+        assertEquals("", reply.displayText)
+        assertEquals(1, reply.toolCalls.size)
+        assertTrue(reply.toolCalls[0].isLoadSkill)
+        assertEquals("metro_route", reply.toolCalls[0].name)
+        assertEquals("", ChatReply.streamPreview(raw))
+    }
+
+    @Test
+    fun `dsml invoke with direct tool name reads arguments`() {
+        val raw = """
+            <｜DSML｜｜ calls>
+            <｜DSML｜｜ invoke name="metro_route">
+            <｜DSML｜｜ parameter name="city" string="true">北京<|DSML｜｜ parameter>
+            <｜DSML｜｜ parameter name="arguments" string="true">{"from":"西直门","to":"国贸"}<|DSML｜｜ parameter>
+            </｜DSML｜｜ invoke>
+            </｜DSML｜｜ calls>
+        """.trimIndent()
+
+        val reply = ChatReply.parse(raw)
+
+        assertEquals(1, reply.toolCalls.size)
+        assertTrue(reply.toolCalls[0].isInvoke)
+        assertEquals("metro_route", reply.toolCalls[0].name)
+        assertTrue(reply.toolCalls[0].arguments.contains("西直门"))
+        assertEquals("", reply.displayText)
+    }
+
+    @Test
+    fun `dsml residue mixed into prose is stripped not spoken`() {
+        // 只有孤立的 parameter 标记、没有合法 invoke：不该上屏标记，也不该丢掉正文。
+        val raw = "好的。<｜｜DSML｜｜ calls><｜｜DSML｜｜ parameter name=\"x\">y<|｜DSML｜｜ parameter></｜｜DSML｜｜ calls>"
+        val reply = ChatReply.parse(raw)
+        assertEquals("好的。", reply.text)
+        assertFalse(reply.displayText.contains("DSML"))
+    }
+
+    @Test
+    fun `bare tool call array is parsed instead of shown as chat text`() {
+        // 用户实拍的第二条白条：模型直接吐了裸数组，旧版整段当正文上屏。
+        val raw = """[{"action": "invoke", "name": "metro_route", "arguments": {"from": "广东省深圳市宝安区", "to": "松岗地铁站", "city": "深圳"}}]"""
+        val reply = ChatReply.parse(raw)
+
+        assertEquals(1, reply.toolCalls.size)
+        assertTrue(reply.toolCalls[0].isInvoke)
+        assertEquals("metro_route", reply.toolCalls[0].name)
+        assertTrue(reply.toolCalls[0].arguments.contains("松岗地铁站"))
+        assertEquals("", reply.displayText)
+        assertEquals("", ChatReply.streamPreview(raw))
+        assertTrue(DsmlToolCall.isToolIntentOnly(raw))
+        assertTrue(DsmlToolCall.normalizeForHistory(raw).contains("\"tool_calls\""))
+    }
+
+    @Test
+    fun `orphan dsml closing tags are stripped to empty`() {
+        // 用户实拍的第一条白条：只剩两个孤立闭标签，不该显示任何字符。
+        val raw = "</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
+        assertEquals("", ChatReply.parse(raw).displayText)
+        assertEquals("", ChatReply.streamPreview(raw))
+        assertTrue(DsmlToolCall.isToolIntentOnly(raw))
     }
 
     @Test

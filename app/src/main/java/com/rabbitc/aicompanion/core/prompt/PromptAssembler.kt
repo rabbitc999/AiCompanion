@@ -131,12 +131,14 @@ object PromptAssembler {
         companion: CompanionEntity,
         relationLocked: Boolean = false,
         userGender: String = "",
+        /** 插件工具短目录；只有 enable/disable 插件时才变化，平时逐字节稳定。 */
+        toolCatalog: String = "",
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked, userGender)
         return PromptTemplates.render(
             "system_single",
-            singleSystemModel(companion, relation, p, json = true),
+            singleSystemModel(companion, relation, p, json = true, toolCatalog = toolCatalog),
         ).trim()
     }
 
@@ -146,6 +148,7 @@ object PromptAssembler {
         relation: RelationProfile,
         personality: Personality,
         json: Boolean,
+        toolCatalog: String = "",
     ): Map<String, Any?> = mapOf(
         "companion" to mapOf("name" to companion.name),
         "relation_stable" to RelationCodec.stablePartOfPrompt(relation),
@@ -156,6 +159,7 @@ object PromptAssembler {
         "sliders" to personality.sliders.entries
             .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
         "json" to json,
+        "tool_catalog" to toolCatalog,
     )
 
     /**
@@ -294,7 +298,7 @@ object PromptAssembler {
      * - **不注入「关系标记」段**——群聊不推进关系（AGENTS §11.13），
      *   让每个成员每轮都学一遍 `<<REL:>>` 是浪费。
      */
-    fun buildGroupStablePrompt(companion: CompanionEntity): String {
+    fun buildGroupStablePrompt(companion: CompanionEntity, toolCatalog: String = ""): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, relationLocked = false)
         return PromptTemplates.render(
@@ -308,6 +312,7 @@ object PromptAssembler {
                 "expressions" to p.expressions.joinToString("、"),
                 "sliders" to p.sliders.entries
                     .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+                "tool_catalog" to toolCatalog,
             ),
         ).trim()
     }

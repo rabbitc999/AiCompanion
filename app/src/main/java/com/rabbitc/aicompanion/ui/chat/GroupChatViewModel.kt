@@ -11,6 +11,7 @@ import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
+import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.group.GroupChatEngine
@@ -19,11 +20,13 @@ import com.rabbitc.aicompanion.core.group.GroupRun
 import com.rabbitc.aicompanion.core.group.MentionParser
 import com.rabbitc.aicompanion.core.group.Speaker
 import com.rabbitc.aicompanion.core.group.StopReason
+import com.rabbitc.aicompanion.core.plugin.PluginManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,9 +42,10 @@ import kotlinx.coroutines.launch
 class GroupChatViewModel(
     private val db: AppDatabase,
     private val conversationId: Long,
+    private val pluginManager: PluginManager? = null,
 ) : ViewModel() {
 
-    private val engine = com.rabbitc.aicompanion.core.group.GroupEngines.create(db)
+    private val engine = com.rabbitc.aicompanion.core.group.GroupEngines.create(db, pluginManager = pluginManager)
 
     private val _conversation = MutableStateFlow<ConversationEntity?>(null)
 
@@ -52,9 +56,25 @@ class GroupChatViewModel(
         viewModelScope.launch { _conversation.value = db.conversationDao().getById(conversationId) }
     }
 
+    /**
+     * 群聊工具气泡：临时消息，不写库、不进 prompt，只跟本轮回复一起出现。
+     * 和单聊不同，群聊的调用者是成员，所以用 role=system 走居中样式。
+     */
+    private val _toolBubbles = MutableStateFlow<List<MessageEntity>>(emptyList())
+
+    /** 与单聊一致：旧库里残留的 DSML 标记和裸工具意图不在气泡里露出来。 */
+    private fun cleanSaved(message: MessageEntity): MessageEntity? {
+        if (message.role != "assistant") return message
+        if (DsmlToolCall.isToolIntentOnly(message.content)) return null
+        if (!DsmlToolCall.contains(message.content)) return message
+        val cleaned = DsmlToolCall.strip(message.content)
+        return if (cleaned.isBlank()) null else message.copy(content = cleaned)
+    }
+
     val messages: StateFlow<List<MessageEntity>> =
-        db.messageDao().observeByConversation(conversationId)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        combine(db.messageDao().observeByConversation(conversationId), _toolBubbles) { saved, bubbles ->
+            saved.mapNotNull(::cleanSaved) + bubbles
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val members: StateFlow<List<GroupMemberEntity>> =
         db.groupMemberDao().observeByConversation(conversationId)
@@ -190,6 +210,7 @@ class GroupChatViewModel(
         }
         job?.cancel()
         job = viewModelScope.launch {
+            _toolBubbles.value = emptyList()
             _state.value = State(running = true)
             val human = engine.appendHumanMessage(conversationId, content, attachmentIds, quote)
             val mentions = GroupChatEngine.mentions(human.mentions)
@@ -230,6 +251,21 @@ class GroupChatViewModel(
                 streamingText = "",
                 thinking = s.thinking - event.message.senderId,
             )
+            is GroupEvent.ToolCall -> {
+                val current = _toolBubbles.value
+                _toolBubbles.value = current + MessageEntity(
+                    id = -(current.size + 2).toLong(),
+                    conversationId = conversationId,
+                    role = "system",
+                    content = if (event.ok) {
+                        "「${event.senderName}」调用了「${event.label}」工具"
+                    } else {
+                        "「${event.senderName}」的「${event.label}」工具调用失败"
+                    },
+                    senderName = "",
+                )
+                s
+            }
             is GroupEvent.Silent -> s.copy(thinking = s.thinking - event.companionId)
             is GroupEvent.RoundEnd -> s.copy(
                 lastStop = event.reason,
@@ -257,7 +293,11 @@ class GroupChatViewModel(
 
     companion object {
         fun factory(context: Context, conversationId: Long) = DbViewModelFactory(context) {
-            GroupChatViewModel(it, conversationId)
+            GroupChatViewModel(
+                db = it,
+                conversationId = conversationId,
+                pluginManager = (context.applicationContext as? com.rabbitc.aicompanion.CompanionApp)?.pluginManager,
+            )
         }
 
         /** 给 UI 用的 @ 解析（与落库前保持同一套规则）。 */

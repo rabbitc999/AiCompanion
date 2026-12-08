@@ -89,9 +89,11 @@ class ShareActivity : AppCompatActivity() {
         binding.btnSend.setOnClickListener { confirmAndSend() }
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        // 键盘弹起时把 root 底部顶到输入法上方：表单滚动区收缩、底部发送按钮保持可见。
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            v.setPadding(bars.left, 0, bars.right, bars.bottom)
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            v.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, ime))
             insets
         }
 

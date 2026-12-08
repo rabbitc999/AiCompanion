@@ -4,4 +4,4 @@
 {% endif %}{% if emotions %}情绪特征：{{ emotions }}。
 {% endif %}{% if expressions %}对话表达：{{ expressions }}。
 {% endif %}{% if sliders %}性格强度：{{ sliders }}。
-{% endif %}{% include "rules_expression" %}{% include "rules_drawing" %}{% include "rules_image" %}{% include "rules_boundary" %}{% if json %}{% include "rules_json" %}{% endif %}
+{% endif %}{% include "rules_expression" %}{% include "rules_drawing" %}{% include "rules_image" %}{% include "rules_boundary" %}{% include "rules_tool_failure" %}{% if tool_catalog %}{% include "rules_tool_catalog" %}{% endif %}{% if json %}{% include "rules_json" %}{% endif %}

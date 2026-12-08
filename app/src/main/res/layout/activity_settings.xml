@@ -310,6 +310,58 @@
                 style="@style/QqRowDivider"
                 android:layout_marginTop="@dimen/gap_8" />
 
+            <!-- 插件：Lua 脚本扩展（提示词增强 / 工具调用）。默认全关，进页面自己开。 -->
+            <LinearLayout
+                android:id="@+id/rowPlugins"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_code"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="插件"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="Lua 脚本扩展：提示词增强、工具与命令"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 数据中心：一张卡就是一行（左图标 / 中标题+说明 / 右箭头）。
                  比原来「小标题 + 一个蓝色链接」更像能点进去的东西，也不用读者先读标题再往下找链接。 -->
             <LinearLayout

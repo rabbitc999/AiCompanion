@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 背景选项行：左侧预览块 + 名称 + 右侧选中勾。根节点无 id，include 时 id 落在这行上。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_card"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="64dp"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/gap_12"
+    android:paddingEnd="@dimen/gap_12"
+    android:paddingTop="@dimen/gap_10"
+    android:paddingBottom="@dimen/gap_10">
+
+    <ImageView
+        android:id="@+id/preview"
+        android:layout_width="64dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="@dimen/gap_12"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
+
+    <TextView
+        android:id="@+id/label"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textColor="@color/qq_text"
+        android:textSize="15sp" />
+
+    <ImageView
+        android:id="@+id/check"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_check"
+        android:tint="?attr/mcAccentDeep"
+        android:visibility="gone" />
+</LinearLayout>

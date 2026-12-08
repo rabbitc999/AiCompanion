@@ -1,0 +1,179 @@
+package com.rabbitc.aicompanion.core.plugin
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 内置插件包完整性：manifest 能解析、声明的文件存在、设置类型合法。
+ *
+ * 这些校验放在 JVM 单测里，避免打包时才发现某个插件缺文件而静默加载失败。
+ */
+class BuiltinPluginsTest {
+    private val root = File("src/main/assets/plugins")
+    private val expectedIds = setOf(
+        "language-boost", "metro-planner", "navigation-service",
+        "table-view", "web-search",
+    )
+
+    @Test
+    fun `plugin cap is raised to 512`() {
+        assertEquals(512, PluginManager.MAX_PLUGINS)
+        assertTrue("builtin plugins must all fit under the cap", expectedIds.size < PluginManager.MAX_PLUGINS)
+    }
+
+    @Test
+    fun `system plugins cannot be uninstalled`() {
+        // 守卫是纯函数：内置 id 一律拒绝，用户插件放行，空集合不误伤。
+        assertFalse("builtin id must be rejected",
+            PluginManager.uninstallAllowed(expectedIds.first(), expectedIds))
+        assertTrue("user plugin must be allowed",
+            PluginManager.uninstallAllowed("my_custom_plugin", expectedIds))
+        assertTrue("nothing is builtin when the set is empty",
+            PluginManager.uninstallAllowed("my_custom_plugin", emptySet()))
+        // 5 个系统插件一个都不能漏。
+        expectedIds.forEach { id ->
+            assertFalse("$id is a system plugin and must not be uninstallable",
+                PluginManager.uninstallAllowed(id, expectedIds))
+        }
+    }
+
+    @Test
+    fun `only builtin plugins in expected set remain`() {
+        val ids = root.listFiles { it.isDirectory }?.map { it.name }?.toSet().orEmpty()
+        assertEquals(expectedIds, ids)
+        assertFalse(File(root, "hello").exists())
+        assertFalse(File(root, "tsundere").exists())
+    }
+
+    @Test
+    fun `every manifest parses and declares existing files`() {
+        expectedIds.forEach { id ->
+            val dir = File(root, id)
+            val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+            assertEquals(id, manifest.id)
+            assertTrue("$id needs author", manifest.author.isNotBlank())
+            assertTrue("$id needs authorId", manifest.authorId.isNotBlank())
+            assertTrue(File(dir, manifest.entry).isFile)
+            if (manifest.skill.isNotBlank()) assertTrue(File(dir, manifest.skill).isFile)
+            if (manifest.readme.isNotBlank()) assertTrue(File(dir, manifest.readme).isFile)
+            manifest.moduleDependencies.forEach { dep ->
+                dep.modules.forEach { rel ->
+                    assertTrue("$id depends on missing module ${dep.plugin}/$rel", File(File(root, dep.plugin), rel).isFile)
+                }
+            }
+            manifest.flattenSettings().forEach { def ->
+                assertTrue("unknown setting type ${def.type} in $id", def.type in KNOWN_TYPES)
+                if (def.type == "choice") {
+                    assertTrue("choice needs options in $id", def.options.isNotEmpty())
+                    // "显示|值" 映射不允许出现空的显示文本或空值。
+                    def.options.forEach { option ->
+                        val parts = option.split('|', limit = 2)
+                        assertTrue("bad choice option '$option' in $id",
+                            parts.all { it.isNotBlank() } && parts.size <= 2)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `metro data covers twelve cities with transfer stations`() {
+        val cityFiles = mapOf(
+            "beijing" to "北京", "shanghai" to "上海", "guangzhou" to "广州", "shenzhen" to "深圳",
+            "nanjing" to "南京", "hefei" to "合肥", "tianjin" to "天津", "xuzhou" to "徐州",
+            "chengdu" to "成都", "suzhou" to "苏州", "zhengzhou" to "郑州", "chongqing" to "重庆",
+        )
+        cityFiles.forEach { (file, city) ->
+            val data = File(root, "metro-planner/data/$file.json").readText(Charsets.UTF_8)
+            val obj = Json.parseToJsonElement(data).jsonObject
+            assertEquals(city, obj.getValue("city").toString().trim('"'))
+
+            val lines = obj.getValue("lines").jsonObject
+            val dirs = obj.getValue("dirs").jsonObject
+            val stations = obj.getValue("stations").jsonObject
+            val transfers = obj.getValue("transfers").jsonObject
+            val virtual = obj.getValue("virtual").jsonArray
+            assertTrue("$city needs several lines", lines.isNotEmpty())
+            assertTrue("$city needs direction keys", dirs.size >= 8)
+            assertTrue("$city needs station coordinates", stations.size > 20)
+            assertTrue("$city needs transfer stations", transfers.isNotEmpty() || virtual.isNotEmpty())
+
+            // 方向键图里的每站至少含 [站名, 里程, 停站, 预计算运行秒数, 状态]。
+            val firstDir = dirs.values.first().jsonObject
+            val firstStation = firstDir.getValue("stations").jsonArray.first().jsonArray
+            assertTrue("$city needs precomputed run time", firstStation.size >= 5)
+        }
+    }
+
+    @Test
+    fun `fallback geocoder exists`() {
+        assertTrue(File(root, "navigation-service/modules/fallback.lua").isFile)
+    }
+
+    @Test
+    fun `table plugin ships skill and readme for its tool`() {
+        val id = "table-view"
+        val tool = "table_show"
+        val dir = File(root, id)
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals(id, manifest.id)
+        assertTrue("$id registers $tool", tool in manifest.tools)
+        assertTrue("$id needs SKILL.md", File(dir, manifest.skill).isFile)
+        assertTrue("$id needs README.md", File(dir, manifest.readme).isFile)
+        val skillText = File(dir, manifest.skill).readText(Charsets.UTF_8)
+        assertTrue("$id skill must document the tool", skillText.contains(tool))
+        val source = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("$id main must use direct_reply", source.contains("direct_reply"))
+    }
+
+    @Test
+    fun `navigation service exports both route and location tools`() {
+        val dir = File(root, "navigation-service")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("navigation-service", manifest.id)
+        assertTrue("amap_route" in manifest.tools)
+        assertTrue("current_location" in manifest.tools)
+        val source = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("multi-tool plugin needs specs()", source.contains("function specs()"))
+        assertTrue("multi-tool plugin needs handle_tool()", source.contains("function handle_tool("))
+        assertTrue(File(dir, "modules/amap.lua").isFile)
+        assertTrue(File(dir, "modules/fallback.lua").isFile)
+        assertTrue(File(dir, "modules/geo.lua").isFile)
+        assertTrue(File(dir, "data/stations_beijing.json").isFile)
+        assertTrue(File(dir, "data/stations_chongqing.json").isFile)
+
+        val metro = PluginManifest.parse(File(root, "metro-planner/manifest.json").readText(Charsets.UTF_8))
+        assertTrue(metro.moduleDependencies.any { it.plugin == "navigation-service" })
+    }
+
+    @Test
+    fun `web search plugin is a thin bridge behind a system-only host capability`() {
+        val dir = File(root, "web-search")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("web-search", manifest.id)
+        assertTrue("web-search registers web_search", "web_search" in manifest.tools)
+        assertTrue("must declare the system-only capability", "system:web_search" in manifest.permissions)
+        assertTrue("must not bypass host with raw network permission",
+            manifest.permissions.none { it.startsWith("network:") })
+        assertTrue(File(dir, manifest.skill).isFile)
+        assertTrue(File(dir, manifest.readme).isFile)
+
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("must call host_web_search", lua.contains("host_web_search"))
+        assertTrue("must not do HTTP itself", !lua.contains("host_http"))
+        assertTrue("must not claim direct reply", !lua.contains("direct_reply"))
+    }
+
+    companion object {
+        val KNOWN_TYPES = setOf(
+            "string", "text", "int", "number", "bool", "secret",
+            "image", "date", "dateTime", "time", "choice", "enum",
+        )
+    }
+}

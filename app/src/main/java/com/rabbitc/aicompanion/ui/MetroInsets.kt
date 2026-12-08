@@ -21,6 +21,20 @@ import androidx.core.view.WindowInsetsCompat
  */
 object MetroInsets {
 
+    /**
+     * 根布局吸收系统栏（含手势条）高度：内容停在手势条上方，长页面也能滚到真正底部。
+     * 插件详情这类根布局本身就是 ScrollView 时尤其需要，否则最后一张卡片会被手势条挡住、
+     * 看起来像“拉不到底”。
+     */
+    fun padRoot(root: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, 0, bars.right, bars.bottom)
+            insets
+        }
+        root.requestApplyInsets()
+    }
+
     /** 标题栏吸收状态栏高度（底色随 padding 一起延伸）。 */
     fun padHead(head: View) {
         val left = head.paddingLeft

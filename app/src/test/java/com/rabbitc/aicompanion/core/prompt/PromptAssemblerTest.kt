@@ -118,6 +118,19 @@ class PromptAssemblerTest {
         assertFalse(prompt.contains("语音播报"))
         assertFalse(prompt.contains("朗读"))
         assertTrue(prompt.contains("没收到图片前不要假装看到了现场"))
+        assertTrue(prompt.contains("插件工具调用失败，因此无法获取XXX"))
+    }
+
+    @Test
+    fun `tool catalog only enters stable prompt when provided`() {
+        assertFalse(PromptAssembler.buildStableSystemPrompt(companion()).contains("可用插件工具"))
+        val withCatalog = PromptAssembler.buildStableSystemPrompt(
+            companion(),
+            toolCatalog = "- metro_route：地铁路线规划",
+        )
+        assertTrue(withCatalog.contains("可用插件工具"))
+        assertTrue(withCatalog.contains("- metro_route：地铁路线规划"))
+        assertTrue(withCatalog.contains("load_skill"))
     }
 
     @Test

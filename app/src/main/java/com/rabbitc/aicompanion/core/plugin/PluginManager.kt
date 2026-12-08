@@ -1,0 +1,643 @@
+package com.rabbitc.aicompanion.core.plugin
+
+import android.content.Context
+import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.security.ApiKeyVault
+import com.rabbitc.aicompanion.core.security.AndroidApiKeyVault
+import com.rabbitc.aicompanion.core.tool.ToolCall
+import com.rabbitc.aicompanion.core.tool.ToolDirectReply
+import com.rabbitc.aicompanion.core.tool.ToolHandler
+import com.rabbitc.aicompanion.core.tool.ToolRegistry
+import com.rabbitc.aicompanion.core.tool.ToolResult
+import com.rabbitc.aicompanion.core.tool.ToolSpec
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.File
+
+/**
+ * 插件生命周期总控：扫描 / 加载 / 卸载 / 开关 / 设置 / 事件分发 / 工具注册。
+ *
+ * 一插件一 [PluginRuntime]，上限 8 个；默认全部禁用，只有用户显式打开才建 state。
+ * 设置值以内存缓存为准（每轮 prompt 都要读），写库失败会回滚缓存；
+ * 单个插件异常只禁用它自己，连续失败超阈值自动停用，不影响其他插件与主流程。
+ */
+class PluginManager(
+    private val context: Context,
+    private val db: AppDatabase,
+    private val vault: ApiKeyVault = AndroidApiKeyVault(),
+    private val toolRegistry: ToolRegistry = ToolRegistry(),
+) {
+    private val mutex = Mutex()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val runtimes = mutableMapOf<String, PluginRuntime>()
+    private val manifests = mutableMapOf<String, PluginManifest>()
+    private val sourceDirs = mutableMapOf<String, File>()
+    /** 来自内置目录的插件 id；系统能力（web_search）只对这些插件开放。 */
+    private val builtinIds = mutableSetOf<String>()
+    /** authorId.pluginId → 内部规范 id；用于同名包的命名空间访问。 */
+    private val aliases = mutableMapOf<String, String>()
+
+    /** authorId.pluginId 与裸 pluginId 都解析到内部规范 id。 */
+    private fun canonical(id: String): String = synchronized(lock) { aliases[id] ?: id }
+    /** 与 HostApi 共享：pluginId → (key → value)，secret 存 ks: 引用。 */
+    private val settingsCache = mutableMapOf<String, MutableMap<String, String>>()
+    private val bridges = mutableMapOf<String, AndroidHostBridge>()
+    private val skills = mutableMapOf<String, String>()
+    /** 工具名 → 所属插件；延迟加载 SKILL 时按这个反查。 */
+    private val toolOwners = mutableMapOf<String, String>()
+    private val readmes = mutableMapOf<String, String>()
+    private val lock = Any()
+    private val audit = PluginAudit(File(context.filesDir, "plugin-audit.log"))
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    val registry: ToolRegistry get() = toolRegistry
+
+    /**
+     * 是否内置（系统）插件：来自 assets 展开的 builtin_plugins 目录。
+     * 系统插件承载 web_search 等系统能力，且下次启动一定会重新展开，禁止卸载。
+     * authorId.pluginId 别名先经 canonical 归一化，照样能识别。
+     */
+    fun isBuiltin(requestedId: String): Boolean {
+        val id = canonical(requestedId)
+        return synchronized(lock) { id in builtinIds }
+    }
+
+    companion object {
+        const val MAX_PLUGINS = 512
+        const val MAX_FAILURES = 5
+        const val MAX_SKILL_CHARS = 2_000
+        const val MAX_README_CHARS = 12_000
+
+        /**
+         * 卸载守卫，纯函数便于 JVM 单测。内置 id 一律拒绝，用户插件放行。
+         * 必须由 [uninstall] 在执行层调用，不能只靠 UI 藏按钮。
+         */
+        fun uninstallAllowed(id: String, builtinIds: Set<String>): Boolean = id !in builtinIds
+        private const val USER_PLUGIN_DIR = "plugins"
+        private const val BUILTIN_PLUGIN_DIR = "builtin_plugins"
+        val HOOK_NAMES = listOf(
+            "on_load", "on_before_send", "on_after_receive", "on_prompt",
+            "on_command", "on_timer", "on_ui_action", "on_settings_changed",
+        )
+        val ALLOWED_ACTIONS = setOf(
+            "send_message", "inject_prompt", "open_url", "launch_app", "notify", "none", "cancel",
+        )
+        const val MAX_RESULT_CHARS = 64_000
+    }
+
+    private val userRoot: File get() = File(context.filesDir, USER_PLUGIN_DIR)
+    private val builtinRoot: File get() = File(context.filesDir, BUILTIN_PLUGIN_DIR)
+
+    /** App 启动时调用：展开 assets 内置插件、扫描目录、恢复上次开启的插件、注册工具。 */
+    suspend fun start(): List<PluginManifest> {
+        copyBuiltinPlugins()
+        val found = scan()
+        val enabled = db.pluginStateDao().all().filter { it.enabled }.map { it.pluginId }
+        enabled.forEach { enable(it) }
+        refreshTools()
+        return found
+    }
+
+    /** 扫描用户目录 + assets 内置插件，读取 manifest。只登记清单，不建 state。 */
+    suspend fun scan(): List<PluginManifest> = mutex.withLock {
+        val found = mutableMapOf<String, PluginManifest>()
+        val resolvedDirs = mutableMapOf<String, File>()
+        val builtinIdsScanned = mutableSetOf<String>()
+        val newAliases = mutableMapOf<String, String>()
+        // 内置先登记，用户导入同 id 时用 authorId 命名空间并存。
+        val builtinDirs = listDirs(builtinRoot)
+        val dirs = (builtinDirs + listDirs(userRoot)).associateBy { it.name }
+        dirs.forEach { (_, dir) ->
+            val file = File(dir, "manifest.json")
+            if (!file.isFile) return@forEach
+            runCatching {
+                val manifest = PluginManifest.parse(file.readText(Charsets.UTF_8))
+                validate(manifest)
+                val base = manifest.id
+                val namespaced = "${manifest.authorId}.$base"
+                val canonical = if (found.containsKey(base)) namespaced else base
+                if (found.size >= MAX_PLUGINS && canonical !in found) {
+                    audit.log("plugin limit reached, skip $canonical")
+                    return@runCatching
+                }
+                found[canonical] = manifest
+                resolvedDirs[canonical] = dir
+                if (builtinDirs.any { it.name == dir.name }) builtinIdsScanned += canonical
+                newAliases[namespaced] = canonical
+                newAliases.putIfAbsent(base, canonical)
+            }.onFailure { audit.log("manifest invalid in ${dir.name}: ${it.message}") }
+        }
+        synchronized(lock) {
+            manifests.clear()
+            manifests.putAll(found)
+            sourceDirs.clear()
+            sourceDirs.putAll(resolvedDirs)
+            builtinIds.clear()
+            builtinIds.addAll(builtinIdsScanned)
+            aliases.clear()
+            aliases.putAll(newAliases)
+        }
+        found.values.sortedBy { it.id }
+    }
+
+    private fun validate(manifest: PluginManifest) {
+        require(manifest.id.matches(Regex("[a-zA-Z0-9._-]+"))) { "invalid plugin id" }
+        require(manifest.authorId.matches(Regex("[a-zA-Z0-9_-]+"))) { "invalid author id" }
+        require(manifest.entry.endsWith(".lua") || manifest.entry.endsWith(".luac")) {
+            "entry must be a lua/luac file"
+        }
+        require(manifest.timers.all { it.intervalMinutes >= 15 }) {
+            "timer interval must be >= 15 minutes"
+        }
+        require(manifest.moduleDependencies.all { dep ->
+            dep.plugin.matches(Regex("[a-zA-Z0-9._-]+")) && dep.modules.all { rel ->
+                rel.endsWith(".lua") && !rel.startsWith("/") && !rel.contains("\\") &&
+                    !rel.split("/").contains("..")
+            }
+        }) { "invalid module dependency" }
+    }
+
+    /** 启用插件：建 state → 开安全库 → 注册宿主 API → 载入入口 → 探测钩子。 */
+    suspend fun enable(requestedId: String): Result<Unit> {
+        val pluginId = canonical(requestedId)
+        val manifest = synchronized(lock) { manifests[pluginId] }
+            ?: return Result.failure(IllegalArgumentException("unknown plugin $pluginId"))
+        if (synchronized(lock) { runtimes.size } >= MAX_PLUGINS)
+            return Result.failure(IllegalStateException("too many plugins enabled"))
+
+        val runtime = PluginRuntime(pluginId)
+        return runtime.initialize().mapCatching {
+            val dir = synchronized(lock) { sourceDirs[pluginId] }
+                ?: error("plugin dir missing: $pluginId")
+            val loaded = loadSettings(pluginId, manifest)
+            settingsCache[pluginId] = loaded
+            // bridge 持有的 settings 引用必须与 HostApi 是同一个 map
+            val shared = settingsCache.getValue(pluginId)
+            val hostBridge = AndroidHostBridge(
+                context, db, audit, shared, manifest.permissions.toSet(), scope,
+                dir.parentFile ?: context.filesDir,
+                dependencyReader = { providerId, rel -> readEntry(providerId, rel) },
+                isBuiltin = synchronized(lock) { pluginId in builtinIds },
+            )
+            runtime.registerHost { lua ->
+                HostApi(
+                    lua = lua, pluginId = pluginId,
+                    permissions = manifest.permissions.toSet(),
+                    settings = shared, vault = vault, bridge = hostBridge,
+                    moduleDependencies = manifest.moduleDependencies,
+                ).register()
+            }.getOrThrow()
+            val source = readEntry(pluginId, manifest.entry)
+                ?: error("plugin entry not found: ${manifest.entry}")
+            if (manifest.entry.endsWith(".luac")) {
+                runtime.loadBytes(File(dir, manifest.entry).readBytes(), "=$pluginId").getOrThrow()
+            } else {
+                runtime.load(source, "=$pluginId").getOrThrow()
+            }
+            runtime.detectHooks(HOOK_NAMES)
+            manifest.skill.takeIf { it.isNotBlank() }?.let { name ->
+                skills[pluginId] = readEntry(pluginId, name)?.take(MAX_SKILL_CHARS).orEmpty()
+            }
+            manifest.readme.takeIf { it.isNotBlank() }?.let { name ->
+                readmes[pluginId] = readEntry(pluginId, name)?.take(MAX_README_CHARS).orEmpty()
+            }
+            synchronized(lock) {
+                runtimes[pluginId] = runtime
+                bridges[pluginId] = hostBridge
+            }
+            callHookInternal(pluginId, runtime, "on_load", buildContext(pluginId).toString())
+            db.pluginStateDao().put(
+                PluginStateEntity(pluginId, true, manifest.version, 0)
+            )
+            audit.log("[$pluginId] enabled v${manifest.version}")
+            refreshTools()
+        }.onFailure {
+            runtime.close()
+            audit.log("[$pluginId] enable failed: ${it.message}")
+        }
+    }
+
+    /** 禁用插件：关 state、清内存缓存，设置数据保留（用户再启用时配置还在）。 */
+    suspend fun disable(requestedId: String) {
+        val pluginId = canonical(requestedId)
+        val runtime = synchronized(lock) {
+            bridges.remove(pluginId)
+            runtimes.remove(pluginId)
+        }
+        runtime?.close()
+        skills.remove(pluginId)
+        readmes.remove(pluginId)
+        db.pluginStateDao().get(pluginId)?.copy(enabled = false)?.let {
+            db.pluginStateDao().put(it)
+        }
+        refreshTools()
+        audit.log("[$pluginId] disabled")
+    }
+
+    /**
+     * 卸载：先清 Keystore 引用，再删设置与状态，最后关 state。
+     * **系统插件（内置）不可卸载**——执行层守卫，绕过 UI 直接调用也拦得住。
+     * 返回 true 表示真的卸载了，false 表示被守卫拒绝。
+     */
+    suspend fun uninstall(requestedId: String): Boolean {
+        val pluginId = canonical(requestedId)
+        val builtinSnapshot = synchronized(lock) { builtinIds.toSet() }
+        if (!uninstallAllowed(pluginId, builtinSnapshot)) {
+            audit.log("[$pluginId] uninstall denied: builtin plugin")
+            return false
+        }
+        disable(pluginId)
+        db.pluginSettingDao().allFor(pluginId).forEach { entry ->
+            if (entry.value.startsWith("ks:")) vault.remove(entry.value)
+        }
+        db.pluginSettingDao().deleteAllFor(pluginId)
+        db.pluginStateDao().delete(pluginId)
+        synchronized(lock) {
+            sourceDirs[pluginId]?.deleteRecursively()
+            sourceDirs.remove(pluginId)
+            manifests.remove(pluginId)
+            settingsCache.remove(pluginId)
+        }
+        audit.log("[$pluginId] uninstalled")
+        return true
+    }
+
+    /** 读取设置：DB 值优先，manifest default 兜底（不落库，升级加项不用 migration）。 */
+    suspend fun settingsOf(requestedId: String): Map<String, String> {
+        val pluginId = canonical(requestedId)
+        val manifest = synchronized(lock) { manifests[pluginId] }
+            ?: return emptyMap()
+        val stored = db.pluginSettingDao().allFor(pluginId).associate { it.key to it.value }
+        val result = mutableMapOf<String, String>()
+        manifest.flattenSettings().forEach { def ->
+            result[def.key] = stored[def.key] ?: def.default
+        }
+        stored.forEach { (k, v) -> if (k.startsWith(AndroidHostBridge.KV_PREFIX)) result[k] = v }
+        return result
+    }
+
+    /** 用户改设置：校验类型 → 写缓存与 DB → 通知插件。 */
+    suspend fun setSetting(requestedId: String, key: String, value: String): Result<Unit> {
+        val pluginId = canonical(requestedId)
+        val manifest = synchronized(lock) { manifests[pluginId] }
+            ?: return Result.failure(IllegalArgumentException("unknown plugin $pluginId"))
+        val def = manifest.flattenSettings().firstOrNull { it.key == key }
+        if (def == null && !key.startsWith(AndroidHostBridge.KV_PREFIX))
+            return Result.failure(IllegalArgumentException("undeclared setting $key"))
+        if (def != null && !pluginSettingValueValid(def, value))
+            return Result.failure(IllegalArgumentException("invalid value for $key"))
+
+        val shared = settingsCache.getOrPut(pluginId) { mutableMapOf() }
+        val old = shared[key]
+        val effective = if (def?.isSecret == true && !value.startsWith("ks:")) {
+            if (value.isBlank()) "" else old?.takeIf { it.startsWith("ks:") } ?: vault.encrypt(value)
+        } else value
+        if (old?.startsWith("ks:") == true && old != effective) vault.remove(old)
+        shared[key] = effective
+        val saved = runCatching {
+            db.pluginSettingDao().put(
+                PluginSettingEntity(pluginId, key, effective, def?.type ?: AndroidHostBridge.TYPE_KV)
+            )
+        }
+        if (saved.isFailure) {
+            if (old == null) shared.remove(key) else shared[key] = old
+            return Result.failure(saved.exceptionOrNull() ?: IllegalStateException("db failed"))
+        }
+        callHook(pluginId, "on_settings_changed", key, effective)
+        audit.log("[$pluginId] setting $key updated")
+        return Result.success(Unit)
+    }
+
+    private suspend fun loadSettings(pluginId: String, manifest: PluginManifest): MutableMap<String, String> {
+        val stored = db.pluginSettingDao().allFor(pluginId).associate { it.key to it.value }
+        val out = mutableMapOf<String, String>()
+        manifest.flattenSettings().forEach { def -> out[def.key] = stored[def.key] ?: def.default }
+        stored.forEach { (k, v) -> if (k.startsWith(AndroidHostBridge.KV_PREFIX)) out[k] = v }
+        return out
+    }
+
+    /** 向所有启用了 `on_prompt` 的插件分发事件，返回按 id 排序的片段。 */
+    suspend fun onPrompt(ctxJson: String): List<PluginPromptFragment> {
+        val enabled = synchronized(lock) {
+            runtimes.filter { manifests[it.key]?.isPrompt == true }.toSortedMap()
+        }
+        return enabled.mapNotNull { (id, runtime) ->
+            runCatching {
+                val raw = runtime.call("on_prompt", ctxJson).getOrNull()?.firstOrNull() as? String
+                    ?: return@mapNotNull null
+                PluginPromptFragment.parse(id, raw, skills[id].orEmpty())
+            }.onFailure { noteFailure(id, it) }.getOrNull()
+        }
+    }
+
+    /** 用户点发送前：返回第一个要求改写/取消的结果。 */
+    suspend fun onBeforeSend(ctxJson: String): PluginAction? =
+        firstAction("on_before_send", ctxJson)
+
+    /** AI 回复落库后：只做通知，不改写。 */
+    suspend fun onAfterReceive(ctxJson: String) {
+        dispatch("on_after_receive", ctxJson)
+    }
+
+    /** Slash 命令：返回第一个插件给出的动作。 */
+    suspend fun onCommand(command: String, argsJson: String): PluginAction? =
+        firstAction("on_command", command, argsJson)
+
+    /** 定时器 / UI 按钮事件。 */
+    suspend fun onTimer(id: String): PluginAction? = firstAction("on_timer", id)
+    suspend fun onUiAction(id: String, payload: String): PluginAction? =
+        firstAction("on_ui_action", id, payload)
+
+    /**
+     * 取插件渲染的 UI 节点树（受限 JSON）。
+     *
+     * 只支持 card / row / button / label 四类节点，解析成 [PluginUiNode] 后由
+     * Kotlin 侧构建原生 View，绝不注入 WebView JS。格式非法时返回 null，
+     * 一律不让插件的 UI 声明影响宿主页面。
+     */
+    suspend fun renderUi(requestedId: String, ctxJson: String): PluginUiNode? {
+        val pluginId = canonical(requestedId)
+        val runtime = synchronized(lock) { runtimes[pluginId] } ?: return null
+        if (!runtime.hasHook("render_ui")) return null
+        val raw = runCatching { runtime.call("render_ui", ctxJson).getOrNull()?.firstOrNull() as? String }
+            .onFailure { noteFailure(pluginId, it) }.getOrNull() ?: return null
+        return PluginUiNode.parse(raw)
+    }
+
+    private suspend fun firstAction(hook: String, vararg args: Any?): PluginAction? {
+        val enabled = synchronized(lock) { runtimes.toSortedMap() }
+        enabled.forEach { (id, runtime) ->
+            if (!runtime.hasHook(hook)) return@forEach
+            val action = runCatching {
+                val raw = runtime.call(hook, *args).getOrNull()?.firstOrNull() as? String
+                    ?: return@forEach
+                PluginAction.parse(id, raw)
+            }.onFailure { noteFailure(id, it) }.getOrNull()
+            if (action != null && action.name in ALLOWED_ACTIONS) return action
+            if (action != null) audit.log("[$id] unknown action ${action.name}")
+        }
+        return null
+    }
+
+    private suspend fun dispatch(hook: String, vararg args: Any?) {
+        val enabled = synchronized(lock) { runtimes.toSortedMap() }
+        enabled.forEach { (id, runtime) ->
+            if (!runtime.hasHook(hook)) return@forEach
+            runCatching { runtime.call(hook, *args) }
+                .onFailure { noteFailure(id, it) }
+        }
+    }
+
+    private suspend fun callHook(pluginId: String, hook: String, vararg args: Any?) {
+        val runtime = synchronized(lock) { runtimes[pluginId] }
+        if (runtime != null && runtime.hasHook(hook)) {
+            runCatching { runtime.call(hook, *args) }
+                .onFailure { noteFailure(pluginId, it) }
+        }
+    }
+
+    private suspend fun callHookInternal(
+        pluginId: String, runtime: PluginRuntime, hook: String, vararg args: Any?
+    ) {
+        if (runtime.hasHook(hook)) {
+            runCatching { runtime.call(hook, *args) }
+                .onFailure { noteFailure(pluginId, it) }
+        }
+    }
+
+    private suspend fun noteFailure(pluginId: String, error: Throwable) {
+        audit.log("[$pluginId] hook failed: ${error.message}")
+        val count = synchronized(lock) { runtimes[pluginId]?.consecutiveFailures ?: 0 }
+        if (count >= MAX_FAILURES) {
+            disable(pluginId)
+            audit.log("[$pluginId] auto-disabled after $count failures")
+        }
+    }
+
+    private fun buildContext(pluginId: String): JsonObject = buildJsonObject {
+        put("plugin_id", pluginId)
+        put("enabled", true)
+    }
+
+    /** 把插件导出的 `spec()` 转成 ToolSpec 并注册，开关由 ChatToolGate 控制。 */
+    suspend fun refreshTools() {
+        toolRegistry.clear()
+        synchronized(lock) { toolOwners.clear() }
+        val enabled = synchronized(lock) {
+            runtimes.filter { manifests[it.key]?.isTool == true }.toSortedMap()
+        }
+        enabled.forEach { (id, runtime) ->
+            runCatching {
+                // 一个插件可以导出多个工具：优先读 specs()（JSON 数组），没有就兼容老的 spec()。
+                val multi = runtime.call("specs").getOrNull()?.firstOrNull() as? String
+                val elements = if (!multi.isNullOrBlank()) {
+                    json.parseToJsonElement(multi) as? JsonArray ?: JsonArray(emptyList())
+                } else {
+                    val raw = runtime.call("spec").getOrNull()?.firstOrNull() as? String
+                        ?: return@runCatching
+                    JsonArray(listOf(json.parseToJsonElement(raw)))
+                }
+                elements.forEach { element ->
+                    val spec = element as? JsonObject ?: return@forEach
+                    val name = spec["name"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+                    val description = spec["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val brief = spec["brief"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val params = spec["parameters"] as? JsonObject ?: buildJsonObject {
+                        put("type", "object")
+                    }
+                    val toolSpec = ToolSpec(
+                        name = name,
+                        description = description,
+                        parameters = params,
+                        enabled = true,
+                        brief = brief,
+                        skill = synchronized(lock) { skills[id].orEmpty() },
+                    )
+                    toolRegistry.register(toolSpec, PluginToolHandler(id, runtime, name))
+                    synchronized(lock) { toolOwners[name] = id }
+                }
+            }.onFailure { audit.log("[$id] spec failed: ${it.message}") }
+        }
+    }
+
+    /** 模型请求「看这个工具怎么用」时取 SKILL.md；没有就返回空串。 */
+    fun skillFor(toolName: String): String = toolRegistry.skillOf(toolName)
+
+    /** 气泡上显示的插件简短名称：优先 manifest.name，其次工具短说明。 */
+    fun displayNameForTool(toolName: String): String {
+        val name = synchronized(lock) { toolOwners[toolName]?.let { manifests[it]?.name } }.orEmpty()
+        return name.ifBlank { toolRegistry.briefOf(toolName) }.ifBlank { toolName }
+    }
+
+    /** 稳定区用的短目录；插件开关不变时逐字节稳定。 */
+    fun toolCatalog(): String = toolRegistry.catalogText()
+
+    /**
+     * 工具所属插件声明的权限；用于调用前判断要不要弹 Android 系统权限框。
+     * 合并插件的权限是并集：导航服务的 amap_route 不需要定位，别连带弹定位框。
+     */
+    fun permissionsForTool(toolName: String): Set<String> = synchronized(lock) {
+        val all = toolOwners[toolName]?.let { manifests[it]?.permissions?.toSet() }.orEmpty()
+        if (toolName == "amap_route") all - "location" else all
+    }
+
+    private inner class PluginToolHandler(
+        private val pluginId: String,
+        private val runtime: PluginRuntime,
+        private val toolName: String,
+    ) : ToolHandler {
+        override suspend fun handle(call: ToolCall): ToolResult {
+            val result = runCatching {
+                // 多工具插件用 handle_tool(name,args)；老插件仍只有 handle(args)，自动回退。
+                val multi = runCatching {
+                    runtime.call("handle_tool", toolName, call.arguments)
+                        .getOrNull()?.firstOrNull() as? String
+                }.getOrNull()
+                multi ?: (runtime.call("handle", call.arguments).getOrNull()?.firstOrNull() as? String
+                    ?: error("empty tool result"))
+            }.onFailure { noteFailure(pluginId, it) }
+            return result.fold(
+                onSuccess = { raw ->
+                    // Lua 用 {"ok":false,...} 表达业务失败；以前这里只看有没有异常，
+                    // 导致失败工具也显示成功气泡，模型还可能把错误对象当正常结果读。
+                    val declaredOk = runCatching {
+                        Json.parseToJsonElement(raw).jsonObject["ok"]?.jsonPrimitive?.booleanOrNull
+                    }.getOrNull() ?: true
+                    ToolResult(
+                        callId = call.id,
+                        name = call.name,
+                        content = raw.take(MAX_RESULT_CHARS),
+                        ok = declaredOk,
+                        directReply = ToolDirectReply.parse(raw),
+                    )
+                },
+                onFailure = { ToolResult.failure(call.id, call.name, it.message ?: "插件工具错误") },
+            )
+        }
+    }
+
+    fun auditLog(): List<String> = audit.read()
+    fun clearAudit() = audit.clear()
+    fun manifestOf(pluginId: String): PluginManifest? =
+        synchronized(lock) { manifests[canonical(pluginId)] }
+    fun readmeOf(pluginId: String): String =
+        synchronized(lock) { readmes[canonical(pluginId)].orEmpty() }
+    fun isEnabled(pluginId: String): Boolean =
+        synchronized(lock) { canonical(pluginId) in runtimes }
+    fun allManifests(): List<PluginManifest> = synchronized(lock) { manifests.values.sortedBy { it.id } }
+
+    private fun readEntry(pluginId: String, entry: String): String? {
+        val dir = synchronized(lock) { sourceDirs[pluginId] } ?: return null
+        return File(dir, entry).takeIf { it.isFile }?.readText(Charsets.UTF_8)
+    }
+
+    private fun listDirs(root: File): List<File> =
+        root.takeIf { it.isDirectory }?.listFiles()?.filter { it.isDirectory }.orEmpty()
+
+    /** assets/plugins/ 是只读资源，启动时展开到 filesDir，便于统一按 File 读取。 */
+    private fun copyBuiltinPlugins() {
+        val assets = context.assets
+        val ids = runCatching { assets.list("plugins") }.getOrNull() ?: return
+        // 旧内置插件从 assets 移除后，filesDir 里的展开副本也要清掉，否则会被当成still-installed 插件扫出来。
+        listDirs(builtinRoot).filter { it.name !in ids }.forEach { it.deleteRecursively() }
+        ids.forEach { id ->
+            val dest = File(builtinRoot, id)
+            dest.mkdirs()
+            fun walk(prefix: String) {
+                val children = assets.list(prefix) ?: return
+                children.forEach { name ->
+                    val path = "$prefix/$name"
+                    if (!assets.list(path).isNullOrEmpty()) {
+                        walk(path)
+                    } else {
+                        val relative = path.removePrefix("plugins/$id/")
+                        val out = File(dest, relative)
+                        out.parentFile?.mkdirs()
+                        runCatching { assets.open(path).use { it.copyTo(out.outputStream()) } }
+                    }
+                }
+            }
+            walk("plugins/$id")
+        }
+    }
+}
+
+/** `on_prompt` 的返回片段：是否注入 SKILL + 可选追加文本。 */
+data class PluginPromptFragment(
+    val pluginId: String,
+    val injectSkill: Boolean,
+    val fragment: String,
+    /** 加载时缓存的 SKILL.md 全文，由 Manager 填；单测可缺省。 */
+    val skill: String = "",
+) {
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        fun parse(pluginId: String, raw: String, skill: String = ""): PluginPromptFragment? {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
+            return runCatching {
+                val obj = json.parseToJsonElement(trimmed).jsonObject
+                PluginPromptFragment(
+                    pluginId = pluginId,
+                    injectSkill = obj["inject_skill"]?.jsonPrimitive?.booleanOrNull == true,
+                    fragment = obj["fragment"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                    skill = skill,
+                )
+            }.getOrNull()
+        }
+    }
+}
+
+/** 插件返回的动作。未知 action 由 Manager 忽略并记审计。 */
+@Serializable
+data class PluginAction(
+    val name: String,
+    val payload: String = "",
+) {
+    /** 从动作的 JSON 里取字符串字段（如 text / url / package / message）。 */
+    fun stringField(key: String): String = runCatching {
+        Json.parseToJsonElement(payload).jsonObject[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+    }.getOrDefault("")
+
+    companion object {
+        fun parse(pluginId: String, raw: String): PluginAction? {
+            val trimmed = raw.trim()
+            if (!trimmed.startsWith("{")) return null
+            return runCatching {
+                val obj = Json.parseToJsonElement(trimmed).jsonObject
+                PluginAction(
+                    name = obj["action"]?.jsonPrimitive?.contentOrNull ?: "none",
+                    payload = trimmed,
+                )
+            }.getOrNull()
+        }
+    }
+}
+
+/** 把扁平 / 两级分组的 manifest 设置摊平，便于读取与校验。 */
+fun PluginManifest.flattenSettings(): List<PluginSettingDef> {
+    val out = mutableListOf<PluginSettingDef>()
+    fun walk(items: List<PluginSettingDef>) {
+        items.forEach { item ->
+            if (item.isSection || item.isGroup) walk(item.items)
+            else if (item.key.isNotBlank()) out += item
+        }
+    }
+    walk(settings)
+    return out
+}
