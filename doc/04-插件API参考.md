@@ -13,7 +13,7 @@
 
 ## 0. 三分钟最小插件
 
-一个目录 + 两个文件即可加载。放进 `assets/plugins/<id>/`（内置）或打包 zip 从设置页导入（用户插件），重启 App 后在插件列表打开它。
+一个目录 + 两个文件即可加载。放进 `assets/plugins/<id>/`（内置）；用户插件打包成 zip 后，在插件页点右上角「导入」，填 zip 直链自动下载安装，或选本地文件，重启 App 后在插件列表打开它。
 
 ```text
 my-plugin/
@@ -54,6 +54,12 @@ end
 ```
 
 工具型插件把 `kind` 改成 `["tool"]`，`hooks` 改成 `[]`，并实现 `specs()` + `handle_tool()`（见 §2.2）。
+
+**纯静态规则不必写 `on_prompt`**：manifest 里加 `promptText` 字段写一段文本，宿主拼提示词时直接注入，
+`main.lua` 留空即可。适合「你有能力真正完成下面的事」这类固定声明。与 `on_prompt` 并存时声明式在前、
+Lua 片段在后；`inject_skill` 只由 `on_prompt` 决定。可下载的完整示例：
+`https://github.com/rabbitc999/AiCompanion/releases/download/v1.4.1/capability-guide-1.0.0.zip`
+（源码 `examples/capability-guide/`）。
 
 ---
 

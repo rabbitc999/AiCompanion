@@ -254,10 +254,6 @@ class PluginSettingsActivity : AppCompatActivity() {
                     TypedValue.COMPLEX_UNIT_DIP, 1f, resources.displayMetrics,
                 )
                 setTextColor(fg)
-                // 截图里几个 chip 挤成粉色空块：给固定最小宽度让中文显示完整。
-                minWidth = TypedValue.applyDimension(
-                    TypedValue.COMPLEX_UNIT_DIP, 88f, resources.displayMetrics,
-                ).toInt()
             }
             group.addView(chip)
         }

@@ -4,17 +4,24 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.LayoutInflater
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.CompanionApp
+import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.plugin.PluginManifest
 import com.rabbitc.aicompanion.core.plugin.PluginInstaller
+import com.rabbitc.aicompanion.core.plugin.PluginUrlImporter
 import com.rabbitc.aicompanion.databinding.ActivityPluginListBinding
 import com.rabbitc.aicompanion.databinding.ItemPluginRowBinding
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -55,7 +62,7 @@ class PluginListActivity : AppCompatActivity() {
         MetroInsets.padRoot(binding.root)
         MetroInsets.padHead(binding.headBar)
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnImport.setOnClickListener { importLauncher.launch("application/zip") }
+        binding.btnImport.setOnClickListener { showImportDialog() }
         binding.btnAuditAll.setOnClickListener { startActivity(PluginAuditActivity.intent(this)) }
         binding.pluginSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -74,6 +81,58 @@ class PluginListActivity : AppCompatActivity() {
             renderList()
         }
         render()
+    }
+
+    /**
+     * 导入弹框：主入口是填 zip 下载地址（自动下载安装），本地文件作为备选。
+     * 白底主题与其他确认框一致；校验失败只提示，不关闭弹框，方便用户直接改地址重试。
+     */
+    private fun showImportDialog() {
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val input = EditText(this).apply {
+            // 占位提示保持简短；可复制的真实示例 zip 直链写在文档里（使用指南第 9 节）。
+            hint = "ZIP 下载的 HTTP 地址"
+            inputType = InputType.TYPE_TEXT_VARIATION_URI
+            filters = arrayOf(InputFilter.LengthFilter(2048))
+            setSingleLine(true)
+            textSize = 14f
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(pad, pad / 4, pad, 0)
+            addView(
+                input,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        val dialog = MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("导入插件")
+            .setMessage("填写插件 zip 的下载地址，下载后自动安装。也可以用本地文件。")
+            .setView(box)
+            .setPositiveButton("下载并导入", null)
+            .setNeutralButton("选本地文件") { _, _ -> importLauncher.launch("application/zip") }
+            .setNegativeButton("取消", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val url = input.text?.toString().orEmpty()
+                PluginUrlImporter.validateUrl(url)?.let { reason ->
+                    Toast.makeText(this@PluginListActivity, reason, Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                Toast.makeText(this@PluginListActivity, "正在下载插件包…", Toast.LENGTH_SHORT).show()
+                lifecycleScope.launch {
+                    val result = PluginUrlImporter.import(this@PluginListActivity, url)
+                    Toast.makeText(this@PluginListActivity, result, Toast.LENGTH_LONG).show()
+                    render()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun render() {

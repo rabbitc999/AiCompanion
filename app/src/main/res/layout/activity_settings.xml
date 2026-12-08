@@ -346,7 +346,7 @@
                         style="@style/QqMuted"
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
-                        android:text="Lua 脚本扩展：提示词增强、工具与命令"
+                        android:text="提示词增强、工具与命令"
                         android:textSize="12sp" />
                 </LinearLayout>
 

@@ -330,16 +330,27 @@ class PluginManager(
         return out
     }
 
-    /** 向所有启用了 `on_prompt` 的插件分发事件，返回按 id 排序的片段。 */
+    /**
+     * 向所有启用了提示词增强的插件分发事件，返回按 id 排序的片段。
+     *
+     * 纳入范围的不只有 `kind=prompt`：manifest 里写了 [PluginManifest.promptText] 的插件
+     * 也算——这样用户插件只改发行 json 就能声明能力提示，不必为一段静态文本写 Lua。
+     * 没导出 `on_prompt` 时走 [PluginRuntime.callHook] 直接跳过，不记失败。
+     */
     suspend fun onPrompt(ctxJson: String): List<PluginPromptFragment> {
         val enabled = synchronized(lock) {
-            runtimes.filter { manifests[it.key]?.isPrompt == true }.toSortedMap()
+            runtimes.filter { (id, _) ->
+                val manifest = manifests[id]
+                manifest?.isPrompt == true || manifest?.promptText?.isNotBlank() == true
+            }.toSortedMap()
         }
         return enabled.mapNotNull { (id, runtime) ->
+            val declared = synchronized(lock) { manifests[id]?.promptText.orEmpty() }
+            val skill = synchronized(lock) { skills[id].orEmpty() }
             runCatching {
-                val raw = runtime.call("on_prompt", ctxJson).getOrNull()?.firstOrNull() as? String
-                    ?: return@mapNotNull null
-                PluginPromptFragment.parse(id, raw, skills[id].orEmpty())
+                val result = runtime.callHook("on_prompt", ctxJson)
+                result.exceptionOrNull()?.let { noteFailure(id, it) }
+                mergePromptFragment(id, declared, result.getOrNull() as? String, skill)
             }.onFailure { noteFailure(id, it) }.getOrNull()
         }
     }
@@ -601,6 +612,36 @@ data class PluginPromptFragment(
             }.getOrNull()
         }
     }
+}
+
+/**
+ * 合并 manifest 声明式提示词与 Lua `on_prompt` 片段，纯函数便于单测。
+ *
+ * 两者都为空返回 null（本插件不注入）；声明式在前、Lua 在后，换行分隔；
+ * `inject_skill` 只由 Lua 片段决定——声明式字段是纯文本，不该顺带注入整篇 SKILL。
+ */
+internal fun mergePromptFragment(
+    pluginId: String,
+    declared: String,
+    luaRaw: String?,
+    skill: String,
+): PluginPromptFragment? {
+    val lua = luaRaw?.let { PluginPromptFragment.parse(pluginId, it, skill) }
+    val declaredText = declared.trim()
+    if (declaredText.isEmpty() && lua == null) return null
+    val merged = buildString {
+        if (declaredText.isNotEmpty()) append(declaredText)
+        if (lua != null && lua.fragment.isNotBlank()) {
+            if (isNotBlank()) append('\n')
+            append(lua.fragment.trim())
+        }
+    }
+    return PluginPromptFragment(
+        pluginId = pluginId,
+        injectSkill = lua?.injectSkill == true,
+        fragment = merged,
+        skill = skill,
+    )
 }
 
 /** 插件返回的动作。未知 action 由 Manager 忽略并记审计。 */

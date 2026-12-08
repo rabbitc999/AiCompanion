@@ -120,13 +120,6 @@
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
-                <TextView
-                    android:id="@+id/rangeLabel"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:paddingTop="@dimen/gap_4"
-                    android:text="日期范围：全部" />
-
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/rangeGroup"
                     android:layout_width="match_parent"

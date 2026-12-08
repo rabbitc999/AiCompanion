@@ -74,4 +74,37 @@ class PluginManifestTest {
     fun `invalid fragment returns null`() {
         assertEquals(null, PluginPromptFragment.parse("x", "not json"))
     }
+
+    @Test
+    fun `parses declarative promptText field`() {
+        val m = PluginManifest.parse("""{"id":"x","name":"X","promptText":"你有能力真正完成下面的事"}""")
+        assertEquals("你有能力真正完成下面的事", m.promptText)
+        // 老插件没这个字段时保持空串，不影响既有行为。
+        assertEquals("", PluginManifest.parse("""{"id":"y","name":"Y"}""").promptText)
+    }
+
+    @Test
+    fun `declared prompt only needs json field, no lua fragment`() {
+        val f = mergePromptFragment("x", "你有能力真正完成下面的事", null, "")
+        assertEquals("x", f?.pluginId)
+        assertEquals("你有能力真正完成下面的事", f?.fragment)
+        assertFalse(f!!.injectSkill) // 声明式是纯文本，不该顺带注入整篇 SKILL
+    }
+
+    @Test
+    fun `declared prompt merges before lua fragment`() {
+        val f = mergePromptFragment(
+            "x", "声明段",
+            """{"inject_skill":true,"fragment":"lua段"}""", "SKILL文本",
+        )
+        assertEquals("声明段\nlua段", f?.fragment)
+        assertTrue(f!!.injectSkill) // inject_skill 只由 Lua 片段决定
+        assertEquals("SKILL文本", f.skill)
+    }
+
+    @Test
+    fun `empty declared and no lua yields no fragment`() {
+        assertEquals(null, mergePromptFragment("x", "  ", null, ""))
+        assertEquals(null, mergePromptFragment("x", "", "not json", ""))
+    }
 }

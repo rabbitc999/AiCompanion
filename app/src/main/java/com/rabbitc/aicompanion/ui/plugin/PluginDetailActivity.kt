@@ -40,7 +40,6 @@ class PluginDetailActivity : AppCompatActivity() {
         pluginId = intent.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
         binding.btnBack.setOnClickListener { finish() }
         binding.btnUninstall.setOnClickListener { confirmUninstall() }
-        binding.btnAudit.setOnClickListener { startActivity(PluginAuditActivity.intent(this)) }
         render()
     }
 
@@ -52,11 +51,10 @@ class PluginDetailActivity : AppCompatActivity() {
                 return@launch
             }
             // 系统插件（内置）不可卸载：连整张卡片一起隐藏，别留一个空白卡片在那儿。
-            binding.uninstallCard.isVisible = !manager.isBuiltin(pluginId)
             binding.detailInfo.text = buildString {
                 append("名称：${manifest.name}\n")
                 append("作者：${manifest.author}（${manifest.authorId}）\n")
-                append("ID：${manifest.id}；访问别名：${manifest.authorId}.${manifest.id}\n")
+                append("ID：${manifest.id}\n访问别名：${manifest.authorId}.${manifest.id}\n")
                 append("版本：${manifest.version}\n")
                 if (manifest.minAppVersion.isNotBlank()) append("最低 App 版本：${manifest.minAppVersion}\n")
                 append("类型：${manifest.kind.joinToString(" / ")}\n")

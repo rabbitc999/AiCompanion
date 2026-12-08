@@ -19,23 +19,23 @@
           "default": "auto",
           "label": "默认后端",
           "options": [
-            "自动（DeepSeek 用官方，其他用必应）|auto",
+            "自动|auto",
             "DeepSeek 搜索|deepseek",
-            "必应（免Key）|bing",
-            "Tavily（需Key）|tavily"
+            "必应|bing",
+            "Tavily|tavily"
           ]
         },
         {
           "key": "deepseek_key",
           "type": "secret",
           "default": "",
-          "label": "DeepSeek API Key（可选，留空用当前服务 Key）"
+          "label": "DeepSeek API Key"
         },
         {
           "key": "tavily_key",
           "type": "secret",
           "default": "",
-          "label": "Tavily API Key（可选）"
+          "label": "Tavily API Key"
         }
       ]
     },
