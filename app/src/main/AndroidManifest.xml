@@ -45,17 +45,23 @@
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Companion">
-        <!-- 启动页 = MainActivity（消息列表）。它是首页/根页面，不挂在导航图里 -->
+        <!-- 启动页 = 引导页：首次进入看三页引导，看过（数据库标记）后直接进首页 -->
         <activity
-            android:name=".ui.chat.MainActivity"
+            android:name=".ui.onboarding.OnboardingActivity"
             android:exported="true"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize">
+            android:screenOrientation="portrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 首页 = MainActivity（消息列表）。它是根页面，不挂在导航图里 -->
+        <activity
+            android:name=".ui.chat.MainActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 长期记忆 / 记忆画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
         <activity

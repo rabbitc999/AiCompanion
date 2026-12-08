@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页插画 2：记住你说过的事。一叠记忆卡片 + 心形，颜色走主题令牌。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="180dp"
+    android:viewportWidth="220"
+    android:viewportHeight="180">
+
+    <!-- 后层卡片（浅主色，倾斜） -->
+    <path
+        android:fillColor="?attr/mcAccentSoft"
+        android:pathData="M78,40 l64,-12 a8,8 0 0 1 10,6 l14,76 a8,8 0 0 1 -6,10 l-64,12 a8,8 0 0 1 -10,-6 l-14,-76 a8,8 0 0 1 6,-10 z" />
+    <!-- 前层卡片（主色） -->
+    <path
+        android:fillColor="?attr/mcAccent"
+        android:pathData="M64,52 l64,-12 a8,8 0 0 1 10,6 l14,76 a8,8 0 0 1 -6,10 l-64,12 a8,8 0 0 1 -10,-6 l-14,-76 a8,8 0 0 1 6,-10 z" />
+    <!-- 卡片上的心形 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M96,104 C80,92 77,82 77,74 C77,65 84,60 91,60 C97,60 101,63 103,68 C105,63 109,60 115,60 C122,60 129,65 129,74 C129,82 126,92 110,104 L103,110 Z" />
+    <!-- 卡片上的两行文字线 -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M84,120 l40,-7" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3"
+        android:strokeLineCap="round"
+        android:pathData="M87,130 l28,-5" />
+    <!-- 右上记忆星点 -->
+    <path android:fillColor="?attr/mcAccentDeep" android:pathData="M170,34 l3.5,9 9,3.5 -9,3.5 -3.5,9 -3.5,-9 -9,-3.5 9,-3.5 z" />
+    <path android:fillColor="?attr/mcAccent" android:pathData="M52,128 l2.5,6 6,2.5 -6,2.5 -2.5,6 -2.5,-6 -6,-2.5 6,-2.5 z" />
+    <path android:fillColor="?attr/mcAccentDeep" android:pathData="M180,124 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 z" />
+</vector>

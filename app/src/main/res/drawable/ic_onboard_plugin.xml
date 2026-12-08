@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页插画 3：能力不断生长。递增柱状 + 向上箭头，颜色走主题令牌。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="180dp"
+    android:viewportWidth="220"
+    android:viewportHeight="180">
+
+    <!-- 底座线 -->
+    <path
+        android:fillColor="?attr/mcAccentSoft"
+        android:pathData="M36,146 h148 a0,0 0 0 1 0,0 v4 a0,0 0 0 1 0,0 h-148 a0,0 0 0 1 0,0 v-4 a0,0 0 0 1 0,0 z" />
+
+    <!-- 三根递增柱：浅 → 主 → 深 -->
+    <path
+        android:fillColor="?attr/mcAccentDeep"
+        android:pathData="M52,112 h26 a4,4 0 0 1 4,4 v30 h-34 v-30 a4,4 0 0 1 4,-4 z" />
+
+    <path
+        android:fillColor="?attr/mcAccent"
+        android:pathData="M98,84 h26 a4,4 0 0 1 4,4 v58 h-34 v-58 a4,4 0 0 1 4,-4 z" />
+
+    <path
+        android:fillColor="?attr/mcAccentDeep"
+        android:pathData="M144,56 h26 a4,4 0 0 1 4,4 v86 h-34 v-86 a4,4 0 0 1 4,-4 z" />
+
+    <!-- 向上箭头，整体向上偏移 6 个单位 -->
+    <path
+        android:strokeColor="?attr/mcAccentDeep"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M56,86 l34,-30 26,16 42,-46" />
+
+    <path
+        android:strokeColor="?attr/mcAccentDeep"
+        android:strokeWidth="7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M136,26 h22 v22" />
+</vector>

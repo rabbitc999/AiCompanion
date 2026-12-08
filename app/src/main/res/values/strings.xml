@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">陪伴Ta</string>
+
+    <!-- 首次使用引导页 -->
+    <string name="onboard_skip">跳过</string>
+    <string name="onboard_next">下一步</string>
+    <string name="onboard_start">开始使用</string>
+    <string name="onboard_title_1">陪你聊天</string>
+    <string name="onboard_sub_1">一个真正懂你的 AI 伙伴</string>
+    <string name="onboard_title_2">记住你说过的事</string>
+    <string name="onboard_sub_2">聊得越多，越懂你</string>
+    <string name="onboard_title_3">插件让能力升级</string>
+    <string name="onboard_sub_3">支持插件，可以让我查导航、换语气</string>
 </resources>

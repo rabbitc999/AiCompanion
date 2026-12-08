@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页插画 1：陪你聊天。一部手机里正在对话，颜色走主题令牌。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="220dp"
+    android:height="180dp"
+    android:viewportWidth="220"
+    android:viewportHeight="180">
+
+    <!-- 手机外壳 -->
+    <path
+        android:fillColor="?attr/mcAccentDeep"
+        android:pathData="M76,16 h68 a12,12 0 0 1 12,12 v124 a12,12 0 0 1 -12,12 h-68 a12,12 0 0 1 -12,-12 v-124 a12,12 0 0 1 12,-12 z" />
+    <!-- 屏幕 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M79,30 h62 a4,4 0 0 1 4,4 v104 a4,4 0 0 1 -4,4 h-62 a4,4 0 0 1 -4,-4 v-104 a4,4 0 0 1 4,-4 z" />
+    <!-- 听筒 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M102,23 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 z" />
+    <!-- 对方气泡（主色） -->
+    <path
+        android:fillColor="?attr/mcAccent"
+        android:pathData="M84,44 h38 a8,8 0 0 1 8,8 v16 a8,8 0 0 1 -8,8 h-38 a8,8 0 0 1 -8,-8 v-16 a8,8 0 0 1 8,-8 z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M91,60 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M103,60 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 z" />
+    <!-- 自己气泡（浅主色） -->
+    <path
+        android:fillColor="?attr/mcAccentSoft"
+        android:pathData="M108,84 h28 a8,8 0 0 1 8,8 v16 a8,8 0 0 1 -8,8 h-28 a8,8 0 0 1 -8,-8 v-16 a8,8 0 0 1 8,-8 z" />
+    <!-- 输入框 -->
+    <path
+        android:fillColor="?attr/mcAccentSoft"
+        android:pathData="M82,122 h56 a4,4 0 0 1 0,8 h-56 a4,4 0 0 1 0,-8 z" />
+    <!-- 两侧装饰星点 -->
+    <path android:fillColor="?attr/mcAccent" android:pathData="M44,58 l3.5,9 9,3.5 -9,3.5 -3.5,9 -3.5,-9 -9,-3.5 9,-3.5 z" />
+    <path android:fillColor="?attr/mcAccentDeep" android:pathData="M174,92 l2.5,6 6,2.5 -6,2.5 -2.5,6 -2.5,-6 -6,-2.5 6,-2.5 z" />
+    <path android:fillColor="?attr/mcAccentSoft" android:pathData="M52,116 a4,4 0 1,0 8,0 a4,4 0 1,0 -8,0 z" />
+</vector>

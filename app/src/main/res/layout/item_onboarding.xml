@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 引导页单页：插画 + 标题 + 副标题。整页宽度撑满 ViewPager。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pageRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:clipToPadding="false"
+    android:paddingStart="32dp"
+    android:paddingEnd="32dp">
+
+    <!-- 插画：浅主色圆形底 + 主题色矢量图 -->
+    <FrameLayout
+        android:layout_width="240dp"
+        android:layout_height="240dp"
+        android:layout_marginTop="72dp"
+        android:background="@drawable/bg_onboard_halo">
+
+        <ImageView
+            android:id="@+id/illustration"
+            android:layout_width="200dp"
+            android:layout_height="164dp"
+            android:layout_gravity="center"
+            android:adjustViewBounds="true"
+            android:contentDescription="@null" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="56dp"
+        android:textColor="@color/qq_text"
+        android:textSize="22sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/subtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center_horizontal"
+        android:lineSpacingExtra="4dp"
+        android:textColor="@color/qq_muted"
+        android:textSize="15sp" />
+
+</LinearLayout>
