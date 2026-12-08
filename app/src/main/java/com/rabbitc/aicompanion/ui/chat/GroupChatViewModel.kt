@@ -258,9 +258,9 @@ class GroupChatViewModel(
                     conversationId = conversationId,
                     role = "system",
                     content = if (event.ok) {
-                        "「${event.senderName}」调用了「${event.label}」工具"
+                        "「${event.senderName}」调用了「${event.label}」插件"
                     } else {
-                        "「${event.senderName}」的「${event.label}」工具调用失败"
+                        "「${event.senderName}」的「${event.label}」插件调用失败"
                     },
                     senderName = "",
                 )
