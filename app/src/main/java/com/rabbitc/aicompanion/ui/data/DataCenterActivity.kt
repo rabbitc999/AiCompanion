@@ -164,7 +164,6 @@ class DataCenterActivity : AppCompatActivity() {
                 clearChecks(group)
                 chip.isChecked = true
                 recentDays = days
-                binding.rangeLabel.text = "日期范围：${if (days == 0) "全部" else "最近 $days 天"}"
             }
             group.addView(chip)
         }

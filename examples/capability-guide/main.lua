@@ -1,0 +1,9 @@
+-- 声明式提示词增强示例插件。
+--
+-- 能力声明写在 manifest.json 的 promptText 字段里，由宿主在拼提示词时直接注入，
+-- 本文件无需实现 on_prompt，也不需要任何 host_* 调用。保留一个空入口是为了
+-- 让插件结构完整（manifest.entry 指向这里）；宿主 detectHooks 探测不到 on_prompt
+-- 时会跳过 Lua 调用，只注入 promptText，不会记失败。
+--
+-- 想观察事件可以自行加上对应的钩子，例如：
+--   function on_load(ctx) end

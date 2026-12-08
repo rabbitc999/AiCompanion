@@ -33,6 +33,14 @@ data class PluginManifest(
     val permissions: List<String> = emptyList(),
     val settings: List<PluginSettingDef> = emptyList(),
     val skill: String = "",
+    /**
+     * 声明式提示词增强：插件无需写 Lua `on_prompt`，在这里写一段文本即可注入动态上下文。
+     *
+     * 用途：用户插件可据此声明《你有能力真正完成下面的事》这类能力提示，
+     * 不必为了拼一段静态文本额外建 LuaState。与 `on_prompt` 返回的 fragment 合并，
+     * 声明式在前、Lua 在后；两者都为空时本插件不注入任何提示词。
+     */
+    @SerialName("promptText") val promptText: String = "",
     /** 可选介绍页：插件详情 Activity 会渲染这个 Markdown 文件。 */
     val readme: String = "README.md",
     val entry: String = "main.lua",

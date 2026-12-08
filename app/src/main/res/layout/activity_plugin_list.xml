@@ -23,14 +23,19 @@
             android:layout_width="0dp"
             android:layout_weight="1"
             android:text="插件" />
-        <ImageButton
+        <!-- 导入入口：原来是下载样式的图标，容易被当成「下载插件」；改成明确的文字按钮，
+             点开弹框填 zip 下载地址（或选本地文件）。文字色走语义属性，跟随配色。 -->
+        <TextView
             android:id="@+id/btnImport"
-            android:layout_width="@dimen/head_icon_size"
+            android:layout_width="wrap_content"
             android:layout_height="@dimen/head_icon_size"
             android:background="@drawable/bg_icon_ripple"
-            android:contentDescription="导入插件"
-            android:src="@drawable/ic_export"
-            android:tint="?attr/mcAccentDeep" />
+            android:gravity="center"
+            android:paddingStart="@dimen/gap_8"
+            android:paddingEnd="@dimen/gap_8"
+            android:text="导入"
+            android:textColor="?attr/mcAccentDeep"
+            android:textSize="14sp" />
     </LinearLayout>
 
     <ScrollView
@@ -95,6 +100,18 @@
                 android:orientation="vertical" />
 
             <LinearLayout
+                style="@style/QqCard"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/btnAuditAll"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:text="审计日志 · 查看全部 ›"
+                    android:textColor="?attr/mcAccentDeep" />
+            </LinearLayout>
+
+            <LinearLayout
                 android:id="@+id/pluginPager"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -128,18 +145,6 @@
                     android:layout_height="wrap_content"
                     android:padding="@dimen/gap_8"
                     android:text="下一页 ›"
-                    android:textColor="?attr/mcAccentDeep" />
-            </LinearLayout>
-
-            <LinearLayout
-                style="@style/QqCard"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/btnAuditAll"
-                    style="@style/QqBody"
-                    android:layout_width="match_parent"
-                    android:text="审计日志 · 查看全部 ›"
                     android:textColor="?attr/mcAccentDeep" />
             </LinearLayout>
         </LinearLayout>

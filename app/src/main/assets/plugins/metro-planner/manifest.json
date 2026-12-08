@@ -73,7 +73,7 @@
           "key": "depart_time",
           "type": "text",
           "default": "",
-          "label": "发车时刻 HH:mm（空=设备当前时间）"
+          "label": "发车时刻"
         }
       ]
     },
@@ -96,7 +96,7 @@
           "key": "amap_key",
           "type": "secret",
           "default": "",
-          "label": "高德 Web 服务 Key（给最近站解析地址）"
+          "label": "高德 Web 服务 Key"
         },
         {
           "key": "use_amap_address",
