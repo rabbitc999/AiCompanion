@@ -250,13 +250,15 @@ class DshContextRegressionTest {
         val history = listOf(
             msg(1, "user", "查一下 DeepSeek V4"),
             msg(2, "assistant", "插件工具调用失败，因此无法获取本次结果。"),
-            msg(3, "assistant", "明天白天一起看官方说法。"),
+            msg(3, "assistant", "工具出错了，因此无法获取驾车路线。"),
+            msg(4, "assistant", "明天白天一起看官方说法。"),
         )
-        val p = plan(history, msg(4, "user", "晚安"))
+        val p = plan(history, msg(5, "user", "晚安"))
         // system 里的失败规则本来就会提到这句话，只检查历史轮。
         val text = p.messages.drop(1).joinToString("\n") { it.content }
 
         assertFalse("失败兜底句不是角色台词", text.contains("插件工具调用失败"))
+        assertFalse("工具故障兜底句也不是角色台词", text.contains("工具出错了"))
         assertTrue("同一轮的正常正文要保留", text.contains("明天白天一起看官方说法。"))
     }
 

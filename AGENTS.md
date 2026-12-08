@@ -67,7 +67,7 @@ current = 当前 user + 当前轮图片
 - 转发背景一次性 user 消息，不落库 / 不进 system / 不进动态快照；字数计入预算；不传时完全不出现。
 
 **滚动摘要**（`core/summary/SingleChatSummarizer`）：`conversations.summary` 存「最近 20 轮窗口之外」的旧对话（≤1000 字），每溢出 8 轮在回复落库后或回聊天页时更新。
-- 工具失败轮会污染摘要：`sanitizeHistorySummary()` 注入前剥掉含「插件 + 失败/无法获取」的句子，`completeTurns()` 过滤历史兜底句；别当模型能力问题。
+- 工具失败轮会污染摘要：`sanitizeHistorySummary()` 注入前剥掉含「插件 + 失败/无法获取」的句子，`completeTurns()` 过滤历史兜底句（含「工具出错了」口径）；别当模型能力问题。
 - 达 800 字（`COMPRESS_TRIGGER`）下一次 `buildMessages` 要求压到 60%（`compressTarget`：800→480、1000→600），保留关系 / 约定 / 关键事件。自动滚动、手动压缩、手动改写都带最近 20 轮原文作判据（`recentTranscript`）：多处出现且最近还在聊的合并即可，零星旧事改写成抽象画像。
 - 输出格式：一段有情感起伏的叙述 + `核心信息点：` 顿号列表，写在同一行；别退回事实清单。摘要页显示字符级信息熵（`SummaryEntropy`），`observeById` 实时跟随落库。
 - 开关 `chat_summary_enabled` 默认开；「聊天摘要」独立页 `ChatSummaryActivity`（单聊可开关 + 预览，群聊只预览）。群聊摘要 `GroupSummarizer` 200 字 / 10 轮。摘要**只进动态区**。

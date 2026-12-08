@@ -124,12 +124,17 @@ data class ToolResult(
     val name: String,
     val content: String,
     val ok: Boolean = true,
+    /**
+     * true 表示崩溃 / 超时 / 宿主异常等运行时故障，AI 应说明“工具出错了”。
+     * false + [ok]=false 表示工具正常运行后给出的说明性失败（error），AI 应如实转述。
+     */
+    val systemError: Boolean = false,
     /** 非空表示工具直接回复用户；此时不应再把结果回传 AI。 */
     val directReply: ToolDirectReply? = null,
 ) {
     companion object {
         fun failure(callId: String, name: String, reason: String) =
-            ToolResult(callId, name, "工具执行失败：$reason", ok = false)
+            ToolResult(callId, name, "工具执行失败：$reason", ok = false, systemError = true)
     }
 }
 

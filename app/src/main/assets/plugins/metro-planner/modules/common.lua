@@ -396,6 +396,91 @@ function M.nearest_station(g, lat, lon, radius_m)
   return { name = best, distance_m = math.floor(best_m + 0.5), lines = lines }, best, best_m
 end
 
+-- 各支持城市顺序稳定，遍历时用于坐标兜底找全局最近站。
+local CITY_ORDER = {
+  '北京', '上海', '广州', '深圳', '南京', '合肥', '天津', '徐州', '成都', '苏州', '郑州', '重庆',
+}
+
+-- 射线法：点 (x, y) 是否在多边形内。hull 顶点为 [lon, lat]，故 x=lon、y=lat。
+local function point_in_polygon(x, y, hull)
+  local inside = false
+  local n = #hull
+  local j = n
+  for i = 1, n do
+    local xi, yi = hull[i][1], hull[i][2]
+    local xj, yj = hull[j][1], hull[j][2]
+    if ((yi > y) ~= (yj > y)) and
+        (x < (xj - xi) * (y - yi) / (yj - yi) + xi) then
+      inside = not inside
+    end
+    j = i
+  end
+  return inside
+end
+
+-- 点到线段的最短距离（米，Haversine 近似）。凸包顶点 [lon, lat]。
+local function point_to_segment_m(lat, lon, a, b)
+  local alat, alon = a[2], a[1]
+  local blat, blon = b[2], b[1]
+  local dlat, dlon = blat - alat, blon - alon
+  local len2 = dlat * dlat + dlon * dlon
+  if len2 == 0 then return M.haversine_m(lat, lon, alat, alon) end
+  local t = ((lat - alat) * dlat + (lon - alon) * dlon) / len2
+  if t < 0 then t = 0 elseif t > 1 then t = 1 end
+  return M.haversine_m(lat, lon, alat + t * dlat, alon + t * dlon)
+end
+
+-- 点到凸包边界的最短距离（米）；点已在凸包内时返回 0。
+local function distance_to_hull_m(lat, lon, hull)
+  if point_in_polygon(lon, lat, hull) then return 0 end
+  local best = math.huge
+  local n = #hull
+  for i = 1, n do
+    local d = point_to_segment_m(lat, lon, hull[i], hull[i % n + 1])
+    if d < best then best = d end
+  end
+  return best
+end
+
+--- 按位置快照自动识别城市。
+-- loc 来自宿主位置缓存：{ has_location, lat, lon, city, description }。
+-- 优先用 GPS 坐标 + 各城站点凸包：落在某城凸包内直接命中；否则取到凸包边界最近的城市
+-- （限 50km 内，避免把远离任何地铁城的位置硬套到最近的城市）。坐标不可用时用城市名文本兜底。
+-- 返回城市名（十二城之一）；识别不出返回 nil。
+function M.detect_city(loc)
+  loc = type(loc) == 'table' and loc or {}
+  local lat, lon = M.number(loc.lat, 0), M.number(loc.lon, 0)
+  if loc.has_location ~= false and lat ~= 0 and lon ~= 0 then
+    local best_city, best_m = nil, math.huge
+    for _, city in ipairs(CITY_ORDER) do
+      local net = M.network(city)
+      if net and net.hull and #net.hull >= 3 then
+        local d = distance_to_hull_m(lat, lon, net.hull)
+        if d < best_m then best_city, best_m = city, d end
+      end
+    end
+    if best_city and best_m <= 50000 then return best_city end
+  end
+  -- 坐标不可用（或离所有城市都很远）时，用缓存里的城市名文本兜底。
+  local text = tostring(loc.city or loc.description or '')
+  if text ~= '' then
+    for _, city in ipairs(CITY_ORDER) do
+      if text:find(city, 1, true) then return city end
+    end
+    local key = M.city_key(text)
+    if CITY_FILES[key] then return key end
+  end
+  return nil
+end
+
+--- 城市参数是否表示「自动识别」。
+function M.is_auto_city(value)
+  local raw = tostring(value or ''):lower():gsub('%s', '')
+  if raw == '' then return true end
+  return raw == '自动' or raw == '自动识别' or raw == 'auto' or
+    raw == 'automatic' or raw == '根据位置' or raw == 'gps' or raw == '定位'
+end
+
 function M.candidates(g, query)
   local exact, partial = {}, {}
   local needle = tostring(query or '')

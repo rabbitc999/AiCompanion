@@ -5,28 +5,16 @@
   "authorId": "rabbitc",
   "version": "1.0.0",
   "kind": [
-    "tool",
-    "prompt"
+    "tool"
   ],
   "apiVersion": 1,
-  "hooks": [
-    "on_prompt",
-    "on_command"
-  ],
-  "commands": [
-    "当前位置",
-    "location"
-  ],
+  "hooks": [],
   "tools": [
-    "amap_route",
-    "current_location"
+    "amap_route"
   ],
   "permissions": [
-    "location",
-    "storage",
     "secret",
     "network:restapi.amap.com",
-    "network:nominatim.openstreetmap.org",
     "open_uri:amapuri"
   ],
   "settings": [
@@ -37,7 +25,7 @@
           "key": "amap_key",
           "type": "secret",
           "default": "",
-          "label": "Web 服务 Key（路线 + 逆地理）"
+          "label": "Web 服务 Key"
         },
         {
           "key": "default_mode",
@@ -73,75 +61,6 @@
           "type": "bool",
           "default": "true",
           "label": "返回路段摘要"
-        }
-      ]
-    },
-    {
-      "section": "当前位置",
-      "items": [
-        {
-          "key": "use_amap",
-          "type": "bool",
-          "default": "true",
-          "label": "用逆地理解析坐标（高德优先）"
-        },
-        {
-          "key": "use_fallback",
-          "type": "bool",
-          "default": "true",
-          "label": "高德失败时用无 Key 备用地址"
-        },
-        {
-          "key": "nearest_station",
-          "type": "bool",
-          "default": "true",
-          "label": "附带最近地铁站"
-        },
-        {
-          "key": "nearest_radius_m",
-          "type": "number",
-          "default": "3000",
-          "label": "最近站半径（米）"
-        },
-        {
-          "key": "fallback",
-          "type": "text",
-          "default": "未获取到位置",
-          "label": "无位置时提示"
-        },
-        {
-          "key": "include_time",
-          "type": "bool",
-          "default": "true",
-          "label": "附带查询时间"
-        }
-      ]
-    },
-    {
-      "section": "对话注入",
-      "items": [
-        {
-          "key": "inject",
-          "type": "bool",
-          "default": "false",
-          "label": "自动注入当前位置"
-        },
-        {
-          "key": "inject_source",
-          "type": "choice",
-          "default": "自动",
-          "label": "注入来源",
-          "options": [
-            "自动",
-            "高德",
-            "缓存"
-          ]
-        },
-        {
-          "key": "hint",
-          "type": "text",
-          "default": "位置信息：",
-          "label": "注入前缀"
         }
       ]
     }

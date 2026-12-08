@@ -29,12 +29,12 @@ class GroupReplyTest {
     @Test
     fun `group reply can carry multiple tool calls`() {
         val r = GroupReply.parse(
-            """{"speak":true,"text":"","next":"","tool_calls":[{"action":"invoke","name":"current_location","arguments":{"refresh":true}},{"action":"load_skill","name":"metro_route"}]}""",
+            """{"speak":true,"text":"","next":"","tool_calls":[{"action":"invoke","name":"web_search","arguments":{"query":"天气"}},{"action":"load_skill","name":"metro_route"}]}""",
             names,
         )
         assertEquals(2, r.toolCalls.size)
-        assertEquals("current_location", r.toolCalls[0].name)
-        assertTrue(r.toolCalls[0].arguments.contains("refresh"))
+        assertEquals("web_search", r.toolCalls[0].name)
+        assertTrue(r.toolCalls[0].arguments.contains("query"))
         assertTrue(r.toolCalls[1].isLoadSkill)
     }
 

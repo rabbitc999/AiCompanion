@@ -118,7 +118,9 @@ class PromptAssemblerTest {
         assertFalse(prompt.contains("语音播报"))
         assertFalse(prompt.contains("朗读"))
         assertTrue(prompt.contains("没收到图片前不要假装看到了现场"))
-        assertTrue(prompt.contains("插件工具调用失败，因此无法获取XXX"))
+        assertTrue(prompt.contains("工具出错了，因此无法获取XXX"))
+        assertTrue(prompt.contains("说明性失败"))
+        assertTrue(prompt.contains("如实转述"))
     }
 
     @Test

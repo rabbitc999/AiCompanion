@@ -108,6 +108,18 @@ class BuiltinPluginsTest {
             val firstDir = dirs.values.first().jsonObject
             val firstStation = firstDir.getValue("stations").jsonArray.first().jsonArray
             assertTrue("$city needs precomputed run time", firstStation.size >= 5)
+
+            // 站点坐标凸包：城市自动识别靠它判断 GPS 落点，顶点须是 [lon, lat] 且在中国境内。
+            val hull = obj.getValue("hull").jsonArray
+            assertTrue("$city needs a coordinate hull", hull.size >= 3)
+            hull.forEach { vertex ->
+                val pair = vertex.jsonArray
+                assertEquals("$city hull vertex must be [lon, lat]", 2, pair.size)
+                val lon = pair[0].toString().toDouble()
+                val lat = pair[1].toString().toDouble()
+                assertTrue("$city hull lon out of range", lon in 73.0..135.0)
+                assertTrue("$city hull lat out of range", lat in 18.0..54.0)
+            }
         }
     }
 
@@ -133,20 +145,18 @@ class BuiltinPluginsTest {
     }
 
     @Test
-    fun `navigation service exports both route and location tools`() {
+    fun `navigation service exports only the route tool`() {
         val dir = File(root, "navigation-service")
         val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
         assertEquals("navigation-service", manifest.id)
         assertTrue("amap_route" in manifest.tools)
-        assertTrue("current_location" in manifest.tools)
+        assertTrue("current_location must be removed", "current_location" !in manifest.tools)
         val source = File(dir, "main.lua").readText(Charsets.UTF_8)
-        assertTrue("multi-tool plugin needs specs()", source.contains("function specs()"))
-        assertTrue("multi-tool plugin needs handle_tool()", source.contains("function handle_tool("))
+        assertTrue("single-tool plugin needs spec()", source.contains("function spec()"))
+        assertTrue("single-tool plugin needs handle()", source.contains("function handle("))
+        // amap.lua / fallback.lua 仍供 metro-planner 跨插件复用，必须保留。
         assertTrue(File(dir, "modules/amap.lua").isFile)
         assertTrue(File(dir, "modules/fallback.lua").isFile)
-        assertTrue(File(dir, "modules/geo.lua").isFile)
-        assertTrue(File(dir, "data/stations_beijing.json").isFile)
-        assertTrue(File(dir, "data/stations_chongqing.json").isFile)
 
         val metro = PluginManifest.parse(File(root, "metro-planner/manifest.json").readText(Charsets.UTF_8))
         assertTrue(metro.moduleDependencies.any { it.plugin == "navigation-service" })

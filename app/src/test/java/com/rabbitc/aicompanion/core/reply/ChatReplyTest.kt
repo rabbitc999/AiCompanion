@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.reply
 
+import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +10,18 @@ import org.junit.Test
 
 /** JSON Output 解析：正文、图片数组、文件数组、关系 / 情绪字段，以及旧协议回退。 */
 class ChatReplyTest {
+
+    @Test
+    fun `empty object outputs no bubble and maps to AI output failure`() {
+        val reply = ChatReply.parse("{}")
+
+        assertEquals("", reply.displayText)
+        assertTrue(reply.toolCalls.isEmpty())
+        assertTrue(reply.files.isEmpty())
+        assertTrue(reply.images.isEmpty())
+        assertFalse(reply.silent)
+        assertEquals("AI输出信息失败", AiException.EmptyOutput.message)
+    }
 
     @Test
     fun `parses text image file relation and mood`() {
@@ -49,21 +62,21 @@ class ChatReplyTest {
     @Test
     fun `multiple tool intents are parsed in order`() {
         val reply = ChatReply.parse(
-            """{"text":"","tool_calls":[{"action":"invoke","name":"current_location","arguments":{}},{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}]}""",
+            """{"text":"","tool_calls":[{"action":"invoke","name":"web_search","arguments":{}},{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}]}""",
         )
         assertEquals(2, reply.toolCalls.size)
-        assertEquals("current_location", reply.toolCalls[0].name)
+        assertEquals("web_search", reply.toolCalls[0].name)
         assertEquals("metro_route", reply.toolCalls[1].name)
-        assertEquals("current_location", reply.toolCall!!.name)
+        assertEquals("web_search", reply.toolCall!!.name)
     }
 
     @Test
     fun `load skill intent accepts string arguments too`() {
         val reply = ChatReply.parse(
-            """{"text":"好的","tool_call":{"action":"load_skill","name":"current_location","arguments":"{}"}}""",
+            """{"text":"好的","tool_call":{"action":"load_skill","name":"web_search","arguments":"{}"}}""",
         )
         assertTrue(reply.toolCall!!.isLoadSkill)
-        assertEquals("current_location", reply.toolCall!!.name)
+        assertEquals("web_search", reply.toolCall!!.name)
         assertEquals("", reply.text)
     }
 

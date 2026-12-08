@@ -97,11 +97,20 @@ class AndroidGroupToolBridge(
                                 "工具 ${intent.name} 调用成功，结果如下（客户端注入，不是用户新消息）：\n" +
                                     result.content.take(MAX_RESULT_CHARS),
                             )
+                        } else if (result.systemError) {
+                            history += note(
+                                conversationId,
+                                "工具 ${intent.name} 运行出错或超时（客户端注入，不是用户新消息）。" +
+                                    "这是工具故障，请如实告诉用户“工具出错了，因此无法获取" +
+                                    "${registry.briefOf(intent.name).ifBlank { intent.name }}”，" +
+                                    "不要解释技术原因，不要复述错误文本，也不要编造结果。",
+                            )
                         } else {
                             history += note(
                                 conversationId,
-                                "插件工具调用失败，因此无法获取" +
-                                    "${registry.briefOf(intent.name).ifBlank { intent.name }}。请根据这句话回复用户，不要解释原因。",
+                                "工具 ${intent.name} 返回了说明性失败，不是崩溃（客户端注入，不是用户新消息）。" +
+                                    "结果如下，请把其中的 error 说明如实转述给用户，不要说工具出错了，" +
+                                    "也不要编造结果：\n" + result.content.take(MAX_RESULT_CHARS),
                             )
                         }
                     }

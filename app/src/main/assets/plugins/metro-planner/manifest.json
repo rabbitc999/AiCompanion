@@ -35,9 +35,10 @@
         {
           "key": "city",
           "type": "choice",
-          "default": "北京",
+          "default": "自动",
           "label": "默认城市",
           "options": [
+            "自动",
             "北京",
             "上海",
             "广州",

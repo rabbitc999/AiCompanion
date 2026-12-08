@@ -206,8 +206,10 @@ object DshContext {
         val text = content.trim()
         if (text.isBlank() || text.length > 120) return false
         return text.startsWith("插件工具调用失败") ||
+            text.startsWith("工具出错了") ||
             text.startsWith("工具调用失败") ||
-            (text.contains("插件工具调用失败") && text.contains("无法获取"))
+            ((text.contains("插件工具调用失败") || text.contains("工具出错了")) &&
+                text.contains("无法获取"))
     }
 
     /** 摘要里的「插件失败」句也要剥；清空消息记录不会清摘要，那是污染的主要来源。 */
@@ -215,7 +217,7 @@ object DshContext {
         if (summary.isBlank()) return ""
         val kept = summary.split(Regex("(?<=[。！？；\\n])"))
             .filterNot { sentence ->
-                sentence.contains("插件") &&
+                (sentence.contains("插件") || sentence.contains("工具出错了")) &&
                     (sentence.contains("失败") || sentence.contains("无法获取"))
             }
             .joinToString("")

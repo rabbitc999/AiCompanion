@@ -690,11 +690,9 @@ class ChatViewModel(
         // 只记录真正 dispatch 过的工具；load_skill 只是读说明，不算「调用了工具」。
         // value 是气泡文案：失败的工具也给用户一条明确提示，而不是只在给模型的注入里写失败。
         val bubbles = linkedMapOf<String, String>()
-        // 工具成功了但模型后面吐空 / 又发工具意图时，至少把已经拿到的结果显式给用户，
-        // 不能一律回「插件工具调用失败」——那会否认刚刚成功执行的搜索。
+        // 记录最近一次成功的工具结果，仅用于「模型没产出正文」时的日志诊断；
+        // 不再拿它伪造一条助手消息——AI 输出空就如实报错，不替它编话。
         var lastGoodToolContent: String? = null
-        // 这一轮到底有没有真的解析出工具意图——用来区分「插件失败」和「模型自己没产出」。
-        var hadToolIntent = false
 
         // 工具气泡是临时的：不写库、不进下一次 buildPayload，只跟这一轮的回复一起显示。
         fun publishBubbles() {
@@ -725,7 +723,7 @@ class ChatViewModel(
                         "你上一条只说要去查，却没有调用任何工具——这是不允许的。" +
                             "如果问题涉及外部事实或最新情况，必须立刻用 tool_calls 调用 web_search；" +
                             "如果是本地导航/位置，就调用对应插件工具。" +
-                            "不要输出「插件工具调用失败」这类编造的失败，也不要只在正文里说要去查。" +
+                            "不要输出「工具出错了 / 插件工具调用失败」这类编造的失败，也不要只在正文里说要去查。" +
                             if (skill.isBlank()) "" else "\n\nweb_search 用法：\n$skill",
                     ),
                     webSearch = false,
@@ -734,7 +732,6 @@ class ChatViewModel(
             }
             val intents = ChatReply.parse(last).toolCalls
             if (intents.isEmpty()) break@loop
-            hadToolIntent = true
             // 模型自己的工具意图留在历史里，让下一轮知道它刚才想干什么。
             // DSML 标记先归一成干净 JSON，否则下一轮模型会照着历史里的标记复述。
             working = working + ChatMessage("assistant", DsmlToolCall.normalizeForHistory(last))
@@ -789,7 +786,11 @@ class ChatViewModel(
                                 ToolCall(UUID.randomUUID().toString(), intent.name, intent.arguments),
                             )
                             if (!result.ok) {
-                                bubbles["${intent.name}|fail"] = "「$label」工具调用失败"
+                                bubbles["${intent.name}|fail"] = if (result.systemError) {
+                                    "「$label」工具出错了"
+                                } else {
+                                    "「$label」工具调用失败"
+                                }
                             } else {
                                 if (result.content.isNotBlank()) lastGoodToolContent = result.content
                                 if (result.directReply?.hasContent != true) {
@@ -826,7 +827,9 @@ class ChatViewModel(
             )
             last = requestReply(conversationId, endpoint, working, webSearch = false)
         }
-        // 最后一次仍只有工具意图 / DSML 残留 / 空正文时，绝不能把空轮落库（会表现为「AI 不回复」）。
+        // 最后一次仍只有工具意图 / DSML 残留 / 空正文（如模型输出 `{}`）时，
+        // 不再伪造一条文案落进聊天气泡——那等于替模型编了一句话。只在错误条说明，
+        // 由调用方捕获后设置 GenerationState(error)，不写库、不进上下文。
         val finalReply = ChatReply.parse(last)
         if (finalReply.toolCalls.isNotEmpty() || DsmlToolCall.isToolIntentOnly(last) ||
             (finalReply.displayText.isBlank() && finalReply.files.isEmpty() && finalReply.images.isEmpty())
@@ -836,24 +839,7 @@ class ChatViewModel(
                 "工具后模型没有给出可用正文，raw=${last.take(400)}；" +
                     "hasToolResult=${lastGoodToolContent != null}",
             )
-            // 搜索已经成功执行，只是模型最后一轮没写出正文：直接把工具结果给用户。
-            lastGoodToolContent?.let { raw ->
-                val visible = runCatching {
-                    Json.parseToJsonElement(raw).jsonObject["content"]?.jsonPrimitive?.contentOrNull
-                }.getOrNull()?.takeIf(String::isNotBlank) ?: raw
-                return buildJsonObject {
-                    put("text", "我查到的信息如下：\n" + visible.take(MAX_TOOL_RESULT_CHARS))
-                }.toString()
-            }
-            // 压根没调过工具：这是模型没写出正文，不是插件失败，别再吓用户。
-            if (!hadToolIntent) {
-                return buildJsonObject {
-                    put("text", "嗯，我刚才卡了一下，你再说一遍？")
-                }.toString()
-            }
-            return buildJsonObject {
-                put("text", "插件工具调用失败，因此无法获取本次结果。")
-            }.toString()
+            throw AiException.EmptyOutput
         }
         return last
     }
@@ -868,7 +854,9 @@ class ChatViewModel(
         // 两类：①整句就是一句短表态；②表态 + 工具失败口径（模型没调用工具却编失败）。
         val text = reply.displayText.replace(Regex("[\\s，。！？、…\\u2014\\u201c\\u201d]+"), "")
         if (text.isEmpty() || text.length > 160) return false
-        if (text.contains("插件工具调用失败") || text.contains("无法获取")) return true
+        if (text.contains("插件工具调用失败") || text.contains("工具出错了") ||
+            text.contains("无法获取")
+        ) return true
         if (text.length > 30) return false
         return PROMISE_PATTERN.matches(text)
     }
@@ -912,15 +900,24 @@ class ChatViewModel(
         ChatMessage("user", DshContext.CONTEXT_HEADER + "\n" + text + "\n" + DshContext.CONTEXT_FOOTER)
 
     /**
-     * 结果回填。失败时只给「无法获取 XXX」的口径，不把 Key / 网络 / 限流原因喂给模型，
-     * 免得它在回复里复述技术细节（与 rules_tool_failure 一致）。
+     * 结果回填，两类失败分开处理（与 rules_tool_failure 一致）：
+     * - ok=false 且非 [ToolResult.systemError]：工具正常运行给出的说明性失败，把 error 原文给模型如实转述；
+     * - 崩溃 / 超时等运行时异常：只给「工具出错了」的口径，不把 Key / 网络 / 限流原因喂给模型复述。
      */
     private fun toolResultNote(name: String, result: ToolResult, brief: String): ChatMessage {
-        val body = if (result.ok) {
-            "工具 $name 调用成功，结果如下（客户端注入，不是用户新消息）：\n" +
-                result.content.take(MAX_TOOL_RESULT_CHARS)
-        } else {
-            "插件工具调用失败，因此无法获取${brief.ifBlank { name }}。请根据这句话回复用户，不要解释原因。"
+        val target = brief.ifBlank { name }
+        val body = when {
+            result.ok ->
+                "工具 $name 调用成功，结果如下（客户端注入，不是用户新消息）：\n" +
+                    result.content.take(MAX_TOOL_RESULT_CHARS)
+            result.systemError ->
+                "工具 $name 运行出错或超时（客户端注入，不是用户新消息）。" +
+                    "这是工具故障，请如实告诉用户“工具出错了，因此无法获取$target”，" +
+                    "不要解释技术原因，不要复述错误文本，也不要编造结果。"
+            else ->
+                "工具 $name 返回了说明性失败，不是崩溃（客户端注入，不是用户新消息）。" +
+                    "结果如下，请把其中的 error 说明如实转述给用户，不要说工具出错了，" +
+                    "也不要编造结果：\n" + result.content.take(MAX_TOOL_RESULT_CHARS)
         }
         return injectedNote(body)
     }
