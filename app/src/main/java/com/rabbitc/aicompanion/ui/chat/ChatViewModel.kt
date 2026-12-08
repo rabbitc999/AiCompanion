@@ -787,14 +787,14 @@ class ChatViewModel(
                             )
                             if (!result.ok) {
                                 bubbles["${intent.name}|fail"] = if (result.systemError) {
-                                    "「$label」工具出错了"
+                                    "「$label」插件出错了"
                                 } else {
-                                    "「$label」工具调用失败"
+                                    "「$label」插件调用失败"
                                 }
                             } else {
                                 if (result.content.isNotBlank()) lastGoodToolContent = result.content
                                 if (result.directReply?.hasContent != true) {
-                                    bubbles["${intent.name}|ok"] = "调用了「$label」工具"
+                                    bubbles["${intent.name}|ok"] = "调用了「$label」插件"
                                 }
                             }
                             if (result.directReply?.hasContent == true) {
