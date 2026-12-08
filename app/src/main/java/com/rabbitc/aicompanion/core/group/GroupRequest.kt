@@ -27,6 +27,8 @@ internal fun buildGroupMessages(
     imageResolver: (String) -> List<String> = { emptyList() },
     /** 用户昵称：群里叫用户的方式，只进可变区。 */
     userNickname: String = "",
+    /** 插件工具短目录：进系统提示稳定区。 */
+    toolCatalog: String = "",
 ): List<ChatMessage> {
     val companion = companions[speaker.companionId] ?: return emptyList()
     val trigger = when {
@@ -46,6 +48,7 @@ internal fun buildGroupMessages(
         conflictHint = hint,
         userNickname = userNickname,
         imageResolver = imageResolver,
+        toolCatalog = toolCatalog,
     )
 }
 

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="?attr/mcPageBg">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+        <ImageButton
+            android:id="@+id/btnBack"
+            android:layout_width="@dimen/head_icon_size"
+            android:layout_height="@dimen/head_icon_size"
+            android:background="@drawable/bg_icon_ripple"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back"
+            android:tint="?attr/mcAccentDeep" />
+        <TextView
+            android:id="@+id/uiTitle"
+            style="@style/QqHeadTitle"
+            android:layout_width="0dp"
+            android:layout_weight="1"
+            android:text="插件面板" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:scrollbars="none">
+        <LinearLayout
+            android:id="@+id/uiContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+</LinearLayout>

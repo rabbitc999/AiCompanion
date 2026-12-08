@@ -228,4 +228,47 @@ class DshContextRegressionTest {
 
         assertFalse("历史轮不要再注入引用块", text.contains("【引用消息"))
     }
+
+    @Test
+    fun `tool intent turns and dsml residue never reach the model`() {
+        val history = listOf(
+            msg(1, "user", "去深圳松岗怎么走"),
+            msg(2, "assistant", """[{"action":"invoke","name":"metro_route","arguments":{"city":"深圳"}}]"""),
+            msg(3, "assistant", "</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"),
+            msg(4, "assistant", "坐 11 号线到松岗。"),
+        )
+        val p = plan(history, msg(5, "user", "谢谢"))
+        val text = p.messages.joinToString("\n") { it.content }
+
+        assertFalse("裸工具意图不能进模型上下文", text.contains("\"action\""))
+        assertFalse("DSML 标记不能进模型上下文", text.contains("DSML"))
+        assertTrue("正常正文要保留", text.contains("坐 11 号线到松岗。"))
+    }
+
+    @Test
+    fun `tool failure fallback never reaches the model`() {
+        val history = listOf(
+            msg(1, "user", "查一下 DeepSeek V4"),
+            msg(2, "assistant", "插件工具调用失败，因此无法获取本次结果。"),
+            msg(3, "assistant", "明天白天一起看官方说法。"),
+        )
+        val p = plan(history, msg(4, "user", "晚安"))
+        // system 里的失败规则本来就会提到这句话，只检查历史轮。
+        val text = p.messages.drop(1).joinToString("\n") { it.content }
+
+        assertFalse("失败兜底句不是角色台词", text.contains("插件工具调用失败"))
+        assertTrue("同一轮的正常正文要保留", text.contains("明天白天一起看官方说法。"))
+    }
+
+    @Test
+    fun `summary sanitizer removes plugin failure sentences only`() {
+        val dirty = "用户问 DeepSeek V4 是否发布，你说没可靠消息。插件两次失败，你按经验答了。" +
+            "用户让搜今天新闻，插件失败，你劝他先睡。整体关系稳定。"
+        val clean = DshContext.sanitizeHistorySummary(dirty)
+
+        assertFalse(clean.contains("插件两次失败"))
+        assertFalse(clean.contains("插件失败"))
+        assertTrue(clean.contains("没可靠消息"))
+        assertTrue(clean.contains("整体关系稳定"))
+    }
 }

@@ -15,6 +15,9 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import kotlin.math.roundToInt
 
@@ -313,8 +316,18 @@ object HtmlPreview {
     /** 全屏看这张图：黑底铺满、支持双指缩放，右下角可以把当前这张存成 PNG。 */
     @SuppressLint("SetJavaScriptEnabled")
     fun showFullScreen(context: Context, block: RichContent.Block) {
-        val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        // 不能用 Theme_Black_NoTitleBar_Fullscreen：那个主题带 FLAG_FULLSCREEN，
+        // 系统会把状态栏整个藏掉，root 再怎么留 padding 也只是空出一截黑边。
+        // 换成非 Fullscreen 的暗色主题，状态栏由系统正常画出，再自己铺黑底 + 白图标。
+        val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar)
+        dialog.window?.let { WindowCompat.setDecorFitsSystemWindows(it, false) }
         val root = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
+        // 全屏预览自己吃系统栏：顶部留出状态栏，底部留出手势条，内容不再被盖住。
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
         val web = createWebView(context).apply {
             setBackgroundColor(Color.BLACK)
             isVerticalScrollBarEnabled = true
@@ -331,25 +344,6 @@ object HtmlPreview {
             loadDataWithBaseURL(null, buildHtml(block, fullScreen = true), "text/html", "utf-8", null)
         }
         root.addView(web)
-        val hint = TextView(context).apply {
-            text = "双指缩放 · 点这里关闭"
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            setBackgroundResource(com.rabbitc.aicompanion.R.drawable.bg_overlay_pill)
-            val padH = ImageMessages.dp(context, 12)
-            val padV = ImageMessages.dp(context, 6)
-            setPadding(padH, padV, padH, padV)
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                gravity = Gravity.TOP or Gravity.END
-                topMargin = ImageMessages.dp(context, 32)
-                marginEnd = ImageMessages.dp(context, 16)
-            }
-            setOnClickListener { dialog.dismiss() }
-        }
-        root.addView(hint)
         val save = TextView(context).apply {
             text = "保存图片"
             setTextColor(Color.WHITE)
@@ -405,6 +399,7 @@ object HtmlPreview {
             root,
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
+        ViewCompat.requestApplyInsets(root)
         dialog.window?.let { window: Window ->
             window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
             window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
@@ -412,5 +407,10 @@ object HtmlPreview {
         }
         dialog.setOnDismissListener { web.destroy() }
         dialog.show()
+        // show() 之后 decorView 才挂到窗口上，这时设置图标颜色才生效：
+        // 预览是黑底，状态栏图标必须是白色，否则时间/电量看不见。
+        dialog.window?.let { w ->
+            WindowCompat.getInsetsController(w, w.decorView)?.isAppearanceLightStatusBars = false
+        }
     }
 }

@@ -1,0 +1,27 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "release-o2",
+      "displayName": "Lua MCU / Release / O2",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-o2",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "-O2 -DNDEBUG",
+        "BUILD_TESTING": "ON",
+        "LUA_BUILD_TOOLS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "release-o2", "configurePreset": "release-o2", "jobs": 6 }
+  ],
+  "testPresets": [
+    {
+      "name": "release-o2",
+      "configurePreset": "release-o2",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

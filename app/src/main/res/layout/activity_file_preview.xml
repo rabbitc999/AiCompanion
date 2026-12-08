@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 聊天附件文件预览页：PDF 单页全屏 + 翻页，文档看抽取的文字，底部可另存到本机。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="文件预览" />
+    </LinearLayout>
+
+    <!-- 文档 / 图片类内容：可滚动。PDF 预览时整体让位给全屏的 pdfBox。 -->
+    <ScrollView
+        android:id="@+id/scrollBox"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/page_margin">
+
+            <!-- 文件名 / 大小 / 类型 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    android:id="@+id/fileName"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/fileMeta"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- 文本类内容 -->
+            <LinearLayout
+                android:id="@+id/textBox"
+                style="@style/QqCard"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/textContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="2dp"
+                    android:textColor="@color/qq_text"
+                    android:textIsSelectable="true"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- PDF 专用：整块占满剩余高度，单页铺满 + 底部翻页栏。与 scrollBox 互斥显隐。 -->
+    <LinearLayout
+        android:id="@+id/pdfBox"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <!-- 页面区：深灰底衬出白纸，去掉内边距让整页尽量铺满；可双指缩放 / 单指拖动 -->
+        <FrameLayout
+            android:id="@+id/pdfStage"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="#222222">
+
+            <com.rabbitc.aicompanion.ui.chat.ZoomableImageView
+                android:id="@+id/pdfPage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="PDF 页面" />
+
+            <!-- 缩放操作提示：浮在页脚，几秒后淡出由代码控制 -->
+            <TextView
+                android:id="@+id/pdfHint"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginBottom="@dimen/gap_8"
+                android:background="@drawable/bg_overlay_pill"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingEnd="@dimen/gap_12"
+                android:paddingBottom="@dimen/gap_4"
+                android:text="双指缩放 · 单指拖动 · 双击放大"
+                android:textColor="@android:color/white"
+                android:textSize="11sp" />
+        </FrameLayout>
+
+        <!-- 翻页栏：上一页 / 第 N / M 页 / 下一页 -->
+        <LinearLayout
+            android:id="@+id/pdfNav"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/mcPageBg"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/page_margin"
+            android:paddingTop="@dimen/gap_8"
+            android:paddingEnd="@dimen/page_margin"
+            android:paddingBottom="@dimen/gap_8">
+
+            <ImageButton
+                android:id="@+id/btnPrevPage"
+                style="@style/QqHeadIconButton"
+                android:contentDescription="上一页"
+                android:rotation="180"
+                android:src="@drawable/ic_chevron_right" />
+
+            <TextView
+                android:id="@+id/pdfPageLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:textColor="@color/qq_text"
+                android:textSize="13sp" />
+
+            <ImageButton
+                android:id="@+id/btnNextPage"
+                style="@style/QqHeadIconButton"
+                android:contentDescription="下一页"
+                android:src="@drawable/ic_chevron_right" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/mcPageBg"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin">
+
+        <Button
+            android:id="@+id/btnSaveAs"
+            style="@style/QqWideButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="另存到本机" />
+    </FrameLayout>
+</LinearLayout>

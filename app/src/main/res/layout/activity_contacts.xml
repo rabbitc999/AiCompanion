@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    通讯录（角色页）：固定「群聊」入口 + 按拼音 A-Z 分组的角色列表，
+    右侧字母索引条一跳到底。和消息页 / 收藏 / 设置同为底部导航的四个根页。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcHead"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:layout_height="@dimen/head_icon_size"
+            android:layout_width="wrap_content"
+            android:gravity="center_vertical"
+            android:text="通讯录" />
+
+        <ImageButton
+            android:id="@+id/btnAdd"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="新建"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/searchBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:paddingStart="@dimen/gap_16"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/gap_16"
+        android:paddingBottom="@dimen/gap_6">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/search_height"
+            android:background="@drawable/bg_search_field"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_12">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search"
+                android:tint="@color/qq_muted" />
+
+            <EditText
+                android:id="@+id/searchInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="@dimen/gap_6"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="搜索角色"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/qq_text"
+                android:textColorHint="@color/qq_muted"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:background="@color/qq_card"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="none" />
+
+        <!-- 空态：没有任何角色时，给一条「不用自己想人设」的懒人路——
+             示例角色是写好的人，加完立刻能聊，比让新用户面对空白输入框强。 -->
+        <LinearLayout
+            android:id="@+id/emptyBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="@dimen/gap_24"
+            android:visibility="gone">
+            <TextView
+                android:id="@+id/emptyHint"
+                style="@style/QqMuted"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:gravity="center"
+                android:padding="@dimen/gap_24"
+                android:text="还没有角色，点右上角「＋」创建"
+                android:visibility="gone" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/view_bottom_nav" />
+</LinearLayout>

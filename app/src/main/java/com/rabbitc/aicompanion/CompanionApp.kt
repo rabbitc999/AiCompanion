@@ -5,6 +5,7 @@ import com.rabbitc.aicompanion.core.data.ConversationConsolidator
 import com.rabbitc.aicompanion.core.data.LegacyLocalModelCleanup
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
+import com.rabbitc.aicompanion.core.plugin.PluginManager
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.platform.ProactiveWorker
@@ -29,11 +30,22 @@ class CompanionApp : Application() {
     /** 应用级后台作用域：冷启动的收口任务不该跟着某个页面一起死。 */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /**
+     * 插件总控的进程级单例。所有页面 / Worker 共用同一份 LuaState 与设置缓存，
+     * 避免出现两个 Manager 同时改一个插件的状态。
+     */
+    val pluginManager: PluginManager by lazy {
+        PluginManager(this, AppDatabase.get(this))
+    }
+
     override fun onCreate() {
         super.onCreate()
         UserPrefs.init(this)
         appScope.launch {
             val db = AppDatabase.get(this@CompanionApp)
+            // 插件先于其他收口任务启动：内置插件展开 + 恢复用户开启的插件 + 注册工具
+            runCatching { pluginManager.start() }
+                .onFailure { android.util.Log.e("PluginManager", "start failed", it) }
             // 本机模型已下线：升级上来的设备在这里清掉遗留服务和模型文件，幂等可重复跑
             LegacyLocalModelCleanup.purgeProviders(db)
             LegacyLocalModelCleanup.purgeModelFiles(filesDir)

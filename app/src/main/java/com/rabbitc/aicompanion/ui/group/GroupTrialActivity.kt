@@ -6,7 +6,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import android.view.Gravity
-import android.widget.CheckBox
+import com.google.android.material.materialswitch.MaterialSwitch
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -31,7 +31,7 @@ class GroupTrialActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityGroupTrialBinding
     private val runner by lazy { GroupTrialRunner(this) }
-    private val picks = linkedMapOf<Long, CheckBox>()
+    private val picks = linkedMapOf<Long, MaterialSwitch>()
     private var job: Job? = null
     private var trial: GroupTrialRunner.Trial? = null
     private val lines = StringBuilder()
@@ -55,7 +55,7 @@ class GroupTrialActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val companions = AppDatabase.get(this@GroupTrialActivity).companionDao().getAll()
             companions.forEach { c ->
-                val box = CheckBox(this@GroupTrialActivity).apply {
+                val box = MaterialSwitch(this@GroupTrialActivity).apply {
                     text = c.name
                     textSize = 14f
                     gravity = Gravity.CENTER_VERTICAL

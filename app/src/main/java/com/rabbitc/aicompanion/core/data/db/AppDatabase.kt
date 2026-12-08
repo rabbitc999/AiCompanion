@@ -22,8 +22,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         RelationPointEntity::class,
         MoodEventEntity::class,
         FavoriteEntity::class,
+        com.rabbitc.aicompanion.core.plugin.PluginSettingEntity::class,
+        com.rabbitc.aicompanion.core.plugin.PluginStateEntity::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -41,6 +43,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun attachmentDao(): AttachmentDao
     abstract fun aiProviderDao(): AiProviderDao
     abstract fun appSettingsDao(): AppSettingsDao
+    abstract fun pluginSettingDao(): com.rabbitc.aicompanion.core.plugin.PluginSettingDao
+    abstract fun pluginStateDao(): com.rabbitc.aicompanion.core.plugin.PluginStateDao
 
     companion object {
         @Volatile
@@ -301,6 +305,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v13 -> v14：插件系统。只建两张新表，不动任何老数据。 */
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `plugin_settings` (" +
+                        "`pluginId` TEXT NOT NULL, " +
+                        "`key` TEXT NOT NULL, " +
+                        "`value` TEXT NOT NULL, " +
+                        "`type` TEXT NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`pluginId`, `key`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `plugin_state` (" +
+                        "`pluginId` TEXT NOT NULL PRIMARY KEY, " +
+                        "`enabled` INTEGER NOT NULL, " +
+                        "`version` TEXT NOT NULL, " +
+                        "`failedCount` INTEGER NOT NULL, " +
+                        "`installedAt` INTEGER NOT NULL)",
+                )
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -312,7 +339,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-                        MIGRATION_12_13,
+                        MIGRATION_12_13, MIGRATION_13_14,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 证据消息的一行，复用聊天气泡的视觉：用户蓝气泡靠右、角色白气泡靠左，各带头像。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:paddingTop="@dimen/gap_4"
+    android:paddingBottom="@dimen/gap_4">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatarAi"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/avatar_f1"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+
+    <LinearLayout
+        android:id="@+id/bubbleContainer"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/gap_8"
+        android:layout_marginEnd="@dimen/gap_8"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/bubble"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_bubble_ai"
+            android:lineSpacingExtra="3dp"
+            android:maxWidth="244dp"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingTop="@dimen/gap_10"
+            android:paddingEnd="@dimen/gap_12"
+            android:paddingBottom="@dimen/gap_10"
+            android:textColor="@color/qq_text"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatarUser"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/avatar_user"
+        android:visibility="gone"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
+</LinearLayout>

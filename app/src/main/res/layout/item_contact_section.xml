@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通讯录的字母分组条：浅灰底 + 单个大写字母，和微信通讯录一致。 -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/letter"
+    android:layout_width="match_parent"
+    android:layout_height="28dp"
+    android:background="@color/qq_field"
+    android:gravity="center_vertical"
+    android:paddingStart="@dimen/gap_16"
+    android:paddingEnd="@dimen/gap_16"
+    android:textColor="@color/qq_muted"
+    android:textSize="12sp"
+    android:textStyle="bold" />

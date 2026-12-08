@@ -1,0 +1,420 @@
+-- 地铁规划公共层：城市数据加载、方向键图、时间口径、堆、地理与站名解析。
+-- 本文件只依赖宿主全局 host_* 与 json；不直接暴露工具钩子。
+
+local M = {}
+
+local CITY_ALIASES = {
+  ['北京'] = '北京', ['beijing'] = '北京', ['bj'] = '北京',
+  ['上海'] = '上海', ['shanghai'] = '上海', ['sh'] = '上海',
+  ['广州'] = '广州', ['guangzhou'] = '广州', ['gz'] = '广州',
+  ['深圳'] = '深圳', ['shenzhen'] = '深圳', ['sz'] = '深圳',
+  ['南京'] = '南京', ['nanjing'] = '南京', ['nj'] = '南京',
+  ['合肥'] = '合肥', ['hefei'] = '合肥', ['hf'] = '合肥',
+  ['天津'] = '天津', ['tianjin'] = '天津', ['tj'] = '天津',
+  ['徐州'] = '徐州', ['xuzhou'] = '徐州', ['xz'] = '徐州',
+  ['成都'] = '成都', ['chengdu'] = '成都', ['cd'] = '成都',
+  ['苏州'] = '苏州', ['suzhou'] = '苏州', ['sz'] = '苏州',
+  ['郑州'] = '郑州', ['zhengzhou'] = '郑州', ['zz'] = '郑州',
+  ['重庆'] = '重庆', ['chongqing'] = '重庆', ['cq'] = '重庆',
+}
+-- 苏州与深圳都缩写 sz：完整拼音优先，单独 sz 归深圳，苏州请用「苏州 / suzhou」。
+CITY_ALIASES['sz'] = '深圳'
+local CITY_FILES = {
+  ['北京'] = 'beijing', ['上海'] = 'shanghai', ['广州'] = 'guangzhou', ['深圳'] = 'shenzhen',
+  ['南京'] = 'nanjing', ['合肥'] = 'hefei', ['天津'] = 'tianjin', ['徐州'] = 'xuzhou',
+  ['成都'] = 'chengdu', ['苏州'] = 'suzhou', ['郑州'] = 'zhengzhou', ['重庆'] = 'chongqing',
+}
+
+local net_cache, graph_cache = {}, {}
+
+function M.city_key(value)
+  local raw = tostring(value or '')
+  return CITY_ALIASES[raw:lower()] or CITY_ALIASES[raw] or raw
+end
+
+function M.number(value, fallback)
+  local n = tonumber(value)
+  return n or fallback
+end
+
+function M.round(value, digits)
+  local mul = 10 ^ (digits or 0)
+  return math.floor(value * mul + 0.5) / mul
+end
+
+function M.network(city)
+  local file = CITY_FILES[city]
+  if not file then return nil end
+  if net_cache[file] ~= nil then return net_cache[file] or nil end
+  local raw = host_read_asset('data/' .. file .. '.json')
+  if not raw then net_cache[file] = false; return nil end
+  local ok, parsed = pcall(json.decode, raw)
+  local net = ok and type(parsed) == 'table' and parsed or false
+  net_cache[file] = net
+  return net or nil
+end
+
+local function dir_parts(key)
+  local line, start_, end_ = tostring(key or ''):match('^([^|]+)|([^|]+)|(.+)$')
+  return line, start_, end_
+end
+local function node_parts(node)
+  return tostring(node or ''):match('^(.*)|([^|]+)$')
+end
+local function node(dir, station) return dir .. '|' .. station end
+local function virtual_key(a, b)
+  return a < b and (a .. '|' .. b) or (b .. '|' .. a)
+end
+local function add_unique(list, value)
+  for _, item in ipairs(list) do if item == value then return end end
+  list[#list + 1] = value
+end
+local function set_pair(tbl, dir, from, to, value)
+  tbl[dir] = tbl[dir] or {}
+  tbl[dir][from] = tbl[dir][from] or {}
+  tbl[dir][from][to] = value
+end
+local function get_nested(tbl, a, b)
+  return tbl[a] and tbl[a][b] or nil
+end
+local function add_edge(adj, from, to, kind)
+  adj[from] = adj[from] or {}
+  adj[from][#adj[from] + 1] = { node = to, kind = kind }
+end
+
+M.dir_parts = dir_parts
+M.node_parts = node_parts
+M.node = node
+M.virtual_key = virtual_key
+M.add_unique = add_unique
+M.get_nested = get_nested
+
+function M.build_graph(net)
+  if graph_cache[net.city] then return graph_cache[net.city] end
+  local g = {
+    city = net.city, op = net.op or {}, adj = {}, lineDist = {}, run = {},
+    dirStations = {}, stationLines = {}, dwell = {}, lineSpecial = {}, lineNames = {},
+    dirType = {}, transfers = net.transfers or {}, transferTimes = net.transfer_times or {},
+    virtual = {}, headway = net.headway or {}, crowd = net.crowd or {}, stations = net.stations or {},
+  }
+  for id, info in pairs(net.lines or {}) do
+    g.lineNames[id] = info[1]
+    g.lineSpecial[id] = info[6] == 1
+  end
+
+  for key, d in pairs(net.dirs or {}) do
+    local names, prev = {}, nil
+    for _, row in ipairs(d.stations) do
+      local station, dist, dwell_sec, run_sec = row[1], row[2], row[3], row[4]
+      names[#names + 1] = station
+      g.stationLines[station] = g.stationLines[station] or {}
+      add_unique(g.stationLines[station], key)
+      if dwell_sec and dwell_sec > 0 then g.dwell[node(key, station)] = dwell_sec end
+      if prev then
+        set_pair(g.lineDist, key, prev, station, dist)
+        set_pair(g.lineDist, key, station, prev, dist)
+        set_pair(g.run, key, prev, station, run_sec)
+        set_pair(g.run, key, station, prev, run_sec)
+        add_edge(g.adj, node(key, prev), node(key, station), 0)
+      end
+      prev = station
+    end
+    g.dirStations[key] = names
+    g.dirType[key] = d.type or ''
+    if d.loop == 1 and #names > 1 and d.close then
+      local first, last = names[1], names[#names]
+      set_pair(g.lineDist, key, last, first, d.close[1])
+      set_pair(g.lineDist, key, first, last, d.close[1])
+      set_pair(g.run, key, last, first, d.close[2])
+      set_pair(g.run, key, first, last, d.close[2])
+      add_edge(g.adj, node(key, last), node(key, first), 0)
+    end
+  end
+
+  for station, row in pairs(g.stations) do
+    g.stationLines[station] = g.stationLines[station] or {}
+    for _, entry in ipairs(row[3] or {}) do
+      local key = entry[1] .. '|' .. entry[2] .. '|' .. entry[3]
+      if g.dirStations[key] then add_unique(g.stationLines[station], key) end
+    end
+  end
+
+  -- 反向漏写距离兜底，避免 A→B 可走、B→A 不可走。
+  for key, names in pairs(g.dirStations) do
+    local line, start_, end_ = dir_parts(key)
+    local reverse = line .. '|' .. end_ .. '|' .. start_
+    if reverse ~= key then
+      for i = 1, #names - 1 do
+        local a, b = names[i], names[i + 1]
+        if not get_nested(g.lineDist, key, a) then
+          local reverse_map = get_nested(g.lineDist, reverse, b)
+          if reverse_map and reverse_map[a] and reverse_map[a] > 0 then
+            set_pair(g.lineDist, key, a, b, reverse_map[a])
+            set_pair(g.lineDist, key, b, a, reverse_map[a])
+            local reverse_run = get_nested(g.run, reverse, b)
+            if reverse_run and reverse_run[a] then
+              set_pair(g.run, key, a, b, reverse_run[a])
+              set_pair(g.run, key, b, a, reverse_run[a])
+            end
+          end
+        end
+      end
+    end
+  end
+
+  for station, keys in pairs(g.stationLines) do
+    for i = 1, #keys do
+      for j = i + 1, #keys do
+        local a, b = node(keys[i], station), node(keys[j], station)
+        add_edge(g.adj, a, b, 1)
+        add_edge(g.adj, b, a, 1)
+      end
+    end
+  end
+
+  for _, vt in ipairs(net.virtual or {}) do
+    local a, b, seconds = vt[1], vt[2], vt[3]
+    local keys_a, keys_b = g.stationLines[a], g.stationLines[b]
+    if keys_a and keys_b and seconds and seconds > 0 then
+      g.virtual[virtual_key(a, b)] = seconds
+      for _, da in ipairs(keys_a) do
+        for _, db in ipairs(keys_b) do
+          add_edge(g.adj, node(da, a), node(db, b), 2)
+          add_edge(g.adj, node(db, b), node(da, a), 2)
+        end
+      end
+    end
+  end
+
+  graph_cache[net.city] = g
+  return g
+end
+
+-- ---------- 时间口径 ----------
+local DAY_ABBR = { [0] = 'sat', [1] = 'sun', [2] = 'mon', [3] = 'tue',
+  [4] = 'wed', [5] = 'thu', [6] = 'fri' }
+
+local function weekday(date_text)
+  local y, m, d = tostring(date_text or ''):match('^(%d+)-(%d+)-(%d+)')
+  y, m, d = tonumber(y) or 2026, tonumber(m) or 1, tonumber(d) or 1
+  if m < 3 then m = m + 12; y = y - 1 end
+  local k, j = y % 100, math.floor(y / 100)
+  local h = (d + math.floor(13 * (m + 1) / 5) + k + math.floor(k / 4) +
+    math.floor(j / 4) + 5 * j) % 7
+  return DAY_ABBR[h] or 'mon'
+end
+
+local function clock_minutes(text)
+  local h, m = tostring(text or '00:00'):match('^(%d+):(%d+)')
+  return (tonumber(h) or 0) * 60 + (tonumber(m) or 0)
+end
+
+function M.travel_time(args)
+  local date_text = host_today()
+  local time_text = host_time()
+  local override = tostring(args and args.depart_time or '')
+  if override:match('^%d%d:%d%d') then time_text = override end
+  return { minutes = clock_minutes(time_text), day = weekday(date_text),
+    date = date_text, time = time_text }
+end
+
+local function day_matches(days, day)
+  if not days or days == '' then return true end
+  for token in tostring(days):gmatch('[^,]+') do if token == day then return true end end
+  return false
+end
+
+local function headway_seconds(g, line_id, t)
+  for _, row in ipairs(g.headway) do
+    if row[1] == line_id and day_matches(row[4], t.day) then
+      local from, to = clock_minutes(row[2]), clock_minutes(row[3])
+      if t.minutes >= from and t.minutes < to then return M.number(row[5], 120) end
+    end
+  end
+  return 120
+end
+
+local function crowd_factor(g, dir_key, t)
+  for _, row in ipairs(g.crowd) do
+    if row[1] == dir_key and day_matches(row[4], t.day) then
+      local from, to = clock_minutes(row[2]), clock_minutes(row[3])
+      if t.minutes >= from and t.minutes < to then return M.number(row[5], 1) end
+    end
+  end
+  return 1
+end
+
+function M.boarding_wait(g, dir_key, t)
+  local line_id = dir_parts(dir_key)
+  local headway = headway_seconds(g, line_id, t)
+  local factor = crowd_factor(g, dir_key, t)
+  return headway / 2 + M.number(g.op.board, 3) + (factor - 1) * headway
+end
+
+local function transfer_status(g, station, dir_a, dir_b)
+  local a, b = dir_parts(dir_a), dir_parts(dir_b)
+  local map = g.transfers[station]
+  if not map then return '' end
+  return map[a .. '|' .. b] or map[b .. '|' .. a] or ''
+end
+M.transfer_status = transfer_status
+
+local function is_closed(status)
+  if not status or status == '' then return false end
+  return status ~= 'operating' and status ~= 'out_station'
+end
+M.is_closed = is_closed
+
+function M.transfer_seconds(g, station, dir_a, dir_b)
+  local a, b = dir_parts(dir_a), dir_parts(dir_b)
+  local key1, key2 = station .. '|' .. a .. '|' .. b, station .. '|' .. b .. '|' .. a
+  local special = g.transferTimes[key1] or g.transferTimes[key2]
+  if special and special > 0 then return M.number(special, 0) end
+  if transfer_status(g, station, dir_a, dir_b) == 'out_station' then
+    return M.number(g.op.out, 300)
+  end
+  return M.number(g.op.inner, 120)
+end
+
+function M.weights_for(prefer)
+  if prefer == '换乘最少' then
+    return { time = 1, distance = 0, transfer = 900, station = 30, crowd = 0 }
+  elseif prefer == '距离最短' then
+    return { time = 1, distance = 60, transfer = 180, station = 20, crowd = 0 }
+  end
+  return { time = 1, distance = 0, transfer = 0, station = 0, crowd = 2 }
+end
+
+function M.edge_cost(g, from, to, w, t, exclude_special)
+  local fd, fs = node_parts(from)
+  local td, ts = node_parts(to)
+  if fs ~= ts then
+    local walk = g.virtual[virtual_key(fs, ts)]
+    if walk then return w.transfer + w.time * walk end
+  end
+  if fd ~= td then
+    if is_closed(transfer_status(g, fs, fd, td)) then return -1 end
+    return w.transfer + w.time *
+      (M.transfer_seconds(g, fs, fd, td) + M.boarding_wait(g, td, t))
+  end
+  local line = dir_parts(fd)
+  if exclude_special and g.lineSpecial[line] then return -1 end
+  local dist_map = get_nested(g.lineDist, fd, fs)
+  local dist
+  if dist_map and dist_map[ts] then
+    dist = dist_map[ts]
+  else
+    dist_map = get_nested(g.lineDist, fd, ts)
+    if not dist_map or not dist_map[fs] then return -1 end
+    dist = dist_map[fs]
+  end
+  local run_map = get_nested(g.run, fd, fs)
+  local run = run_map and run_map[ts] or nil
+  if not run then run = dist * 45 end
+  local cost = w.distance * dist + w.time * run + w.station
+  if w.crowd > 0 then
+    local factor = crowd_factor(g, fd, t)
+    if factor > 1 then cost = cost + w.crowd * (factor - 1) end
+  end
+  return cost
+end
+
+-- ---------- 二叉堆与区间查询 ----------
+function M.heap_push(heap, id, cost)
+  heap[#heap + 1] = { id = id, cost = cost }
+  local i = #heap
+  while i > 1 do
+    local parent = math.floor(i / 2)
+    if heap[parent].cost <= heap[i].cost then break end
+    heap[parent], heap[i] = heap[i], heap[parent]
+    i = parent
+  end
+end
+
+function M.heap_pop(heap)
+  local top = heap[1]
+  local last = table.remove(heap)
+  if #heap > 0 then
+    heap[1] = last
+    local i = 1
+    while true do
+      local left, right, smallest = i * 2, i * 2 + 1, i
+      if left <= #heap and heap[left].cost < heap[smallest].cost then smallest = left end
+      if right <= #heap and heap[right].cost < heap[smallest].cost then smallest = right end
+      if smallest == i then break end
+      heap[i], heap[smallest] = heap[smallest], heap[i]
+      i = smallest
+    end
+  end
+  return top
+end
+
+function M.run_for(g, dir_key, from, to)
+  local run_map = get_nested(g.run, dir_key, from)
+  if run_map and run_map[to] then return M.number(run_map[to], 60) end
+  run_map = get_nested(g.run, dir_key, to)
+  if run_map and run_map[from] then return M.number(run_map[from], 60) end
+  local dist_map = get_nested(g.lineDist, dir_key, from)
+  local km = dist_map and dist_map[to] or 1
+  return M.number(km, 1) * 45
+end
+
+function M.path_distance(g, path)
+  local total = 0
+  for i = 1, #path - 1 do
+    local d1, s1 = node_parts(path[i])
+    local _, s2 = node_parts(path[i + 1])
+    if d1 == node_parts(path[i + 1]) then
+      local map = get_nested(g.lineDist, d1, s1)
+      if map and map[s2] then total = total + map[s2] end
+    end
+  end
+  return total
+end
+
+-- ---------- 地理与站名 ----------
+function M.haversine_m(lat1, lon1, lat2, lon2)
+  local radius = 6371000.0
+  local p1, p2 = math.rad(lat1), math.rad(lat2)
+  local dp, dl = math.rad(lat2 - lat1), math.rad(lon2 - lon1)
+  local a = math.sin(dp / 2) ^ 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ^ 2
+  return 2 * radius * math.asin(math.min(1, math.sqrt(a)))
+end
+
+function M.nearest_station(g, lat, lon, radius_m)
+  local best, best_m = nil, math.huge
+  for name, row in pairs(g.stations) do
+    local distance = M.haversine_m(lat, lon, M.number(row[2], 0), M.number(row[1], 0))
+    if distance < best_m then best, best_m = name, distance end
+  end
+  if not best or best_m > radius_m then return nil, best, best_m end
+  local lines = {}
+  for _, entry in ipairs(g.stations[best][3] or {}) do
+    local label = g.lineNames[entry[1]]
+    if label then add_unique(lines, label) end
+  end
+  return { name = best, distance_m = math.floor(best_m + 0.5), lines = lines }, best, best_m
+end
+
+function M.candidates(g, query)
+  local exact, partial = {}, {}
+  local needle = tostring(query or '')
+  for name, row in pairs(g.stations) do
+    local hit = name == needle
+    if not hit then
+      for _, alias in ipairs(row[4] or {}) do if alias == needle then hit = true end end
+    end
+    if hit then
+      exact[#exact + 1] = name
+    elseif needle ~= '' and (name:find(needle, 1, true) or
+        (row[4] and #row[4] > 0 and tostring(row[4][1]):find(needle, 1, true))) then
+      partial[#partial + 1] = name
+    end
+  end
+  table.sort(exact)
+  table.sort(partial)
+  if #exact > 0 then return exact end
+  return partial
+end
+
+return M

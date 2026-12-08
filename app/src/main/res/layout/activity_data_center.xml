@@ -80,7 +80,7 @@
                         app:singleSelection="true" />
                 </HorizontalScrollView>
 
-                <CheckBox
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/checkConversations"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -90,7 +90,7 @@
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
-                <CheckBox
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/checkMemories"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -100,7 +100,7 @@
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
-                <CheckBox
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/checkInsights"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -110,7 +110,7 @@
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
-                <CheckBox
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/checkProviders"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -141,7 +141,7 @@
                     android:layout_marginTop="@dimen/gap_8"
                     android:hint="备份密码（至少 6 位）"
                     android:importantForAutofill="no"
-                    android:inputType="textVisiblePassword"
+                    android:inputType="textPassword"
                     android:maxLines="1" />
 
                 <Button

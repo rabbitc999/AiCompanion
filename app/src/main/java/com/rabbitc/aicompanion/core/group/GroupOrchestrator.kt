@@ -61,6 +61,8 @@ class GroupOrchestrator(
      * 放最后是因为它只影响措辞，不影响编排逻辑。
      */
     private val userNickname: String = "",
+    /** 群聊插件工具桥接；不传则群聊不带工具（JVM 单测保持原行为）。 */
+    private val pluginBridge: GroupToolBridge? = null,
 ) {
 
     /** 同一会话不允许两个循环并跑。 */
@@ -163,19 +165,43 @@ class GroupOrchestrator(
             // 只有这一路是流式的：同一时刻最多一个气泡在刷新
             activeStreaming = speaker.companionId
             emit(GroupEvent.StreamingStart(speaker.companionId, speaker.name))
-            val live = StringBuilder()
-            val raw = try {
-                round.ask(speaker, companion, endpoint, force, hint) { delta ->
-                    live.append(delta)
-                    val shown = GroupReply.streamPreview(live.toString())
-                    if (shown.isNotBlank()) round.pending += GroupEvent.Delta(speaker.companionId, shown)
+            var raw: String? = null
+            var reply = GroupReply.EMPTY
+            try {
+                var toolRound = 0
+                while (toolRound < MAX_TOOL_ROUNDS) {
+                    toolRound++
+                    val live = StringBuilder()
+                    raw = round.ask(speaker, companion, endpoint, force, hint) { delta ->
+                        live.append(delta)
+                        val shown = GroupReply.streamPreview(live.toString())
+                        if (shown.isNotBlank()) round.pending += GroupEvent.Delta(speaker.companionId, shown)
+                    }
+                    reply = GroupReply.parse(raw.orEmpty(), round.names.values)
+                    if (reply.toolCalls.isEmpty() || pluginBridge == null) break
+                    val outcome = pluginBridge.run(
+                        conversationId = session.conversationId,
+                        intents = reply.toolCalls,
+                        history = round.history,
+                        onBubble = { label, ok ->
+                            emit(GroupEvent.ToolCall(speaker.companionId, speaker.name, label, ok))
+                        },
+                    )
+                    if (outcome.directText != null) {
+                        // 工具自带展示内容：直接作为这位成员的消息，不再回传 AI
+                        val text = outcome.directText!!.take(GROUP_DIRECT_REPLY_CHARS)
+                        val savedDirect = round.appendChat(speaker, text)
+                        round.onSpoke(speaker.companionId, text)
+                        emit(GroupEvent.Message(savedDirect))
+                        return@speak savedDirect
+                    }
+                    if (!outcome.shouldContinue) break
                 }
             } finally {
                 activeStreaming = NO_ONE
             }
             round.pending.forEach { emit(it) }
             round.pending.clear()
-            val reply = GroupReply.parse(raw.orEmpty(), round.names.values)
             if (raw == null || !reply.speak || reply.text.isBlank()) {
                 emit(GroupEvent.Silent(speaker.companionId, reply.reason.ifBlank { "这一轮不想说" }))
                 return null
@@ -290,6 +316,7 @@ class GroupOrchestrator(
         val flag = InterruptFlag()
         val names: Map<Long, String> = speakers.associate { it.companionId to it.name }
         val pending = mutableListOf<GroupEvent.Delta>()
+        val toolCatalog: String = pluginBridge?.catalogText().orEmpty()
 
         /** 成员 id → 最近一次发言在 [history] 里的位置（越小越久没说过）。 */
         val lastSpokeAt = mutableMapOf<Long, Int>()
@@ -312,7 +339,8 @@ class GroupOrchestrator(
 
         /** 本回合最后一条成员发言（收尾副作用要用：后台推进会拿它发通知）。 */
         var lastSpoken: MessageEntity? = null
-        var history: List<MessageEntity> = emptyList()
+        /** 内存历史：工具回填会临时加进去，但不落库、不进聊天列表。 */
+        var history: MutableList<MessageEntity> = mutableListOf()
         private var previousText: String = ""
         private var consecutivePair = 1
 
@@ -343,7 +371,7 @@ class GroupOrchestrator(
         fun canCall(): Boolean = calls < budgetLimit
 
         fun indexHistory(h: List<MessageEntity>) {
-            history = h
+            history = h.toMutableList()
             h.forEachIndexed { index, m -> if (m.senderId != 0L) lastSpokeAt[m.senderId] = index }
             previousText = h.lastOrNull { it.role == "assistant" }?.content.orEmpty()
         }
@@ -425,7 +453,7 @@ class GroupOrchestrator(
         fun onSpoke(companionId: Long, text: String) {
             turnIndex += 1
             val saved = lastSpoken ?: return
-            history = history + saved
+            history += saved
             lastSpokeAt[companionId] = history.lastIndex
             spokenThisRound[companionId] = (spokenThisRound[companionId] ?: 0) + 1
             // 「连说」只对真正连着说的那位累加，别人一开口就全部清零
@@ -471,6 +499,7 @@ class GroupOrchestrator(
                     hint = hint,
                     userNickname = userNickname,
                     imageResolver = imageResolver,
+                    toolCatalog = toolCatalog,
                 ).degradeImagesForVision(endpoint.supportsVision),
                 maxOutputTokens = DEFAULT_OUTPUT_TOKENS,
             )
@@ -545,5 +574,11 @@ class GroupOrchestrator(
 
         /** 上一条就是自己说的：要求换个角度，别再顺着自己讲。 */
         private const val SELF_CONTINUE_HINT = "你刚说过一句了。不要顺着自己上一句继续讲，换个角度或者点别人一句。"
+
+        /** 一次发言最多几轮工具回填（普通回复不占轮数）。 */
+        private const val MAX_TOOL_ROUNDS = 3
+
+        /** 工具直接回复在群聊里的长度上限，避免一张 SVG 把列表刷爆。 */
+        private const val GROUP_DIRECT_REPLY_CHARS = 20_000
     }
 }

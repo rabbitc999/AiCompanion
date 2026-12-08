@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
+import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
@@ -34,7 +35,14 @@ import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
+import com.rabbitc.aicompanion.CompanionApp
+import com.rabbitc.aicompanion.core.plugin.PluginManager
+import com.rabbitc.aicompanion.core.tool.ChatToolGate
+import com.rabbitc.aicompanion.core.tool.ToolCall
+import com.rabbitc.aicompanion.core.tool.ToolDirectReply
+import com.rabbitc.aicompanion.core.tool.ToolResult
 import com.rabbitc.aicompanion.core.reply.ChatReply
+import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.core.reply.ReplyFile
 import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -67,8 +75,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.File
 import java.util.Base64
+import java.util.UUID
 
 class ChatViewModel(
     private val db: AppDatabase,
@@ -99,14 +115,41 @@ class ChatViewModel(
             list.firstOrNull { it.id == sel } ?: list.firstOrNull()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    /**
+     * 插件工具调用的小气泡：临时消息，不写数据库、不进 [buildPayload]，
+     * 只在「这一轮 AI 用了工具」时和最终回复一起出现。
+     */
+    private val _toolCallBubbles = MutableStateFlow<List<MessageEntity>>(emptyList())
+
+    /**
+     * 旧版本落库的 assistant 消息可能带 DSML 标记或裸工具意图 JSON（截图里的两个白条）。
+     * 展示时做只读清洗：工具意图轮整条隐藏，残留标记剥掉；不改数据库。
+     */
+    private fun sanitizeHistoryForDisplay(message: MessageEntity): MessageEntity? {
+        if (message.role != "assistant") return message
+        if (DsmlToolCall.isToolIntentOnly(message.content)) return null
+        if (!DsmlToolCall.contains(message.content)) return message
+        val cleaned = DsmlToolCall.strip(message.content)
+        return if (cleaned.isBlank()) null else message.copy(content = cleaned)
+    }
+
     /** 当前会话消息流。 */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messages: StateFlow<List<MessageEntity>> =
-        combine(activeCompanion, selectedConversationId) { c, sel -> c to sel }
-            .flatMapLatest { (_, sel) ->
+        combine(activeCompanion, selectedConversationId, _toolCallBubbles) { c, sel, bubbles ->
+            Triple(c, sel, bubbles)
+        }
+            .flatMapLatest { (_, sel, bubbles) ->
                 val convId = sel
-                if (convId > 0) db.messageDao().observeByConversation(convId)
-                else flowOf(emptyList())
+                if (convId > 0) {
+                    db.messageDao().observeByConversation(convId).map { rows ->
+                        (rows.mapNotNull(::sanitizeHistoryForDisplay) +
+                            bubbles.filter { it.conversationId == convId })
+                            .sortedWith(compareBy<MessageEntity> { it.createdAt }.thenBy { it.id })
+                    }
+                } else {
+                    flowOf(bubbles)
+                }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -420,6 +463,7 @@ class ChatViewModel(
         val pendingImages = _pendingAttachments.value
         if ((input.trim().isEmpty() && pendingImages.isEmpty()) || _generation.value.generating) return
         sendJob = viewModelScope.launch {
+            _toolCallBubbles.value = emptyList()
             _generation.value = GenerationState(generating = true)
             try {
                 val conversation = ensureConversation(companion)
@@ -464,26 +508,13 @@ class ChatViewModel(
                 android.util.Log.d(
                     TAG,
                     "发送请求: model=${endpoint.model} streaming=${endpoint.streaming} " +
-                        "webSearch=${endpoint.supportsWebSearch} fileParsing=${endpoint.supportsFileParsing} " +
-                        "messages=${payload.size}",
+                        "fileParsing=${endpoint.supportsFileParsing} messages=${payload.size}",
                 )
-                val trigger = WebSearchTrigger.matches(input)
-                val webSearch = endpoint.supportsWebSearch && trigger
-                android.util.Log.d(
-                    TAG,
-                    "联网判定: supports=${endpoint.supportsWebSearch} trigger=$trigger webSearch=$webSearch " +
-                        "input=${input.take(80)}",
-                )
-                if (trigger && !endpoint.supportsWebSearch) {
-                    appContext?.let {
-                        android.widget.Toast.makeText(
-                            it,
-                            "这条消息想联网，但当前 AI 服务没开「支持联网搜索」",
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                }
-                val reply = requestReply(conversation.id, endpoint, payload, webSearch)
+                // 联网搜索已改成 web-search 插件：服务端 deepseek_web_search 与 JSON Output
+                // 互斥，会关掉插件工具协议。这里不再声明服务端联网，只把明确搜索意图
+                // 转成一条上下文提示，引导模型调用 web_search 工具。
+                val finalPayload = withSearchPluginHint(payload, input)
+                val reply = requestReplyWithTools(conversation.id, endpoint, finalPayload, webSearch = false)
                 afterReply(companion, skipBackgroundLearning, reply)
                 _generation.value = GenerationState()
             } catch (e: AiException) {
@@ -532,6 +563,28 @@ class ChatViewModel(
             ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
         )
         val hints = attachmentHints(history + current)
+        // 插件增强：只让 kind 含 prompt 的插件参与，且片段只进动态区。
+        // 组装失败绝不能挡住聊天，所以整个调用包在 runCatching 里。
+        val pluginContext = runCatching {
+            val manager = (appContext?.applicationContext as? com.rabbitc.aicompanion.CompanionApp)
+                ?.pluginManager ?: return@runCatching ""
+            val ctxJson = buildString {
+                append('{')
+                append("\"role\":\"").append(companion.name.replace("\"", "\\\"")).append('"')
+                append(",\"conversation_id\":").append(conversationId)
+                append(",\"text\":\"").append(input.take(200).replace("\"", "\\\"").replace("\n", " ")).append('"')
+                append('}')
+            }
+            manager.onPrompt(ctxJson).joinToString("\n") { frag ->
+                buildString {
+                    if (frag.injectSkill && frag.skill.isNotBlank()) append(frag.skill)
+                    if (frag.fragment.isNotBlank()) {
+                        if (isNotBlank()) append('\n')
+                        append(frag.fragment)
+                    }
+                }
+            }
+        }.getOrDefault("")
         return DshContext.assemble(
             companion = companion,
             memories = memories,
@@ -552,6 +605,9 @@ class ChatViewModel(
             } else {
                 ""
             },
+            pluginContext = pluginContext,
+            // 工具短目录进稳定区：插件开关不变时逐字节稳定，不会打穿缓存前缀。
+            toolCatalog = if (ChatToolGate.ENABLED) pluginManager()?.toolCatalog().orEmpty() else "",
             // 语音播报开着时，让模型知道用户真能听到它说话（只进可变快照）
             voiceEnabled = appContext?.let {
                 com.rabbitc.aicompanion.core.voice.VoiceSettings.isTtsEnabled(it)
@@ -600,11 +656,281 @@ class ChatViewModel(
         return AttachmentHints(labels, fileIds)
     }
 
+    private fun pluginManager(): PluginManager? =
+        (appContext?.applicationContext as? CompanionApp)?.pluginManager
+
+    /**
+     * 延迟加载式插件工具调用编排。
+     *
+     * 为什么不用原生 `tools` 数组：Chat Completion API 不支持延迟加载，改动顶层 tools
+     * 会改变请求开头的提示词，DeepSeek 的前缀缓存就命中不了。这里的做法是：
+     * 1. 工具短目录放 stable system（只有开关变化时才变）；
+     * 2. 模型在 JSON 回复里给 tool_call，客户端解析；
+     * 3. 需要完整用法 / 参数不合法时，把 SKILL 追加到历史尾部，不动开头；
+     * 4. 执行结果回填后再请求一次，才让模型说人话。
+     *
+     * 工具轮不落库、不上屏；只有最后一轮正常回复交给 [afterReply]。
+     */
+    private suspend fun requestReplyWithTools(
+        conversationId: Long,
+        endpoint: AiEndpointConfig,
+        payload: List<ChatMessage>,
+        webSearch: Boolean,
+    ): String {
+        val manager = pluginManager()
+        val registry = manager?.registry
+        if (manager == null || registry == null || !ChatToolGate.ENABLED ||
+            registry.catalogText().isBlank()
+        ) {
+            return requestReply(conversationId, endpoint, payload, webSearch)
+        }
+
+        var working = payload
+        var last = ""
+        // 只记录真正 dispatch 过的工具；load_skill 只是读说明，不算「调用了工具」。
+        // value 是气泡文案：失败的工具也给用户一条明确提示，而不是只在给模型的注入里写失败。
+        val bubbles = linkedMapOf<String, String>()
+        // 工具成功了但模型后面吐空 / 又发工具意图时，至少把已经拿到的结果显式给用户，
+        // 不能一律回「插件工具调用失败」——那会否认刚刚成功执行的搜索。
+        var lastGoodToolContent: String? = null
+        // 这一轮到底有没有真的解析出工具意图——用来区分「插件失败」和「模型自己没产出」。
+        var hadToolIntent = false
+
+        // 工具气泡是临时的：不写库、不进下一次 buildPayload，只跟这一轮的回复一起显示。
+        fun publishBubbles() {
+            if (bubbles.isEmpty()) return
+            val now = System.currentTimeMillis()
+            _toolCallBubbles.value = bubbles.values.toList().mapIndexed { index, text ->
+                MessageEntity(
+                    id = -(index + 2).toLong(),
+                    conversationId = conversationId,
+                    role = "tool",
+                    content = text,
+                    createdAt = now + index,
+                )
+            }
+        }
+
+        loop@ for (round in 0 until MAX_TOOL_ROUNDS) {
+            // 联网工具是服务端 tool，只在第一轮带；后续是客户端工具回填轮。
+            last = requestReply(conversationId, endpoint, working, webSearch && round == 0)
+            // 模型有时只说「我去查一下」却不带 tool_calls（表态型弱回复）。
+            // 第一轮遇到这种情况，注入强提示再要一次工具调用，避免空转。
+            if (round == 0 && isPromiseWithoutTool(last)) {
+                // 带上 web_search 的完整用法，明确要求用 tool_calls，而不是只表态。
+                val skill = manager.skillFor("web_search").take(MAX_SKILL_INJECT_CHARS)
+                val retry = requestReply(
+                    conversationId, endpoint,
+                    working + injectedNote(
+                        "你上一条只说要去查，却没有调用任何工具——这是不允许的。" +
+                            "如果问题涉及外部事实或最新情况，必须立刻用 tool_calls 调用 web_search；" +
+                            "如果是本地导航/位置，就调用对应插件工具。" +
+                            "不要输出「插件工具调用失败」这类编造的失败，也不要只在正文里说要去查。" +
+                            if (skill.isBlank()) "" else "\n\nweb_search 用法：\n$skill",
+                    ),
+                    webSearch = false,
+                )
+                if (ChatReply.parse(retry).toolCalls.isNotEmpty()) last = retry
+            }
+            val intents = ChatReply.parse(last).toolCalls
+            if (intents.isEmpty()) break@loop
+            hadToolIntent = true
+            // 模型自己的工具意图留在历史里，让下一轮知道它刚才想干什么。
+            // DSML 标记先归一成干净 JSON，否则下一轮模型会照着历史里的标记复述。
+            working = working + ChatMessage("assistant", DsmlToolCall.normalizeForHistory(last))
+            val directParts = mutableListOf<ToolDirectReply>()
+
+            for (intent in intents) {
+                android.util.Log.d(TAG, "插件工具意图: action=${intent.action} name=${intent.name}")
+                when {
+                    intent.isLoadSkill -> {
+                        val skill = manager.skillFor(intent.name)
+                        if (skill.isBlank()) {
+                            working = working + injectedNote(
+                                "插件工具调用失败，因此无法获取${registry.briefOf(intent.name)}；" +
+                                    "该工具没有可加载的说明。",
+                            )
+                        } else {
+                            working = working + injectedNote(
+                                "已加载插件工具「${intent.name}」的完整用法（客户端注入，不是用户新消息）。" +
+                                    "请按下面的调用协议给出 tool_calls，不要再请求加载。\n\n" +
+                                    skill.take(MAX_SKILL_INJECT_CHARS),
+                            )
+                        }
+                    }
+
+                    intent.isInvoke -> {
+                        val label = manager.displayNameForTool(intent.name)
+                        val error = registry.validateArgs(intent.name, intent.arguments)
+                        if (error != null) {
+                            bubbles["${intent.name}|fail"] = "「$label」工具调用失败"
+                            val skill = manager.skillFor(intent.name)
+                            working = working + injectedNote(
+                                "上次工具参数不合法：$error。下面是该工具的完整用法，请重新给出 tool_call。" +
+                                    if (skill.isBlank()) "" else "\n\n" + skill.take(MAX_SKILL_INJECT_CHARS),
+                            )
+                        } else {
+                            // 插件声明了 Android 危险权限（当前是定位）时，先弹系统授权框。
+                            // 没有前台 Activity / 用户拒绝就跳过执行，按无权限处理。
+                            val ctx = appContext
+                            val needed = manager.permissionsForTool(intent.name)
+                                .firstOrNull { !SystemPermissionRequester.isGranted(ctx, it) }
+                            if (ctx != null && needed != null &&
+                                !SystemPermissionRequester.request(ctx, needed)
+                            ) {
+                                bubbles["${intent.name}|fail"] = "「$label」需要系统权限"
+                                working = working + injectedNote(
+                                    "插件工具「${intent.name}」需要的系统权限未授予，本次未能执行；" +
+                                        "请根据这句话告诉用户需要到系统设置里开启相应权限，不要编造工具结果。",
+                                )
+                                continue
+                            }
+                            val result = registry.dispatch(
+                                ToolCall(UUID.randomUUID().toString(), intent.name, intent.arguments),
+                            )
+                            if (!result.ok) {
+                                bubbles["${intent.name}|fail"] = "「$label」工具调用失败"
+                            } else {
+                                if (result.content.isNotBlank()) lastGoodToolContent = result.content
+                                if (result.directReply?.hasContent != true) {
+                                    bubbles["${intent.name}|ok"] = "调用了「$label」工具"
+                                }
+                            }
+                            if (result.directReply?.hasContent == true) {
+                                // 工具自带可直接上屏的内容：作为最终回复，不再回传 AI。
+                                directParts += result.directReply!!
+                            } else {
+                                working = working + toolResultNote(intent.name, result, registry.briefOf(intent.name))
+                            }
+                        }
+                    }
+
+                    else -> working = working + injectedNote(
+                        "插件工具调用失败，因此无法获取${registry.briefOf(intent.name)}；" +
+                            "工具意图无法识别。",
+                    )
+                }
+            }
+
+            if (directParts.isNotEmpty()) {
+                publishBubbles()
+                return directReplyJson(directParts)
+            }
+        }
+        publishBubbles()
+        // 极端情况下模型一直在 tool_calls 里打转：再给一次「不许调用」的兜底请求，
+        // 避免把空的 JSON 意图当成 assistant 正文落库显示。
+        if (ChatReply.parse(last).toolCalls.isNotEmpty()) {
+            working = working + injectedNote(
+                "本轮插件工具调用已达上限，请不要再调用工具，直接根据已有信息用 text 回复用户。",
+            )
+            last = requestReply(conversationId, endpoint, working, webSearch = false)
+        }
+        // 最后一次仍只有工具意图 / DSML 残留 / 空正文时，绝不能把空轮落库（会表现为「AI 不回复」）。
+        val finalReply = ChatReply.parse(last)
+        if (finalReply.toolCalls.isNotEmpty() || DsmlToolCall.isToolIntentOnly(last) ||
+            (finalReply.displayText.isBlank() && finalReply.files.isEmpty() && finalReply.images.isEmpty())
+        ) {
+            android.util.Log.w(
+                TAG,
+                "工具后模型没有给出可用正文，raw=${last.take(400)}；" +
+                    "hasToolResult=${lastGoodToolContent != null}",
+            )
+            // 搜索已经成功执行，只是模型最后一轮没写出正文：直接把工具结果给用户。
+            lastGoodToolContent?.let { raw ->
+                val visible = runCatching {
+                    Json.parseToJsonElement(raw).jsonObject["content"]?.jsonPrimitive?.contentOrNull
+                }.getOrNull()?.takeIf(String::isNotBlank) ?: raw
+                return buildJsonObject {
+                    put("text", "我查到的信息如下：\n" + visible.take(MAX_TOOL_RESULT_CHARS))
+                }.toString()
+            }
+            // 压根没调过工具：这是模型没写出正文，不是插件失败，别再吓用户。
+            if (!hadToolIntent) {
+                return buildJsonObject {
+                    put("text", "嗯，我刚才卡了一下，你再说一遍？")
+                }.toString()
+            }
+            return buildJsonObject {
+                put("text", "插件工具调用失败，因此无法获取本次结果。")
+            }.toString()
+        }
+        return last
+    }
+
+    /**
+     * 表态型弱回复：模型说「我去查一下 / 我帮你搜搜」但没带任何 tool_calls。
+     * 只在第一轮判定，避免工具回填轮的正常正文被误伤。
+     */
+    private fun isPromiseWithoutTool(raw: String): Boolean {
+        val reply = ChatReply.parse(raw)
+        if (reply.toolCalls.isNotEmpty() || reply.silent) return false
+        // 两类：①整句就是一句短表态；②表态 + 工具失败口径（模型没调用工具却编失败）。
+        val text = reply.displayText.replace(Regex("[\\s，。！？、…\\u2014\\u201c\\u201d]+"), "")
+        if (text.isEmpty() || text.length > 160) return false
+        if (text.contains("插件工具调用失败") || text.contains("无法获取")) return true
+        if (text.length > 30) return false
+        return PROMISE_PATTERN.matches(text)
+    }
+
+    /** 把插件的直接回复拼成 ChatReply 能解析的 JSON，交给 [afterReply] 统一落库。 */
+    private fun directReplyJson(parts: List<ToolDirectReply>): String = buildJsonObject {
+        put(
+            "text",
+            parts.mapNotNull { it.text.takeIf(String::isNotBlank) }.joinToString("\n\n"),
+        )
+        val images = buildJsonArray {
+            parts.forEach { part ->
+                if (part.html.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("type", "html")
+                        put("content", part.html.take(60_000))
+                    })
+                }
+                if (part.svg.isNotBlank()) {
+                    add(buildJsonObject {
+                        put("type", "svg")
+                        put("content", part.svg.take(60_000))
+                    })
+                }
+            }
+        }
+        if (images.isNotEmpty()) put("image", images)
+        val files = buildJsonArray {
+            parts.flatMap { it.files }.take(5).forEach { file ->
+                add(buildJsonObject {
+                    put("name", file.name.take(60))
+                    put("content", file.content.take(200_000))
+                })
+            }
+        }
+        if (files.isNotEmpty()) put("file", files)
+    }.toString()
+
+    /** 客户端注入的说明走 user 角色，包一层标记，避免模型误认为是用户刚说的话。 */
+    private fun injectedNote(text: String): ChatMessage =
+        ChatMessage("user", DshContext.CONTEXT_HEADER + "\n" + text + "\n" + DshContext.CONTEXT_FOOTER)
+
+    /**
+     * 结果回填。失败时只给「无法获取 XXX」的口径，不把 Key / 网络 / 限流原因喂给模型，
+     * 免得它在回复里复述技术细节（与 rules_tool_failure 一致）。
+     */
+    private fun toolResultNote(name: String, result: ToolResult, brief: String): ChatMessage {
+        val body = if (result.ok) {
+            "工具 $name 调用成功，结果如下（客户端注入，不是用户新消息）：\n" +
+                result.content.take(MAX_TOOL_RESULT_CHARS)
+        } else {
+            "插件工具调用失败，因此无法获取${brief.ifBlank { name }}。请根据这句话回复用户，不要解释原因。"
+        }
+        return injectedNote(body)
+    }
+
     /**
      * 发一次聊天请求。
      *
      * JSON Output 把非 JSON 内容替换成空格时，content 可能只剩空白（DeepSeek 文档明确提过）。
-     * 这种情况下关闭 `response_format` 再试一次，仍按 JSON prompt / 解析器兜底，避免直接报「未返回内容」。
+     * 这时必须保持 JSON 模式重试，但**不能原样重试**——实测模型会连续吐空白或退化成工具意图。
+     * 在尾部追加一条「直接给正文」的注入，只动请求尾部，不打穿稳定区前缀缓存。
      */
     private suspend fun requestReply(
         conversationId: Long,
@@ -612,37 +938,67 @@ class ChatViewModel(
         payload: List<ChatMessage>,
         webSearch: Boolean,
     ): String {
-        val requestPayload = if (webSearch) withWebSearchHint(payload) else payload
-        var raw = if (endpoint.streaming) {
-            streamReply(conversationId, endpoint, requestPayload, jsonOutput = true, webSearch = webSearch)
-        } else {
-            client.completeChat(
-                endpoint, requestPayload, allowTools = true, jsonOutput = true, webSearch = webSearch,
-            )
-        }
-        val parsed = ChatReply.parse(raw)
-        if (!webSearch && !parsed.silent &&
-            parsed.displayText.isBlank() && parsed.files.isEmpty()
-        ) {
-            android.util.Log.w(TAG, "模型返回空内容，关闭 response_format 重试一次；raw=${raw.take(400)}")
-            raw = if (endpoint.streaming) {
-                streamReply(conversationId, endpoint, requestPayload, jsonOutput = false, webSearch = webSearch)
+        // JSON Output 下部分模型（实测 deepseek-flash）会整段吐空格，加提示也救不回来。
+        // 三级降级：JSON 原样 → JSON + 提示 → 关掉 response_format 走自然语言。
+        suspend fun call(list: List<ChatMessage>, json: Boolean): String =
+            if (endpoint.streaming) {
+                streamReply(conversationId, endpoint, list, jsonOutput = json, webSearch = webSearch)
             } else {
                 client.completeChat(
-                    endpoint, requestPayload, allowTools = true, jsonOutput = false, webSearch = webSearch,
+                    endpoint, list, allowTools = true, jsonOutput = json, webSearch = webSearch,
                 )
+            }
+
+        fun blank(s: String): Boolean {
+            val p = ChatReply.parse(s)
+            return !p.silent && p.toolCalls.isEmpty() && p.displayText.isBlank() &&
+                p.files.isEmpty() && p.images.isEmpty()
+        }
+
+        var raw = call(payload, true)
+        android.util.Log.d(TAG, "模型原始输出(${raw.length}): ${raw.take(1000)}")
+        // 工具意图轮的 text 本来就为空，不能再触发「空内容重试」——那会白白多打一次 API。
+        if (!webSearch && blank(raw)) {
+            android.util.Log.w(TAG, "模型返回空内容，保持 JSON 模式重试一次；raw=${raw.take(400)}")
+            val retryPayload = payload + injectedNote(
+                "上一轮没有产出可解析的 JSON 正文。请直接输出一个完整的 JSON 对象，" +
+                    "必须包含 text 字段并写出给对方看的回答；本轮不要再调用工具，" +
+                    "也不要说「插件工具调用失败」——如果前面已有工具结果，就根据结果回答。",
+            )
+            raw = call(retryPayload, true)
+            android.util.Log.d(TAG, "空内容重试后(${raw.length}): ${raw.take(1000)}")
+            if (blank(raw)) {
+                // 两次都只剩空格：这个模型在该 response_format 下出不来正文。
+                // 关掉 response_format，但**不能放弃 JSON 工具协议**——否则模型改说自然语言，
+                // web_search 这类需要工具的意图就永远调不出来。
+                android.util.Log.w(TAG, "JSON 模式连续空内容，关闭 response_format 再试一次")
+                raw = call(
+                    payload + injectedNote(
+                        "上一轮没有输出内容。请直接输出一个完整的 JSON 对象（不要代码围栏），" +
+                            "必须包含 text 字段写出给对方看的回答。用户若要表格、查路线/位置、" +
+                            "联网搜索，请在 tool_calls 数组里给出 invoke，" +
+                            "name 用上面列过的工具名——你有这些能力，别用文字推脱或假装完成。",
+                    ),
+                    json = false,
+                )
+                android.util.Log.d(TAG, "无 response_format 降级后(${raw.length}): ${raw.take(1000)}")
             }
         }
         return raw
     }
 
-    /** 在最后一条用户消息末尾加一句系统提示，确保模型真的调用联网工具，而不是回答「不能联网」。 */
-    private fun withWebSearchHint(payload: List<ChatMessage>): List<ChatMessage> {
+    /**
+     * 用户明确要求联网时，加一条上下文提示引导模型调用 web_search 插件工具。
+     * 不再走服务端 deepseek_web_search（与 JSON Output 互斥，会废掉插件工具协议）。
+     */
+    private fun withSearchPluginHint(payload: List<ChatMessage>, input: String): List<ChatMessage> {
+        if (!WebSearchTrigger.matches(input)) return payload
         val index = payload.indexOfLast { it.role == "user" }
         if (index < 0) return payload
-        val current = payload[index]
-        val hint = "\n\n[系统提示：用户已明确要求联网搜索，请调用联网搜索工具获取最新信息；不要回答无法联网。]"
+        val hint = "\n\n[系统提示：用户要求联网搜索，请调用 web_search 工具获取最新信息；" +
+            "不要只说「我帮你查一下」而不调用工具，也不要回答无法联网。]"
         return payload.toMutableList().also {
+            val current = payload[index]
             it[index] = current.copy(content = current.content.trimEnd() + hint)
         }
     }
@@ -1079,6 +1435,7 @@ class ChatViewModel(
         val companion = activeCompanion.value ?: return
         sendJob = viewModelScope.launch {
             history.lastOrNull()?.takeIf { it.role == "assistant" }?.let { db.messageDao().deleteById(it.id) }
+            _toolCallBubbles.value = emptyList()
             _generation.value = GenerationState(generating = true)
             try {
                 refreshMood(companion)
@@ -1091,13 +1448,11 @@ class ChatViewModel(
                     input = lastUser.content,
                     imageUrls = imageUrlsFor(lastUser),
                 )
-                val trigger = WebSearchTrigger.matches(lastUser.content)
-                val webSearch = endpoint.supportsWebSearch && trigger
-                android.util.Log.d(
-                    TAG,
-                    "重试联网判定: supports=${endpoint.supportsWebSearch} trigger=$trigger webSearch=$webSearch",
+                val reply = requestReplyWithTools(
+                    lastUser.conversationId, endpoint,
+                    withSearchPluginHint(payload, lastUser.content),
+                    webSearch = false,
                 )
-                val reply = requestReply(lastUser.conversationId, endpoint, payload, webSearch)
                 afterReply(companion, skipBackgroundLearning = false, rawReply = reply)
                 _generation.value = GenerationState()
             } catch (e: AiException) {
@@ -1232,6 +1587,19 @@ class ChatViewModel(
 
     companion object {
         private const val TAG = "AiSend"
+        /** load_skill → invoke → 最终回复，再留一次参数错误的重试。 */
+        private const val MAX_TOOL_ROUNDS = 4
+        private const val MAX_SKILL_INJECT_CHARS = 3_000
+        private const val MAX_TOOL_RESULT_CHARS = 6_000
+        /**
+         * 「我去查一下」「帮你搜搜」「我给你画个图」这种只表态不调用工具的短回复。
+         * 覆盖查询类与生成类（画图/图表/表格/小网页）动词，命中后注入强提示再要一次 tool_calls。
+         */
+        private val PROMISE_PATTERN = Regex(
+            "(我|那我|好|好的)?(帮(你|您))?(这就|马上|先)?(去|来|给你|帮你)?" +
+                "(查|搜|找|画|做个?|生成|整(个|张)?|弄(个|张)?)" +
+                "(一下|一查|一搜|搜搜|查查|查查看|一画|个图|张图|张卡片|个表格|个图|个网页|图|表格|图表)?(吧|哦|呢|嘛)?",
+        )
 
         fun factory(
             context: Context,

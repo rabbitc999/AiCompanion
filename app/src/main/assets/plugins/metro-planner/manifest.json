@@ -1,0 +1,113 @@
+{
+  "id": "metro-planner",
+  "name": "地铁路线规划",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "2.2.0",
+  "kind": [
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [],
+  "tools": [
+    "metro_route"
+  ],
+  "moduleDependencies": [
+    {
+      "plugin": "navigation-service",
+      "modules": [
+        "modules/amap.lua",
+        "modules/fallback.lua"
+      ]
+    }
+  ],
+  "permissions": [
+    "location",
+    "secret",
+    "storage",
+    "network:restapi.amap.com",
+    "network:nominatim.openstreetmap.org"
+  ],
+  "settings": [
+    {
+      "section": "规划偏好",
+      "items": [
+        {
+          "key": "city",
+          "type": "choice",
+          "default": "北京",
+          "label": "默认城市",
+          "options": [
+            "北京",
+            "上海",
+            "广州",
+            "深圳",
+            "南京",
+            "合肥",
+            "天津",
+            "徐州",
+            "成都",
+            "苏州",
+            "郑州",
+            "重庆"
+          ]
+        },
+        {
+          "key": "prefer",
+          "type": "choice",
+          "default": "时间最短",
+          "label": "规划偏好",
+          "options": [
+            "时间最短",
+            "换乘最少",
+            "距离最短"
+          ]
+        },
+        {
+          "key": "detail",
+          "type": "bool",
+          "default": "true",
+          "label": "返回换乘分段详情"
+        },
+        {
+          "key": "depart_time",
+          "type": "text",
+          "default": "",
+          "label": "发车时刻 HH:mm（空=设备当前时间）"
+        }
+      ]
+    },
+    {
+      "section": "GPS 与地址",
+      "items": [
+        {
+          "key": "use_current_as_start",
+          "type": "bool",
+          "default": "false",
+          "label": "缺省用 GPS 最近站作为起点"
+        },
+        {
+          "key": "nearest_radius_m",
+          "type": "number",
+          "default": "3000",
+          "label": "最近站搜索半径（米）"
+        },
+        {
+          "key": "amap_key",
+          "type": "secret",
+          "default": "",
+          "label": "高德 Web 服务 Key（给最近站解析地址）"
+        },
+        {
+          "key": "use_amap_address",
+          "type": "bool",
+          "default": "false",
+          "label": "反查最近站坐标的详细地址"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "readme": "README.md",
+  "entry": "main.lua"
+}

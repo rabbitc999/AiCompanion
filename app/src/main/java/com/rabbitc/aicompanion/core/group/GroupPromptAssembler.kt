@@ -10,6 +10,7 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 
 /**
  * 群聊上下文组装器。
@@ -147,9 +148,11 @@ object GroupPromptAssembler {
         insights: List<SoulInsightEntity> = emptyList(),
         /** 用户昵称：群里叫用户的方式，只进可变区。 */
         userNickname: String = "",
+        /** 插件工具短目录：进稳定区，插件开关不变时逐字节稳定。 */
+        toolCatalog: String = "",
     ): String {
         // ① 身份 + 性格 + 规范 + 画图 + 边界（稳定）
-        val stable = PromptAssembler.buildGroupStablePrompt(speaker)
+        val stable = PromptAssembler.buildGroupStablePrompt(speaker, toolCatalog)
         // ⑤ 称呼 + 好感度（可变）
         val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights, userNickname)
 
@@ -224,15 +227,23 @@ object GroupPromptAssembler {
         history: List<MessageEntity>,
         imageResolver: (String) -> List<String> = { emptyList() },
     ): List<ChatMessage> {
-        val mapped = history.filterNot { it.role == "system" }.mapNotNull { m ->
+        val mapped = history.filterNot {
+            it.role == "system" || (it.role == "assistant" && DsmlToolCall.isToolIntentOnly(it.content))
+        }.mapNotNull { m ->
             val images = if (m.attachmentIds.isBlank()) emptyList() else imageResolver(m.attachmentIds)
+            // 旧库里残留的 DSML 标记不能喂给模型，否则下一轮群回复会照着复述。
+            val bodyText = if (m.role == "assistant" && DsmlToolCall.contains(m.content)) {
+                DsmlToolCall.strip(m.content)
+            } else {
+                m.content
+            }
             when {
                 // 纯图片消息：正文为空但带了图，也要发出去（否则群里「看不见」这张图）
-                m.content.isBlank() && images.isEmpty() -> null
-                m.senderId == selfId && m.role == "assistant" -> ChatMessage("assistant", m.content, images)
+                bodyText.isBlank() && images.isEmpty() -> null
+                m.senderId == selfId && m.role == "assistant" -> ChatMessage("assistant", bodyText, images)
                 else -> {
                     val name = displayName(m.senderId, m.senderName)
-                    val body = m.content.ifBlank { "（发了一张图）" }
+                    val body = bodyText.ifBlank { "（发了一张图）" }
                     // 引用块跟着那条消息一起给模型看：群里的引用同样是「他在接哪句话」的线索
                     val quoted = if (m.role == "user") {
                         QuoteNote.render(m.quoteSender, m.quoteTime, m.quoteContent)
@@ -304,13 +315,14 @@ object GroupPromptAssembler {
         insights: List<SoulInsightEntity> = emptyList(),
         imageResolver: (String) -> List<String> = { emptyList() },
         userNickname: String = "",
+        toolCatalog: String = "",
     ): List<ChatMessage> {
         val messages = mutableListOf<ChatMessage>()
         messages += ChatMessage(
             "system",
             buildSystemPrompt(
                 speaker, members, names, profile, forceSpeak, conflictHint,
-                memories, insights, userNickname,
+                memories, insights, userNickname, toolCatalog,
             ),
         )
         messages += buildHistory(speaker.id, history.takeLast(HISTORY_LIMIT), imageResolver)

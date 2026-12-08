@@ -7,6 +7,7 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.mood.MoodProfile
@@ -87,6 +88,16 @@ object DshContext {
         weatherContext: String = "",
         /** 单聊滚动摘要（更早对话，≤1000 字）；空 = 还没有摘要。只进动态快照。 */
         historySummary: String = "",
+        /**
+         * 插件注入的说明片段（SKILL.md + Lua 即时生成文本）。
+         * 只进动态快照，绝不进稳定 system：用户改插件开关时不能打穿缓存前缀。
+         */
+        pluginContext: String = "",
+        /**
+         * 插件工具短目录（工具名 + 一句话用途）。进**稳定 system**，不进动态区。
+         * 只在插件开关变化时改变，因此不会逐轮打穿缓存前缀。
+         */
+        toolCatalog: String = "",
         /** 用户开了语音播报：ta 能真正听到模型的声音。只进动态快照。 */
         voiceEnabled: Boolean = false,
         history: List<MessageEntity>,
@@ -107,21 +118,29 @@ object DshContext {
         now: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): Plan {
-        val system = PromptAssembler.buildStableSystemPrompt(companion, relationLocked, userGender)
+        val system = PromptAssembler.buildStableSystemPrompt(
+            companion, relationLocked, userGender, toolCatalog = toolCatalog,
+        )
+        // 摘要是滚动写的：工具失败轮也会进去。不清掉的话，就算消息记录被清空，
+        // 模型仍会从摘要里学到「一问就失败」，下一轮继续照着说。
+        val safeHistorySummary = sanitizeHistorySummary(historySummary)
         val volatile = PromptAssembler.buildVolatileContext(
             companion, memories, insights, relationLocked, userGender, userNickname,
             userLocation = userLocation,
             weatherContext = weatherContext,
-            historySummary = historySummary,
+            historySummary = safeHistorySummary,
             voiceEnabled = voiceEnabled,
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,
         )
-        val dynamic = if (volatile.isBlank()) {
+        // 插件片段拼在可变区末尾：顺序由 PluginManager 按 id 排好，这里不再重排。
+        val allVolatile = listOf(volatile, pluginContext).filter { it.isNotBlank() }
+            .joinToString("\n")
+        val dynamic = if (allVolatile.isBlank()) {
             ""
         } else {
-            CONTEXT_HEADER + "\n" + volatile + "\n" + CONTEXT_FOOTER
+            CONTEXT_HEADER + "\n" + allVolatile + "\n" + CONTEXT_FOOTER
         }
 
         val turns = completeTurns(history, current?.id)
@@ -179,6 +198,30 @@ object DshContext {
         )
     }
 
+    /**
+     * 工具失败兜底句不能进上下文。它只是客户端给用户的可见提示，不是角色台词；
+     * 留在历史里会被模型当成「这个角色遇到外部查询就会失败」的证据，越聊越容易复述。
+     */
+    internal fun isFailureFallback(content: String): Boolean {
+        val text = content.trim()
+        if (text.isBlank() || text.length > 120) return false
+        return text.startsWith("插件工具调用失败") ||
+            text.startsWith("工具调用失败") ||
+            (text.contains("插件工具调用失败") && text.contains("无法获取"))
+    }
+
+    /** 摘要里的「插件失败」句也要剥；清空消息记录不会清摘要，那是污染的主要来源。 */
+    internal fun sanitizeHistorySummary(summary: String): String {
+        if (summary.isBlank()) return ""
+        val kept = summary.split(Regex("(?<=[。！？；\\n])"))
+            .filterNot { sentence ->
+                sentence.contains("插件") &&
+                    (sentence.contains("失败") || sentence.contains("无法获取"))
+            }
+            .joinToString("")
+        return kept.replace(Regex("[ \\t]{2,}"), " ").trim()
+    }
+
     /** 只保留完整轮；尾部的半截 user 轮丢弃，避免和当前消息重复。 */
     internal fun completeTurns(history: List<MessageEntity>, currentId: Long?): List<Turn> {
         val ordered = history
@@ -186,6 +229,10 @@ object DshContext {
             .filter { currentId == null || it.id != currentId }
             // 沉默消息只是本地状态机的占位，不是「说过的台词」，不能进模型上下文
             .filter { MoodDirective.silenceNote(it.content) == null }
+            // 工具意图轮没有给人看的正文，绝不能进模型上下文，否则模型会模仿复述裸 JSON/DSML。
+            .filter { !(it.role == "assistant" && DsmlToolCall.isToolIntentOnly(it.content)) }
+            // 工具失败兜底句同理：那是客户端提示，不是角色说过的台词。
+            .filter { !(it.role == "assistant" && isFailureFallback(it.content)) }
             .sortedWith(compareBy<MessageEntity> { it.createdAt }.thenBy { it.id })
         val out = ArrayList<Turn>()
         var user: MessageEntity? = null
@@ -244,7 +291,9 @@ object DshContext {
     private fun withMarkers(m: MessageEntity, labels: Map<Long, String>): String {
         // 关系哨兵是客户端协议，不进模型上下文；否则模型会把它当正文模仿。
         val content = if (m.role == "assistant") {
-            RelationDirective.parseAndStrip(m.content).first
+            // 历史里若残留 DSML 工具标记，模型下一轮会照着复述（截图里的白条就是这么来的）。
+            // 归一化成干净 JSON 意图或剥掉；正常正文不受影响。
+            DsmlToolCall.normalizeForHistory(RelationDirective.parseAndStrip(m.content).first)
         } else {
             m.content
         }

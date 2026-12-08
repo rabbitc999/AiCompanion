@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 通讯录「群聊」入口的圆形头像底：跟随五套配色的主色 + 白色群图标（ic_group）。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="?attr/mcAccent" />
+</shape>
