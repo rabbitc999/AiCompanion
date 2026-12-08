@@ -45,9 +45,9 @@ class RelationRulesTest {
     }
 
     @Test
-    fun `parse clamps oversized delta`() {
+    fun `parse clamps oversized delta to the AI step`() {
         val (_, d) = RelationDirective.parseAndStrip("x <<REL:delta=999>>")
-        assertEquals(Affinity.MAX_STEP, d!!.delta)
+        assertEquals(Affinity.AI_MAX_STEP, d!!.delta)
     }
 
     @Test
@@ -100,22 +100,17 @@ class RelationRulesTest {
     // ---------------------------------------------------------------- 跨度
 
     @Test
-    fun `no instant jump from stranger to lover`() {
-        // 最容易出戏的失败模式：一句「你好」之后自称情侣
-        val reject = RelationRules.canJumpTo(RelationKind.STRANGER, RelationKind.LOVER, 5)
-        assertNotNull("低好感度不该能直接变情侣", reject)
+    fun `no affinity gate on kind changes`() {
+        // 用户明说「不想只做闺蜜，在一起吧」时，代码不再用好感度数字卡住。
+        // 是否够成熟由 prompt 软约束交给模型判断。
+        assertNull(RelationRules.canJumpTo(RelationKind.STRANGER, RelationKind.LOVER, 5))
+        assertNull(RelationRules.canJumpTo(RelationKind.FRIEND, RelationKind.LOVER, 59))
+        assertNull(RelationRules.canJumpTo(RelationKind.RIVAL, RelationKind.ENEMY, 30))
     }
 
     @Test
-    fun `lover allowed once affinity is high enough`() {
-        assertNull(RelationRules.canJumpTo(RelationKind.FRIEND, RelationKind.LOVER, 70))
-        assertNotNull(RelationRules.canJumpTo(RelationKind.FRIEND, RelationKind.LOVER, 59))
-    }
-
-    @Test
-    fun `enemy only from cold or lower`() {
-        assertNull(RelationRules.canJumpTo(RelationKind.RIVAL, RelationKind.ENEMY, -70))
-        assertNotNull("好感度还挺高时不可能是仇人", RelationRules.canJumpTo(RelationKind.RIVAL, RelationKind.ENEMY, 30))
+    fun `same kind is still reported as no change`() {
+        assertNotNull(RelationRules.canJumpTo(RelationKind.LOVER, RelationKind.LOVER, 70))
     }
 
     @Test
@@ -145,15 +140,28 @@ class RelationRulesTest {
     // ---------------------------------------------------------------- 边界
 
     @Test
-    fun `devoted cannot be dropped to enemy in one step`() {
+    fun `kind can jump to enemy with a reason`() {
         val current = RelationProfile(RelationKind.LOVER, 95)
         val (result, _) = RelationRules.apply(
             current,
             RelationDirective(kind = RelationKind.ENEMY, delta = -5, reason = "我们完了"),
             RelationPolicy(),
         )
-        assertEquals("高好感度下不能一步变仇人", RelationKind.LOVER, result.kind)
-        assertEquals("但好感度该掉还是掉", 90, result.affinity)
+        assertEquals("有理由就能一步变仇人", RelationKind.ENEMY, result.kind)
+        assertEquals("好感度照常变化", 90, result.affinity)
+    }
+
+    @Test
+    fun `ai can swing affinity sharply but not past the range`() {
+        val current = RelationProfile(RelationKind.FRIEND, 50)
+        val (up, _) = RelationRules.apply(
+            current, RelationDirective(delta = Affinity.AI_MAX_STEP), RelationPolicy(),
+        )
+        assertEquals(75, up.affinity)
+        val (down, _) = RelationRules.apply(
+            current, RelationDirective(delta = -Affinity.AI_MAX_STEP), RelationPolicy(),
+        )
+        assertEquals(25, down.affinity)
     }
 
     @Test

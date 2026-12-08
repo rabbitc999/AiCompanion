@@ -33,7 +33,19 @@ object PdfRasterizer {
 
     /** 长边上限（px）。 */
     private const val MAX_EDGE = 1600
-    private const val QUALITY = 80
+    private const val QUALITY = 120
+
+    /**
+     * 本机预览用的长边上限（px），比 [MAX_EDGE] 小：预览要一次把所有页都留在内存里，
+     * 分辨率压低才不会几十页就 OOM。发给模型那路仍走 [MAX_EDGE] 保清晰度。
+     */
+    const val PREVIEW_EDGE = 1290
+
+    /**
+     * 本机预览最多渲染多少页——纯兜底，防一份上百页的 PDF 把内存吃光。
+     * 正常聊天附件远到不了这个数；到了就在预览页提示「仅显示前 N 页」。
+     */
+    const val PREVIEW_MAX_PAGES = 150
 
     data class Result(
         /** 每页的 `data:image/jpeg;base64,...`。 */
@@ -78,6 +90,53 @@ object PdfRasterizer {
             return Result(emptyList(), 0)
         } finally {
             // 顺序不能反：先关 renderer 再关 fd，否则 renderer 释放时会摸到已关闭的 fd
+            runCatching { renderer?.close() }
+            runCatching { pfd?.close() }
+        }
+    }
+
+    /**
+     * 渲染**全部页**为可直接显示的位图，供本机预览用（区别于 [rasterize] 的 base64 + 10 页上限）。
+     *
+     * 为什么单独一个方法而不是复用 [rasterize]：
+     * - 预览不需要 data-url，base64 编码再解码白白吃 CPU 和内存；
+     * - 预览要看所有页，[rasterize] 是给模型塞 prompt 的，10 页已经到请求体上限；
+     * - 预览按 [PREVIEW_EDGE] 压分辨率、按 [PREVIEW_MAX_PAGES] 兜底，和发给模型的口径不同。
+     *
+     * 失败返回空列表不抛；成功时每页位图由调用方持有，页面销毁时调用方负责 recycle。
+     */
+    fun renderAllPages(
+        file: File,
+        maxEdge: Int = PREVIEW_EDGE,
+        maxPages: Int = PREVIEW_MAX_PAGES,
+    ): List<Bitmap> {
+        if (!file.exists() || file.length() == 0L) return emptyList()
+        var pfd: ParcelFileDescriptor? = null
+        var renderer: PdfRenderer? = null
+        val out = ArrayList<Bitmap>()
+        try {
+            pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            renderer = PdfRenderer(pfd)
+            val count = minOf(renderer.pageCount, maxPages)
+            for (i in 0 until count) {
+                renderer.openPage(i).use { page ->
+                    val scale = maxEdge.toFloat() / max(page.width, page.height).toFloat()
+                    val w = max(1, (page.width * scale).toInt())
+                    val h = max(1, (page.height * scale).toInt())
+                    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(Color.WHITE)
+                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    out.add(bitmap)
+                }
+            }
+            Log.i(TAG, "PDF 预览渲染完成：${out.size} 页，${file.length() / 1024}KB")
+            return out
+        } catch (e: Exception) {
+            Log.w(TAG, "PDF 预览渲染失败：${e.javaClass.simpleName} ${e.message}")
+            // 已渲染出来的先回收，别泄漏；调用方拿到空列表会走失败提示。
+            out.forEach { it.recycle() }
+            return emptyList()
+        } finally {
             runCatching { renderer?.close() }
             runCatching { pfd?.close() }
         }

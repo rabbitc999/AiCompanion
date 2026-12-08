@@ -378,6 +378,9 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE companionId = :companionId ORDER BY createdAt DESC")
     fun observeByCompanion(companionId: Long): Flow<List<MemoryEntity>>
 
+    @Query("SELECT * FROM memories WHERE id = :id")
+    suspend fun getById(id: Long): MemoryEntity?
+
     @Query("SELECT * FROM memories WHERE companionId = :companionId ORDER BY createdAt DESC")
     suspend fun getByCompanion(companionId: Long): List<MemoryEntity>
 
@@ -425,6 +428,9 @@ interface MemoryDao {
 interface SoulInsightDao {
     @Query("SELECT * FROM soul_insights WHERE companionId = :companionId ORDER BY updatedAt DESC")
     fun observeByCompanion(companionId: Long): Flow<List<SoulInsightEntity>>
+
+    @Query("SELECT * FROM soul_insights WHERE id = :id")
+    suspend fun getById(id: Long): SoulInsightEntity?
 
     @Query("SELECT * FROM soul_insights WHERE companionId = :companionId ORDER BY updatedAt DESC")
     suspend fun getByCompanion(companionId: Long): List<SoulInsightEntity>

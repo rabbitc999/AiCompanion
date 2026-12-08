@@ -145,4 +145,67 @@ class ChatReplyTest {
         assertTrue(reply.images.isEmpty())
         assertTrue(reply.files.isEmpty())
     }
+
+    @Test
+    fun `bare file object becomes an attachment not raw chat text`() {
+        // 模型漏掉 text/file 外壳，直接吐文件对象：以前整段 JSON 会摊在气泡里
+        val raw = """{"name":"积分推导.md","content":"# 计算\n\int_0^1 \ln x\,dx"}"""
+        val reply = ChatReply.parse(raw)
+
+        assertEquals("", reply.text)
+        assertEquals(1, reply.files.size)
+        assertEquals("积分推导.md", reply.files[0].name)
+        assertTrue(reply.files[0].content.startsWith("# 计算\n"))
+        assertTrue(reply.files[0].content.contains("""\int_0^1"""))
+        assertFalse(reply.displayText.startsWith("{"))
+    }
+
+    @Test
+    fun `bare file array uses its first file`() {
+        val reply = ChatReply.parse("""[{"name":"笔记.md","content":"# 笔记"}]""")
+        assertEquals(1, reply.files.size)
+        assertEquals("笔记.md", reply.files[0].name)
+        assertEquals("", reply.text)
+    }
+
+    @Test
+    fun `stream preview hides bare file json`() {
+        assertEquals("", ChatReply.streamPreview("""{"name":"a.md","content":"# 标题"}"""))
+        assertEquals("", ChatReply.streamPreview("""{"name":"a.md","content":"# 标"""))
+    }
+
+    @Test
+    fun `full json with illegal latex escapes still yields text and file`() {
+        // \i / \l / \, 都不是合法 JSON 转义，严格解析会整条失败并丢掉 file 数组
+        val raw = """{"text":"写成文档了","file":[{"name":"推导.md","content":"\int_0^1 x\,dx = 1/2"}]}"""
+        val reply = ChatReply.parse(raw)
+
+        assertEquals("写成文档了", reply.text)
+        assertEquals(1, reply.files.size)
+        assertTrue(reply.files[0].content.contains("""\int_0^1"""))
+        assertTrue(reply.files[0].content.contains("""\,dx"""))
+    }
+
+    @Test
+    fun `unrecognized json object is not dumped as chat text`() {
+        assertEquals("", ChatReply.parse("""{"foo":"bar"}""").text)
+        assertEquals("", ChatReply.parse("""{"other":1}""").displayText)
+    }
+
+    @Test
+    fun `reported payload keeps the original markdown as file content`() {
+        // 用户实拍的那条输出：合法 JSON，但只有裸的 name/content 对象
+        val raw = """{"name":"积分推导.md","content":"# 计算 ∫₀¹ ln x · ln(1−x) dx\n\n## 一、展开 ln(1−x)\n\n\\ln(1-x) = -\\sum_{n=1}^{\\infty} \\frac{x^n}{n}\n\n结论一致。"}"""
+        val reply = ChatReply.parse(raw)
+
+        assertEquals("", reply.text)
+        assertEquals(1, reply.files.size)
+        assertEquals("积分推导.md", reply.files[0].name)
+        val md = reply.files[0].content
+        assertTrue(md.startsWith("# 计算 ∫₀¹"))
+        assertTrue(md.contains("\n\n## 一、展开 ln(1−x)"))
+        assertTrue(md.contains("""\ln(1-x)"""))       // 双反斜杠还原成单个
+        assertFalse(md.contains("""\\ln"""))          // 不该残留 JSON 转义
+        assertFalse(reply.displayText.contains("\"name\""))
+    }
 }

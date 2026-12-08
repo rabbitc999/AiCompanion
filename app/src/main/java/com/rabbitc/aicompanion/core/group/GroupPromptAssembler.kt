@@ -161,25 +161,35 @@ object GroupPromptAssembler {
                 "identity" to "${speaker.name}（在群里，${GroupRole.label(me?.role ?: GroupRole.MEMBER)}）",
                 "title" to profile.title,
                 "setting_block" to if (profile.setting.isNotBlank()) {
-                    "【这个群的世界观】\n${profile.setting.take(SETTING_LIMIT)}\n" +
-                        "以上世界观优先于你的性格标签：场景、称呼、规矩都按它来，但性格和立场还是你自己的。\n"
+                    PromptTemplates.render(
+                        "group_setting_block",
+                        mapOf("setting" to profile.setting.take(SETTING_LIMIT)),
+                    )
                 } else {
                     ""
                 },
                 "others" to names.filterKeys { it != speaker.id }.values
                     .joinToString("、").ifBlank { "（暂时只有你）" },
                 "topic_block" to if (profile.topic.isNotBlank()) {
-                    "群话题：${profile.topic.take(TOPIC_LIMIT)}\n"
+                    PromptTemplates.render(
+                        "group_topic_block",
+                        mapOf("topic" to profile.topic.take(TOPIC_LIMIT)),
+                    )
                 } else {
                     ""
                 },
                 "members" to describeMembers(profile, selfId = speaker.id),
                 "stance_block" to (me?.stance ?: "").takeIf { it.isNotBlank() }?.let {
-                    "你在群里的立场：${it.take(MEMBER_LINE_LIMIT)}。每次发言都要带着这个立场，" +
-                        "不要变成谁都附和的老好人。\n"
+                    PromptTemplates.render(
+                        "group_stance_block",
+                        mapOf("stance" to it.take(MEMBER_LINE_LIMIT)),
+                    )
                 }.orEmpty(),
                 "summary_block" to if (profile.summary.isNotBlank()) {
-                    "群聊到这里之前的摘要：\n${profile.summary.take(1200)}\n"
+                    PromptTemplates.render(
+                        "group_summary_block",
+                        mapOf("summary" to profile.summary.take(1200)),
+                    )
                 } else {
                     ""
                 },
@@ -193,13 +203,10 @@ object GroupPromptAssembler {
 
         // ④ 这一轮的任务提示（最靠近消息，最容易被遵守）
         if (conflictHint.isNotBlank()) {
-            sb.append("\n【这一轮注意】\n$conflictHint\n")
+            sb.append(PromptTemplates.render("group_turn_hint", mapOf("hint" to conflictHint)))
         }
         if (forceSpeak) {
-            sb.append(
-                "【这一轮必须开口】\n这一轮你必须回复（speak=true），而且正文里不得出现 @ 符号。" +
-                    "别用「嗯」「确实」这类空话敷衍，说一句有内容的话。\n",
-            )
+            sb.append(PromptTemplates.render("group_force_speak", emptyMap()))
         }
         return sb.toString().trim()
     }

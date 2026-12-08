@@ -4,6 +4,7 @@ import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -36,10 +37,14 @@ object GroupSummarizer {
             val name = if (m.senderId == 0L) GroupPromptAssembler.HUMAN_NAME else m.senderName.ifBlank { "成员" }
             "【$name】${m.content.take(120)}"
         }
-        val system = "你在帮用户整理一个多角色群聊的摘要。输出一段不超过 $SUMMARY_LIMIT 字的中文摘要，" +
-            "只写事实：大家在聊什么、有哪几个观点在互相杠、有没有达成的结论。不要评价、不要分段、不要列表。"
-        var prompt = "已有摘要：\n${conversation.summary.ifBlank { "（还没有）" }}\n\n最近的对话：\n$transcript\n\n" +
-            "请把它合并成一段新的摘要。"
+        val system = PromptTemplates.render("group_summary_system", mapOf("limit" to SUMMARY_LIMIT))
+        val prompt = PromptTemplates.render(
+            "group_summary_user",
+            mapOf(
+                "existing" to conversation.summary.ifBlank { "（还没有）" },
+                "transcript" to transcript,
+            ),
+        )
         val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(endpoint.copy(streaming = false, maxOutputTokens = 400), listOf(ChatMessage("system", system), ChatMessage("user", prompt)))

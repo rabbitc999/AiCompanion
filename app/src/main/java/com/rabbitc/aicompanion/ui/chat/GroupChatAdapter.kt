@@ -90,6 +90,10 @@ class GroupChatAdapter(
             b.systemText.isVisible = isSystem
             b.messageRow.isVisible = !isSystem
             b.typingHint.isVisible = false
+            b.selectionCheck.isVisible = false
+            b.selectionCheck.setOnClickListener(null)
+            b.messageRow.setOnClickListener(null)
+            b.bubble.setOnClickListener(null)
             if (isSystem) {
                 b.systemText.text = msg.content
                 b.root.setOnLongClickListener {
@@ -182,18 +186,18 @@ class GroupChatAdapter(
             hidden.visibility = View.GONE
             avatar.visibility = View.VISIBLE
 
+            // 勾选框是 messageArea 里的浮层（钉在屏幕最左），不是 messageRow 的子 View，
+            // 重建消息行时不要再 addView 它；只让行让出左侧空间，避免气泡压住勾选框。
             b.messageRow.removeAllViews()
+            b.messageRow.setPadding(
+                if (selectMode) (40 * density).toInt() else 0,
+                b.messageRow.paddingTop,
+                b.messageRow.paddingRight,
+                b.messageRow.paddingBottom,
+            )
             val avatarLp = android.widget.LinearLayout.LayoutParams(avatarSize, avatarSize).apply {
                 gravity = Gravity.TOP
             }
-            // 勾选框永远排第一个：成员消息在屏幕最左，自己消息整体右移后落在气泡左侧
-            val checkSize = (32 * density).toInt()
-            val checkLp = android.widget.LinearLayout.LayoutParams(checkSize, checkSize).apply {
-                gravity = Gravity.TOP
-                topMargin = (2 * density).toInt()
-                marginEnd = (4 * density).toInt()
-            }
-            b.messageRow.addView(b.selectionCheck, checkLp)
             // 气泡 wrap_content；只在朝向头像的那一侧留 8dp
             val bubbleLp = android.widget.LinearLayout.LayoutParams(
                 android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -216,10 +220,11 @@ class GroupChatAdapter(
             } else {
                 MessageAlignment.GRAVITY_START or Gravity.TOP
             }
-            // 多选模式下点整行切换选中；头像、气泡都不自己消费点击
-            b.messageRow.setOnClickListener(
-                if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null,
-            )
+            // 整行、气泡本体、勾选框都可点选：勾选框是浮层，不在 messageRow 里，得单独接点击
+            val click = if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null
+            b.messageRow.setOnClickListener(click)
+            b.selectionCheck.setOnClickListener(click)
+            b.bubble.setOnClickListener(click)
             // 群聊像 QQ 群：默认头像按 senderId 稳定分配，自定义头像优先
             val avatars = companionAvatars()
             val (id, ref) = avatars[msg.senderId] ?: (msg.senderId to null)

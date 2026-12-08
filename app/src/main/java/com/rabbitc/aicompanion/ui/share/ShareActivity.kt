@@ -11,6 +11,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
@@ -84,6 +87,13 @@ class ShareActivity : AppCompatActivity() {
         }
 
         binding.btnSend.setOnClickListener { confirmAndSend() }
+
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, 0, bars.right, bars.bottom)
+            insets
+        }
 
         observe()
     }
@@ -325,10 +335,8 @@ class ShareActivity : AppCompatActivity() {
             .setTitle("发送给 ${target.displayName}？")
             .setMessage(
                 "将发送 $count 项内容到 ${target.address}:${target.port}\n\n" +
-                    "✅ 角色名称、人格设定、头像\n" +
-                    "✅ 群聊设定（话题 / 世界观 / 成员与立场）\n\n" +
-                    "❌ 不会发送聊天记录\n" +
-                    "❌ 不会发送 API Key 与 AI 服务配置\n\n" +
+                    "会发送：角色名称、人格设定、头像；群聊设定（话题 / 世界观 / 成员与立场）。\n\n" +
+                    "不会发送：聊天记录；API Key 与 AI 服务配置。\n\n" +
                     "对方收到后会新建这些角色和群聊，不会覆盖对方已有的数据。",
             )
             .setPositiveButton("发送") { _, _ -> vm.send() }

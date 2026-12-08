@@ -4,7 +4,6 @@ import android.app.DatePickerDialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -281,8 +280,7 @@ class ChatHistorySearchActivity : AppCompatActivity() {
     }
 
     private fun showFileHint(path: String) {
-        val name = path.substringAfterLast('/').substringAfterLast('\\')
-        Toast.makeText(this, "文件已保存在本机：$name", Toast.LENGTH_SHORT).show()
+        startActivity(FilePreviewActivity.intent(this, path))
     }
 
     override fun onDestroy() {

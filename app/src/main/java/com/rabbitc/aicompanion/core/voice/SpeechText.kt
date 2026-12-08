@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.voice
 
+import com.rabbitc.aicompanion.core.reply.BareFileJson
 import com.rabbitc.aicompanion.core.reply.BareImageJson
 
 /**
@@ -44,7 +45,9 @@ object SpeechText {
         if (raw.isBlank()) return ""
         // 裸图片 JSON 没有可读正文，别让 TTS 把字段名念出来
         if (BareImageJson.parse(raw) != null) return ""
-        var s = raw
+        // 裸文件 JSON（历史脏消息）：朗读里面的文件内容，别把字段名念出来
+        val source = BareFileJson.parse(raw)?.content ?: raw
+        var s = source
         s = FENCED.replace(s, "\n")
         s = SVG.replace(s, "\n")
         s = HTML.replace(s, "\n")

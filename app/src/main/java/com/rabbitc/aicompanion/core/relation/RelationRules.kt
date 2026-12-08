@@ -82,8 +82,12 @@ data class RelationDirective(
  * 没锁时 AI 可以表态，锁上后 AI 的指令被直接丢弃，正文里的哨兵照样剥掉。
  *
  * 另外无论锁没锁，都有两条硬约束：
- * 1. **好感度增量永远被夹在 ±[Affinity.MAX_STEP]**，一次聊不到天荒地老；
- * 2. **改类型必须给理由**，而且要经过 [RelationRules.canJumpTo] 的跨度检查。
+ * 1. **好感度增量被夹在 ±[Affinity.AI_MAX_STEP]**，允许突然升温 / 急转直下，但不能一轮到顶；
+ * 2. **改类型必须给理由**。
+ *
+ * 注意：**不再有好感度门槛**。以前闺蜜→情侣要好感度 ≥60，导致用户明说「不想只做闺蜜、
+ * 我们在一起吧」时也改不了。现在是否「关系成熟、用户真的做了承诺」交给模型按 prompt
+ * 的软约束判断（见 [RelationCodec.directiveInstruction]），代码只认「给了理由」。
  */
 data class RelationPolicy(
     /** 用户锁住关系：AI 改不了类型也改不了数值。 */
@@ -99,39 +103,18 @@ data class RelationPolicy(
 object RelationRules {
 
     /**
-     * 关系类型之间允许「一步跳」的范围。
+     * 关系类型之间是否允许一步跳。
      *
-     * 设计意图：AI 不该一句话就从陌生人变情侣——那是最容易让用户出戏的失败模式。
-     * 相邻的称谓可以顺移（朋友↔闺蜜、对手↔仇人），跨阶层必须**靠好感度先走上去**，
-     * 也就是好感度到了亲近以上，才允许往更亲密的关系类型跳。
+     * 现在**只拦「类型和当前完全一样」**：只要给了理由，任何类型之间都可以直接改。
+     * 用户说「我不想只和你做闺蜜、我们在一起吧」时，不会因为好感度没到 60 就被卡住。
+     * 「够不够成熟、是不是用户真的承诺了」是模型按 prompt 软约束该做的事，
+     * 客户端不再用一个数字替用户决定关系走向。
      *
-     * 返回 null 表示允许，否则返回拒绝原因（会写进日志，不打扰用户）。
+     * 保留这个函数是为了让 [apply] 的判定集中在一处，方便以后加别的硬约束（例如用户黑名单）。
      */
     fun canJumpTo(from: RelationKind, to: RelationKind, affinity: Int): String? {
         if (from == to) return "关系没变"
-        if (to == RelationKind.ENEMY && affinity > AffinityTier.COLD.to) {
-            return "好感度还在 ${AffinityTier.of(affinity).label}，不该直接变成仇人"
-        }
-        if (to == RelationKind.LOVER && affinity < AffinityTier.CLOSE.from) {
-            return "好感度只有 $affinity，还不足以成为情侣"
-        }
-        // 亲密度等级越高的类型，要求的门槛越高
-        val required = minAffinityFor(to)
-        if (affinity < required) {
-            return "「${to.label}」至少需要好感度 $required，现在是 $affinity"
-        }
         return null
-    }
-
-    /** 每种关系类型要求的**最低**好感度。陌生人 / 仇人没有门槛（往下走不需要理由）。 */
-    fun minAffinityFor(kind: RelationKind): Int = when (kind) {
-        RelationKind.ENEMY, RelationKind.STRANGER -> Affinity.MIN
-        RelationKind.RIVAL -> -40
-        RelationKind.FRIEND, RelationKind.MENTOR, RelationKind.BUDDY -> 0
-        RelationKind.BRO -> 20
-        RelationKind.BESTIE -> 40
-        RelationKind.FAMILY -> 55
-        RelationKind.LOVER -> 60
     }
 
     /**

@@ -33,9 +33,9 @@
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Companion">
-        <!-- 启动页 = 消息列表。它是首页/根页面，不挂在导航图里 -->
+        <!-- 启动页 = MainActivity（消息列表）。它是首页/根页面，不挂在导航图里 -->
         <activity
-            android:name=".ui.chat.ConversationListActivity"
+            android:name=".ui.chat.MainActivity"
             android:exported="true"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize">
@@ -53,6 +53,24 @@
 
         <activity
             android:name=".ui.soul.SoulActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 编辑单条记忆 / 修改画像描述 / 查看证据消息：从上面两页点进来，带实体 id 打开 -->
+        <activity
+            android:name=".ui.memory.MemoryEntryEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.soul.SoulDescEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.soul.SoulEvidenceActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -92,6 +110,13 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 角色扮演资料：独立全屏编辑页（看全文 + 改 + 导入 + 另存），结果回传角色编辑页 -->
+        <activity
+            android:name=".ui.companion.RoleplayDocActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 头像裁剪：选完图先到这里确认方形裁剪与圆形预览，再回写角色 / 我的头像 -->
         <activity
             android:name=".ui.avatar.AvatarCropActivity"
@@ -103,6 +128,24 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 隐藏会话聚合页（QQ「群助手」入口）：从消息页底部的聚合行进入 -->
+        <activity
+            android:name=".ui.chat.HiddenConversationsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 通讯录：底部导航的「角色」根页，角色按拼音 A-Z 分组；群聊单独一页 -->
+        <activity
+            android:name=".ui.chat.ContactsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.chat.GroupContactsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <!-- 聊天设置（背景 / 置顶 / 导出 / 删记录），单聊与群聊共用 -->
         <activity
@@ -123,9 +166,28 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 附件文件预览：图片/PDF 看画面、文档看抽取文字，可另存到本机 -->
+        <activity
+            android:name=".ui.chat.FilePreviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
         <!-- 聊天摘要（单聊可开关 / 预览，群聊只预览） -->
         <activity
             android:name=".ui.chat.ChatSummaryActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 改写记忆：从摘要页进入的独立全屏编辑页 -->
+        <activity
+            android:name=".ui.chat.MemoryEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 聊天背景：从聊天设置进入的独立选择页（预设 + 自定义） -->
+        <activity
+            android:name=".ui.chat.ChatBackgroundActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -141,6 +203,12 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 群成员作用（主持人 / 常驻 / 潜水 / 只读）独立选择页，结果回传给群设置 -->
+        <activity
+            android:name=".ui.group.GroupRolePickActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <activity
             android:name=".ui.provider.ProviderEditActivity"

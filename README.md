@@ -88,7 +88,7 @@
 ```bash
 ./gradlew :app:assembleDebug --offline --console=plain
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
+adb shell am start -n com.rabbitc.aicompanion/.ui.chat.MainActivity
 ```
 
 正式包：

@@ -35,7 +35,8 @@ import kotlinx.coroutines.withContext
 /**
  * 建群 / 群设置（同一个页面两种用途，AGENTS.md §11.8 / §11.10）。
  *
- * - 新建：[conversationId] = 0，勾选成员 + 群名（默认 = 成员名用「、」连接）+ 话题；
+ * - 新建：[conversationId] = 0，勾选成员 + 群名（默认 = 成员名用「、」连接）+ 话题 + 轮数 +
+ *   每个成员的作用（主持人 / 常驻 / 潜水 / 只读，默认第一个主持人）；
  * - 编辑：改群名 / 话题 / 轮数、改成员在群里的作用（主持人 / 常驻 / 潜水 / 只读）、踢人、邀请、解散。
  *
  * 立位卡是防「互相客气」的唯一手段，所以**每个成员都必须有一句**：不填就按人格标签自动生成一句。
@@ -52,8 +53,8 @@ class GroupEditActivity : AppCompatActivity() {
     private var conversation: ConversationEntity? = null
     private var members: List<GroupMemberEntity> = emptyList()
 
-    /** 新建时勾选的成员（按勾选顺序，第一个默认主持人）；编辑时没用到。 */
-    private val picked = linkedMapOf<Long, Boolean>()
+    /** 新建时勾选的成员（按勾选顺序）及其角色；编辑时没用到。 */
+    private val picked = linkedMapOf<Long, String>()
     private val rows = linkedMapOf<Long, ItemMemberPickBinding>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,17 +86,37 @@ class GroupEditActivity : AppCompatActivity() {
         lifecycleScope.launch { load() }
     }
 
+    /** 正在改作用的成员 id：角色选择页回传后要写回这个人（建群时只改 picked）。 */
+    private var pendingRoleCompanionId = 0L
+
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_NEW_COMPANION) {
-            lifecycleScope.launch { load() }
+        when (requestCode) {
+            REQ_NEW_COMPANION -> lifecycleScope.launch { load() }
+            REQ_PICK_ROLE -> {
+                val role = GroupRolePickActivity.pickedRole(resultCode, data) ?: return
+                val companionId = pendingRoleCompanionId
+                if (isCreate) {
+                    if (picked.containsKey(companionId)) {
+                        picked[companionId] = role
+                        render()
+                    }
+                } else {
+                    lifecycleScope.launch {
+                        db.groupMemberDao().updateRole(conversationId, companionId, role)
+                        reloadMembers()
+                    }
+                }
+            }
         }
     }
 
     private suspend fun load() {
         companions = db.companionDao().getAll()
         if (isCreate) {
+            // 轮数在建群时就能设：布局里滑块默认 12，直接放开
+            binding.roundsGroup.isVisible = true
             render()
             return
         }
@@ -136,7 +157,12 @@ class GroupEditActivity : AppCompatActivity() {
                 val checked = picked.containsKey(c.id)
                 row.check.isVisible = true
                 row.check.isChecked = checked
-                row.roleChip.isVisible = false
+                // 勾选后显示角色标签，点标签单独选角色（不触发整行的勾选切换）
+                row.roleChip.isVisible = checked
+                if (checked) {
+                    row.roleChip.text = GroupRole.label(picked[c.id] ?: GroupRole.MEMBER)
+                    row.roleChip.setOnClickListener { pickCreateRole(c) }
+                }
                 row.root.setOnClickListener { togglePick(c) }
                 row.check.setOnClickListener { togglePick(c) }
             } else {
@@ -168,7 +194,9 @@ class GroupEditActivity : AppCompatActivity() {
         if (picked.containsKey(c.id)) {
             picked.remove(c.id)
         } else {
-            picked[c.id] = true
+            // 默认：第一个勾选的当主持人，其余常驻；已勾选的可点角色标签单独改
+            val hasHost = picked.values.any { it == GroupRole.HOST }
+            picked[c.id] = if (hasHost) GroupRole.MEMBER else GroupRole.HOST
             if (picked.size > MAX_MEMBERS) {
                 val first = picked.keys.first()
                 picked.remove(first)
@@ -176,6 +204,16 @@ class GroupEditActivity : AppCompatActivity() {
             }
         }
         render()
+    }
+
+    /** 建群时给已勾选成员挑角色：主持人 / 常驻 / 潜水 / 只读，只改 picked 不落库。 */
+    private fun pickCreateRole(c: CompanionEntity) {
+        if (!picked.containsKey(c.id)) return
+        pendingRoleCompanionId = c.id
+        startActivityForResult(
+            GroupRolePickActivity.intent(this, c.name, picked[c.id] ?: GroupRole.MEMBER),
+            REQ_PICK_ROLE,
+        )
     }
 
     /** 群名默认值 = 成员名用「、」连接；用户自己改了就不再覆盖。 */
@@ -226,7 +264,7 @@ class GroupEditActivity : AppCompatActivity() {
                         GroupMemberEntity(
                             conversationId = id,
                             companionId = companionId,
-                            role = if (index == 0) GroupRole.HOST else GroupRole.MEMBER,
+                            role = picked[companionId] ?: GroupRole.MEMBER,
                             stance = GroupStanceEditor.stanceOrDefault("", c?.personalityJson ?: "{}"),
                             sortOrder = index,
                         )
@@ -285,28 +323,11 @@ class GroupEditActivity : AppCompatActivity() {
 
     private fun pickRole(c: CompanionEntity) {
         val member = members.firstOrNull { it.companionId == c.id } ?: return
-        val roles = GroupRole.ALL
-        val labels = roles.map { role ->
-            val desc = when (role) {
-                GroupRole.HOST -> "主动参与，全员沉默时优先被点名"
-                GroupRole.MEMBER -> "主动参与"
-                GroupRole.LURKER -> "平时不说话，被 @ 才回"
-                else -> "纯挂名，不进别人的上下文"
-            }
-            "${GroupRole.label(role)}：$desc"
-        }
-        val checked = roles.indexOf(member.role).coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("${c.name} 在群里的作用")
-            .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
-                lifecycleScope.launch {
-                    db.groupMemberDao().updateRole(conversationId, c.id, roles[which])
-                    reloadMembers()
-                }
-                dialog.dismiss()
-            }
-            .setNegativeButton("取消", null)
-            .show()
+        pendingRoleCompanionId = c.id
+        startActivityForResult(
+            GroupRolePickActivity.intent(this, c.name, member.role),
+            REQ_PICK_ROLE,
+        )
     }
 
     /** 立位卡编辑：一句话「我在群里坚持什么、跟谁不对付」。空着就按人格标签自动生成。 */
@@ -409,6 +430,7 @@ class GroupEditActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_CONVERSATION_ID = "conversation_id"
         private const val REQ_NEW_COMPANION = 1001
+        private const val REQ_PICK_ROLE = 1002
 
         /** 一个群最多 4 个角色（加上用户刚好 4 格头像，再多也拼不下）。 */
         const val MAX_MEMBERS = 4

@@ -292,6 +292,7 @@
             </LinearLayout>
 
             <!-- ===== 文字扮演资料 ===== -->
+            <!-- 长文本在表单里挤不下，点整行进独立页：看全文 + 编辑 + 导入 + 另存都在那一页。 -->
             <LinearLayout style="@style/QqCard">
 
                 <TextView
@@ -305,42 +306,34 @@
                     android:layout_marginTop="@dimen/gap_4"
                     android:layout_marginBottom="@dimen/gap_8" />
 
-                <EditText
-                    android:id="@+id/docInput"
-                    style="@style/QqInput"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="top|start"
-                    android:hint="写 Ta 的背景、说话习惯、和你之间的约定…"
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine|textCapSentences"
-                    android:lineSpacingExtra="3dp"
-                    android:maxLength="100000"
-                    android:maxLines="14"
-                    android:minLines="6"
-                    android:scrollbars="vertical" />
-
                 <LinearLayout
+                    android:id="@+id/rowOpenDoc"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:orientation="horizontal">
+                    android:background="?attr/mcRipple"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/gap_10"
+                    android:paddingEnd="@dimen/gap_10">
 
-                    <Button
-                        android:id="@+id/btnImportDoc"
-                        style="@style/QqWideButton.Secondary"
+                    <TextView
+                        android:id="@+id/docPreview"
+                        style="@style/QqBody"
                         android:layout_width="0dp"
+                        android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="从文件导入" />
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:text="未填写，点这里编辑" />
 
-                    <Button
-                        android:id="@+id/btnClearDoc"
-                        style="@style/QqWideButton.Secondary"
-                        android:layout_width="0dp"
-                        android:layout_marginStart="@dimen/gap_10"
-                        android:layout_weight="1"
-                        android:text="清空资料"
-                        android:visibility="gone" />
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:contentDescription="进入编辑"
+                        android:src="@drawable/ic_chevron_right" />
                 </LinearLayout>
             </LinearLayout>
 

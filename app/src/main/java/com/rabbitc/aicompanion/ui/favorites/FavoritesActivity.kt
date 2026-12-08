@@ -74,9 +74,9 @@ class FavoritesActivity : AppCompatActivity() {
         binding.list.adapter = adapter
         adapter.onSelectionChanged = { updateSelectionBar() }
 
-        binding.btnBack.setOnClickListener {
-            if (selectionMode) exitSelection() else finish()
-        }
+        com.rabbitc.aicompanion.ui.BottomNav.bind(
+            this, binding.bottomNav.root, com.rabbitc.aicompanion.ui.BottomNav.Tab.FAVORITES,
+        )
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (selectionMode) exitSelection() else finish()

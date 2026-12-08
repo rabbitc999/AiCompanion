@@ -119,8 +119,10 @@ class SettingsActivity : AppCompatActivity() {
             insets
         }
         MetroInsets.padHead(binding.headBar)
-        // 设置是首页的二级页，返回 = 关掉这一页
-        binding.btnBack.setOnClickListener { finish() }
+        // 设置现在是底部导航的四个根页之一，切页走 BottomNav（无动画、层级不变）
+        com.rabbitc.aicompanion.ui.BottomNav.bind(
+            this, binding.bottomNav.root, com.rabbitc.aicompanion.ui.BottomNav.Tab.SETTINGS,
+        )
         // 「我的信息」：昵称 + 性别都存 SharedPreferences，注入 prompt 时读它们
         fillUserNickname()
         fillUserGender()

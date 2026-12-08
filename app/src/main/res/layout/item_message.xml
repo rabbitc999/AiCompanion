@@ -25,6 +25,14 @@
         android:textSize="11sp"
         android:visibility="gone" />
 
+    <!-- 消息区：气泡行 + 固定在最左的勾选框浮层。
+         勾选框不放在 messageRow 里：用户消息 gravity=END 会把整行推到右边，
+         勾选框跟着跑到气泡左侧；改成浮层后无论消息左右，勾选列都钉在屏幕最左。 -->
+    <FrameLayout
+        android:id="@+id/messageArea"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
     <LinearLayout
         android:id="@+id/messageRow"
         android:layout_width="match_parent"
@@ -32,33 +40,6 @@
         android:orientation="horizontal"
         android:paddingTop="@dimen/gap_4"
         android:paddingBottom="@dimen/gap_4">
-
-    <!-- 多选模式的圆形勾选框：放在最前面，用户消息右对齐时自然落在气泡左侧 -->
-    <FrameLayout
-        android:id="@+id/selectionCheck"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:layout_gravity="top"
-        android:layout_marginTop="2dp"
-        android:layout_marginEnd="@dimen/gap_4"
-        android:visibility="gone">
-
-        <View
-            android:id="@+id/selectionBox"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_gravity="center"
-            android:background="@drawable/bg_check_circle_off" />
-
-        <ImageView
-            android:id="@+id/selectionTick"
-            android:layout_width="16dp"
-            android:layout_height="16dp"
-            android:layout_gravity="center"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_check"
-            android:visibility="gone" />
-    </FrameLayout>
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/avatarAi"
@@ -229,5 +210,33 @@
         android:scaleType="centerCrop"
         android:visibility="gone"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
-</LinearLayout>
+    </LinearLayout>
+
+    <!-- 多选圆形勾选框：用 FrameLayout 的 gravity 钉在左上角，不随消息方向移动 -->
+    <FrameLayout
+        android:id="@+id/selectionCheck"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="start|top"
+        android:layout_marginStart="@dimen/gap_4"
+        android:layout_marginTop="@dimen/gap_4"
+        android:visibility="gone">
+
+        <View
+            android:id="@+id/selectionBox"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:layout_gravity="center"
+            android:background="@drawable/bg_check_circle_off" />
+
+        <ImageView
+            android:id="@+id/selectionTick"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_check"
+            android:visibility="gone" />
+    </FrameLayout>
+    </FrameLayout>
 </LinearLayout>
