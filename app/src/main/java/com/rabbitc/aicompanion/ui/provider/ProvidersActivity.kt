@@ -17,7 +17,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.ai.AiException
-import com.rabbitc.aicompanion.core.ai.AiProtocol
 import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -76,10 +75,6 @@ class ProvidersActivity : AppCompatActivity() {
         binding.btnAdd.setOnClickListener { openEditor(null) }
         // AI 服务是设置页的下一层，返回就是关掉这一页
         binding.btnBack.setOnClickListener { finish() }
-        // 本机模型跟「接哪个模型」是同一件事，入口收在这一页（原来在设置页里）
-        binding.btnLocalModel.setOnClickListener {
-            startActivity(com.rabbitc.aicompanion.ui.local.LocalModelActivity.intent(this))
-        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -93,8 +88,7 @@ class ProvidersActivity : AppCompatActivity() {
                         adapter.submitList(list)
                         binding.emptyHint.isVisible = list.isEmpty()
                         publishBalances()
-                        list.filter { it.protocol != AiProtocol.LOCAL_LLAMA }
-                            .forEach { fetchBalance(it) }
+                        list.forEach { fetchBalance(it) }
                     }
                 }
                 launch {
@@ -118,11 +112,10 @@ class ProvidersActivity : AppCompatActivity() {
     /**
      * 查一张卡片的余额。
      *
-     * 本机模型没有账户余额，直接跳过；同一个服务正在查时不要重复发请求。
-     * 失败不弹 Toast，卡片上写「Key 无效 / 不支持 / 查询失败」，点一下余额可以重试。
+     * 同一个服务正在查时不要重复发请求。失败不弹 Toast，
+     * 卡片上写「Key 无效 / 不支持 / 查询失败」，点一下余额可以重试。
      */
     private fun fetchBalance(provider: AiProviderEntity, force: Boolean = false) {
-        if (provider.protocol == AiProtocol.LOCAL_LLAMA) return
         if (provider.id in balanceLoading) return
         if (!force && balances.containsKey(provider.id)) return
         if (provider.baseUrl.isBlank()) {

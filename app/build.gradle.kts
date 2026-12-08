@@ -8,27 +8,13 @@ plugins {
 android {
     namespace = "com.rabbitc.aicompanion"
     compileSdk = 35
-    // 本机推理用 NDK 编 llama.cpp；不在 SDK 里时见 README 的「本机模型」说明
-    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 48
-        versionName = "1.3.24"
-
-        // arm64 是真机，x86_64 是模拟器。不发 x86/armeabi-v7a：没机型会用，白占体积
-        ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DCMAKE_BUILD_TYPE=Release")
-                cppFlags += listOf("-O3", "-fexceptions", "-frtti")
-            }
-        }
+        versionCode = 49
+        versionName = "1.3.25"
     }
 
     signingConfigs {
@@ -84,11 +70,6 @@ android {
         assets.srcDirs("src/testFixtures/assets")
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-        }
-    }
 }
 
 ksp {

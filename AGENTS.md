@@ -11,8 +11,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 当前版本 1.3.24 / versionCode 48。
-- 单测 522 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 当前版本 1.3.25 / versionCode 49。
+- 单测 513 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -24,7 +24,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
   消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
   配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
-- 层级最多两层深：首页 → 设置 → AI 服务（含本机模型）/ 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 关于；
+- 层级最多两层深：首页 → 设置 → AI 服务 / 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 关于；
   聊天页 → 聊天设置 → 长期记忆 / 记忆画像。
   要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
 - 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
@@ -265,13 +265,11 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 沉默期间 UI 只显示「已读」：不显示「正在输入」、不显示占位文字、不做一次性说明、不做推送。
 - 情绪 UI 只在关系页展示最近 24 小时，不给小数；开关在关系页，不允许手调情绪。
 
-## 7.8 本机模型
+## 7.8 老版本本机模型清理
 
-- 下载完成自动登记 `AiProtocol.LOCAL_LLAMA` 服务，`model` 精确等于 `spec.fileName`；已有同名本机服务就跳过，不重复插入。
-- 删除 Qwen3 模型时，`LocalModelServiceBinding.unregister()` 同步删除对应本机 AI 服务：先清 `companions.boundProviderId` 再删 `ai_providers`，避免留下脏引用。
-- 默认服务被删时自动补一个；服务表清空则把默认 id 清零，避免 `AiServiceResolver` 查到幽灵 id。
-- 只按「本机协议 + 精确文件名」匹配：云端服务同名不动，另一个 Qwen3 模型的服务也不动。
-- 删除确认文案会明确模型文件、本机 AI 服务、角色绑定一起清理；结果提示区分是否真的删到服务。
+- 本机模型功能整体下线：没有 JNI / llama.cpp / `LOCAL_LLAMA` 协议，也没有模型管理页和 AI 服务页入口；只保留 OpenAI 兼容 HTTP 一条路径。
+- 升级上来的老设备由 `LegacyLocalModelCleanup` 在冷启动清理：按协议值删 `ai_providers` 里的 `LOCAL_LLAMA` 服务、清 `companions.boundProviderId` 绑定、默认服务被删则补一个（表空则清零），并删掉 `files/models/` 整个目录。幂等，可每次启动都跑。
+- 清理只认协议值，云端服务同名不动；`nextDefault()` 是纯函数，回归见 `LegacyLocalModelCleanupTest`。别再把本机协议加回 `AiProtocol` 或数据库。
 
 ## 7.9 消息列表交互
 
@@ -348,12 +346,12 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 522 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 513 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /
   `MoodCurveTest` / `AppraisalTest` / `MoodMockServerTest` / `SilenceContextTest`，
-  本机模型服务联动的 `LocalModelServiceBindingTest`，消息列表的 `ConversationListUiTest`，
+  老版本本机模型清理的 `LegacyLocalModelCleanupTest`，消息列表的 `ConversationListUiTest`，
   文件卡片的 `FileCardsTest`，以及关于页的 `AboutStoryTest`（解析 / 摘要 / 字数 / 节数）、
   性别的 `GenderAndAvatarTest`（四种取值编码与回落）和 `RelationPromptTest`（性别进 prompt 的口径），
   以及服务商能力目录的 `ProviderCatalogTest`（充值 / 余额 / 联网 / Files 地址）和

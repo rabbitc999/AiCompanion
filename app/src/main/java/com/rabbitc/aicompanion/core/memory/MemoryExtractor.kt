@@ -57,7 +57,7 @@ object MemoryExtractor {
     /** 执行提取，返回候选记忆列表（解析失败返回空列表）。 */
     suspend fun extract(endpoint: AiEndpointConfig, recentMessages: List<MessageEntity>): List<Candidate> {
         if (recentMessages.isEmpty()) return emptyList()
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = client.completeChat(
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(1024)),
             buildPrompt(recentMessages),

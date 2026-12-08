@@ -40,7 +40,7 @@ object GroupSummarizer {
             "只写事实：大家在聊什么、有哪几个观点在互相杠、有没有达成的结论。不要评价、不要分段、不要列表。"
         var prompt = "已有摘要：\n${conversation.summary.ifBlank { "（还没有）" }}\n\n最近的对话：\n$transcript\n\n" +
             "请把它合并成一段新的摘要。"
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(endpoint.copy(streaming = false, maxOutputTokens = 400), listOf(ChatMessage("system", system), ChatMessage("user", prompt)))
         }.trim()

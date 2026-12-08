@@ -31,7 +31,6 @@ object UserPrefs {
 
     /**
      * 后台任务（Worker、群聊编排）没有 Context，走这个全局实例。
-     * 和 [com.rabbitc.aicompanion.core.local.LocalModels] 同一套做法。
      */
     private var app: Context? = null
 

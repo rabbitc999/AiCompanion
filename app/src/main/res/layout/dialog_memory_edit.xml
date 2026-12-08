@@ -28,6 +28,6 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         app:chipSpacingHorizontal="@dimen/gap_6"
-        app:chipSpacingVertical="@dimen/gap_2"
-        app:singleSelection="true" />
+        app:singleSelection="true"
+        app:singleLine="true" />
 </LinearLayout>

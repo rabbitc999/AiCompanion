@@ -7,7 +7,6 @@ import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
-import com.rabbitc.aicompanion.core.ai.AiProtocol
 import com.rabbitc.aicompanion.core.ai.BalanceInfo
 import com.rabbitc.aicompanion.core.ai.ProviderApiClient
 import com.rabbitc.aicompanion.core.ai.RemoteModel
@@ -162,9 +161,8 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         if (_test.value.running) return
         viewModelScope.launch {
             publishTest(TestState(running = true, providerId = provider.id))
-            val local = provider.protocol == AiProtocol.LOCAL_LLAMA
             val key = if (provider.apiKeyRef.isNotBlank()) vault.decrypt(provider.apiKeyRef).orEmpty() else ""
-            if (!local && key.isBlank()) {
+            if (key.isBlank()) {
                 publishTest(TestState(result = "API Key 未配置", ok = false, providerId = provider.id))
                 return@launch
             }
@@ -176,8 +174,7 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
                 streaming = false,
                 apiKey = key,
                 thinkingMode = provider.thinkingMode,
-                supportsVision = if (local) false else provider.supportsVision,
-                protocol = provider.protocol,
+                supportsVision = provider.supportsVision,
             )
             val outcome = withContext(Dispatchers.IO) {
                 runCatching {

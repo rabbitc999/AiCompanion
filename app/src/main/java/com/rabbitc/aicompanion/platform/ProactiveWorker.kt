@@ -98,7 +98,7 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 "（系统提示：对方已经有 ${describeIdle(idleSeconds)} 没有说话了。请主动发一条很短的消息，1～2 句，" +
                     "像平时发微信那样自然，可以带一点语气或小动作，不要提到这是系统提醒。）",
             )
-            AiClient(AiClient.Lane.AUX)
+            AiClient()
                 .completeChat(
                     endpoint.copy(
                         streaming = false,

@@ -176,7 +176,6 @@ class MemoryActivity : AppCompatActivity() {
                 launch {
                     vm.insights.collect {
                         insights = it
-                        renderPortrait()
                     }
                 }
                 launch {
@@ -212,30 +211,6 @@ class MemoryActivity : AppCompatActivity() {
             group.addView(chip)
         }
         group.isVisible = items.isNotEmpty()
-    }
-
-    /**
-     * 记忆画像概览：只取启用的维度，按固定维度顺序排，最多 4 条拼成三行以内。
-     * 完整描述、证据和历史版本点进画像页看。
-     */
-    private fun renderPortrait() {
-        val enabled = insights.filter { it.enabled }
-        if (enabled.isEmpty()) {
-            binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
-            return
-        }
-        val ordered = enabled.sortedBy {
-            SoulAnalyzer.DIMENSIONS.indexOf(it.dimension).let { index ->
-                if (index < 0) Int.MAX_VALUE else index
-            }
-        }
-        // 不带维度标签，直接拼成一段话；句尾悬空的「并且 / 但是」由 MemoryPortraitText 削掉
-        val summary = MemoryPortraitText.summary(ordered.map { it.description })
-        if (summary.isBlank()) {
-            binding.portraitText.text = "还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。"
-            return
-        }
-        binding.portraitText.text = summary
     }
 
     private fun render() {

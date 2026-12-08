@@ -78,13 +78,6 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:paddingTop="@dimen/gap_12"
-                android:text="自动检查只读取版本信息，不会上传聊天数据。"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

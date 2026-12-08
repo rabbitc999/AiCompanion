@@ -167,6 +167,6 @@ class ForwardSummarizer(
 
 /** 默认实现：走后台通道（lane 1），别把聊天主通道的 KV 前缀冲掉。 */
 fun forwardSummarizer(): ForwardSummarizer {
-    val client = AiClient(AiClient.Lane.AUX)
+    val client = AiClient()
     return ForwardSummarizer { config, messages -> client.completeChat(config, messages) }
 }

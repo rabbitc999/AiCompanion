@@ -106,13 +106,6 @@
                 app:singleSelection="true" />
         </HorizontalScrollView>
 
-        <TextView
-            style="@style/QqMuted"
-            android:layout_width="match_parent"
-            android:layout_marginBottom="@dimen/gap_10"
-            android:text="记忆画像是基于聊天内容的概率性洞察，不是心理诊断。"
-            android:textSize="12sp" />
-
         <Button
             android:id="@+id/btnAnalyze"
             style="@style/QqWideButton"

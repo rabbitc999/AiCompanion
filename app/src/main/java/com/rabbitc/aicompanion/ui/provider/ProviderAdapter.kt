@@ -7,7 +7,6 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.rabbitc.aicompanion.core.ai.AiProtocol
 import com.rabbitc.aicompanion.core.data.ProviderCatalog
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ItemProviderBinding
@@ -69,17 +68,12 @@ class ProviderAdapter(
             b.baseUrl.text = item.baseUrl
             b.baseUrl.visibility = if (item.baseUrl.isEmpty()) View.GONE else View.VISIBLE
 
-            // 本机模型没有账户余额，整行不显示；云端服务把余额放在卡片上
-            val local = item.protocol == AiProtocol.LOCAL_LLAMA
-            b.balance.isVisible = !local
-            if (!local) {
-                b.balance.text = when {
-                    item.id in balanceLoading -> "余额：查询中…"
-                    balances[item.id] != null -> "余额：${balances[item.id]}"
-                    else -> "余额：未查询"
-                }
-                b.balance.setOnClickListener { onBalance(item) }
+            b.balance.text = when {
+                item.id in balanceLoading -> "余额：查询中…"
+                balances[item.id] != null -> "余额：${balances[item.id]}"
+                else -> "余额：未查询"
             }
+            b.balance.setOnClickListener { onBalance(item) }
 
             b.thinking.isVisible = item.thinkingMode != 0
             if (item.thinkingMode != 0) {
@@ -96,15 +90,10 @@ class ProviderAdapter(
             b.btnEdit.setOnClickListener { onEdit(item) }
             b.btnDelete.setOnClickListener { onDelete(item) }
 
-            // 自定义服务 / 本机模型没有可信任的充值入口，直接不显示按钮
+            // 自定义服务没有可信任的充值入口，直接不显示按钮
             val recharge = ProviderCatalog.find(item.name, item.baseUrl)?.rechargeUrl
-            b.btnRecharge.isVisible = !local && recharge != null
+            b.btnRecharge.isVisible = recharge != null
             if (recharge != null) b.btnRecharge.setOnClickListener { onRecharge(item) }
-
-            if (item.protocol == AiProtocol.LOCAL_LLAMA) {
-                b.btnEdit.visibility = View.GONE
-                b.btnDelete.visibility = View.GONE
-            }
         }
     }
 

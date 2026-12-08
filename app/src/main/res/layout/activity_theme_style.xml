@@ -43,15 +43,6 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical" />
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:paddingStart="4dp"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingEnd="4dp"
-                android:text="切换后会回到消息页重新加载，正在进行的对话不会丢。"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

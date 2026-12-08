@@ -161,7 +161,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowShare.setOnClickListener {
             startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(this))
         }
-        // 本机模型入口已经挪进「AI 服务」页：它和「用哪个模型」是同一件事
         binding.rowDataCenter.setOnClickListener {
             startActivity(DataCenterActivity.intent(this))
         }

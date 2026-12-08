@@ -117,7 +117,7 @@ object SoulAnalyzer {
         newMemories: List<String> = emptyList(),
     ): List<RawInsight> {
         if (recentMessages.size < 2) return emptyList()
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = client.completeChat(
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(INCREMENTAL_OUTPUT_TOKENS)),
             buildIncrementalPrompt(existing, recentMessages, newMemories),
@@ -128,7 +128,7 @@ object SoulAnalyzer {
     /** 执行分析。 */
     suspend fun analyze(endpoint: AiEndpointConfig, recentMessages: List<MessageEntity>): List<RawInsight> {
         if (recentMessages.size < 6) return emptyList()
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = client.completeChat(
             endpoint.copy(maxOutputTokens = endpoint.maxOutputTokens.coerceAtMost(1500)),
             buildPrompt(recentMessages),
