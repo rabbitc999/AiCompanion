@@ -57,6 +57,7 @@ class WeatherPromptTest {
         assertTrue(text.contains("明天 12-08：阴，-3~6°C，降水概率 20%"))
         assertTrue(text.contains("后天 12-09：小雨，1~7°C，降水概率 70%"))
         assertTrue(text.contains("本块没写的日期 / 城市就直说不知道"))
+        assertTrue("不主动报概率数字，除非用户问", text.contains("不要主动报出百分比数字"))
     }
 
     @Test

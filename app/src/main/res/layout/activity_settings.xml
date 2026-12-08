@@ -10,15 +10,11 @@
     <LinearLayout
         android:id="@+id/headBar"
         style="@style/QqHeadBar">
-
-        <ImageButton
-            android:id="@+id/btnBack"
-            style="@style/QqHeadIconButton"
-            android:contentDescription="返回"
-            android:src="@drawable/ic_back" />
-
         <TextView
             style="@style/QqHeadTitle"
+            android:layout_height="@dimen/head_icon_size"
+            android:layout_width="wrap_content"
+            android:gravity="center_vertical"
             android:text="设置" />
     </LinearLayout>
 
@@ -146,18 +142,32 @@
             </LinearLayout>
 
             <!-- 配色样式：独立入口卡 -->
+        <LinearLayout
+            style="@style/QqCard"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <TextView
+                style="@style/QqSectionTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="系统设置" />
+
             <LinearLayout
                 android:id="@+id/rowThemeStyle"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
 
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_palette"
@@ -192,19 +202,24 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- AI 服务：独立入口卡 -->
             <LinearLayout
                 android:id="@+id/rowAiService"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
 
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_robot"
@@ -239,19 +254,24 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 主动消息：入口卡，具体开关与滑块在 ProactiveSettingsActivity -->
             <LinearLayout
                 android:id="@+id/rowProactive"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
 
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_notification"
@@ -286,20 +306,25 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 数据中心：一张卡就是一行（左图标 / 中标题+说明 / 右箭头）。
                  比原来「小标题 + 一个蓝色链接」更像能点进去的东西，也不用读者先读标题再往下找链接。 -->
             <LinearLayout
                 android:id="@+id/rowDataCenter"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
 
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_export"
@@ -334,11 +359,17 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 分享 AI 角色：同一套「一行一张卡」。
                  单独成卡是因为它和备份不是一件事：一个传给自己，一个传给别人。 -->
             <LinearLayout
                 android:id="@+id/rowShare"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -347,7 +378,6 @@
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_cloud"
@@ -382,10 +412,16 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 更新：入口卡，具体开关在 UpdateActivity -->
             <LinearLayout
                 android:id="@+id/rowUpdate"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -394,7 +430,6 @@
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_update"
@@ -430,11 +465,17 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
 
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
             <!-- 关于：同样是一行一张卡。
                  原来这里是一段写给谁看都不明确的说明文字，现在只留入口，说明搬进了关于页。 -->
             <LinearLayout
                 android:id="@+id/rowAbout"
-                style="@style/QqCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
                 android:clickable="true"
                 android:focusable="true"
                 android:gravity="center_vertical"
@@ -443,7 +484,6 @@
                 <ImageView
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_row_icon"
                     android:contentDescription="@null"
                     android:padding="8dp"
                     android:src="@drawable/ic_info"
@@ -479,5 +519,10 @@
                     android:tint="@color/qq_muted" />
             </LinearLayout>
         </LinearLayout>
+        </LinearLayout>
     </ScrollView>
+
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/view_bottom_nav" />
 </LinearLayout>

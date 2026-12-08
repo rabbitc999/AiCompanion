@@ -89,35 +89,44 @@ data class ChatReply(
             }
 
             parseJson(trimmed)?.let { return it }
+            val body = stripFence(trimmed)
             // 模型偶尔只回一个裸的图片对象：把它当图，别当正文
-            BareImageJson.parse(trimmed)?.let {
+            BareImageJson.parse(body)?.let {
                 return ChatReply("", images = listOf(ReplyImage(it.type, it.content)))
+            }
+            // 模型偶尔只回一个裸的文件对象（没套 text/file 外壳）：当附件收下，
+            // 否则整段 JSON 会被 parseLegacy 当正文摊在气泡里
+            BareFileJson.parse(body)?.let {
+                return ChatReply("", files = listOf(ReplyFile(it.name, it.content)))
             }
 
             // 被截断的 JSON：至少把 text 抠出来，别把 `{"text":` 显示给用户
-            if (trimmed.trimStart().startsWith("{")) {
-                val text = extractString(trimmed, "text")
+            if (body.trimStart().startsWith("{")) {
+                val text = extractString(body, "text")
                 if (text != null) {
                     return ChatReply(
                         text = clean(text),
-                        second = clean(extractString(trimmed, "second").orEmpty()),
+                        second = clean(extractString(body, "second").orEmpty()),
                     )
                 }
+                // 形如 JSON 但没有可识别字段：别把整段字段名念给用户
+                if (looksLikeJsonObject(body)) return ChatReply("")
                 // 只是普通文本里带花括号：退回纯文本，别把整条回复丢了
-                return parseLegacy(trimmed)
+                return parseLegacy(body)
             }
 
-            return parseLegacy(trimmed)
+            return parseLegacy(body)
         }
 
         /** 流式预览：只取 JSON 的 text 字段，没解析出正文时返回空，避免把 JSON 露在气泡里。 */
         fun streamPreview(raw: String): String {
             if (raw.isBlank()) return ""
             parseJson(raw)?.let { return it.text.ifBlank { it.second } }
-            // 裸图片对象没有可上屏的文字；流式期间别把 JSON 露出来
-            if (BareImageJson.parse(raw) != null) return ""
-
             val body = stripFence(raw)
+            // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
+            if (BareImageJson.parse(body) != null) return ""
+            if (BareFileJson.parse(body) != null) return ""
+
             if (!body.trimStart().startsWith("{")) return clean(body)
 
             val text = extractString(body, "text") ?: return ""
@@ -126,7 +135,9 @@ data class ChatReply(
 
         private fun parseJson(raw: String): ChatReply? {
             val body = stripFence(raw)
-            val dto = decode(body) ?: decode(span(body)) ?: return null
+            val dto = decode(body) ?: decode(span(body))
+                ?: decode(repairEscapes(body)) ?: decode(repairEscapes(span(body)))
+                ?: return null
 
             if (dto.silent) return ChatReply("", silent = true)
 
@@ -154,6 +165,39 @@ data class ChatReply(
 
         private fun decode(raw: String): JsonReply? =
             runCatching { json.decodeFromString(JsonReply.serializer(), raw) }.getOrNull()
+
+        /**
+         * 把 JSON 字符串里非法的 `\x` 补成 `\\x`。
+         *
+         * 模型写 LaTeX 时经常直接吐 `"content":"\int_0^1 ..."`，`\i`、`\l` 都不是
+         * 合法 JSON 转义，严格解析会整条失败；补完之后 text / file 都能正常解析，
+         * 且反斜杠原样保留给公式渲染。
+         */
+        private fun repairEscapes(raw: String): String {
+            val sb = StringBuilder(raw.length)
+            var inString = false
+            var i = 0
+            while (i < raw.length) {
+                val c = raw[i]
+                if (inString && c == '\\' && i + 1 < raw.length) {
+                    val n = raw[i + 1]
+                    if (n in "\"\\/bfnrtu") sb.append(c).append(n)
+                    else sb.append("\\\\").append(n)
+                    i += 2
+                    continue
+                }
+                sb.append(c)
+                if (c == '"') inString = !inString
+                i++
+            }
+            return sb.toString()
+        }
+
+        /** 形如完整 JSON 对象却没有可识别字段：别把字段名当聊天正文摊出来。 */
+        private fun looksLikeJsonObject(raw: String): Boolean {
+            val s = raw.trim()
+            return s.startsWith("{") && s.endsWith("}") && s.contains(':')
+        }
 
         /** 从第一个 `{` 截到最后一个 `}`，容忍前后夹着「好的，这是 JSON：」这类话。 */
         private fun span(raw: String): String {

@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.ui.chat
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,5 +33,17 @@ class RichContentTest {
         val parsed = RichContent.parse("给你画了张图\n```svg\n<svg></svg>\n```")
         assertEquals("给你画了张图", parsed.text)
         assertEquals(1, parsed.blocks.size)
+    }
+
+    @Test
+    fun `legacy bare file json shows original content instead of field names`() {
+        // 历史消息在修复前已把整段 JSON 存进 content，装新包不会重刷数据库
+        val raw = """{"name":"积分推导.md","content":"# 计算\n\n\int_0^1 \ln x\,dx"}"""
+        val parsed = RichContent.parse(raw)
+
+        assertTrue(parsed.blocks.isEmpty())
+        assertFalse(parsed.text.contains("\"name\""))
+        assertTrue(parsed.text.startsWith("# 计算"))
+        assertTrue(parsed.text.contains("""\int_0^1"""))
     }
 }

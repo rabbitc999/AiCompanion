@@ -121,14 +121,16 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
-    private val docPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                }.getOrNull().orEmpty()
-            }
+    /**
+     * 扮演资料在独立页编辑：导入 / 另存 / 全文预览都在那一页，这里只接收最终文字。
+     * 角色可能还没落库，所以传文本而不是 id——编辑页回来时把文字写回 [longDoc] 即可。
+     */
+    private val docEditor = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode != RESULT_OK) return@registerForActivityResult
+        val text = RoleplayDocActivity.textFrom(result.data) ?: return@registerForActivityResult
+        if (text != longDoc) {
             longDoc = text.take(CompanionsViewModel.LONG_DOC_LIMIT)
             renderDoc()
         }
@@ -147,21 +149,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
-        // 输入框是真源之一：用户改了它就同步回 longDoc。
-        // 注意这里**不要** setText(longDoc)——onCreate 时角色还没加载，longDoc 必然是空串，
-        // 真正的内容回填在 loadCompanion() 里做。
-        binding.docInput.doAfterTextChanged { text ->
-            val value = text?.toString().orEmpty()
-            if (value != longDoc) {
-                longDoc = value.take(CompanionsViewModel.LONG_DOC_LIMIT)
-                renderDoc()
-            }
-        }
-        binding.btnImportDoc.setOnClickListener { docPicker.launch(arrayOf("text/*", "application/json")) }
-        binding.btnClearDoc.setOnClickListener {
-            longDoc = ""
-            binding.docInput.setText("")
-            renderDoc()
+        // 整行进独立页编辑：把当前文字带过去，回来时 docEditor 收最终文字。
+        binding.rowOpenDoc.setOnClickListener {
+            docEditor.launch(RoleplayDocActivity.intent(this, longDoc, binding.nameInput.text?.toString().orEmpty()))
         }
         binding.nameInput.doAfterTextChanged { updateSaveState() }
 
@@ -211,10 +201,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 sliders[if (k == "占有欲") "占有强度" else k] = v
             }
             longDoc = p.longDoc
-            // 必须回填到输入框：docInput 在 onCreate 时被初始化成空串（那时还没加载角色），
-            // 只赋值 longDoc 不改 UI，就会出现「已导入 203 字但框里什么都没有」。
-            binding.docInput.setText(longDoc)
-            binding.docInput.setSelection(binding.docInput.text?.length ?: 0)
+            // 角色加载完回填预览行（下面的 renderDoc 统一刷新），正文在独立页里看 / 改。
             binding.customNote.setText(p.customNote)
         }
 
@@ -428,10 +415,13 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     private fun renderDoc() {
-        binding.btnClearDoc.visibility = if (longDoc.isEmpty()) View.GONE else View.VISIBLE
+        binding.docPreview.text = if (longDoc.isEmpty()) {
+            "未填写，点这里进入编辑"
+        } else {
+            longDoc.lines().firstOrNull { it.isNotBlank() }?.take(60) ?: "已填写 ${longDoc.length} 字"
+        }
         binding.docHint.text = if (longDoc.isEmpty()) {
-            "未导入。可上传 txt / md / json 等文本文件作为角色小传、世界观或说话范本，" +
-                "最多保存 ${CompanionsViewModel.LONG_DOC_LIMIT} 字；每轮对话会整段发送，不截断。"
+            "点下面的条目进入独立页：可看全文、编辑，也能从 txt / md / json 导入、另存为文件。"
         } else {
             "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）；" +
                 "每轮对话整段发送给 AI，不截断，过长时可能超出模型上下文。"

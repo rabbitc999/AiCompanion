@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.InsightHistoryEntity
-import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
@@ -50,9 +49,6 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     data class HistoryState(val insight: SoulInsightEntity?, val history: List<InsightHistoryEntity> = emptyList())
     val history = MutableStateFlow(HistoryState(null))
-
-    data class EvidenceState(val messages: List<MessageEntity> = emptyList())
-    val evidence = MutableStateFlow(EvidenceState())
 
     val analyzing = MutableStateFlow(false)
     val lastResult = MutableStateFlow("")
@@ -168,20 +164,6 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     fun closeHistory() {
         history.value = HistoryState(null)
-    }
-
-    fun showEvidence(insight: SoulInsightEntity) {
-        viewModelScope.launch {
-            val ids = insight.evidenceMessageIds
-                .removePrefix("[").removeSuffix("]")
-                .split(",").mapNotNull { it.trim().toLongOrNull() }
-            val msgs = ids.mapNotNull { db.messageDao().getById(it) }
-            evidence.value = EvidenceState(msgs)
-        }
-    }
-
-    fun closeEvidence() {
-        evidence.value = EvidenceState()
     }
 
     companion object {

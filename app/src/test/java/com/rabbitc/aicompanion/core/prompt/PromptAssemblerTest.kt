@@ -159,6 +159,14 @@ class PromptAssemblerTest {
     }
 
     @Test
+    fun `expression rules forbid probability numbers and emotional parentheses`() {
+        val stable = PromptAssembler.buildStableSystemPrompt(companion())
+        assertTrue("不主动报概率数字", stable.contains("不要主动报概率"))
+        assertTrue("括号尽量不用", stable.contains("尽量不用括号"))
+        assertTrue("括号不写情绪与想法", stable.contains("不要在括号里写情绪、心理活动或想法"))
+    }
+
+    @Test
     fun `json rules are in chat system prompt but not in legacy proactive prompt`() {
         val stable = PromptAssembler.buildStableSystemPrompt(companion())
         assertTrue(stable.contains("输出格式（必须是合法 json）"))

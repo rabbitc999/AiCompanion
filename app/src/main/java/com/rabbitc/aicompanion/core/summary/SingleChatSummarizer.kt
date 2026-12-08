@@ -7,6 +7,7 @@ import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.voice.SpeechText
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,15 @@ object SingleChatSummarizer {
 
     /** 手动改写的最长目标；改写不受 800 字门槛限制，随时可以压得更短。 */
     const val REWRITE_LIMIT = 500
+
+    /**
+     * 摘要里「核心信息点」的标记。
+     *
+     * 参考输出样例：正文一段保留情感起伏，结尾单独一句列最关键的事实。
+     * 用冒号而不是列表符号，是为了让 [sanitize] 把整段压成一行后仍然认得出这块；
+     * 注入 prompt 时也是一段，不会撑开动态区。
+     */
+    const val CORE_LABEL = "核心信息点："
 
     /** 推荐更新步长：每溢出 8 轮合并一次（20 轮窗口之外再累积 8 轮就滚）。 */
     const val RECOMMENDED_STEP = 8
@@ -138,13 +148,17 @@ object SingleChatSummarizer {
         turns: Int = DshContext.MAX_TURNS,
     ): String = transcript(recentTurns(messages, turns))
 
-    /** 压缩 / 改写共用的口径：以最近窗口为主，再按摘要里相关信息的多寡分流。 */
-    private fun appendAbstractionRule(sb: StringBuilder) {
-        sb.append("压缩以窗口内最近 ${DshContext.MAX_TURNS} 轮原文为主要判据：")
-        sb.append("最近 ${DshContext.MAX_TURNS} 轮还在聊、且摘要里有多处相关信息的内容，简单压缩合并即可，保留具体经过；")
-        sb.append("摘要里只有零星一两条、最近 ${DshContext.MAX_TURNS} 轮也没再提的事件，")
-        sb.append("不必继续堆事件细节，优先改写成抽象画像（人物性格、相处方式和整体印象）。")
-    }
+    /**
+     * 三套 prompt 共用的模板变量：输出结构、抽象化口径、近期窗口判据。
+     *
+     * 固定文案都在 `summary_*.tmpl` 里（输出结构见 doc：一段有起伏的叙述 + 一行
+     * [CORE_LABEL] 信息点），这里只负责把「有没有近期原文」和档位数值喂给模板。
+     */
+    private fun commonModel(recentTranscript: String) = mapOf(
+        "coreLabel" to CORE_LABEL,
+        "turns" to DshContext.MAX_TURNS,
+        "hasRecent" to recentTranscript.isNotBlank(),
+    )
 
     /** 已有摘要达到 80%（800 字）就需要在这次更新里主动压缩。 */
     fun needsCompression(summary: String): Boolean = summary.length >= COMPRESS_TRIGGER
@@ -169,22 +183,18 @@ object SingleChatSummarizer {
         target: Int,
         recentTranscript: String = "",
     ): List<ChatMessage> {
-        val system = buildString {
-            append("你在改写一段单聊的既有滚动摘要。用更短、更紧凑的表达保留人物关系、重要约定、")
-            append("关键事件和情绪转折；可以合并重复信息，删除没有必要的细节（寒暄、重复的情绪、已经过时的细节），")
-            append("调整语序。不要引入摘要里没有的新内容，不要评价、不要分段、不要列表。")
-            if (recentTranscript.isNotBlank()) appendAbstractionRule(this)
-            append("只输出一段不超过 $target 字的中文摘要，必须比原文短。")
-        }
-        val user = buildString {
-            append("已有摘要：\n")
-            append(existingSummary)
-            if (recentTranscript.isNotBlank()) {
-                append("\n\n最近 ${DshContext.MAX_TURNS} 轮原文（压缩判据，不是新增内容）：\n")
-                append(recentTranscript)
-            }
-            append("\n\n请把它改写得更短，不超过 $target 字。")
-        }
+        val system = PromptTemplates.render(
+            "summary_rewrite_system",
+            commonModel(recentTranscript) + mapOf("target" to target),
+        ).trim()
+        val user = PromptTemplates.render(
+            "summary_rewrite_user",
+            commonModel(recentTranscript) + mapOf(
+                "existing" to existingSummary,
+                "recent" to recentTranscript,
+                "target" to target,
+            ),
+        ).trim()
         return listOf(ChatMessage("system", system), ChatMessage("user", user))
     }
 
@@ -198,21 +208,18 @@ object SingleChatSummarizer {
         target: Int,
         recentTranscript: String = "",
     ): List<ChatMessage> {
-        val system = buildString {
-            append("你在压缩一段单聊的既有滚动摘要。只保留人物关系、重要约定、关键事件和情绪转折，")
-            append("合并重复、删掉次要细节。不要引入摘要里没有的新内容，不要评价、不要分段、不要列表。")
-            if (recentTranscript.isNotBlank()) appendAbstractionRule(this)
-            append("只输出一段不超过 $target 字的中文摘要（约为原文的 60%）。")
-        }
-        val user = buildString {
-            append("已有摘要：\n")
-            append(existingSummary)
-            if (recentTranscript.isNotBlank()) {
-                append("\n\n最近 ${DshContext.MAX_TURNS} 轮原文（压缩判据，不是新增内容）：\n")
-                append(recentTranscript)
-            }
-            append("\n\n请把它压缩到 $target 字以内（约为原文的 60%），必须比原文短。")
-        }
+        val system = PromptTemplates.render(
+            "summary_compress_system",
+            commonModel(recentTranscript) + mapOf("target" to target),
+        ).trim()
+        val user = PromptTemplates.render(
+            "summary_compress_user",
+            commonModel(recentTranscript) + mapOf(
+                "existing" to existingSummary,
+                "recent" to recentTranscript,
+                "target" to target,
+            ),
+        ).trim()
         return listOf(ChatMessage("system", system), ChatMessage("user", user))
     }
 
@@ -229,34 +236,21 @@ object SingleChatSummarizer {
     ): List<ChatMessage> {
         val compress = needsCompression(existingSummary)
         val target = compressTarget(existingSummary.length)
-        val system = buildString {
-            append("你在帮用户整理一段单聊的滚动摘要。用「用户」指代用户、用「你」指代角色，只写事实：")
-            append("聊了什么、关系或情绪有什么变化、有没有说定的事。不要评价、不要分段、不要列表、不要引号。")
-            if (recentTranscript.isNotBlank()) appendAbstractionRule(this)
-            if (compress) {
-                append("已有摘要已经达到 $COMPRESS_TRIGGER 字（上限 $SUMMARY_LIMIT 字的 80%），这次必须压缩：合并重复信息，")
-                append("删掉次要细节和已经过时的情绪，保留人物关系、重要约定和关键事件。")
-                append("输出一段不超过 $target 字的中文摘要（约为原文的 60%）。")
-            } else {
-                append("输出一段不超过 $SUMMARY_LIMIT 字的中文摘要。")
-            }
-        }
-        val user = buildString {
-            append("已有摘要：\n")
-            append(existingSummary.ifBlank { "（还没有）" })
-            append("\n\n最近的对话：\n")
-            append(transcript)
-            if (recentTranscript.isNotBlank()) {
-                append("\n\n最近 ${DshContext.MAX_TURNS} 轮原文（压缩判据，不是新增内容）：\n")
-                append(recentTranscript)
-            }
-            if (compress) {
-                append("\n\n已有摘要达到 $COMPRESS_TRIGGER 字，请压缩合并：删掉次要细节，保留关系、约定和关键事件，")
-                append("不要超过 $target 字（约为原文的 60%）。")
-            } else {
-                append("\n\n请把它合并成一段新的摘要，不要超过 $SUMMARY_LIMIT 字。")
-            }
-        }
+        val model = commonModel(recentTranscript) + mapOf(
+            "compress" to compress,
+            "target" to target,
+            "trigger" to COMPRESS_TRIGGER,
+            "limit" to SUMMARY_LIMIT,
+        )
+        val system = PromptTemplates.render("summary_roll_system", model).trim()
+        val user = PromptTemplates.render(
+            "summary_roll_user",
+            model + mapOf(
+                "existing" to existingSummary.ifBlank { "（还没有）" },
+                "transcript" to transcript,
+                "recent" to recentTranscript,
+            ),
+        ).trim()
         return listOf(ChatMessage("system", system), ChatMessage("user", user))
     }
 
@@ -270,6 +264,7 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
         if (conversation.isGroup) return null
@@ -284,7 +279,11 @@ object SingleChatSummarizer {
         val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
-                endpoint.copy(streaming = false, maxOutputTokens = target * 2),
+                endpoint.copy(
+                    streaming = false,
+                    maxOutputTokens = target * 2,
+                    thinkingMode = thinkingMode,
+                ),
                 buildCompressMessages(existing, target, recent),
             )
         }
@@ -309,6 +308,7 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
         if (conversation.isGroup) return null
@@ -321,7 +321,11 @@ object SingleChatSummarizer {
         val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
-                endpoint.copy(streaming = false, maxOutputTokens = target * 2),
+                endpoint.copy(
+                    streaming = false,
+                    maxOutputTokens = target * 2,
+                    thinkingMode = thinkingMode,
+                ),
                 buildRewriteMessages(existing, target, recent),
             )
         }
@@ -344,6 +348,7 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): Boolean {
         val conversation = db.conversationDao().getById(conversationId) ?: return false
         if (conversation.isGroup) return false
@@ -360,7 +365,11 @@ object SingleChatSummarizer {
         val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
-                endpoint.copy(streaming = false, maxOutputTokens = SUMMARY_LIMIT * 2),
+                endpoint.copy(
+                    streaming = false,
+                    maxOutputTokens = SUMMARY_LIMIT * 2,
+                    thinkingMode = thinkingMode,
+                ),
                 buildMessages(conversation.summary, transcript, recent),
             )
         }

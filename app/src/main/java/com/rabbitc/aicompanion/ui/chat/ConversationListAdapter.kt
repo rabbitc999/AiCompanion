@@ -10,7 +10,6 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.GroupListRow
 import com.rabbitc.aicompanion.databinding.ItemChatListBinding
@@ -209,27 +208,21 @@ class ConversationListAdapter(
             if (openFront === v) openFront = null
         }
 
+        /** 长按弹 QQ 式深色横条菜单，锚在这一行上；不再用居中 Dialog 盖住整页。 */
         private fun showMenu(item: ConversationRow) {
-            val (title, labels) = when (item) {
-                is ConversationRow.Single -> item.row.companionName to arrayOf(
-                    if (item.pinned) "取消置顶" else "置顶", "隐藏会话",
+            val pinLabel = if (item.pinned) "取消置顶" else "置顶"
+            val menuItems = when (item) {
+                is ConversationRow.Single, is ConversationRow.Group -> listOf(
+                    ConversationActionPopup.Item(pinLabel) { onPin(item) },
+                    ConversationActionPopup.Item("隐藏会话") { onHide(item) },
                 )
-                is ConversationRow.Group -> item.row.title to arrayOf(
-                    if (item.pinned) "取消置顶" else "置顶", "隐藏会话",
+                is ConversationRow.Hidden -> listOf(
+                    ConversationActionPopup.Item("恢复全部会话") { onHide(item) },
                 )
-                is ConversationRow.Hidden -> "隐藏会话" to arrayOf("恢复全部会话")
             }
-            MaterialAlertDialogBuilder(b.root.context, R.style.Theme_Companion_Dialog)
-                .setTitle(title)
-                .setItems(labels) { _, which ->
-                    when {
-                        item is ConversationRow.Hidden -> onHide(item)
-                        which == 0 -> onPin(item)
-                        else -> onHide(item)
-                    }
-                }
-                .setNegativeButton("取消", null)
-                .show()
+            val activity = b.root.context as? android.app.Activity ?: return
+            val list = b.root.parent as? RecyclerView ?: return
+            ConversationActionPopup.show(activity, list, b.front, menuItems)
         }
 
         /** 今天显示 HH:mm，昨天显示「昨天」，更早显示 MM-dd。 */

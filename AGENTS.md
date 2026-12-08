@@ -12,7 +12,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 ```
 
 - 当前版本 1.3.25 / versionCode 49。
-- 单测 513 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 单测 533 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install` 把包装到设备上，交给用户自己点；禁止用 adb 点击 / 滑动 / 输入 /
   `uiautomator dump` / `am start` 启动页面，也不要靠截图替用户验收。UI 行为由用户测试反馈。
 
@@ -22,9 +22,15 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - 本地优先：Room + 本机文件；API Key 用 Android Keystore 加密。
 - 单聊 + AI 群聊；角色、关系、长期记忆、记忆画像、主动消息、加密备份、局域网分享。
 - **全应用没有一个 Fragment，也没有导航图**：每个页面都是独立 Activity，返回就是系统的返回栈。
-  消息列表 `ConversationListActivity` 是唯一首页（清单里的 launcher）；标题栏右侧三个入口是
-  配色（`ThemeStyleActivity`）、设置（`SettingsActivity`）、新建（气泡菜单）。
-- 层级最多两层深：首页 → 设置 → AI 服务 / 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 关于；
+  四个根页面平级：消息 `MainActivity`（launcher）/ 通讯录 `ContactsActivity` /
+  收藏 `FavoritesActivity` / 设置 `SettingsActivity`，由共用 `view_bottom_nav.xml` + `BottomNav.bind()` 切换：
+  点 tab 直接 startActivity 再 finish 当前页、`overridePendingTransition(0,0)` 无动画，
+  返回栈里始终只有一个根页。**别引入 Fragment / 多 Screen 容器，也别给根页加返回箭头。**
+  消息页顶部原来的「收藏 / 设置」图标已删除，只留右上角「＋」气泡菜单。
+- 通讯录 `ContactsActivity`：顶部固定「群聊」入口（独立 `GroupContactsActivity`，不参与 A-Z），
+  角色按名字拼音首字母分 A-Z / #，右侧 27 格字母索引拖动跳转；
+  拼音首字母走 `core/common/PinyinIndex`（GB2312 一级汉字码位边界，纯 JVM 可单测，别用 Android `Collator`）。
+- 层级最多两层深：根页 → 设置 → AI 服务 / 数据中心 / 分享 / 配色 / 主动消息 / 更新 / 关于；
   聊天页 → 聊天设置 → 长期记忆 / 记忆画像。
   要加页面就新建 Activity 并在清单里注册（记得 screenOrientation="portrait"），别再引 navigation。
 - 「关于」是独立页（`ui/about/AboutActivity`）：三张卡——作者 / 相关链接（GitHub、B站）/ 作者的故事。
@@ -34,6 +40,29 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - 角色入口有两个：消息页右上角「＋」新建 / 起群；聊天的「≡ / ⋮」进入**聊天设置**
   （角色设置、关系、长期记忆、记忆画像、背景、导出、置顶、隐藏、删记录、删角色 / 解散群）。
   独立的「角色」页已经删除，别再建回来。
+- 「聊天背景」「改写记忆」「扮演资料」「附件预览」都是独立页：聊天设置点背景进 `ChatBackgroundActivity`
+  （预设 + 自定义，点选即存、即时生效，不在设置页弹 picker）；摘要页点改写记忆进 `MemoryEditActivity`。
+  背景仍由 `ChatBackgrounds` 管：单聊 / 群聊各存一份下标，自定义图共用；聊天页 `onResume` 重读生效。
+  角色编辑页的「文字扮演资料」是入口行（`rowOpenDoc`），点进去 `RoleplayDocActivity` 合成一页编辑
+  （看全文 + 改 + 从文件导入 + 另存 txt），**文字通过 `EXTRA_TEXT` 回传**，角色没落库前不写库；
+  长文本编辑页统一「编辑框吃掉剩余高度 + 保存按钮固定底部」，别再用固定 lines 让下面留白。
+  点聊天附件（含查找页文件行）进 `FilePreviewActivity`：PDF 走 `PdfRasterizer.renderAllPages` 渲染全部页
+  （专供预览的入口：直出 Bitmap、低分辨率 [PREVIEW_EDGE]、上限 [PREVIEW_MAX_PAGES]，
+  和给 prompt 用的 `rasterize`(base64/10 页) 分开，别混用），但**显示是单页全屏 + 上一页/下一页翻页**
+  （`pdfBox` 全屏舞台占满剩余高度、单张 `ImageView` fitCenter，底部翻页栏，端点按钮置灰；
+  翻页只换位图不重渲染），舞台去掉 padding 让整页尽量铺满、不显示文件名条，
+  页面用 `ZoomableImageView`（`ScaleGestureDetector` + `Matrix`，双指缩放 / 单指拖动 / 双击放大，
+  1x~5x 边界钳制；换页 `setImageBitmap` 自动回 1x，别用 WebView 那套——那是给 SVG/HTML 的）；
+  位图在 `onDestroy` 统一 recycle；文档走 `FileTextExtractor` 抽文字
+  （预览传 `textLimit=Int.MAX_VALUE` **不截断**，6000 字上限只给 prompt 注入用），判断 md 靠后缀 + 内容特征
+  （标题/围栏/表格/粗体/公式，`LatexInlineNormalizer.hasFormula` 统一认四种定界符），
+  **md 用 Markwon 4.6.2 渲染**（`core` + `ext-tables` + `inline-parser` + `ext-latex`，LaTeX 块/行内公式
+  由 jlatexmath-android 真渲染，`inlinesEnabled(true)`；别再自己写 markdown 解析器——试过，表格/公式吃力不讨好，
+  零依赖只约束 `FileTextExtractor` 那条抽取路径）；**公式要在喂给 Markwon 前先过
+  `LatexInlineNormalizer.normalize()`**：Markwon 只认同一行的一对 `$$` 与独占行的 `$$` 块，
+  通用文档的 `$...$`、`\(...\)`、`\[...\]` 直接给它会原样显示；归一化把行内两种补成 `$$...$$`、
+  把 `\[...\]` 转成独占行块级，独占行 `$$` 与代码围栏内的定界符不动（回归 `LatexInlineNormalizerTest`）；
+  「另存」写**原始文件字节**（SAF，不申请权限），归一化只影响显示。
 
 ## 2. 硬规则
 
@@ -96,15 +125,27 @@ current = 当前 user + 当前轮图片
   自动滚动、手动压缩和手动改写都会带窗口内最近 20 轮原文作压缩判据（`SingleChatSummarizer.recentTranscript`）：
   相关信息在摘要里多处出现、最近还在聊的，简单压缩合并即可；只有零星一两条且最近没再提的事件，
   改写成抽象画像（性格 / 整体印象），不要继续堆事件细节。
-  「聊天摘要」页的「压缩摘要」按钮：只有达到 800 字才真正调模型，低于 800 字点击只提示不用压缩；
-  手动压缩不并入新消息、不推进游标，目标同样是原文的 60%（`compressTarget`），失败不改库。
-  「改写得更短」按钮随时可用（不受 800 字限制）：允许合并重复信息、删除寒暄 / 重复情绪 / 过时细节，
-  目标 `min(500, 原文 60%)`；同样不并入新消息、不推进游标。
+  「聊天摘要」页的「压缩记忆」按钮（单聊专属，群聊不给）：只有达到 800 字才真正调模型，低于 800 字
+  点击只提示不用压缩；手动压缩不并入新消息、不推进游标，目标同样是原文的 60%（`compressTarget`），失败不改库。
+  `rewriteNow` / `rewriteTarget`（目标 `min(500, 原文 60%)`）保留在 `SingleChatSummarizer` 但已无 UI 入口——
+  用户要改短走下面的「改写记忆」自己编辑，别把「改写得更短」按钮加回来。
   摘要页展示字符级信息熵（`SummaryEntropy`，忽略空白/标点，bit/字 + 不同字数），并 `observeById` 实时跟随
   `conversations.summary`：AI 压缩或手动改写落库后，熵值自动刷新。
+  摘要输出格式（`appendShapeRule`）：**一段有情感起伏的叙述 + `核心信息点：` 顿号列表**，两段写在同一行。
+  别退回干巴巴的事实清单——那样模型照着这个口吻回复会很生硬。核心信息点只是叙述里已有内容的提炼，不引入新内容。
   开关 `chat_summary_enabled` 默认开（`ChatSummarySettings`），关闭后不更新、不注入；聊天设置的「聊天摘要」
   打开独立页 `ChatSummaryActivity`（单聊可开关 + 全文预览，群聊只预览）。群聊摘要（`GroupSummarizer`，200 字 / 每 10 轮）
   也在这页看。摘要**只进动态区**，不进稳定 system。
+  **用户亲手改写 / 删除摘要＝改写 / 失去记忆**（`core/summary/UserSummaryEdit`）：不调模型、不读消息，
+  只把用户写的文字落库，单聊群聊都在摘要页给「改写记忆」/「删除记忆」（危险色 + 确认）两个入口。
+  「改写记忆」已拆成独立页 `MemoryEditActivity`（全屏大输入框，保存后 finish 回摘要页），不是弹窗——
+  长文本在弹窗里难改；「删除记忆」仍是页内确认弹窗。
+  关键约束：**改写和删除都保留 `summaryCursor` 原值**——游标记的是「已摘要到第几条发言」，清零会让下一次滚动
+  把窗口外的旧对话重新摘要一遍，刚删掉的记忆立刻回来，就不是失忆。群聊游标是当前发言数，同理不清。
+  用户改写时保留他写的换行 / 列表结构（只 trim + 限 1000 字），因为注入的是动态区，换行不打穿缓存前缀。
+  回归见 `UserSummaryEditTest`。
+  **压缩思考开关** `chat_summary_thinking` 默认关（`ChatSummarySettings.thinkingMode`：1=关 / 2=开）：
+  摘要页单独一个开关，只影响摘要调用（滚动 / 压缩 / 改写），不动聊天的思考设置；默认关是因为摘要不需要思维链、更慢更贵。
 - 只发完整轮：半截 user、孤儿 assistant 丢弃。
 - 历史图片只留 `[图片]`；只有当前轮带 data-url。
 - 转发背景是一次性 user 消息，不落库、不进 system、不进动态快照；字数计入预算；不传时完全不出现。
@@ -178,6 +219,12 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
   运行时从 classpath 读，不依赖外部文件。`PromptAssembler` / `GroupPromptAssembler` 只负责把数据塞进模板，
   **不要**再把成段提示词写回 Kotlin。改模板后跑 `PromptAssemblerTest` / `TemplateEngineTest` /
   `GroupPromptAssemblerTest`。
+  **全部提示词都已是资源文件**（40 个 `.tmpl`）：除了主 system/volatile，时间块 `runtime_time`、
+  天气 `weather_block`/`weather_unknown`、情绪 `mood_volatile`、关系 `relation_*`、摘要
+  `summary_*`、转发 `forward_*`、群摘要 `group_summary_*`、群聊临时块 `group_*_block` 都在模板里。
+  Kotlin 侧只做三件事：算布尔标志 / 拼数据变量 / `render(...).trim()`。
+  `{% if %}` 独占一行会多带一个换行：相邻条件块要写成 `{% endif %}{% if x %}` 紧挨着，
+  否则注入文本会多空行（见 `summary_roll_user.tmpl`）。
 - 语音：聊天页声音图标控制 TTS，默认关闭，**只读之后新到的 AI 回复**；打开/重开只打开开关，
   **不补读任何已有消息**（进聊天页、翻历史、关掉再打开都不会把旧消息念出来）。
   「读不读」的判定收在 `core/voice/SpeechBaseline`，**不要**在 Activity 里自己比 id：
@@ -204,7 +251,8 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 位置：设置页默认关闭；开启才请求前台定位（`ACCESS_FINE/COARSE_LOCATION`，不申请后台权限），
   `LocationProvider` 先取 10 分钟内缓存、没有再单次请求并 8 秒超时；`OfflineGeocoder` 用
   `assets/locations/*.json` 做 Haversine 最近邻，城市必取、区县 80km 内才取。只把
-  `区县`（没有区县就退回城市）写进 `buildVolatileContext` 的动态区，精确坐标只在本机，不进 prompt；缓存 24 小时过期。
+  `区县`（没有区县就退回城市）写进 `buildVolatileContext` 的动态区；缓存 24 小时过期。
+  **AI 只拿到区县名，街道地址和 GPS 经纬度都不进 prompt**（用户已撤销详细地址功能），天气仍走城市中心点、不读这份描述。
 - 天气：**没有单独开关，跟着位置走**（`WeatherRepository.isEnabled` = 位置开启）；用
   `LocationRepository.cachedCityCenter` 的城市中心坐标，不读 GPS。`WeatherClient` 拉 Open-Meteo
   实况 + 3 天预报，`WeatherRepository` 负责缓存（30 分钟刷新、2 小时过期、失败 5 分钟重试）。
@@ -220,9 +268,23 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 模型偶尔只回裸的 `{"type":"svg|html","content":"..."}`（不带 `text` / `image` 外壳）：`BareImageJson` 会把它当图，
   `ChatReply` 解析时转成 image、`RichContent` 渲染老消息时转成代码块、`SpeechText` 预览显示 `[图片]` 且不朗读。
   别让这种 JSON 落成正文。
+- 模型也会只回裸的 `{"name":"xx.md","content":"..."}`（不带 `text` / `file` 外壳）：`BareFileJson` 把它当附件，
+  `ChatReply` 转成 file、`SpeechText` 不朗读。它除了标准解析还有一条宽容路径——模型写 LaTeX 常漏转义
+  （`"\int..."` 里的 `\i` 非法），手工提取时**未知转义必须保留反斜杠**，否则公式会被吃掉；
+  `ChatReply.repairEscapes` 同理，把结构完整但被 LaTeX 弄坏的 JSON 修好再解析。
+  解析不出任何字段的 JSON 对象返回空回复让上层重试，绝不把字段名当正文摊出来（回归 `ChatReplyTest`）。
+  **历史消息也要兜底**：解析只发生在回复生成时，修复前已落库的脏消息 `content` 就是整段 JSON，
+  装新包不会重刷数据库。`RichContent.parse` 同样识别裸文件 JSON 并把 `content` 还原成正文显示，
+  `SpeechText.clean/preview` 读文件内容而非字段名；`BareFileJson.parse` 容忍前后夹解释文字。
+  新回复走附件卡片、老消息走显示层还原，两条路径别混（回归 `RichContentTest` / `SpeechTextTest`）。
 - 旧 `<<REL:>>` / `<<MOOD:>>` / `<<SPLIT>>` 只保留兼容解析，不再写进 prompt；
   `messages.relationDelta` 保存本轮好感度增量，`moodHint` 保存情绪变化提示，都显示在气泡下方。
-- 关系锁定后不改；单次 ±5；改类型必须给理由。
+- 关系锁定后不改；AI 单次 ±[Affinity.AI_MAX_STEP]（25，允许突然升温 / 急转直下，手动滑杆另算）；
+  **改类型没有好感度门槛**，只要给了理由就生效——用户说「不想只做闺蜜、在一起吧」时必须能改成情侣。
+  「够不够成熟、是不是用户真的承诺」交给 prompt 软约束（见 `relation_directive.tmpl`），别再用数字卡用户。
+  **降格同样自由**：用户说分手 / 绝交 / 闺蜜做不下去时要改成 STRANGER / RIVAL / ENEMY；
+  AI 自己情绪上头、真被伤到也能主动降格，不必等用户开口。规则层 `canJumpTo` 不拦任何方向。关系页用滑杆（-100~100）改好感度，松手才落库并写一条 `relation_history`；
+  旧的 ±5 按钮已删除，别加回来。
 
 ## 7. 群聊
 
@@ -234,6 +296,7 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 群摘要每 10 轮滚动更新。
 - 群聊不抽长期记忆、不推进关系。
 - 群图片：成员服务不支持视觉时降级为文字占位，不能让整轮 400。
+- **建群 / 群设置同一个 `GroupEditActivity`**（`conversationId=0` 是新建）：两项设定**建群时就能设，不必建完再进设置**——① 机器人连续发言轮数滑块（`roundsGroup`：创建 / 编辑都 `isVisible=true`，默认 12、3–50）；② 每个成员的作用（主持人 / 常驻 / 潜水 / 只读）：创建时勾上成员即显示角色 chip（默认第一个主持人、其余常驻），点 chip 走 `pickCreateRole()` 只改内存 `picked`，保存时按 `picked[id]` 落 `group_members.role`；编辑时走 `showMemberActions` / `pickRole` 直接改库。`picked` 是 `LinkedHashMap<id, role>`，不是布尔勾选。选作用统一走独立页 `GroupRolePickActivity`（四个选项 + 圆点，点一项回传 role；返回键取消），文案只在 `GroupRoleOptions` 里维护一份，别再退回单选 Dialog。
 
 ## 7.5 文件能力
 
@@ -265,6 +328,25 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 沉默期间 UI 只显示「已读」：不显示「正在输入」、不显示占位文字、不做一次性说明、不做推送。
 - 情绪 UI 只在关系页展示最近 24 小时，不给小数；开关在关系页，不允许手调情绪。
 
+## 7.7.1 表达口径（2026-12 调整）
+
+- **不主动报概率 / 百分比数字**（如「下雨概率 96%」）：`rules_expression.tmpl` + `WeatherPrompt` 都写了，用「很可能 / 可能会 / 说不准」代替，用户明确问才说数字。
+- **括号尽量不用**：`rules_expression.tmpl` 要求括号里只放客观可见的说明性动作，禁止写情绪 / 心理 / 想法（「眼眶发热」「心里又酸又佩服」「想了一下」）。情绪用正文平实表达或干脆不说。
+- **生气可以完全不回复**：`rules_json.tmpl` + `MoodPrompt` 明确告诉模型 `silent=true` 是合法选择，不必勉强开口、不必解释。`ChatReply.silent` → `afterReply` 只落已读占位，链路已通，别再加「必须回复」的兜底。
+- **公式走文件通道**：正文不许 Markdown，模型却爱把 `$$...$$` 塞进气泡显示成乱码。`rules_json.tmpl`（**仅单聊** `json=true` 加载，群聊不解析 `file`，别挪进共用模板）要求需要公式 / 推导时写成 `.md` 放进 `file` 数组，正文只用自然语言说明。`ChatViewModel.saveReplyFiles` 落库 → 点附件走 `FilePreviewActivity` 渲染公式。回归 `FormulaFilePromptTest`。
+
+## 7.7.2 位置（详细地址功能已撤销，代码留作后续预览）
+
+- 总开关 `LocationRepository`（设置页「让 AI 知道我的位置和当地天气」，默认关）：离线 `OfflineGeocoder` 只给「城市 · 区县」，`cachedDescription()` 只把这一个区县名注入 prompt（如 `深圳市宝安区`）。**设置页不再有「用坐标获取详细地址」开关，`cachedDescription()` 不拼街道地址、不拼经纬度，AI 拿不到具体地址和 GPS**（用户明确撤销，做到这个状态即可，其他功能保留）。
+- 精确 GPS 从不出本机、不进 prompt；天气走 `cachedCityCenter` 的城市中心坐标，不读这份描述。
+- `core/location/DetailedAddressClient.kt` + `DetailedAddress.kt` + `DetailedAddressTest.kt` **代码保留**（Nominatim 反查街道地址、纯函数解析 display_name），但**当前无调用方、不接入设置页和 prompt**——留作后续「预览功能」用。要恢复时再接回 `refresh()` 与开关；Nominatim 约 1 req/s，别轮询。
+
+## 7.7.3 工具调用桥接层（预留）
+
+- `core/tool/` 是 function calling 的骨架：`ToolRegistry` 负责声明 / 解析 / 分发，`ReservedTools` 列了逆地理 / 附近公交地铁 / 换乘三个**默认 disabled + 未实现**的规格，`ChatToolGate.ENABLED=false` 写死。
+- 现在聊天请求**不带**这些工具，也不执行；将来要接能力时：实现 `ToolHandler` → `register(spec.copy(enabled=true))` → 打开 gate，别再改 prompt / 解析链路。
+- 和 DeepSeek 服务端工具 `deepseek_web_search` 是两条独立路径，别混。
+
 ## 7.8 老版本本机模型清理
 
 - 本机模型功能整体下线：没有 JNI / llama.cpp / `LOCAL_LLAMA` 协议，也没有模型管理页和 AI 服务页入口；只保留 OpenAI 兼容 HTTP 一条路径。
@@ -274,9 +356,10 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 ## 7.9 消息列表交互
 
 - 会话行侧滑露出「置顶 / 隐藏会话」（**没有「标为已读」**：未读在打开聊天时自动清零，不做手动入口）；置顶后第一个按钮变为「取消置顶」，置顶行带浅灰底色；长按弹同一组菜单。
+- 长按菜单走 `ConversationActionPopup`（QQ 那种贴着会话行的深色横条 + 小三角，**不是居中 Dialog**）：优先弹在行上方、上方不够才翻到下方，三角尖端对准行中心；列表一滚就 dismiss；和消息气泡的 `MessageActionPopup` 是两套，一个浅色图标宫格、一个深色纯文字横条，别混用。
 - 置顶与未读存在 DB：单聊挂 `companions`，群聊挂 `conversations`（schema 12）；列表先按置顶再按更新时间排。
 - 「隐藏会话」不是删除：角色 / 群和聊天记录都保留，只从主列表收起，底部出现一个「隐藏会话」聚合入口，未读数是所有隐藏会话之和。
-- 点聚合入口列出隐藏会话，点一条恢复并打开；侧滑按钮和长按菜单都有「全部恢复」。
+- 点聚合入口进独立页 `HiddenConversationsActivity`（QQ「群助手」那种聚合页），一屏列全被收起的会话，带头像 / 摘要 / 未读，点一条恢复并打开；右上角「…」与长按都给「全部恢复」。别退回列名字的居中 Dialog。
 - 新消息未读 + 系统通知统一走 `ConversationNotifier`：单聊点通知直达角色会话，群聊直达群会话；`ConversationPresence` 判断用户是否正停在对应聊天页，正在看就不打扰。
 - 首次进主页申请 `POST_NOTIFICATIONS`；用户已在你正在看的会话里时，Worker 和聊天回复都不加未读、不发通知。
 - 气泡正文显示前统一走 `RichContent.normalize()`：连续 3 个以上换行压成一个空行。
@@ -331,11 +414,20 @@ Room 2.6.1，13 张表，schema 13，迁移链 1→13：
 - 分页：每页 20 条，底部「上一页 / 第 x/y 页 · 共 n 条 / 下一页」；页码 / 切片 / 文案统一走 `core/common/Paging`。
 - 右上角「管理」进入批量模式：可全选（当前筛选结果全部页）、批量启用、批量停用、批量删除；批量操作走 `MemoryDao.setEnabledByIds` / `deleteByIds`，不逐条刷列表。
 - 筛选规则抽在纯函数 `MemoryViewModel.filter(all, tab, query, confidence)`，单测 `MemoryFilterTest`；UI 不要在页面里另写一套。
+- 点记忆条目的「编辑」进独立页 `MemoryEntryEditActivity`（带 `memoryId`，用 `MemoryDao.getById` 读）：内容 + 分类标签，保存只改 `content` / `category`，置信度 / 确认 / 启用状态不动。**原先是小弹窗，已拆页**；`dialog_memory_edit.xml` 删除。
 
 ## 7.13 记忆画像页
 
 - 画像洞察同样支持可信度筛选（全部 / ≥90% / <90%）与分页（每页 10 条），和记忆页共用 `MemoryConfidence` / `Paging`。
 - 「立即分析」/ 自动更新后的列表刷新要走筛选 + 分页的同一个 `renderInsights()`，不要直接 `adapter.submitList(insights)`。
+- 两个弹窗已拆成独立页：**修改描述** → `SoulDescEditActivity`（带 `insightId`），保存口径同原 `SoulViewModel.editDescription`：先写一条 `InsightHistoryEntity` 历史版本再 `version + 1`；**查看证据** → `SoulEvidenceActivity`（带 `insightId`），按 `evidenceMessageIds` 读消息、**用聊天气泡样式**（`bg_bubble_user/ai` + 头像，用户靠右 / 角色靠左，内容走 `SpeechText.preview`）展示，不再是纯文本弹窗。`dialog_text_edit.xml` 删除；历史版本弹窗保留。
+- 证据消息页的头像必须和聊天页同源：从 insight 的 `companionId` 取 `CompanionEntity.avatarUri` 走 `AvatarLoader.bind`，「我」走 `UserAvatarStore.bind`；**不要用布局里的静态 `@drawable/avatar_f1/user`**（那是没有角色上下文时的兜底，这里上下文齐全）。
+
+## 7.14 多选勾选框（单聊 / 群聊）
+
+- 多选模式的圆形勾选框是 **`messageArea` 里的浮层**（`layout_gravity="start|top"`），**不要放回 `messageRow`**：用户消息 `gravity=END` 会把整行推到右边，行内勾选框会跟着跑到气泡左侧；浮层才能像微信那样把勾选列钉在屏幕最左。
+- 多选时给 `messageRow` 让出左内边距（单聊 `updatePadding(left=40dp)`，群聊 `setPadding(40dp,…)`），避免气泡压住勾选框；非多选 / 复用时清回 0。
+- 整行、气泡本体、勾选框都可点选（`onToggleSelect`）：勾选框不在 `messageRow` 内，点击不会冒泡，必须单独 `setOnClickListener`；每条 bind 开头先 `setOnClickListener(null)` 清掉复用残留。群聊 `removeAllViews()` 重建行时**不要**再 `addView(selectionCheck)`（它已不在 `messageRow` 里）。
 
 ## 8. 测试与构建
 
@@ -346,7 +438,7 @@ tools/install.sh            # 编译 + 装到真机 + 拉起（多设备时真�
 python tools/mock_ai_server.py --reverse   # 本地假 AI 服务器：不联网、不花 token
 ```
 
-- 现在 513 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
+- 现在 533 项，0 失败 / 5 跳过（含「一个角色一段会话」的 `CompanionDuplicatorTest`）。新增 `NicknamePromptTest`（称呼只进可变区）、
   `FileTextExtractorTest` / `FilePromptTest` / `ConversationExporterTest` / `MockServerFileTest`、
   转发链路的 `ForwardSummarizerTest` / `ForwardContextTest` / `ForwardMockServerTest`、
   情绪系统的 `MoodDirectiveTest` / `MoodDynamicsTest` / `MoodPromptTest` /

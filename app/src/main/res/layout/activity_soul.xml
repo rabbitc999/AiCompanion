@@ -110,6 +110,7 @@
             android:id="@+id/btnAnalyze"
             style="@style/QqWideButton"
             android:layout_width="match_parent"
+            android:layout_marginTop="@dimen/gap_8"
             android:text="立即分析" />
 
         <TextView

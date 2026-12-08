@@ -82,7 +82,7 @@ object FileTextExtractor {
      * 抽取。**失败不抛**：返回一段说明性文本，让模型知道「这份文件我读不了」，
      * 总比整条消息发不出去好。
      */
-    fun extract(name: String, bytes: ByteArray): FileDoc {
+    fun extract(name: String, bytes: ByteArray, textLimit: Int = TEXT_LIMIT): FileDoc {
         val kind = kindOf(name)
         val raw = when (kind) {
             FileDoc.Kind.DOCX -> runCatching { docxText(bytes) }.getOrElse { "" }
@@ -99,10 +99,10 @@ object FileTextExtractor {
                 "（这份文件里没有可读的文字，可能是扫描件或空文档。）"
             else -> cleaned
         }
-        val truncated = body.length > TEXT_LIMIT
+        val truncated = body.length > textLimit
         return FileDoc(
             name = name,
-            text = if (truncated) body.take(TEXT_LIMIT) + "\n…（后文省略）" else body,
+            text = if (truncated) body.take(textLimit) + "\n…（后文省略）" else body,
             kind = kind,
             truncated = truncated,
         )

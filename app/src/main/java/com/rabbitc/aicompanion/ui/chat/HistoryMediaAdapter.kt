@@ -26,7 +26,8 @@ sealed interface HistoryItem {
  * 分类查找适配器。
  *
  * 图片用 3 列网格（日期行、AI 画图卡片和文件行占满整行，span 由页面的 SpanSizeLookup 决定），
- * 文件用单列行；点图片全屏预览，点 AI 画图走 [HtmlPreview.showFullScreen]，点文件提示本机路径。
+ * 文件用单列行；点图片全屏预览，点 AI 画图走 [HtmlPreview.showFullScreen]，点文件进
+ * [FilePreviewActivity] 看内容 / 另存。
  */
 class HistoryMediaAdapter(
     private val onOpenImage: (String) -> Unit,

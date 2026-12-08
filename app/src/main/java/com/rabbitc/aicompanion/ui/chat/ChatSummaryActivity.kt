@@ -10,6 +10,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -21,6 +22,7 @@ import com.rabbitc.aicompanion.core.group.GroupSummarizer
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.summary.SummaryEntropy
+import com.rabbitc.aicompanion.core.summary.UserSummaryEdit
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityChatSummaryBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
@@ -30,10 +32,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 聊天摘要页。
+ * 聊天记忆页（原「聊天摘要」）。
  *
- * 单聊：20 轮之外的旧对话压成 ≤1000 字摘要，超过 800 字会要求模型压缩；默认开启、每推荐 8 轮更新；可以在这里开关、看全文、手动压缩。
- * 群聊：摘要由群聊引擎每 10 轮滚动，这里只展示，不给开关（群聊上下文依赖它）。
+ * 单聊：20 轮之外的旧对话压成 ≤1000 字记忆，超过 800 字会自动压缩；默认开启、每推荐 8 轮更新。
+ * 页面里可以「压缩记忆」（达到 800 字调模型压短），也可以自己「改写记忆」/「删除记忆」——
+ * 后两步只动文本、不动游标，不走模型。群聊记忆由引擎每 10 轮滚动，这里只能改写/删除，不给压缩和开关。
  */
 class ChatSummaryActivity : AppCompatActivity() {
 
@@ -47,9 +50,12 @@ class ChatSummaryActivity : AppCompatActivity() {
     private var conversation: ConversationEntity? = null
     private var companion: CompanionEntity? = null
     private var enabled = ChatSummarySettings.DEFAULT_ENABLED
+    private var thinking = ChatSummarySettings.DEFAULT_THINKING
     private var summary = ""
-    private var compressing = false
-    private var rewriting = false
+    private var saving = false
+
+    /** 当前摘要调用要用的思考模式；开关只影响摘要，不动聊天的思考设置。 */
+    private val summaryThinkingMode: Int get() = ChatSummarySettings.thinkingMode(thinking)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
@@ -68,13 +74,21 @@ class ChatSummaryActivity : AppCompatActivity() {
         }
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.headTitle.text = if (isGroup) "群聊摘要" else "聊天摘要"
+        binding.headTitle.text = if (isGroup) "群聊记忆" else "聊天记忆"
 
         binding.summarySwitch.setOnCheckedChangeListener { _, checked ->
             if (!isGroup && checked != enabled) setEnabled(checked)
         }
-        binding.btnCompress.setOnClickListener { compressSummary() }
-        binding.btnRewrite.setOnClickListener { rewriteSummary() }
+        binding.thinkingSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked != thinking) setThinking(checked)
+        }
+        binding.btnCompress.setOnClickListener { compressMemory() }
+        binding.btnEdit.setOnClickListener {
+            val conv = conversation ?: return@setOnClickListener
+            if (saving) return@setOnClickListener
+            startActivity(MemoryEditActivity.intent(this, conv.id, isGroup))
+        }
+        binding.btnDelete.setOnClickListener { confirmDelete() }
 
         load()
         // AI 压缩 / 改写落库后，摘要和信息熵不用退出重进就能刷新
@@ -108,11 +122,15 @@ class ChatSummaryActivity : AppCompatActivity() {
                 val on = db.appSettingsDao().getBool(
                     ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
                 )
-                Snapshot(conv, comp, on)
+                val think = db.appSettingsDao().getBool(
+                    ChatSummarySettings.KEY_THINKING, ChatSummarySettings.DEFAULT_THINKING,
+                )
+                Snapshot(conv, comp, on, think)
             }
             conversation = snapshot.conversation
             companion = snapshot.companion
             enabled = snapshot.enabled
+            thinking = snapshot.thinking
             summary = snapshot.conversation?.summary.orEmpty()
             render()
         }
@@ -126,18 +144,27 @@ class ChatSummaryActivity : AppCompatActivity() {
             if (!isGroup && checked != enabled) setEnabled(checked)
         }
 
-        binding.title.text = if (isGroup) "群聊摘要" else "自动更新聊天摘要"
+        // 思考开关只跟单聊记忆的自动归纳有关：群聊由引擎维护，不开这个入口
+        binding.thinkingRow.isVisible = !isGroup
+        binding.thinkingHint.isVisible = !isGroup
+        binding.thinkingSwitch.setOnCheckedChangeListener(null)
+        binding.thinkingSwitch.isChecked = thinking
+        binding.thinkingSwitch.setOnCheckedChangeListener { _, checked ->
+            if (checked != thinking) setThinking(checked)
+        }
+
+        binding.title.text = if (isGroup) "群聊记忆" else "自动更新聊天记忆"
         binding.hint.text = when {
-            isGroup -> "群聊摘要每 ${GroupSummarizer.CURSOR_STEP} 轮自动滚动一次，由群聊引擎维护。"
-            !enabled -> "已关闭：不再更新摘要，也不会把它注入对话。"
+            isGroup -> "群聊记忆每 ${GroupSummarizer.CURSOR_STEP} 轮自动滚动一次，由群聊引擎维护。"
+            !enabled -> "已关闭：不再更新记忆，也不会把它注入对话。"
             else -> "每 ${SingleChatSummarizer.RECOMMENDED_STEP} 轮更新一次；最近 20 轮保留原文，" +
-                "更早的对话才进摘要。"
+                "更早的对话才进记忆。"
         }
 
         binding.summaryText.text = when {
             summary.isNotBlank() -> summary
-            isGroup -> "群聊还没有摘要。聊满约 ${GroupSummarizer.CURSOR_STEP} 轮后会自动生成。"
-            else -> "还没有摘要。聊满 20 轮后，再攒 " +
+            isGroup -> "群聊还没有记忆。聊满约 ${GroupSummarizer.CURSOR_STEP} 轮后会自动生成。"
+            else -> "还没有记忆。聊满 20 轮后，再攒 " +
                 "${SingleChatSummarizer.RECOMMENDED_STEP} 轮就会自动生成。"
         }
         binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
@@ -147,42 +174,59 @@ class ChatSummaryActivity : AppCompatActivity() {
         } else {
             binding.entropy.isVisible = false
         }
-        binding.btnCompress.isVisible = !isGroup && summary.isNotBlank()
-        binding.btnCompress.isEnabled = !compressing && !rewriting
-        binding.btnCompress.text = if (compressing) "压缩中…" else "压缩摘要"
-        binding.btnRewrite.isVisible = !isGroup && summary.isNotBlank()
-        binding.btnRewrite.isEnabled = !compressing && !rewriting
-        binding.btnRewrite.text = if (rewriting) "改写中…" else "改写得更短"
+        // AI 压缩只给单聊：群聊记忆由引擎滚动维护，不走这条路径
+        val showCompress = !isGroup && summary.isNotBlank()
+        binding.btnCompress.isVisible = showCompress
+        binding.btnCompress.isEnabled = !saving
+        binding.btnCompress.text = if (saving) "压缩中…" else "压缩记忆"
+
+        // 改写 / 删除记忆：单聊群聊都能用，摘要存在才有得改
+        val showEdit = summary.isNotBlank()
+        val showDelete = summary.isNotBlank()
+        binding.btnEdit.isVisible = showEdit
+        binding.btnEdit.isEnabled = !saving
+        binding.btnDelete.isVisible = showDelete
+        binding.btnDelete.isEnabled = !saving
+
+        // 分隔线只夹在两行可见操作之间，避免群聊（无压缩）时出现孤零零的线
+        binding.dividerBeforeEdit.isVisible = showCompress && showEdit
+        binding.dividerBeforeDelete.isVisible = showDelete && (showCompress || showEdit)
     }
 
-    /** 手动压缩：不读新消息、不推进游标，只把已有摘要压短。 */
-    private fun compressSummary() {
+    /**
+     * AI 压缩记忆：不读新消息、不推进游标，只把已有记忆压短。
+     *
+     * 达到 800 字才真正调模型，低于门槛只提示，免得白花一次调用；思考模式跟随本页开关。
+     */
+    private fun compressMemory() {
         val comp = companion ?: return
         val conv = conversation ?: return
-        if (compressing) return
+        if (saving) return
         if (!SingleChatSummarizer.needsCompression(summary)) {
             Toast.makeText(
                 this@ChatSummaryActivity,
-                "当前摘要 ${summary.length} 字，还没到 800 字，不用压缩",
+                "当前记忆 ${summary.length} 字，还没到 800 字，不用压缩",
                 Toast.LENGTH_SHORT,
             ).show()
             return
         }
-        compressing = true
+        saving = true
         render()
         lifecycleScope.launch {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
-                    SingleChatSummarizer.compressNow(db, AiServiceResolver(db), comp, conv.id)
+                    SingleChatSummarizer.compressNow(
+                        db, AiServiceResolver(db), comp, conv.id, summaryThinkingMode,
+                    )
                 }
             }
-            compressing = false
+            saving = false
             result.onSuccess { compressed ->
                 if (compressed == null) {
                     render()
                     Toast.makeText(
                         this@ChatSummaryActivity,
-                        "压缩失败：摘要可能还不够长，或模型没有返回内容",
+                        "压缩失败：记忆可能还不够长，或模型没有返回内容",
                         Toast.LENGTH_SHORT,
                     ).show()
                 } else {
@@ -204,44 +248,45 @@ class ChatSummaryActivity : AppCompatActivity() {
         }
     }
 
-    /** 手动改写：不受 800 字限制，换更短的说法，不读新消息、不推进游标。 */
-    private fun rewriteSummary() {
-        val comp = companion ?: return
-        val conv = conversation ?: return
-        if (compressing || rewriting) return
-        rewriting = true
-        render()
-        lifecycleScope.launch {
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    SingleChatSummarizer.rewriteNow(db, AiServiceResolver(db), comp, conv.id)
-                }
-            }
-            rewriting = false
-            result.onSuccess { rewritten ->
-                if (rewritten == null) {
-                    render()
-                    Toast.makeText(
-                        this@ChatSummaryActivity,
-                        "改写失败：摘要还太短，或模型没有返回更短的内容",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        this@ChatSummaryActivity,
-                        "已改写为 ${rewritten.length} 字",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                    load()
-                }
-            }.onFailure {
+    /** 删除记忆：清空文本但保留游标，被删掉的旧对话不会再被摘要回来。 */
+    private fun confirmDelete() {
+        val convId = conversation?.id ?: return
+        if (saving) return
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle(if (isGroup) "删除群聊记忆？" else "删除聊天记忆？")
+            .setMessage(
+                "这段摘要会被清空，角色将不再记得里面的事。" +
+                    "已经聊过的内容不会被重新摘要回来——想留住，就先改写而不是删除。"
+            )
+            .setPositiveButton("删除记忆") { _, _ ->
+                saving = true
                 render()
-                Toast.makeText(
-                    this@ChatSummaryActivity,
-                    "改写失败：${it.message ?: "请稍后再试"}",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        UserSummaryEdit.clear(db, convId)
+                    }
+                    saving = false
+                    load()
+                    Toast.makeText(this@ChatSummaryActivity, "记忆已删除", Toast.LENGTH_SHORT).show()
+                }
             }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    /** 记忆归纳思考开关：只存设置，下一次自动滚动生效。 */
+    private fun setThinking(checked: Boolean) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                db.appSettingsDao().setBool(ChatSummarySettings.KEY_THINKING, checked)
+            }
+            thinking = checked
+            render()
+            Toast.makeText(
+                this@ChatSummaryActivity,
+                if (checked) "记忆归纳已开启思考" else "记忆归纳已关闭思考",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -255,7 +300,9 @@ class ChatSummaryActivity : AppCompatActivity() {
                     val conv = conversation
                     if (comp != null && conv != null) {
                         runCatching {
-                            SingleChatSummarizer.rollIfDue(db, AiServiceResolver(db), comp, conv.id)
+                            SingleChatSummarizer.rollIfDue(
+                                db, AiServiceResolver(db), comp, conv.id, summaryThinkingMode,
+                            )
                         }
                     }
                 }
@@ -264,7 +311,7 @@ class ChatSummaryActivity : AppCompatActivity() {
             load()
             Toast.makeText(
                 this@ChatSummaryActivity,
-                if (checked) "已开启聊天摘要" else "已关闭聊天摘要",
+                if (checked) "已开启聊天记忆" else "已关闭聊天记忆",
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -274,6 +321,7 @@ class ChatSummaryActivity : AppCompatActivity() {
         val conversation: ConversationEntity?,
         val companion: CompanionEntity?,
         val enabled: Boolean,
+        val thinking: Boolean,
     )
 
     companion object {

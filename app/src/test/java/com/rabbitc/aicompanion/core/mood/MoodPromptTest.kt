@@ -63,4 +63,11 @@ class MoodPromptTest {
         assertTrue(text.contains("责任归属"))
         assertTrue(text.contains("写评价不写事件"))
     }
+
+    @Test
+    fun `angry mood may choose silence`() {
+        val text = MoodPrompt.volatilePart(null, MoodProfile.from("{}"), true, RelationKind.FRIEND)
+        assertTrue("生气时可以直接沉默不回复", text.contains("有权不回应"))
+        assertTrue(text.contains("直接沉默"))
+    }
 }

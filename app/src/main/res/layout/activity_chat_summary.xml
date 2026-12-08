@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 聊天摘要独立页：单聊可开关自动更新，单聊 / 群聊都能看全文摘要。 -->
+<!-- 聊天记忆独立页：单聊可开关自动更新，单聊 / 群聊都能看全文记忆。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -20,7 +20,7 @@
             android:id="@+id/headTitle"
             style="@style/QqHeadTitle"
             android:layout_marginStart="@dimen/gap_4"
-            android:text="聊天摘要" />
+            android:text="聊天记忆" />
     </LinearLayout>
 
     <ScrollView
@@ -50,7 +50,7 @@
                         style="@style/QqBody"
                         android:layout_width="0dp"
                         android:layout_weight="1"
-                        android:text="自动更新聊天摘要" />
+                        android:text="自动更新聊天记忆" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/summarySwitch"
@@ -66,6 +66,34 @@
                     android:paddingTop="@dimen/gap_2"
                     android:paddingBottom="@dimen/gap_8"
                     android:textSize="12sp" />
+
+                <!-- 摘要压缩思考模式：默认关；开着归纳更细但更慢更费 -->
+                <LinearLayout
+                    android:id="@+id/thinkingRow"
+                    style="@style/QqRow"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="压缩时开启思考" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/thinkingSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/thinkingHint"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingBottom="@dimen/gap_8"
+                    android:text="关着更快；想让归纳更细腻可以打开，会更慢一些。"
+                    android:textSize="11sp"
+                    android:visibility="gone" />
 
                 <View
                     android:layout_width="match_parent"
@@ -91,27 +119,62 @@
                     android:paddingBottom="@dimen/gap_8"
                     android:textSize="11sp"
                     android:visibility="gone" />
+            </LinearLayout>
 
-                <!-- 手动压缩：只压已有摘要，不读新消息、不推进游标 -->
-                <Button
+            <!-- ===== 记忆操作（独立一张卡片，居中文字行 + 分隔线，参考聊天设置页） ===== -->
+            <LinearLayout
+                android:id="@+id/actionCard"
+                style="@style/QqCard"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp">
+
+                <!-- AI 压缩已有记忆：不读新消息、不推进游标，低于 800 字点击只提示 -->
+                <TextView
                     android:id="@+id/btnCompress"
-                    style="@style/QqWideButton"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="@dimen/gap_4"
-                    android:text="压缩摘要"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="压缩记忆"
+                    android:textColor="?attr/mcAccentDeep"
+                    android:textSize="15sp"
                     android:visibility="gone" />
 
-                <!-- 改写不受 800 字门槛限制：随时可以把已有摘要换一种更短的说法 -->
+                <View
+                    android:id="@+id/dividerBeforeEdit"
+                    style="@style/QqRowDivider"
+                    android:visibility="gone" />
+
+                <!-- 用户亲手改写摘要＝改写记忆：直接编辑文字，不调模型 -->
                 <TextView
-                    android:id="@+id/btnRewrite"
-                    style="@style/QqLinkText"
+                    android:id="@+id/btnEdit"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
                     android:gravity="center"
-                    android:paddingTop="@dimen/gap_6"
-                    android:paddingBottom="@dimen/gap_4"
-                    android:text="改写得更短"
+                    android:text="改写记忆"
+                    android:textColor="?attr/mcAccentDeep"
+                    android:textSize="15sp"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/dividerBeforeDelete"
+                    style="@style/QqRowDivider"
+                    android:visibility="gone" />
+
+                <!-- 删除摘要＝失去记忆：删掉后旧对话不会被重新摘要回来 -->
+                <TextView
+                    android:id="@+id/btnDelete"
+                    android:layout_width="match_parent"
+                    android:layout_height="50dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="删除记忆"
+                    android:textColor="@color/qq_danger"
+                    android:textSize="15sp"
                     android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>

@@ -47,6 +47,6 @@ class CompanionApp : Application() {
         appScope.launch {
             GroupProactiveWorker.schedule(this@CompanionApp, GroupProactiveWorker.isEnabled(this@CompanionApp))
         }
-        // 更新检查不放在这里：弹窗需要 Activity 上下文，改由主界面 ConversationListActivity 触发
+        // 更新检查不放在这里：弹窗需要 Activity 上下文，改由主界面 MainActivity 触发
     }
 }

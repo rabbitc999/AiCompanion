@@ -1,6 +1,5 @@
 package com.rabbitc.aicompanion.ui.soul
 
-import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -23,8 +22,6 @@ import com.rabbitc.aicompanion.core.common.Paging
 import com.rabbitc.aicompanion.core.memory.MemoryConfidence
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
-import com.rabbitc.aicompanion.databinding.DialogTextEditBinding
-import com.rabbitc.aicompanion.core.voice.SpeechText
 import com.rabbitc.aicompanion.databinding.ActivitySoulBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
@@ -39,9 +36,9 @@ class SoulActivity : AppCompatActivity() {
 
     private val vm: SoulViewModel by viewModels { SoulViewModel.factory(this) }
     private val adapter = SoulAdapter(
-        onEvidence = { vm.showEvidence(it) },
+        onEvidence = { startActivity(SoulEvidenceActivity.intent(this, it.id)) },
         onHistory = { vm.showHistory(it) },
-        onEdit = { showEditDialog(it) },
+        onEdit = { startActivity(SoulDescEditActivity.intent(this, it.id)) },
         onToggle = { vm.setEnabled(it, !it.enabled) },
         onInaccurate = { vm.markInaccurate(it) },
         onDelete = { confirmDelete(it) },
@@ -52,7 +49,6 @@ class SoulActivity : AppCompatActivity() {
     private var soulEnabled = false
     private var autoUpdate = false
     private var historyShown = false
-    private var evidenceShown = false
 
     /** 可信度筛选 + 分页：和长期记忆页同一套口径（高可信 ≥90%）。 */
     private var confidence = CONFIDENCE_ALL
@@ -159,7 +155,6 @@ class SoulActivity : AppCompatActivity() {
                     }
                 }
                 launch { vm.history.collect { showHistoryDialog(it) } }
-                launch { vm.evidence.collect { showEvidenceDialog(it) } }
             }
         }
     }
@@ -265,42 +260,6 @@ class SoulActivity : AppCompatActivity() {
             .setPositiveButton("关闭") { _, _ -> vm.closeHistory() }
             .setOnDismissListener { vm.closeHistory() }
             .show()
-    }
-
-    private fun showEvidenceDialog(state: SoulViewModel.EvidenceState) {
-        if (state.messages.isEmpty()) {
-            evidenceShown = false
-            return
-        }
-        if (evidenceShown) return
-        evidenceShown = true
-        val text = state.messages.joinToString("\n\n") { m ->
-            // 证据消息可能带画图源码，弹窗里只给预览（图片用 [图片] 占位）
-            "${if (m.role == "user") "用户" else "角色"}：${SpeechText.preview(m.content, 120)}"
-        }
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("证据消息")
-            .setMessage(text)
-            .setPositiveButton("关闭") { _, _ -> vm.closeEvidence() }
-            .setOnDismissListener { vm.closeEvidence() }
-            .show()
-    }
-
-    private fun showEditDialog(item: SoulInsightEntity) {
-        val d = DialogTextEditBinding.inflate(layoutInflater)
-        d.textInput.setText(item.description)
-        val dialog = MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("修改「${item.dimension}」描述")
-            .setView(d.root)
-            .setPositiveButton("保存") { _, _ ->
-                vm.editDescription(item, d.textInput.text.toString().trim())
-            }
-            .setNegativeButton("取消", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(Dialog.BUTTON_POSITIVE)?.isEnabled = d.textInput.text.isNotBlank()
-        }
-        dialog.show()
     }
 
     private fun confirmDelete(item: SoulInsightEntity) {

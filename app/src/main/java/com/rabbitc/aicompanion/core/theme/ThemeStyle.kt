@@ -4,13 +4,16 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
 import androidx.annotation.ColorRes
 import androidx.annotation.StyleRes
 import androidx.core.content.ContextCompat
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.ui.chat.ConversationListActivity
+import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.chat.MainActivity
 
 /**
  * 配色方案（AGENTS.md §7.11）。
@@ -114,7 +117,20 @@ object ThemeStyle {
      */
     fun applyTo(activity: Activity) {
         activity.theme.applyStyle(current(activity).overlay, true)
-        runCatching { activity.window?.statusBarColor = color(activity, R.attr.mcHead) }
+        val headColor = color(activity, R.attr.mcHead)
+        runCatching {
+            activity.window?.statusBarColor = headColor
+            // 三键导航的机型由系统画导航栏，这里也要跟着配色走；手势导航下再靠
+            // 下面的 View 层兜底（那条是 root 背景透出来的，改 window 颜色没用）。
+            activity.window?.navigationBarColor = headColor
+        }
+        // setContentView() 之后才能拿到 root；post 到主线程队列末尾即可覆盖全部页面，
+        // 不用在每个 Activity 的 insets 监听里重复写一遍。
+        activity.window?.decorView?.post {
+            val content = activity.findViewById<View>(android.R.id.content) as? ViewGroup
+            val root = content?.getChildAt(0)
+            if (root != null) MetroInsets.paintBottomBar(root)
+        }
     }
 
     /** 解析当前主题里的语义色，给代码里需要动态取色的地方用（图表、动态着色等）。 */
@@ -137,7 +153,7 @@ object ThemeStyle {
      * 配色入口在设置页，清栈回首页后再让用户自己回设置；至少不会出现半新半旧的界面。
      */
     fun restartHome(context: Context) {
-        val intent = Intent(context, ConversationListActivity::class.java).apply {
+        val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         }
         context.startActivity(intent)

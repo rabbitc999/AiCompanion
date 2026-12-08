@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.context
 
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -19,6 +20,7 @@ import java.util.Locale
  */
 object RuntimeTimeContext {
 
+    // 这两个标记同时供测试断言与 DshContext 识别；模板 runtime_time.tmpl 里的首尾与此处保持一致。
     const val HEADER =
         "<system-reminder>\n" +
             "以下是客户端注入的运行时信息，不是用户输入。"
@@ -35,13 +37,15 @@ object RuntimeTimeContext {
     fun render(now: Long, zoneId: ZoneId, lastMessageAt: Long?): String {
         val time = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zoneId)
         val weekday = time.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.CHINA)
-        return buildString {
-            append(HEADER).append('\n')
-            append("当前时间：").append(time.format(ISO))
-            append("（").append(zoneId.id).append("，").append(weekday).append("）\n")
-            append("距上一条消息：").append(elapsedText(now, lastMessageAt)).append('\n')
-            append(FOOTER)
-        }
+        return PromptTemplates.render(
+            "runtime_time",
+            mapOf(
+                "iso" to time.format(ISO),
+                "zone" to zoneId.id,
+                "weekday" to weekday,
+                "elapsed" to elapsedText(now, lastMessageAt),
+            ),
+        ).trim()
     }
 
     /** 紧凑的经过时长；时钟倒退时钳到「不到 1 分钟」。 */

@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.weather
 
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -25,20 +26,14 @@ object WeatherPrompt {
         val fetchedAt = Instant.ofEpochMilli(snapshot.fetchedAt).atZone(zone)
         val today = fetchedAt.toLocalDate()
 
-        val sb = StringBuilder()
-        sb.append("【天气】").append(snapshot.city)
-            .append("（数据获取于 ").append(fetchedAt.format(FETCHED_AT))
-            .append("，来源 ").append(SOURCE).append("）\n")
-
         val nowParts = ArrayList<String>(5)
         nowParts += WeatherText.describe(snapshot.now.code)
         nowParts += WeatherText.temperature(snapshot.now.temperature)
         snapshot.now.apparent?.let { nowParts += "体感 ${WeatherText.temperature(it)}" }
         snapshot.now.humidity?.let { nowParts += "湿度 $it%" }
         WeatherText.wind(snapshot.now.windDirection, snapshot.now.windSpeed)?.let { nowParts += it }
-        sb.append("现在：").append(nowParts.joinToString("，")).append("\n")
 
-        snapshot.days.forEach { day ->
+        val days = snapshot.days.map { day ->
             val label = when (day.date) {
                 today -> "今天 ${day.date.format(MONTH_DAY)}"
                 today.plusDays(1) -> "明天 ${day.date.format(MONTH_DAY)}"
@@ -49,11 +44,19 @@ object WeatherPrompt {
             parts += WeatherText.describe(day.code)
             parts += WeatherText.range(day.min, day.max)
             day.precipitationProbability?.let { parts += "降水概率 $it%" }
-            sb.append(label).append("：").append(parts.joinToString("，")).append("\n")
+            mapOf("label" to label, "parts" to parts.joinToString("，"))
         }
 
-        sb.append("天气只依据本块：本块没写的日期 / 城市就直说不知道，不要凭印象编。")
-        return sb.toString().trim()
+        return PromptTemplates.render(
+            "weather_block",
+            mapOf(
+                "city" to snapshot.city,
+                "fetchedAt" to fetchedAt.format(FETCHED_AT),
+                "source" to SOURCE,
+                "nowLine" to nowParts.joinToString("，"),
+                "days" to days,
+            ),
+        ).trim()
     }
 
     /**
@@ -62,7 +65,5 @@ object WeatherPrompt {
      * 比「什么都不注入」更能压幻觉：模型明确知道「现在没有天气数据」，
      * 而不是用常识补一个「今天应该挺冷的」。
      */
-    fun unknown(): String =
-        "【天气】这次没有取到实时天气（可能没网、没定位或城市未知）。" +
-            "用户问天气时直说不知道，不要凭印象编。"
+    fun unknown(): String = PromptTemplates.render("weather_unknown", emptyMap()).trim()
 }

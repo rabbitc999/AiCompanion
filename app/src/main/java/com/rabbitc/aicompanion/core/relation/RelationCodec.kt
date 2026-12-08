@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.relation
 
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.ui.avatar.Gender
 
 import kotlinx.serialization.json.Json
@@ -107,42 +108,23 @@ object RelationCodec {
      * 另外**不含扮演资料**：群聊复用 `GroupProfile.setting`（这个群的世界观），
      * 每个成员的角色扮演资料已经在群档案之外，重复注入会挤爆上下文。
      */
-    fun groupStablePartOfPrompt(profile: RelationProfile): String {
-        val sb = StringBuilder()
-        sb.append("\n【关系档案】\n")
-        // 性别这几行交给 Gender 统一生成：四个选项（男 / 女 / 自定义 / 秘密）各自的自称、
-        // 第三人称和「不要猜」的要求都写在枚举旁边，免得这边改一处、别处还是老口径
-        sb.append("- 你的性别：").append(Gender.describeSelf(profile.companionGender)).append('\n')
-        sb.append("- 对方的性别：").append(Gender.describeOther(profile.userGender)).append('\n')
-        sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
-        sb.append(
-            "\n关系类型决定**分寸和边界**：能不能开玩笑、能不能打听私事、话说到哪一步。" +
-                "在群里也一样适用——关系再近也不代表可以在别人面前说私事。\n",
-        )
-        return sb.toString()
-    }
+    fun groupStablePartOfPrompt(profile: RelationProfile): String = PromptTemplates.render(
+        "relation_group_stable",
+        relationCommonModel(profile),
+    )
 
-    fun stablePartOfPrompt(profile: RelationProfile): String {
-        val sb = StringBuilder()
-        sb.append("\n【关系档案】\n")
-        // 性别这几行交给 Gender 统一生成：四个选项（男 / 女 / 自定义 / 秘密）各自的自称、
-        // 第三人称和「不要猜」的要求都写在枚举旁边，免得这边改一处、别处还是老口径
-        sb.append("- 你的性别：").append(Gender.describeSelf(profile.companionGender)).append('\n')
-        sb.append("- 对方的性别：").append(Gender.describeOther(profile.userGender)).append('\n')
-        sb.append("- 你们的关系：${profile.kind.label} —— ${profile.kind.hint}\n")
+    fun stablePartOfPrompt(profile: RelationProfile): String = PromptTemplates.render(
+        "relation_stable",
+        relationCommonModel(profile),
+    )
 
-        sb.append("\n【怎么表现这段关系】\n")
-        sb.append(
-            "关系类型决定**分寸和边界**（能不能暧昧、能不能开玩笑、能不能打听私事）；" +
-                "好感度决定**当下的温度**（今天愿不愿意多说两句）。\n",
-        )
-        sb.append(
-            "两者冲突时以好感度为准——称谓是你和对方约定的，温度是处出来的：" +
-                "好感度低的时候，即使是情侣也会冷淡；好感度高的时候，即使只是朋友也会很亲近。\n",
-        )
-
-        return sb.toString()
-    }
+    /** 稳定区两个模板共用的变量；性别那一列交给 Gender 统一生成，这里只负责取值。 */
+    private fun relationCommonModel(profile: RelationProfile) = mapOf(
+        "selfGender" to Gender.describeSelf(profile.companionGender),
+        "otherGender" to Gender.describeOther(profile.userGender),
+        "kindLabel" to profile.kind.label,
+        "kindHint" to profile.kind.hint,
+    )
 
     /**
      * 扮演资料单独抽出来：它容易被频繁修改，不能留在稳定前缀里。
@@ -152,12 +134,8 @@ object RelationCodec {
      */
     fun roleplayPartOfPrompt(profile: RelationProfile): String {
         if (profile.roleplay.isBlank()) return ""
-        return buildString {
-            append("\n【扮演资料】以下是你和对方之间的设定，优先于你的性格标签：\n")
-            // 用户要求不截断：整段注入，长度由保存上限和服务商上下文决定
-            append(profile.roleplay)
-            append('\n')
-        }
+        // 用户要求不截断：整段注入，长度由保存上限和服务商上下文决定
+        return PromptTemplates.render("relation_roleplay", mapOf("roleplay" to profile.roleplay))
     }
 
     /**
@@ -170,14 +148,26 @@ object RelationCodec {
         profile: RelationProfile,
         policy: RelationPolicy = RelationPolicy(),
     ): String {
-        val sb = StringBuilder()
-        sb.append("\n【你此刻对对方的感觉】\n")
-        sb.append("- 好感度：${profile.affinity}/100（${profile.tier.label}）\n")
-        sb.append(toneHint(profile))
+        val tier = profile.tier
+        // trimEnd 去掉模板末尾换行；directiveInstruction 自带前导 \n，拼起来与原文的
+        // 「好感度行 → 语气句 → \nrelation 字段」逐字一致。
+        val head = PromptTemplates.render(
+            "relation_volatile",
+            mapOf(
+                "affinity" to profile.affinity,
+                "tierLabel" to tier.label,
+                "toneHostile" to (tier == AffinityTier.HOSTILE),
+                "toneCold" to (tier == AffinityTier.COLD),
+                "toneStranger" to (tier == AffinityTier.STRANGER),
+                "toneAcquainted" to (tier == AffinityTier.ACQUAINTED),
+                "toneClose" to (tier == AffinityTier.CLOSE),
+                "toneIntimate" to (tier == AffinityTier.INTIMATE),
+                "toneDevoted" to (tier == AffinityTier.DEVOTED),
+            ),
+        ).trimEnd()
         // 关系标记说明放在可变区末尾：它虽然内容稳定，但只在情绪真变化时才用得上，
         // 放稳定区等于每轮都白带约 400 字符。挪到这里，锁定状态切换也不会让稳定区失效。
-        sb.append(directiveInstruction(policy))
-        return sb.toString()
+        return head + directiveInstruction(policy)
     }
 
     /**
@@ -186,42 +176,24 @@ object RelationCodec {
      * 协议已经改成 JSON 的 `relation` 字段（见 PromptAssembler 的输出格式），
      * 这里只补策略细节：**别滥用**、**改类型要给理由**、**用户看不到这个字段**。
      */
-    fun directiveInstruction(policy: RelationPolicy): String {
-        if (policy.locked) {
-            return "（对方已经锁定了你们的关系，relation 一律填 null。）\n"
-        }
-        val sb = StringBuilder()
-        sb.append("\nrelation 字段（可选，客户端读取后隐藏，用户看不到）：\n")
-        sb.append("- 情绪真的变了，填 {\"delta\":3}（-5~+5）；\n")
-        if (policy.allowKindChange) {
-            sb.append("- 关系实质变了可同时改称谓：{\"kind\":\"BRO\",\"delta\":2,\"reason\":\"理由\"}")
-            sb.append("（可用：${RelationKind.entries.joinToString("、") { it.name }}，需好感度够且给 reason）；\n")
-        }
-        sb.append("- 大部分轮次填 null，滥用会被忽略。\n")
-        return sb.toString()
-    }
+    fun directiveInstruction(policy: RelationPolicy): String = PromptTemplates.render(
+        "relation_directive",
+        mapOf(
+            "locked" to policy.locked,
+            "maxStep" to Affinity.AI_MAX_STEP,
+            "allowKind" to policy.allowKindChange,
+            "kinds" to RelationKind.entries.joinToString("、") { it.name },
+        ),
+    )
 
-    /** 档位 -> 说话方式。这是「数值怎么变成语气」的唯一出口。 */
-    private fun toneHint(profile: RelationProfile): String = when (profile.tier) {
-        AffinityTier.HOSTILE ->
-            "你现在对对方很不耐烦。说话带刺、懒得给对方台阶，但不要辱骂，也不要突然和好。"
-        AffinityTier.COLD ->
-            "你对对方比较冷淡。回答简短、不主动追问，也不主动关心。"
-        AffinityTier.STRANGER ->
-            "你和对方还不熟。客气、保持距离，不打听隐私，不套近乎。"
-        AffinityTier.ACQUAINTED ->
-            "你们有点熟了。语气放松一些，愿意多说两句，但还不到交心的程度。"
-        AffinityTier.CLOSE ->
-            "你们挺亲近。会主动关心对方近况，可以开玩笑、偶尔吐槽自己。"
-        AffinityTier.INTIMATE ->
-            "你们关系亲密。会流露依赖、会撒娇或闹小情绪，愿意说心里话。"
-        AffinityTier.DEVOTED ->
-            "你们关系非常深。说话毫不保留，能坦然表达在意与想念。"
-    }
-
-    /** 把模型给的好感度增量限制在合理区间，并忽略离题太远的值。 */
+    /**
+     * 把模型给的好感度增量限制在合理区间。
+     *
+     * 用 [Affinity.AI_MAX_STEP] 而不是手动按钮的 [Affinity.MAX_STEP]：
+     * 允许关系突然升温 / 急转直下，但不允许一轮就到顶。
+     */
     fun sanitizeDelta(raw: Int?): Int {
         val v = raw ?: 0
-        return v.coerceIn(-Affinity.MAX_STEP, Affinity.MAX_STEP)
+        return v.coerceIn(-Affinity.AI_MAX_STEP, Affinity.AI_MAX_STEP)
     }
 }

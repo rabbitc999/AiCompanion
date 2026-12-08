@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
+import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -136,6 +137,8 @@ class MessageAdapter(
             if (showTime) b.timeHeader.text = ChatTimeLabels.label(msg.createdAt)
 
             b.bubble.setOnClickListener(null)
+            b.selectionCheck.setOnClickListener(null)
+            b.messageRow.updatePadding(left = 0)
 
             // 一次性说明用 system 临时消息显示：不是 Toast / 横幅，也不落库。
             if (msg.role == "system") {
@@ -215,9 +218,13 @@ class MessageAdapter(
                 )
                 b.selectionTick.isVisible = checked
             }
-            b.messageRow.setOnClickListener(
-                if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null,
-            )
+            // 勾选列钉在最左（浮层），消息行让出 40dp，避免气泡压住勾选框
+            b.messageRow.updatePadding(left = ImageMessages.dp(b.root.context, if (selectMode) 40 else 0))
+            // 整行、气泡本体、勾选框都可点选：勾选框是浮层，不在 messageRow 里，得单独接点击
+            val click = if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null
+            b.messageRow.setOnClickListener(click)
+            b.selectionCheck.setOnClickListener(click)
+            b.bubble.setOnClickListener(click)
 
             // 用户消息整体靠右，角色消息整体靠左；容器内部也按方向贴边，
             // 否则「文字 + 图片」的用户消息会把文字气泡留在容器左边。

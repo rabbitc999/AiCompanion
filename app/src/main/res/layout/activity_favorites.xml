@@ -11,15 +11,12 @@
         android:id="@+id/headBar"
         style="@style/QqHeadBar">
 
-        <ImageButton
-            android:id="@+id/btnBack"
-            style="@style/QqHeadIconButton"
-            android:contentDescription="返回"
-            android:src="@drawable/ic_back" />
-
         <TextView
             style="@style/QqHeadTitle"
-            android:text="收藏" />
+            android:layout_height="@dimen/head_icon_size"
+            android:layout_width="wrap_content"
+            android:gravity="center_vertical"
+            android:text="收藏信息" />
 
         <TextView
             android:id="@+id/btnManage"
@@ -129,4 +126,8 @@
                 android:text="删除" />
         </LinearLayout>
     </LinearLayout>
+
+    <include
+        android:id="@+id/bottomNav"
+        layout="@layout/view_bottom_nav" />
 </LinearLayout>

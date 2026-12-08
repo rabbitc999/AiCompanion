@@ -95,4 +95,38 @@ class RelationPromptTest {
         assertTrue("要教模型怎么填 relation", text.contains("relation 字段"))
         assertTrue("要给出合法类型名", text.contains("BESTIE") || text.contains("LOVER"))
     }
+
+    @Test
+    fun `prompt teaches both promotion and breakup downgrade`() {
+        val text = prompt(RelationProfile(RelationKind.LOVER, 80))
+        // 升格：用户表白后照办
+        assertTrue("要讲升格时机", text.contains("升格"))
+        assertTrue(text.contains("在一起吧"))
+        // 降格：分手 / 绝交 / 闺蜜做不下去，也要改称谓
+        assertTrue("要讲降格时机", text.contains("降格"))
+        assertTrue("要覆盖分手", text.contains("分手"))
+        assertTrue("要覆盖绝交", text.contains("绝交"))
+        assertTrue("要覆盖降级目标类型", text.contains("STRANGER") && text.contains("ENEMY"))
+        assertTrue("情绪上头也能主动降格", text.contains("情绪上头") && text.contains("主动"))
+    }
+
+    @Test
+    fun `user breakup downgrades lover to stranger without affinity gate`() {
+        // 用户明确分手后，规则层不该再用「以前感情好」卡住降级
+        assertFalse(
+            "高好感度也不能拦分手降级",
+            RelationRules.canJumpTo(RelationKind.LOVER, RelationKind.STRANGER, 95) != null,
+        )
+        assertFalse(
+            "高好感度也能变仇人",
+            RelationRules.canJumpTo(RelationKind.LOVER, RelationKind.ENEMY, 95) != null,
+        )
+        val (after, _) = RelationRules.apply(
+            RelationProfile(RelationKind.LOVER, 95),
+            RelationDirective(kind = RelationKind.STRANGER, delta = -25, reason = "用户说分手，以后别联系了"),
+            RelationPolicy(),
+        )
+        assertTrue("分手后称谓应变成陌生人", after.kind == RelationKind.STRANGER)
+        assertTrue("分手后好感度应下降", after.affinity < 95)
+    }
 }

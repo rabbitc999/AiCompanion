@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -19,7 +18,6 @@ import com.rabbitc.aicompanion.ui.soul.SoulActivity
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
-import com.rabbitc.aicompanion.core.data.db.AppSettingsEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
@@ -62,9 +60,6 @@ class ChatSettingsActivity : AppCompatActivity() {
     private var companion: CompanionEntity? = null
     private var conversation: ConversationEntity? = null
 
-    /** 当前背景下标；从相册选完图会直接改它，所以单独存一份。 */
-    private var backgroundIndex: Int = 0
-
     /** 群成员数，只用来在「群设置」这一行显示「N 人」。 */
     private var memberCount: Int = 0
 
@@ -78,20 +73,6 @@ class ChatSettingsActivity : AppCompatActivity() {
     private val txtSaver = registerForActivityResult(
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri -> writePending(uri) }
-
-    private val bgPicker = registerForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
-            val saved = withContext(Dispatchers.IO) { ChatBackgrounds.save(this@ChatSettingsActivity, uri) }
-            if (saved) {
-                persistBackground(ChatBackgrounds.CUSTOM_INDEX)
-            } else {
-                Toast.makeText(this@ChatSettingsActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
@@ -131,7 +112,9 @@ class ChatSettingsActivity : AppCompatActivity() {
         }
         binding.rowSearch.root.setOnClickListener { openHistorySearch() }
         binding.rowSummary.root.setOnClickListener { openChatSummary() }
-        binding.rowBackground.root.setOnClickListener { showBackgroundPicker() }
+        binding.rowBackground.root.setOnClickListener {
+            startActivity(ChatBackgroundActivity.intent(this, isGroup))
+        }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
         binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }
         binding.btnClear.setOnClickListener { confirmClear() }
@@ -156,13 +139,11 @@ class ChatSettingsActivity : AppCompatActivity() {
                 } else {
                     db.conversationDao().getLatest(companionId)
                 }
-                val bg = db.appSettingsDao().get(ChatBackgrounds.key(isGroup))?.value?.toIntOrNull() ?: 0
                 val members = if (isGroup) db.groupMemberDao().getByConversation(conversationId).size else 0
-                Snapshot(comp, conv, bg, members)
+                Snapshot(comp, conv, members)
             }
             companion = snap.companion
             conversation = snap.conversation
-            backgroundIndex = snap.background
             memberCount = snap.memberCount
             if (isGroup && conversation == null) {
                 // 会话已经不在了（比如另一端解散了群）：没有可设置的东西，直接退出去
@@ -178,7 +159,6 @@ class ChatSettingsActivity : AppCompatActivity() {
     private class Snapshot(
         val companion: CompanionEntity?,
         val conversation: ConversationEntity?,
-        val background: Int,
         val memberCount: Int,
     )
 
@@ -245,7 +225,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         bindRow(
             row = binding.rowSummary,
             icon = R.drawable.ic_memory,
-            title = "聊天摘要",
+            title = "聊天记忆",
         )
 
         bindRow(
@@ -394,7 +374,7 @@ class ChatSettingsActivity : AppCompatActivity() {
      */
     private fun backToHome() {
         startActivity(
-            Intent(this, ConversationListActivity::class.java)
+            Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
         finish()
@@ -405,34 +385,7 @@ class ChatSettingsActivity : AppCompatActivity() {
     // 世界观 / 角色扮演的编辑框不在这里：群设置页（GroupEditActivity）已经有一份，
     // 两处都能改只会让人怀疑「是不是两个不同的东西」，所以设置页只做跳转。
 
-    // ---------- 背景 ----------
-
-    private fun persistBackground(index: Int) {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                db.appSettingsDao().put(AppSettingsEntity(ChatBackgrounds.key(isGroup), index.toString()))
-            }
-            // 本地先记住：聊天页 onResume 会重新读库刷背景，这里刷新是为了让「当前背景」文字立刻变
-            backgroundIndex = index
-            render()
-        }
-    }
-
-    private fun showBackgroundPicker() {
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle(if (isGroup) "群聊背景" else "聊天背景")
-            .setItems(ChatBackgrounds.labels()) { _, which ->
-                if (which == ChatBackgrounds.CUSTOM_INDEX) {
-                    bgPicker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                } else {
-                    persistBackground(which)
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
+    // 背景选择已拆到独立页 ChatBackgroundActivity：点「聊天背景」行直接跳过去，这里不承载 picker。
 
     // ---------- 导出 ----------
 

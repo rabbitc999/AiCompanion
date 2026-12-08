@@ -114,7 +114,8 @@ class SingleChatSummarizerTest {
         val system = messages.first().content
         assertTrue(system.contains("${SingleChatSummarizer.SUMMARY_LIMIT} 字"))
         assertTrue(system.contains("不要评价"))
-        assertTrue(system.contains("不要分段"))
+        assertTrue("摘要要带情感起伏的叙述 + 核心信息点", system.contains(SingleChatSummarizer.CORE_LABEL))
+        assertTrue(system.contains("不要换行"))
         val user = messages.last().content
         assertTrue(user.contains("旧摘要"))
         assertTrue(user.contains("用户：你好"))

@@ -50,7 +50,6 @@ import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 单聊页（独立 Activity，参考 QQ 单聊）。
@@ -294,7 +293,7 @@ class ChatActivity : AppCompatActivity() {
         if (!isGroup) lifecycleScope.launch { vm.refreshMood() }
         // 聊天摘要：关着 app 期间如果攒够了轮数，回聊天页时补一次
         if (!isGroup) vm.maybeRollSummary()
-        // 从聊天设置页换了背景回来，这里重读一次才生效（背景存在 app_settings 里）
+        // 从聊天背景页选完回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
         // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存。
         // 天气用地是位置缓存里的城市中心，所以等定位刷新完再拉天气，避免拿旧城市查天气。
@@ -1211,10 +1210,9 @@ class ChatActivity : AppCompatActivity() {
         startActivity(com.rabbitc.aicompanion.ui.relation.RelationActivity.intent(this, companionId))
     }
 
-    /** 文档类附件暂不做外部打开：先明确告诉用户文件已经保存在本机。 */
+    /** 点文件进独立预览页：图片/PDF 看画面，文档看抽取的文字，还能另存到本机。 */
     private fun showFileHint(path: String) {
-        val name = runCatching { File(path).name }.getOrDefault(path)
-        Toast.makeText(this, "文件已保存在本机：$name", Toast.LENGTH_SHORT).show()
+        startActivity(FilePreviewActivity.intent(this, path))
     }
 
     override fun onDestroy() {
@@ -1252,7 +1250,7 @@ class ChatActivity : AppCompatActivity() {
      */
     private fun goBack() {
         if (isTaskRoot) {
-            startActivity(Intent(this, ConversationListActivity::class.java))
+            startActivity(Intent(this, MainActivity::class.java))
         }
         finish()
     }

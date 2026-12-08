@@ -65,15 +65,16 @@ class RelationEndToEndTest {
     }
 
     @Test
-    fun `ai cannot promote itself to lover too early`() {
-        // 好感度只有 30，AI 想直接当情侣——必须被拒
+    fun `ai can promote to lover when user commits even at low affinity`() {
+        // 去掉好感度门槛：用户说「我们在一起吧」、AI 给了理由，就真的能改成情侣。
+        // 够不够成熟由 prompt 软约束让模型判断，代码不再拿数字卡。
         val (p, note) = handle(
-            "我们在一起吧。\n<<REL:kind=LOVER,delta=5,reason=我爱上你了>>",
+            "我们在一起吧。\n<<REL:kind=LOVER,delta=5,reason=用户主动表白，说不想只做朋友>>",
             RelationProfile(RelationKind.FRIEND, 30),
             locked = false,
         )
-        assertEquals("类型不该变", RelationKind.FRIEND, p.kind)
-        assertTrue("要说明为什么拒绝", note.contains("情侣") || note.contains("好感度"))
+        assertEquals("用户承诺后类型该变", RelationKind.LOVER, p.kind)
+        assertTrue(note.contains("情侣"))
     }
 
     @Test

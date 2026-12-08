@@ -58,10 +58,10 @@ class RelationProfileTest {
     }
 
     @Test
-    fun `single chat step is capped`() {
-        // 防刷：一次聊天最多 ±5，模型给 50 也只算 5
-        assertEquals(5, RelationCodec.sanitizeDelta(50))
-        assertEquals(-5, RelationCodec.sanitizeDelta(-50))
+    fun `single chat step is capped at the ai maximum`() {
+        // 允许突然升温 / 急转直下，但一次最多 ±25，模型给 50 也只算 25
+        assertEquals(Affinity.AI_MAX_STEP, RelationCodec.sanitizeDelta(50))
+        assertEquals(-Affinity.AI_MAX_STEP, RelationCodec.sanitizeDelta(-50))
         assertEquals(3, RelationCodec.sanitizeDelta(3))
         assertEquals(0, RelationCodec.sanitizeDelta(null))
     }

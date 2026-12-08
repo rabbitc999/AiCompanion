@@ -1,6 +1,15 @@
 package com.rabbitc.aicompanion.ui
 
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.view.View
+import android.view.ViewGroup
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -42,4 +51,83 @@ object MetroInsets {
         }
         view.requestApplyInsets()
     }
+
+    /**
+     * 把 root 底部 padding 区（手势横条所在那一条）涂成「紧邻其上方的底栏」颜色。
+     *
+     * 为什么不用 window.navigationBarColor：手势导航下系统导航栏是透明的，用户看到的那条
+     * 其实是 root 自己的背景透出来的，改 window 颜色没用，必须在 View 层补这一层。
+     *
+     * 为什么自动探测而不写死 mcHead：四个根页面底部是 mcHead 导航栏，聊天 / 分享页底部是
+     * 白色 qq_card 底栏，其余二级页面直接是 mcPageBg 页面底色。写死一个颜色会让另外两类
+     * 页面在底栏和手势条之间出现一条色差线。这里取最靠下的可见子 View 的纯色背景，
+     * 取不到就回退到 root 原背景色，绘制时实时探测，底栏可见性变化也能跟上。
+     */
+    fun paintBottomBar(root: View) {
+        if (root.background is BottomBarTintDrawable) return
+        root.background = BottomBarTintDrawable(root, root.background)
+    }
+}
+
+/** 只给宿主 View 的底部 padding 区着色，其余区域透传原背景。 */
+private class BottomBarTintDrawable(
+    private val host: View,
+    private val base: Drawable?,
+) : Drawable() {
+
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    init {
+        host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> invalidateSelf() }
+    }
+
+    override fun draw(canvas: Canvas) {
+        val b = bounds
+        if (base != null) {
+            base.bounds = b
+            base.draw(canvas)
+        }
+        val height = host.paddingBottom
+        if (height > 0) {
+            paint.color = resolveBottomColor()
+            canvas.drawRect(
+                b.left.toFloat(), (b.bottom - height).toFloat(),
+                b.right.toFloat(), b.bottom.toFloat(), paint,
+            )
+        }
+    }
+
+    /** 取最靠下的可见子 View 的纯色背景；没有底栏就用 root 原背景色。 */
+    private fun resolveBottomColor(): Int {
+        if (host is ViewGroup) {
+            for (i in host.childCount - 1 downTo 0) {
+                val child = host.getChildAt(i)
+                if (child.visibility != View.VISIBLE) continue
+                return solidColorOf(child.background) ?: solidColorOf(base) ?: Color.TRANSPARENT
+            }
+        }
+        return solidColorOf(base) ?: Color.TRANSPARENT
+    }
+
+    private fun solidColorOf(d: Drawable?): Int? = when (d) {
+        is ColorDrawable -> d.color
+        is GradientDrawable -> d.color?.defaultColor
+        else -> null
+    }
+
+    override fun setAlpha(alpha: Int) {
+        paint.alpha = alpha
+        base?.alpha = alpha
+        invalidateSelf()
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+        paint.colorFilter = colorFilter
+        base?.colorFilter = colorFilter
+        invalidateSelf()
+    }
+
+    @Suppress("DeprecatedCallableAddReplaceWith")
+    @Deprecated("No opacity optimization needed")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

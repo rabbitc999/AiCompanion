@@ -72,12 +72,18 @@ class PromptPrefixStabilityTest {
         val affinityIdx = p.indexOf("好感度：62/100")
         assertTrue("好感度数值没出现在 prompt 里", affinityIdx > 0)
 
-        // 它应该落在全文靠后的位置
-        val ratio = affinityIdx.toDouble() / p.length
+        // 不按比例判断「靠后」：比例会被好感度之后的文案长度稀释——
+        // 关系标记说明、降格时机等可变区文案一长，好感度的相对位置就被拉前，
+        // 但它在结构上的位置没变。真正要守住的是「好感度之后只有可变区」：
+        // 好感度这行必须紧跟在【你此刻对对方的感觉】标题之后，而不是跑到稳定区。
+        val feelingIdx = p.indexOf("【你此刻对对方的感觉】")
+        assertTrue("好感度标题没找到", feelingIdx > 0)
         assertTrue(
-            "好感度出现在全文 ${"%.0f".format(ratio * 100)}% 处，太靠前了（应 ≥ 60%）",
-            ratio >= 0.60,
+            "好感度必须紧跟在可变区标题之后",
+            affinityIdx - feelingIdx < 20,
         )
+        // 且它之后应该还有内容（情绪 / 关系标记），证明它确实在末尾区段而非最后一行硬凑
+        assertTrue("好感度之后应还有可变区文案", affinityIdx < p.length - 100)
     }
 
     @Test

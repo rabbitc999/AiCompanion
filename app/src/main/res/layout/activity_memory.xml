@@ -80,12 +80,6 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="@dimen/gap_6"
-            android:background="@color/qq_line" />
-
         <!-- 内容搜索 + 可信度筛选：两者都作用在当前分页上 -->
         <EditText
             android:id="@+id/memorySearch"
@@ -192,4 +186,11 @@
                 android:text="删除" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- ⭐️ 如果你想让底部（手势条区域）和顶部标题栏颜色一致，就在最下面垫一个固定高度的 View -->
+    <!-- 注意：因为这个页面有全屏边距，这个 View 会垫在系统手势条的下方 -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/mcPageBg" />
 </LinearLayout>

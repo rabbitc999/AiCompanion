@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.ui.chat
 
+import com.rabbitc.aicompanion.core.reply.BareFileJson
 import com.rabbitc.aicompanion.core.reply.BareImageJson
 import com.rabbitc.aicompanion.core.voice.SpeechText
 
@@ -23,6 +24,11 @@ object RichContent {
         // 老消息里存过裸的 {"type":"svg","content":"..."}：渲染时同样当图，别把 JSON 摊出来
         BareImageJson.parse(raw)?.let {
             return Parsed("", listOf(Block(it.type, it.content)))
+        }
+        // 更早的脏消息存过裸的 {"name":"xx.md","content":"..."}：解析发生在生成时，
+        // 装新包不会重刷历史库，所以显示层也要兜住——把文件内容还原成正文，别摊字段名
+        BareFileJson.parse(raw)?.let {
+            return Parsed(normalize(it.content), emptyList())
         }
         val blocks = mutableListOf<Block>()
         val text = StringBuilder()

@@ -50,6 +50,14 @@ class FileTextExtractorTest {
     }
 
     @Test
+    fun `指定大上限不截断_供预览读全文`() {
+        val big = "字".repeat(FileTextExtractor.TEXT_LIMIT + 500)
+        val doc = FileTextExtractor.extract("长文.txt", big.toByteArray(), textLimit = Int.MAX_VALUE)
+        assertTrue(!doc.truncated)
+        assertEquals(big.length, doc.text.length)
+    }
+
+    @Test
     fun `控制字符和多余空行被清掉`() {
         val raw = "第一行\u0001\n\n\n\n第二行\r\n"
         assertEquals("第一行\n\n第二行", FileTextExtractor.clean(raw))

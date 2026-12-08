@@ -13,8 +13,8 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.3.25"
+        versionCode = 50
+        versionName = "1.3.26"
     }
 
     signingConfigs {
@@ -96,6 +96,15 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("androidx.core:core-ktx:1.15.0")
+
+    // Markdown 附件预览：原生 Spannable 渲染，覆盖标题/列表/表格/代码/LaTeX 公式。
+    // ext-latex 内部用 jlatexmath-android 把 $$...$$ 和 $...$ 真正渲染成公式图，
+    // 不自己写解析——零依赖只适用于文件抽取那条路（FileTextExtractor），UI 渲染用框架更稳。
+    val markwon = "4.6.2"
+    implementation("io.noties.markwon:core:$markwon")
+    implementation("io.noties.markwon:ext-tables:$markwon")
+    implementation("io.noties.markwon:inline-parser:$markwon")
+    implementation("io.noties.markwon:ext-latex:$markwon")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")

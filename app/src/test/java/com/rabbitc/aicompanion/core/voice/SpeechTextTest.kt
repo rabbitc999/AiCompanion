@@ -54,6 +54,13 @@ class SpeechTextTest {
     }
 
     @Test
+    fun `legacy bare file json reads its content not field names`() {
+        val raw = """{"name":"笔记.md","content":"记得买牛奶"}"""
+        assertEquals("记得买牛奶", SpeechText.clean(raw))
+        assertEquals("记得买牛奶", SpeechText.preview(raw))
+    }
+
+    @Test
     fun `image plus text only reads the text part`() {
         val raw = "```svg\n<svg><rect/></svg>\n```\n\n顺手说一句，早点睡。"
         assertEquals("顺手说一句，早点睡。", SpeechText.clean(raw))

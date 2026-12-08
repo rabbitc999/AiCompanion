@@ -24,7 +24,6 @@ import com.rabbitc.aicompanion.core.mood.MoodCurve
 import com.rabbitc.aicompanion.core.mood.MoodDynamics
 import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.mood.ProactivePolicy
-import com.rabbitc.aicompanion.core.relation.Affinity
 import com.rabbitc.aicompanion.core.relation.AffinityCurve
 import com.rabbitc.aicompanion.core.relation.AffinityPoint
 import com.rabbitc.aicompanion.core.relation.AffinityTier
@@ -47,7 +46,7 @@ import java.util.Locale
  *
  * 两条「用户能改」的路径都在这儿：
  * - 改关系类型（芯片）；
- * - 手动加减好感度（±5，和 AI 一轮能改的量级一致，不给人作弊的空间）。
+ * - 拖滑杆改好感度（-100~100，松手才落库），每次都写一条关系历史，曲线能看出是谁改的。
  *
  * **锁定开关**是这个功能的安全阀：打开后 AI 就改不动了（规则在 `RelationRules.apply`）。
  */
@@ -93,8 +92,18 @@ class RelationActivity : AppCompatActivity() {
         // 顶栏是个横向 LinearLayout，点标题文字也要能返回（默认文字不消费点击事件，会落到父容器）
         binding.title.isClickable = false
 
-        binding.btnPlus.setOnClickListener { manualAdjust(+Affinity.MAX_STEP) }
-        binding.btnMinus.setOnClickListener { manualAdjust(-Affinity.MAX_STEP) }
+        // 滑杆：拖动时只更新旁边的数字，松手才落库 + 记一笔历史，避免拖动途中写一堆记录
+        binding.affinitySlider.addOnSliderTouchListener(
+            object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+                override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) = Unit
+                override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
+                    setAffinity(slider.value.toInt())
+                }
+            },
+        )
+        binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
+            if (fromUser) binding.affinityBig.text = value.toInt().toString()
+        }
         binding.lockSwitch.setOnCheckedChangeListener { _, checked ->
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
@@ -176,6 +185,8 @@ class RelationActivity : AppCompatActivity() {
         AvatarLoader.bind(binding.avatar, c.id, c.avatarUri)
 
         val tier = AffinityTier.of(profile.affinity)
+        // 程序回填的 fromUser=false，change 监听不会把它当成用户拖动再记一笔
+        binding.affinitySlider.value = profile.affinity.toFloat()
         binding.affinityBig.text = profile.affinity.toString()
         binding.affinityBig.setTextColor(
             when (tier) {
@@ -368,31 +379,45 @@ class RelationActivity : AppCompatActivity() {
         }
     }
 
-    private fun manualAdjust(delta: Int) {
+    /**
+     * 用户拖滑杆改好感度：落到 [target]，并记一条历史。
+     *
+     * 和改类型同理——老角色的 [profile] 可能是推导值，不能直接照抄写回，
+     * 所以以库里的真实档案为基准，只替换 affinity。
+     * 没变化（拖回原位）时不记历史，避免曲线里堆一串 0 增量。
+     */
+    private fun setAffinity(target: Int) {
         val c = companion ?: return
-        val before = profile.affinity
-        profile = profile.withAffinity(before + delta)
-        val actual = profile.affinity - before
-        if (actual == 0) return
         lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
+            val changed = withContext(Dispatchers.IO) {
+                val fresh = db.companionDao().getById(companionId) ?: c
+                val actualProfile = if (fresh.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
+                    RelationCodec.read(fresh.personalityJson)
+                } else {
+                    RelationCodec.legacyStageFrom(fresh.relationshipStage)
+                }
+                val before = actualProfile.affinity
+                val updated = actualProfile.withAffinity(target)
+                val delta = updated.affinity - before
+                if (delta == 0) return@withContext false
                 db.companionDao().upsert(
-                    c.copy(
-                        personalityJson = RelationCodec.write(c.personalityJson, profile),
-                        relationshipStage = stageFromAffinity(profile.affinity),
+                    fresh.copy(
+                        personalityJson = RelationCodec.write(fresh.personalityJson, updated),
+                        relationshipStage = stageFromAffinity(updated.affinity),
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
                 db.relationPointDao().insert(
                     RelationPointEntity(
                         companionId = companionId,
-                        value = profile.affinity,
-                        delta = actual,
-                        note = "手动调整",
+                        value = updated.affinity,
+                        delta = delta,
+                        note = "手动调整（滑杆）",
                     ),
                 )
+                true
             }
-            load()
+            if (changed) load()
         }
     }
 

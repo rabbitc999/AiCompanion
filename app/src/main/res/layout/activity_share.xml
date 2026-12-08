@@ -132,19 +132,19 @@
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_8"
-                    android:text="✅ 会分享：角色名称、人格设定、头像、群聊设定" />
+                    android:text="会分享：角色名称、人格设定、头像、群聊设定" />
 
                 <TextView
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_4"
-                    android:text="❌ 不会分享：聊天记录、消息" />
+                    android:text="不会分享：聊天记录、消息" />
 
                 <TextView
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
                     android:layout_marginTop="@dimen/gap_4"
-                    android:text="❌ 不会分享：API Key 与 AI 服务的任何配置"
+                    android:text="不会分享：API Key 与 AI 服务的任何配置"
                     android:textColor="@color/qq_danger" />
             </LinearLayout>
 

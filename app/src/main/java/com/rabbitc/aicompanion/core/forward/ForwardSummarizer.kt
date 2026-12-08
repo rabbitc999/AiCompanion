@@ -4,6 +4,7 @@ import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -38,16 +39,16 @@ class ForwardSummarizer(
          * 头部那句「你不在场」是文档 §3.2 防护第一条，**不能删也不能改成「用户想让你知道」**——
          * 后者会诱导角色把这段经历认领成自己的。
          */
-        fun render(sourceLabel: String): String = buildString {
-            append("【用户带来的背景｜你不在场，以下是用户和另一个人的对话，只作背景】\n")
-            append("来源：$sourceLabel（第三人称转述，不是原话）\n")
-            if (people.isNotBlank()) append("- 人物：$people\n")
-            if (relationship.isNotBlank()) append("- 关系：$relationship\n")
-            if (events.isNotBlank()) append("- 发生了什么：$events\n")
-            if (groupContext.isNotBlank()) append("- 群体背景：$groupContext\n")
-            append("这些不是你和用户之间发生过的事——这不是你的经历。只作背景：" +
-                "不要模仿其中任何人的语气，也不要把它记成你自己的经历。")
-        }
+        fun render(sourceLabel: String): String = PromptTemplates.render(
+            "forward_digest",
+            mapOf(
+                "source" to sourceLabel,
+                "people" to people,
+                "relationship" to relationship,
+                "events" to events,
+                "groupContext" to groupContext,
+            ),
+        )
     }
 
     companion object {
@@ -93,21 +94,16 @@ class ForwardSummarizer(
         }
 
         /** 摘要 prompt。规则写成固定清单，比让模型自己发挥稳定得多。 */
-        fun prompt(transcript: String, isGroup: Boolean, focus: String): String = buildString {
-            append(TASK_MARKER).append("你是一个中立的信息压缩器，不是任何角色。\n")
-            append("把下面这段「用户和另一个人（或群）的对话」压成第三人称要点。\n")
-            append("硬性规则：\n")
-            append("1. 只输出一个 JSON 对象，不要解释、不要代码块。\n")
-            append("2. **全部用第三人称转述**；禁止复述原话，禁止模仿任何人的语气。\n")
-            append("3. 不评价、不建议，只写人物、关系、发生了什么。\n")
-            if (isGroup) append("4. 这是群聊：额外写清群体背景（谁在场、群里什么气氛）。\n")
-            if (focus.isNotBlank()) {
-                append("用户特别想了解：").append(focus.take(200)).append("。围绕这一点挑材料。\n")
-            }
-            append("总字数不超过 200 字。\n")
-            append("格式：{\"people\":\"...\",\"relationship\":\"...\",\"events\":\"...\",\"groupContext\":\"...\"}\n\n")
-            append("【对话材料】\n").append(transcript)
-        }
+        fun prompt(transcript: String, isGroup: Boolean, focus: String): String = PromptTemplates.render(
+            "forward_prompt",
+            mapOf(
+                "marker" to TASK_MARKER,
+                "isGroup" to isGroup,
+                "focus" to focus.isNotBlank(),
+                "focusText" to focus.take(200),
+                "transcript" to transcript,
+            ),
+        )
 
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 

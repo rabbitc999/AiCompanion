@@ -1,6 +1,6 @@
 package com.rabbitc.aicompanion.ui.memory
 
-import android.app.Dialog
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -10,6 +10,8 @@ import androidx.core.view.isVisible
 import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat.getColor
+import androidx.core.graphics.toColorLong
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -28,7 +30,6 @@ import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
-import com.rabbitc.aicompanion.databinding.DialogMemoryEditBinding
 import com.rabbitc.aicompanion.databinding.ActivityMemoryBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
@@ -46,7 +47,7 @@ class MemoryActivity : AppCompatActivity() {
         onConfirm = { vm.confirm(it) },
         onDisable = { vm.setEnabled(it, false) },
         onEnable = { vm.setEnabled(it, true) },
-        onEdit = { showEditDialog(it) },
+        onEdit = { startActivity(MemoryEntryEditActivity.intent(this, it.id)) },
         onDelete = { vm.delete(it) },
     )
 
@@ -73,6 +74,7 @@ class MemoryActivity : AppCompatActivity() {
         intent.getLongExtra(EXTRA_COMPANION_ID, 0L)
     }
 
+    @SuppressLint("ResourceType")
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -87,6 +89,7 @@ class MemoryActivity : AppCompatActivity() {
             v.setPadding(bars.left, 0, bars.right, bars.bottom)
             insets
         }
+
         MetroInsets.padHead(binding.headBar)
         binding.btnBack.setOnClickListener { finish() }
         binding.list.layoutManager = LinearLayoutManager(this)
@@ -335,41 +338,6 @@ class MemoryActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
-    }
-
-    private fun showEditDialog(item: MemoryEntity) {
-        val d = DialogMemoryEditBinding.inflate(layoutInflater)
-        d.contentInput.setText(item.content)
-
-        var category = item.category
-        val group: ChipGroup = d.categoryGroup
-        MemoryViewModel.CATEGORIES.forEach { option ->
-            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = option
-            chip.isChecked = option == category
-            chip.setOnClickListener {
-                for (i in 0 until group.childCount) {
-                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
-                }
-                category = option
-            }
-            group.addView(chip)
-        }
-
-        val dialog = MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("编辑记忆")
-            .setView(d.root)
-            .setPositiveButton("保存") { _, _ ->
-                vm.edit(item, d.contentInput.text.toString().trim(), category)
-            }
-            .setNegativeButton("取消", null)
-            .create()
-
-        dialog.setOnShowListener {
-            dialog.getButton(Dialog.BUTTON_POSITIVE)?.isEnabled = d.contentInput.text.isNotBlank()
-        }
-        dialog.show()
     }
 
     override fun onDestroy() {
