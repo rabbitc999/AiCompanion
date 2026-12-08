@@ -25,10 +25,8 @@ class AiServiceResolver(private val db: AppDatabase) {
     }
 
     private suspend fun resolveProvider(provider: com.rabbitc.aicompanion.core.data.db.AiProviderEntity): AiEndpointConfig {
-        // 本机端点没有 Key：不校验、不解密，模型名就是 files/models 里的文件名
-        val local = provider.protocol == AiProtocol.LOCAL_LLAMA
         val key = if (provider.apiKeyRef.isNotBlank()) vault.decrypt(provider.apiKeyRef).orEmpty() else ""
-        if (!local && key.isBlank()) throw AiException.Auth("API Key 未配置或解密失败，请在「AI 服务」页重新填写")
+        if (key.isBlank()) throw AiException.Auth("API Key 未配置或解密失败，请在「AI 服务」页重新填写")
         return AiEndpointConfig(
             baseUrl = provider.baseUrl,
             model = provider.model,
@@ -37,11 +35,9 @@ class AiServiceResolver(private val db: AppDatabase) {
             streaming = provider.streaming,
             apiKey = key,
             thinkingMode = provider.thinkingMode,
-            // 本机模型不支持视觉 / 联网 / 服务商文件解析：这些能力都走云端口径
-            supportsVision = if (local) false else provider.supportsVision,
-            supportsWebSearch = if (local) false else provider.supportsWebSearch,
-            supportsFileParsing = if (local) false else provider.supportsFileParsing,
-            protocol = provider.protocol,
+            supportsVision = provider.supportsVision,
+            supportsWebSearch = provider.supportsWebSearch,
+            supportsFileParsing = provider.supportsFileParsing,
         )
     }
 }

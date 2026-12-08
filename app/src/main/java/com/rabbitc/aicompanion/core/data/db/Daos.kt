@@ -486,7 +486,7 @@ interface AiProviderDao {
     @Query("DELETE FROM ai_providers WHERE id = :id")
     suspend fun delete(id: Long)
 
-    /** 删除本机模型时，把该模型自动登记的全部本机服务一次清掉。 */
+    /** 一次删掉多条服务；老版本遗留的本机服务在冷启动时用它清掉。 */
     @Query("DELETE FROM ai_providers WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
 }

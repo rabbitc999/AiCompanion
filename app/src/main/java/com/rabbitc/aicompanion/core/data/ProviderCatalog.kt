@@ -91,7 +91,7 @@ object ProviderCatalog {
         Entry(this, setOf(name.lowercase()), hosts.map { it.lowercase() }.toSet())
 
     /**
-     * 找不到就返回 null：自定义服务、代理中转、本机模型都不显示充值按钮。
+     * 找不到就返回 null：自定义服务、代理中转都不显示充值按钮。
      */
     fun find(name: String, baseUrl: String): ProviderCapability? {
         val host = baseUrl.trim().lowercase()

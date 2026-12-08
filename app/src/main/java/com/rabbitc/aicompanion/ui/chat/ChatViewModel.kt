@@ -621,7 +621,7 @@ class ChatViewModel(
             )
         }
         val parsed = ChatReply.parse(raw)
-        if (!endpoint.isLocal && !webSearch && !parsed.silent &&
+        if (!webSearch && !parsed.silent &&
             parsed.displayText.isBlank() && parsed.files.isEmpty()
         ) {
             android.util.Log.w(TAG, "模型返回空内容，关闭 response_format 重试一次；raw=${raw.take(400)}")

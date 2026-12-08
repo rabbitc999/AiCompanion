@@ -86,7 +86,7 @@
                             style="@style/QqMuted"
                             android:layout_width="match_parent"
                             android:paddingTop="@dimen/gap_2"
-                            android:text="点这里上传自己的图片，只保存在本机"
+                            android:text="点这里上传自己的图片"
                             android:textSize="12sp" />
                     </LinearLayout>
 
@@ -227,7 +227,7 @@
                         style="@style/QqMuted"
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
-                        android:text="配 Key、选模型、本机模型"
+                        android:text="配 Key、选模型"
                         android:textSize="12sp" />
                 </LinearLayout>
 

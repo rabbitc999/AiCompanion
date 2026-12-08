@@ -41,7 +41,7 @@ class ProviderCatalogTest {
     @Test
     fun `unknown providers have no recharge button`() {
         assertNull(ProviderCatalog.find("自建服务", "https://proxy.example.com/v1"))
-        assertNull(ProviderCatalog.find("本机模型", ""))
+        assertNull(ProviderCatalog.find("自建服务", ""))
     }
 
     @Test

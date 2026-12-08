@@ -170,14 +170,6 @@
                     android:layout_marginTop="@dimen/gap_12"
                     android:text="读全文" />
             </LinearLayout>
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:text="陪伴Ta 是本地优先的 AI 陪伴应用：角色、记忆和画像都存在你的设备上，只有被选进上下文的那几段文字会发给 AI 服务商。"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

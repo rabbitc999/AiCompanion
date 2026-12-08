@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.backup
 
+import com.rabbitc.aicompanion.core.data.LegacyLocalModelCleanup
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -233,7 +234,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         }
 
         val existingProviders = db.aiProviderDao().getAll()
-        envelope.providers.forEach { p ->
+        // 老备份里的本机模型服务不再支持：恢复时不带回来，避免导入后又是点不动的幽灵卡片。
+        envelope.providers.filter { it.protocol != LegacyLocalModelCleanup.LEGACY_PROTOCOL }.forEach { p ->
             val exists = existingProviders.any { it.name == p.name && it.baseUrl == p.baseUrl }
             if (!(strategy == ImportStrategy.MERGE && exists)) {
                 db.aiProviderDao().upsert(

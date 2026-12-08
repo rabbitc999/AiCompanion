@@ -86,24 +86,6 @@
             android:layout_marginTop="@dimen/gap_6"
             android:background="@color/qq_line" />
 
-        <!-- 记忆画像：重要对话后自动更新的「AI 眼中的你」，点整块进画像页看完整版 -->
-        <LinearLayout
-            android:id="@+id/portraitBox"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingTop="@dimen/gap_8"
-            android:paddingBottom="@dimen/gap_8">
-
-            <TextView
-                android:id="@+id/portraitText"
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:ellipsize="end"
-                android:maxLines="3"
-                android:text="还没有形成画像。多聊几轮，AI 会慢慢记住你的偏好和相处方式。" />
-        </LinearLayout>
-
         <!-- 内容搜索 + 可信度筛选：两者都作用在当前分页上 -->
         <EditText
             android:id="@+id/memorySearch"

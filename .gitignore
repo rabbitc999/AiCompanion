@@ -68,5 +68,6 @@ desktop.ini
 # 会话/工具本地状态
 .workbuddy/
 
-# llama.cpp 源码（体积大，按需拉取：见 tools/fetch_llama.sh）
+# 第三方源码（体积大，不进仓库）
 third_party/
+

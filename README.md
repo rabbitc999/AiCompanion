@@ -4,7 +4,7 @@
 
 聊天记录、长期记忆、记忆画像都落在本机 Room 数据库；API Key 用 Android Keystore 加密。除了你配置的模型服务商，没有第三方服务器参与。
 
-> 当前版本 **1.3.24**（`versionCode 48`），个人开发中的可侧载版本，尚未上架。
+> 当前版本 **1.3.25**（`versionCode 49`），个人开发中的可侧载版本，尚未上架。
 
 ## 能做什么
 
@@ -102,7 +102,6 @@ adb shell am start -n com.rabbitc.aicompanion/.ui.chat.ConversationListActivity
 ### 第一次使用
 
 1. 消息页右上角齿轮 → 「AI 服务」→ 新建服务，填 baseUrl、模型名、API Key。
-   同一个页面底部还有「本机模型」：把量化模型下到手机里，断网也能聊。
 2. 消息页右上角「＋」→ 新建角色：性别、头像、人格标签、滑块，可写长文本设定。
 3. 点角色开始聊天；标题栏「≡」是聊天设置（关系、长期记忆、记忆画像、背景、导出）。
 4. 设置页里可以调我的信息、主动消息、更新、数据中心、分享、配色、关于。
@@ -135,7 +134,6 @@ files/group_avatars/     群拼合头像
 files/attachments/       聊天图片与文件
 files/backgrounds/       聊天背景
 files/keys/              Keystore 引用（明文 Key 不落库）
-files/models/            本机模型
 ```
 
 联网只发生在：
@@ -163,7 +161,6 @@ app/src/main/java/com/rabbitc/aicompanion/
 │   ├── files/      文件抽文本、PDF 转图
 │   ├── forward/    转发摘要
 │   ├── export/     会话导出
-│   ├── local/      本机模型
 │   ├── user/       用户偏好（称呼、我的性别）
 │   ├── theme/      五套人群配色
 │   ├── data/db/    Room 实体、DAO、迁移

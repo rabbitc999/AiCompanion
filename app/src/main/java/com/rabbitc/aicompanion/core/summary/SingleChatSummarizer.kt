@@ -281,7 +281,7 @@ object SingleChatSummarizer {
         val target = compressTarget(existing.length)
         val recent = recentTranscript(db.messageDao().getByConversation(conversationId))
         val endpoint = resolver.resolve(companion)
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(streaming = false, maxOutputTokens = target * 2),
@@ -318,7 +318,7 @@ object SingleChatSummarizer {
         val target = rewriteTarget(existing.length)
         val recent = recentTranscript(db.messageDao().getByConversation(conversationId))
         val endpoint = resolver.resolve(companion)
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(streaming = false, maxOutputTokens = target * 2),
@@ -357,7 +357,7 @@ object SingleChatSummarizer {
         val recent = recentTranscript(messages)
 
         val endpoint = resolver.resolve(companion)
-        val client = AiClient(AiClient.Lane.AUX)
+        val client = AiClient()
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(streaming = false, maxOutputTokens = SUMMARY_LIMIT * 2),

@@ -161,13 +161,6 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 本机模型管理：下载 / 暂停 / 删除量化模型 -->
-        <activity
-            android:name=".ui.local.LocalModelActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
         <!-- 关于（作者 / 相关链接）与「作者的故事」长文阅读页，从设置页进入 -->
         <activity
             android:name=".ui.about.AboutActivity"
