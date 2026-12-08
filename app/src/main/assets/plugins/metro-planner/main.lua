@@ -39,7 +39,7 @@ function spec()
     parameters = { type = 'object', properties = {
       from = { type = 'string', description = '起点站名；可传 @me/当前位置 表示 GPS 最近站' },
       to = { type = 'string', description = '终点站名' },
-      city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆，可传拼音或缩写' },
+      city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆，可传拼音或缩写；传「自动」/「auto」时按 GPS 坐标自动识别城市（需开启定位）' },
       use_my_location = { type = 'boolean', description = '把起点设为 GPS 最近站' },
       depart_time = { type = 'string', description = '发车时刻 HH:mm，用于发车间隔与拥挤度' },
       detail = { type = 'boolean', description = '是否返回分段详情' },
@@ -52,16 +52,27 @@ function handle(args_json)
   if not ok or type(args) ~= 'table' then
     return json.encode({ ok = false, error = '参数不是合法 JSON' })
   end
-  local city = C.city_key(args.city or host_setting('city'))
+  -- 位置快照先取：城市参数为「自动」时按 GPS 坐标识别城市。
+  local loc = location_snapshot()
+  local city_arg = args.city or host_setting('city')
+  local city
+  if C.is_auto_city(city_arg) then
+    city = C.detect_city(loc)
+    if not city then
+      return json.encode({ ok = false, city = '', city_auto = true,
+        error = '无法自动识别城市：请先在设置里开启定位并刷新，或手动指定城市' })
+    end
+  else
+    city = C.city_key(city_arg)
+  end
   local net = C.network(city)
   if not net then
-    return json.encode({ ok = false, error = '暂不支持该城市：' .. tostring(city) })
+    return json.encode({ ok = false, error = '暂不支持该城市：' .. tostring(city_arg) })
   end
   local g = C.build_graph(net)
   local t = C.travel_time(args)
 
   local radius = C.number(host_setting('nearest_radius_m'), 3000)
-  local loc = location_snapshot()
   local nearest = nil
   if loc.has_location and C.number(loc.lat, 0) ~= 0 then
     nearest = C.nearest_station(g, C.number(loc.lat, 0), C.number(loc.lon, 0), radius)
@@ -123,6 +134,7 @@ function handle(args_json)
   return json.encode({
     ok = true,
     city = net.city,
+    city_auto = C.is_auto_city(city_arg),
     from = start,
     to = finish,
     nearest_station = nearest,

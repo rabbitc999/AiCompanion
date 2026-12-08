@@ -23,6 +23,9 @@ sealed class AiException(message: String, cause: Throwable? = null) : Exception(
     /** 响应解析失败。 */
     class Parse(message: String, cause: Throwable? = null) : AiException(message, cause)
 
+    /** 模型最终只输出空对象（如 `{}`）：没有可上屏的正文，不落气泡，只在错误条说明。 */
+    object EmptyOutput : AiException("AI输出信息失败")
+
     /** 用户取消。 */
     object Cancelled : AiException("已取消")
 }

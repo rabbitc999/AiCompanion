@@ -6,7 +6,7 @@
 ## 它做什么
 
 启用后，宿主会把 `promptText` 注入每轮对话的动态上下文，告诉模型：
-用户要做表格就调 `table_show`、查路线调 `amap_route` / `metro_route`、问位置调 `current_location`、
+用户要做表格就调 `table_show`、查路线调 `amap_route` / `metro_route`、
 联网搜最新信息调 `web_search`，参数不确定先 `load_skill`，不要用文字假装完成。
 
 > 内置提示词模板里已有一条同样的能力声明；本插件用于演示「用户插件也能用自己的 json 字段追加声明」。

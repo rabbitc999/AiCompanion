@@ -259,10 +259,12 @@ data class ChatReply(
             return sb.toString()
         }
 
-        /** 形如完整 JSON 对象却没有可识别字段：别把字段名当聊天正文摊出来。 */
+        /** 形如完整 JSON 对象却没有可识别字段（含空对象 `{}`）：别把 JSON 当聊天正文摊出来。 */
         private fun looksLikeJsonObject(raw: String): Boolean {
             val s = raw.trim()
-            return s.startsWith("{") && s.endsWith("}") && s.contains(':')
+            if (!s.startsWith("{") || !s.endsWith("}")) return false
+            val inner = s.substring(1, s.length - 1).trim()
+            return inner.isEmpty() || s.contains(':')
         }
 
         /** 从第一个 `{` 截到最后一个 `}`，容忍前后夹着「好的，这是 JSON：」这类话。 */

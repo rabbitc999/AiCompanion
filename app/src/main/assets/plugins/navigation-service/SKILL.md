@@ -1,21 +1,20 @@
 # 导航服务
 
-一个插件提供两个工具：`amap_route`（驾车 / 步行 / 骑行 / 公交路线）与 `current_location`（当前位置、逆地理地址、最近地铁站）。
+一个工具：`amap_route`（驾车 / 步行 / 骑行 / 公交路线）。
 
 ## amap_route
 
-用户说「怎么去」「给我规划一下路线」「从这里走路 / 骑车 / 坐公交到某地」时调用。参数：`origin`、`destination`（地名或 `经度,纬度`）、`mode`（`driving` / `walking` / `bicycling` / `transit`）、`city`（公交城市）。返回距离、耗时和路段摘要。需要在设置里配置高德 Web 服务 Key；没配就如实说工具失败，不要编路线。
-
-## current_location
-
-用户问「我在哪」「当前位置」「附近哪站近」时调用。参数：`refresh`（强制刷新逆地理缓存）、`include_nearest`（是否返回最近地铁站）。读 App 位置缓存，高德逆地理优先，高德失败降级到无 Key 的 Nominatim 备用地址；结果带 `provider` / `attribution`。`/当前位置` 或 `/location` 也能手动取一次并给用户气泡提示。
+用户说「怎么去」「给我规划一下路线」「从这里走路 / 骑车 / 坐公交到某地」时调用。参数：`origin`、`destination`（地名或 `经度,纬度`）、`mode`（`driving` / `walking` / `bicycling` / `transit`）、`city`（公交城市）。返回距离、耗时和路段摘要。需要在设置里配置高德 Web 服务 Key；没配就如实说明需要配置 Key，不要编路线。
 
 ## 设置
 
-- 高德 Web 服务 Key 一处配置，路线与逆地理共用。
+- 高德 Web 服务 Key（路线查询用）。
 - `default_mode` / `default_city`：路线默认值。
-- `use_amap` / `use_fallback`：逆地理来源与降级开关。
-- `nearest_station` / `nearest_radius_m`：最近地铁站。
-- `inject` / `inject_source` / `hint`：是否把当前位置注入对话上下文。
+- `open_in_amap`：路线是否在地图 App 打开；`detail`：是否返回路段摘要。
 
 密钥只经宿主 API 在 Lua 栈内使用，不写日志、不进 prompt。
+
+## 失败口径
+
+- 工具返回 `ok=false` 且带 `error`（未配置 Key、缺少起终点、高德请求失败等）是工具给出的说明，不是工具故障：把 `error` 如实转述给用户，例如"还没配置高德 Web 服务 Key，先去设置里填一下"，不要说"工具出错了"，也不要编路线。
+- 只有结果里写"工具执行失败"（崩溃 / 超时）时，才说明工具出错了、暂时无法获取路线，不要解释技术原因。

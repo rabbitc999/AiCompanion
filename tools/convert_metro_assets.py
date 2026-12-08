@@ -4,7 +4,7 @@
 与直接复制原地图相比，这里做了三件事：
 1. 只保留路径规划需要的字段（方向键图、距离表、换乘/运营规则、站点坐标）。
 2. 按 MetroAndroid 的功率模型**预计算每个区间的运行秒数**，Lua 运行时只查表。
-3. 每城输出一个 JSON，并额外输出按城市切分的站点表供 navigation-service 用。
+3. 每城输出一个 JSON 供 metro-planner 用。
 
 用法：
   python tools/convert_metro_assets.py
@@ -19,7 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path("D:/Desktop/Workspace/MetroAndroid/app/src/main/assets/map")
 METRO_DATA = ROOT / "app/src/main/assets/plugins/metro-planner/data"
-LOCATION_DATA = ROOT / "app/src/main/assets/plugins/navigation-service/data"
 
 CITY_FILES = {
     "beijing": "北京地铁.json",
@@ -393,6 +392,9 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
                 num(period.get("factor"), 1.0),
             ])
 
+    # 站点坐标凸包，供插件按 GPS 坐标自动识别城市。
+    hull = convex_hull([row for row in stations.values()])
+
     compact = {
         "city": city,
         "op": operation,
@@ -404,29 +406,43 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         "virtual": virtual,
         "headway": headway,
         "crowd": crowd,
+        "hull": hull,
     }
 
-    # 供 navigation-service 用的最近站点表（坐标 + 城市 + 经过线路名）。
-    station_index = {}
-    line_names = {lid: info[0] for lid, info in lines.items()}
-    for name, row in stations.items():
-        names = []
-        for lid, _, _ in row[2]:
-            label = line_names.get(lid)
-            if label and label not in names:
-                names.append(label)
-        station_index[name] = [row[0], row[1], city, names[:6]]
-    return compact, station_index
+    return compact
+
+
+def convex_hull(points: list[list[float]]) -> list[list[float]]:
+    """Andrew's monotone chain：返回站点坐标的凸包顶点（逆时针，[lon, lat]）。
+
+    插件按坐标自动识别城市时只需求「点是否落在凸包内 / 到凸包多远」，
+    存凸包顶点（几十个）而不是全部站点，识别更快、json 更小。
+    """
+    pts = sorted({(float(p[0]), float(p[1])) for p in points})
+    if len(pts) <= 2:
+        return [[x, y] for x, y in pts]
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    lower = []
+    for p in pts:
+        while len(lower) >= 2 and cross(lower[-2], lower[-1], p) <= 0:
+            lower.pop()
+        lower.append(p)
+    upper = []
+    for p in reversed(pts):
+        while len(upper) >= 2 and cross(upper[-2], upper[-1], p) <= 0:
+            upper.pop()
+        upper.append(p)
+    hull = lower[:-1] + upper[:-1]
+    return [[x, y] for x, y in hull]
 
 
 def main() -> None:
     METRO_DATA.mkdir(parents=True, exist_ok=True)
-    LOCATION_DATA.mkdir(parents=True, exist_ok=True)
-    # 十二城合并一张表会超过 host_read_asset 的 256KB 上限，改为按城市切分。
-    for old in LOCATION_DATA.glob("stations*.json"):
-        old.unlink()
     for foreign_id, source in CITY_FILES.items():
-        compact, station_index = convert_city(foreign_id, source)
+        compact = convert_city(foreign_id, source)
         payload = json.dumps(compact, ensure_ascii=False, separators=(",", ":"))
         path = METRO_DATA / f"{foreign_id}.json"
         path.write_text(payload, encoding="utf-8")
@@ -434,14 +450,6 @@ def main() -> None:
               f"{len(compact['dirs'])} directions, {len(compact['stations'])} stations")
         if len(payload.encode("utf-8")) > 240 * 1024:
             raise SystemExit(f"{path.name} 超过 host_read_asset 的 256KB 限制，请进一步瘦身")
-
-        station_payload = json.dumps(station_index, ensure_ascii=False, separators=(",", ":"))
-        station_path = LOCATION_DATA / f"stations_{foreign_id}.json"
-        station_path.write_text(station_payload, encoding="utf-8")
-        print(f"  最近站点表 -> {station_path.name} {len(station_payload.encode('utf-8'))} bytes,"
-              f" {len(station_index)} stations")
-        if len(station_payload.encode("utf-8")) > 240 * 1024:
-            raise SystemExit(f"{station_path.name} 超过 host_read_asset 的 256KB 限制")
 
 
 if __name__ == "__main__":
