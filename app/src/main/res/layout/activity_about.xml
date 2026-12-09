@@ -169,14 +169,6 @@
                     android:textColor="@color/qq_text"
                     android:textSize="13sp" />
 
-                <!-- 字数与节数当场数出来，不写死：以后改文章，这里的数字自己会跟着变 -->
-                <TextView
-                    android:id="@+id/aboutStoryMeta"
-                    style="@style/QqMetaRow"
-                    android:layout_marginTop="@dimen/gap_10"
-                    app:drawableStartCompat="@drawable/ic_info"
-                    app:drawableTint="@color/qq_muted" />
-
                 <Button
                     android:id="@+id/btnReadStory"
                     style="@style/QqWideButton"

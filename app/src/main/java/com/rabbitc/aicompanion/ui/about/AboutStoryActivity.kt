@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.ui.about
 
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -13,6 +14,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -184,6 +186,7 @@ class AboutStoryActivity : AppCompatActivity() {
      *
      * 这篇正文里唯一会出现的行内标记就是反引号和加粗，所以手写扫描就够了。
      */
+    @RequiresApi(Build.VERSION_CODES.P)
     private fun inline(src: String): CharSequence {
         val sb = SpannableStringBuilder()
         var i = 0

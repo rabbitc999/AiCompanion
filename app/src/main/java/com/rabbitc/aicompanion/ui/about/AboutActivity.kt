@@ -71,17 +71,12 @@ class AboutActivity : AppCompatActivity() {
         val blocks = storyBlocks
         if (blocks.isNullOrEmpty()) {
             binding.aboutStoryLead.text = "故事还没写。"
-            binding.aboutStoryMeta.text = ""
             // 文件缺失时按钮不许点：点进去只会是一张空白页
             binding.btnReadStory.isEnabled = false
             return
         }
 
         binding.aboutStoryLead.text = AboutStory.preview(blocks)
-        binding.aboutStoryMeta.text = buildString {
-            append("约 ").append(AboutStory.hanziCount(blocks)).append(" 字")
-            append(" · ").append(AboutStory.sectionCount(blocks)).append(" 节")
-        }
         binding.btnReadStory.setOnClickListener {
             startActivity(Intent(this, AboutStoryActivity::class.java))
         }
