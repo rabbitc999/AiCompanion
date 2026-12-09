@@ -15,8 +15,8 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 64
-        versionName = "1.5.3"
+        versionCode = 65
+        versionName = "1.5.5"
 
         // LUA-HAL 插件引擎：插件脚本跑在 native LuaState 里，
         // 只编 64 位，避免 32 位 ABI 上指针/jlong 转换多一套验证面。
