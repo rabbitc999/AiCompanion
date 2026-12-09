@@ -18,7 +18,7 @@
 
         <TextView
             style="@style/QqHeadTitle"
-            android:text="主动消息设置" />
+            android:text="聊天设置" />
     </LinearLayout>
 
     <ScrollView
@@ -32,7 +32,117 @@
             android:orientation="vertical"
             android:padding="@dimen/gap_16">
 
-            <LinearLayout style="@style/QqCard">
+            <!-- 聊天显示：全局开关，和关系页「聊天设置」卡片共用同一份设置 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginBottom="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="聊天全局开关（与关系页同步）" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/hideAffinityHintsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="隐藏关系变化" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/hideMoodHintsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="隐藏心情变化" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/showRelationKindSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="显示关系类型" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/moodSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="启用情绪系统" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/comfortSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许哄好" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/lockSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="锁定关系" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/silenceSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许沉默" />
+            </LinearLayout>
+
+            <!-- 记忆与灵魂：全局开关，和各自的设置页共用同一份设置 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginBottom="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="记忆与灵魂" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/autoMemorySwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="自动学习记忆" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/soulEnabledSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="启用灵魂画像" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/soulAutoUpdateSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="自动更新灵魂画像" />
+            </LinearLayout>
+
+            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginBottom="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="聊天摘要" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/chatSummarySwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="启用聊天摘要" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/chatSummaryThinkingSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="压缩时开启思考" />
+            </LinearLayout>
+
+
+            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginBottom="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="主动消息" />
 
                 <LinearLayout style="@style/QqRow">
 
@@ -159,13 +269,6 @@
                         android:valueTo="1440" />
                 </LinearLayout>
             </LinearLayout>
-
-            <TextView
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:paddingTop="@dimen/gap_12"
-                android:text="主动消息会在后台调用模型，即使你没在聊天也可能消耗 Token。"
-                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

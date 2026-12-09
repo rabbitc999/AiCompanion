@@ -29,6 +29,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
+import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
@@ -49,6 +50,7 @@ import com.rabbitc.aicompanion.core.voice.SpeechText
 import com.rabbitc.aicompanion.core.voice.SystemSpeechOutput
 import com.rabbitc.aicompanion.core.voice.VoiceSettings
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
@@ -154,6 +156,9 @@ class ChatActivity : AppCompatActivity() {
     private var generation = ChatViewModel.GenerationState()
     private var groupState = GroupChatViewModel.State()
     private var active: CompanionEntity? = null
+
+    /** 单聊标题栏是否显示关系类型；关系页的开关控制，进页面/onResume 时读一次。 */
+    private var showRelationKind: Boolean = ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND
 
     /** 待发送的引用：点「引用」时记下，发送成功 / 点关闭时清掉。 */
     private var pendingQuote: QuoteSnapshot? = null
@@ -432,6 +437,28 @@ class ChatActivity : AppCompatActivity() {
         if (!isGroup) vm.maybeRollSummary()
         // 从聊天背景页选完回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
+        // 关系页改完「隐藏关系/心情变化」回来要立刻生效：读设置后由 setter 全量重绑历史气泡
+        lifecycleScope.launch {
+            val hide = withContext(Dispatchers.IO) {
+                db.appSettingsDao().getBool(
+                    ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+                    ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+                ) to db.appSettingsDao().getBool(
+                    ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+                    ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+                )
+            }
+            adapter.hideAffinityHints = hide.first
+            adapter.hideMoodHints = hide.second
+            showRelationKind = withContext(Dispatchers.IO) {
+                db.appSettingsDao().getBool(
+                    ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+                    ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
+                )
+            }
+            // 只有单聊标题栏的关系类型受这个开关控制；群聊走 renderGroupHeader，别覆盖
+            if (!isGroup) renderHeader()
+        }
         // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存。
         // 天气用地是位置缓存里的城市中心，所以等定位刷新完再拉天气，避免拿旧城市查天气。
         if (!isGroup && LocationRepository.isEnabled(this)) {
@@ -706,6 +733,8 @@ class ChatActivity : AppCompatActivity() {
     private fun renderHeader() {
         val c = active
         binding.title.text = c?.name ?: "聊天"
+        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进关系页的入口也随之消失）
+        binding.subtitle.isVisible = showRelationKind
         binding.subtitle.text = when {
             c == null -> "还没有角色"
             else -> {

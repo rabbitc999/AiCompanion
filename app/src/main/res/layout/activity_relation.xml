@@ -193,6 +193,34 @@
                     android:text="允许沉默" />
             </LinearLayout>
 
+            <!-- 情绪与主动性：沉默默认关，知情的冷落和突发的冷落是两回事 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="聊天设置" />
+                <!-- 只管显示：好感度 / 心情照常计算和落库，气泡下面不再画这两行小字 -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/hideAffinityHintsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="隐藏关系变化" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/hideMoodHintsSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="隐藏心情变化" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/showRelationKindSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="显示关系类型" />
+            </LinearLayout>
+
             <!-- 性别：只影响自称与称呼，不影响关系类型 -->
             <LinearLayout
                 style="@style/QqCard"

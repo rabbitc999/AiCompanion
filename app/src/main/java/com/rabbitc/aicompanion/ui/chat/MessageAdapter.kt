@@ -103,6 +103,25 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount)
         }
 
+    /**
+     * 隐藏气泡下方的好感度 ± 提示（只管显示，关系数据照常计算落库）。
+     * 从关系页改完设置回到聊天页时由 Activity 重设，setter 触发全量重绑让旧消息也立刻消失。
+     */
+    var hideAffinityHints: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
+
+    /** 隐藏气泡下方的心情变化提示；语义同 [hideAffinityHints]。 */
+    var hideMoodHints: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemMessageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
@@ -286,7 +305,7 @@ class MessageAdapter(
 
             // 新消息把 delta 存在字段里；旧消息没有字段值，继续从正文哨兵里读
             val delta = msg.relationDelta.takeIf { it != 0 } ?: (directive?.delta ?: 0)
-            b.affinityHint.isVisible = !isUser && delta != 0
+            b.affinityHint.isVisible = !isUser && !hideAffinityHints && delta != 0
             if (delta != 0) {
                 b.affinityHint.text = if (delta > 0) "好感度 +$delta" else "好感度 $delta"
                 b.affinityHint.setTextColor(
@@ -299,7 +318,7 @@ class MessageAdapter(
             }
 
             // 情绪和好感度一样只挂在 AI 气泡下；没有变化不占行
-            b.moodHint.isVisible = !isUser && msg.moodHint.isNotBlank()
+            b.moodHint.isVisible = !isUser && !hideMoodHints && msg.moodHint.isNotBlank()
             if (b.moodHint.isVisible) b.moodHint.text = msg.moodHint
 
             // 只落在列表提交方指定的那一条用户消息上（一般是最新一条真实用户消息）。
