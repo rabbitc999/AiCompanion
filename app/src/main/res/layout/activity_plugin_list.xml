@@ -107,7 +107,7 @@
                     android:id="@+id/btnAuditAll"
                     style="@style/QqBody"
                     android:layout_width="match_parent"
-                    android:text="审计日志 · 查看全部 ›"
+                    android:text="插件日志"
                     android:textColor="?attr/mcAccentDeep" />
             </LinearLayout>
 

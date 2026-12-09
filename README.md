@@ -4,7 +4,7 @@
 
 - 聊天记录、长期记忆、灵魂画像都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.5.0**（`versionCode 61`），个人开发中、可侧载，尚未上架
+- 当前版本 **1.5.1**（`versionCode 62`），个人开发中、可侧载，尚未上架
 
 ## 能做什么
 
@@ -58,14 +58,9 @@ python tools/test_lua_stack.py --no-configure   # LUA-HAL native/JNI + 内置插
 
 ## 许可证
 
-个人项目，暂未选定开源许可证。引用代码前请联系作者。
+本项目以 [MIT License](LICENSE) 发布，可自由使用、修改与再分发，但请保留版权与许可声明。
 
-## 头像素材说明
+App 本体与内置的 `third_party/LUA-HAL/` 为同一作者（小兔糖糖_OvO / rabbitc contributors），统一使用上述 MIT 许可。其中 Lua 解析器 / 虚拟机等代码来自 Lua.org、PUC-Rio，上游版权声明按原样保留：
 
-内置头像共 5 张，全部在 `drawable-nodpi/` 下，均**未嵌入水印**，仅作应用内预设头像使用：
-
-- `avatar_3.png`、`avatar_4.png`：两张日系水彩风男性头像（AI 生成）。
-- `avatar_1.png`、`avatar_2.png`：两张日系水彩风女性头像。
-- `avatar_user.png`：抱爱心的兔子，取自 APP 图标本身，用作中性头像与用户默认头像。
-
-早先 `avatar_m* / avatar_f* / avatar_n*` 那批程序化矢量头像（`tools/gen_avatars.py` 生成）已全部移除；老版本角色对它们的引用由数据库迁移 v16→v17 按性别随机重映射到上面这 5 张 PNG。
+- `third_party/LUA-HAL/`：[LICENSE](third_party/LUA-HAL/LICENSE)
+- `third_party/LUA-HAL/Tests/upstream/`：[LICENSE](third_party/LUA-HAL/Tests/upstream/LICENSE)

@@ -52,7 +52,7 @@
 
                 <TextView
                     style="@style/QqCardTitle"
-                    android:text="作者"
+                    android:text="基础信息"
                     app:drawableStartCompat="@drawable/ic_info"
                     app:drawableTint="?attr/mcAccentDeep" />
 
@@ -62,7 +62,20 @@
                         style="@style/QqFieldLabel"
                         android:layout_width="0dp"
                         android:layout_weight="1"
-                        android:text="名称" />
+                        android:text="软件名称" />
+
+                    <TextView
+                        style="@style/QqFieldValue"
+                        android:text="陪伴Ta" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/QqFieldLine">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="软件作者" />
 
                     <TextView
                         android:id="@+id/aboutAuthor"
@@ -76,7 +89,7 @@
                         style="@style/QqFieldLabel"
                         android:layout_width="0dp"
                         android:layout_weight="1"
-                        android:text="版本" />
+                        android:text="软件版本" />
 
                     <TextView
                         android:id="@+id/aboutVersion"
