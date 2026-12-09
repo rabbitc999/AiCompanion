@@ -39,7 +39,7 @@
 
                 <TextView
                     style="@style/QqSectionTitle"
-                    android:text="聊天全局开关（与关系页同步）" />
+                    android:text="聊天全局开关" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/hideAffinityHintsSwitch"
