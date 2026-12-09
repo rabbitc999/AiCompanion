@@ -14,6 +14,7 @@ import com.google.android.material.chip.ChipGroup
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.data.db.getBool
@@ -66,6 +67,9 @@ class RelationActivity : AppCompatActivity() {
         val moodEnabled: Boolean,
         val comfortEnabled: Boolean,
         val silenceEnabled: Boolean,
+        val hideAffinityHints: Boolean,
+        val hideMoodHints: Boolean,
+        val showRelationKind: Boolean,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,6 +117,21 @@ class RelationActivity : AppCompatActivity() {
         bindSwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
         bindSwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
         bindSwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
+        bindSwitch(
+            binding.hideAffinityHintsSwitch,
+            ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+            ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+        )
+        bindSwitch(
+            binding.hideMoodHintsSwitch,
+            ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+            ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+        )
+        bindSwitch(
+            binding.showRelationKindSwitch,
+            ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+            ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
+        )
         load()
     }
 
@@ -149,6 +168,18 @@ class RelationActivity : AppCompatActivity() {
                     ),
                     silenceEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
+                    ),
+                    hideAffinityHints = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+                    ),
+                    hideMoodHints = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+                    ),
+                    showRelationKind = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+                        ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
                     ),
                 )
             }
@@ -212,6 +243,9 @@ class RelationActivity : AppCompatActivity() {
         binding.moodSwitch.isChecked = data.moodEnabled
         binding.comfortSwitch.isChecked = data.comfortEnabled
         binding.silenceSwitch.isChecked = data.silenceEnabled
+        binding.hideAffinityHintsSwitch.isChecked = data.hideAffinityHints
+        binding.hideMoodHintsSwitch.isChecked = data.hideMoodHints
+        binding.showRelationKindSwitch.isChecked = data.showRelationKind
 
         renderHistory(history)
     }

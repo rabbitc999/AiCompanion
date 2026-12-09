@@ -14,24 +14,33 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
+        <!-- 靠左 -->
         <TextView
             android:id="@+id/settingLabel"
             style="@style/QqBody"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:textSize="14sp" />
-
-        <EditText
-            android:id="@+id/settingValue"
-            android:layout_width="0dp"
-            android:layout_weight="1"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:background="@null"
-            android:gravity="end"
-            android:inputType="text"
-            android:maxLines="1"
+            android:layout_marginEnd="8dp"
             android:textSize="14sp" />
 
+        <!-- 占位容器：始终吃掉剩余空间，内部 EditText 可 GONE -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <EditText
+                android:id="@+id/settingValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@null"
+                android:gravity="end"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textSize="14sp" />
+        </FrameLayout>
+
+        <!-- 靠右 -->
         <com.google.android.material.materialswitch.MaterialSwitch
             android:id="@+id/settingBool"
             android:layout_width="wrap_content"
@@ -42,6 +51,7 @@
             android:id="@+id/settingPick"
             style="@style/QqBody"
             android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:paddingStart="@dimen/gap_8"
             android:text="选择"
             android:textColor="?attr/mcAccentDeep"
@@ -51,6 +61,7 @@
             android:id="@+id/settingImagePick"
             style="@style/QqBody"
             android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:paddingStart="@dimen/gap_8"
             android:text="选择图片"
             android:textColor="?attr/mcAccentDeep"

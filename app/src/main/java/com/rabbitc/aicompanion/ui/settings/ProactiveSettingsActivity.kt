@@ -14,17 +14,31 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.activity.viewModels
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
+import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.data.db.getBool
+import com.rabbitc.aicompanion.core.data.db.setBool
+import com.rabbitc.aicompanion.core.mood.ProactivePolicy
+import com.rabbitc.aicompanion.core.relation.RelationPolicy
+import com.rabbitc.aicompanion.core.soul.SoulUpdater
+import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityProactiveSettingsBinding
 import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
-/** 主动消息独立设置页：单聊主动消息 + 群聊离线推进。 */
+/**
+ * 聊天设置页（系统设置入口）：聊天显示 + 主动消息 + 群聊离线推进。
+ *
+ * 类名沿用 ProactiveSettingsActivity 不改（清单、跳转都认它），只是页面职能扩到「聊天设置」。
+ * 这里和关系页的「聊天设置」卡片读写同一份全局 key，改哪边另一边都跟着变。
+ */
 class ProactiveSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityProactiveSettingsBinding
     private val vm: SettingsViewModel by viewModels { SettingsViewModel.factory(this) }
+    private val db by lazy { AppDatabase.get(this) }
 
     private var proactiveEnabled = false
     private var quietStart = 22
@@ -112,8 +126,130 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             if (fromUser) vm.setQuietEnd(value.toInt())
         }
 
+        bindDisplaySwitch(
+            binding.hideAffinityHintsSwitch,
+            ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+            ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+        )
+        bindDisplaySwitch(
+            binding.hideMoodHintsSwitch,
+            ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+            ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+        )
+        bindDisplaySwitch(
+            binding.showRelationKindSwitch,
+            ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+            ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
+        )
+        bindDisplaySwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
+        bindDisplaySwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
+        bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
+        bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
+        bindDisplaySwitch(binding.autoMemorySwitch, "auto_memory_learn", true)
+        bindDisplaySwitch(binding.soulEnabledSwitch, "soul_enabled", false)
+        bindDisplaySwitch(binding.soulAutoUpdateSwitch, SoulUpdater.KEY_AUTO, false)
+        bindDisplaySwitch(
+            binding.chatSummarySwitch,
+            ChatSummarySettings.KEY_ENABLED,
+            ChatSummarySettings.DEFAULT_ENABLED,
+        )
+        bindDisplaySwitch(
+            binding.chatSummaryThinkingSwitch,
+            ChatSummarySettings.KEY_THINKING,
+            ChatSummarySettings.DEFAULT_THINKING,
+        )
+        loadDisplaySettings()
+
         observe()
     }
+
+    override fun onResume() {
+        super.onResume()
+        // 关系页改过同样的开关，回到这里要同步勾选状态
+        loadDisplaySettings()
+    }
+
+    /** 只写库；勾选状态由 [loadDisplaySettings] 统一回填，避免和监听互相触发。 */
+    private fun bindDisplaySwitch(
+        view: com.google.android.material.materialswitch.MaterialSwitch,
+        key: String,
+        default: Boolean,
+    ) {
+        view.setOnCheckedChangeListener { _, checked ->
+            lifecycleScope.launch {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    db.appSettingsDao().setBool(key, checked)
+                }
+            }
+        }
+    }
+
+    private fun loadDisplaySettings() {
+        lifecycleScope.launch {
+            val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                DisplaySettings(
+                    affinity = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+                    ),
+                    mood = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+                    ),
+                    kind = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+                        ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
+                    ),
+                    moodEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
+                    ),
+                    comfortEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
+                    ),
+                    locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
+                    silenceEnabled = db.appSettingsDao().getBool(
+                        ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
+                    ),
+                    autoMemory = db.appSettingsDao().getBool("auto_memory_learn", true),
+                    soulEnabled = db.appSettingsDao().getBool("soul_enabled", false),
+                    soulAuto = db.appSettingsDao().getBool(SoulUpdater.KEY_AUTO, false),
+                    summary = db.appSettingsDao().getBool(
+                        ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
+                    ),
+                    summaryThinking = db.appSettingsDao().getBool(
+                        ChatSummarySettings.KEY_THINKING, ChatSummarySettings.DEFAULT_THINKING,
+                    ),
+                )
+            }
+            binding.hideAffinityHintsSwitch.isChecked = s.affinity
+            binding.hideMoodHintsSwitch.isChecked = s.mood
+            binding.showRelationKindSwitch.isChecked = s.kind
+            binding.moodSwitch.isChecked = s.moodEnabled
+            binding.comfortSwitch.isChecked = s.comfortEnabled
+            binding.lockSwitch.isChecked = s.locked
+            binding.silenceSwitch.isChecked = s.silenceEnabled
+            binding.autoMemorySwitch.isChecked = s.autoMemory
+            binding.soulEnabledSwitch.isChecked = s.soulEnabled
+            binding.soulAutoUpdateSwitch.isChecked = s.soulAuto
+            binding.chatSummarySwitch.isChecked = s.summary
+            binding.chatSummaryThinkingSwitch.isChecked = s.summaryThinking
+        }
+    }
+
+    private data class DisplaySettings(
+        val affinity: Boolean,
+        val mood: Boolean,
+        val kind: Boolean,
+        val moodEnabled: Boolean,
+        val comfortEnabled: Boolean,
+        val locked: Boolean,
+        val silenceEnabled: Boolean,
+        val autoMemory: Boolean,
+        val soulEnabled: Boolean,
+        val soulAuto: Boolean,
+        val summary: Boolean,
+        val summaryThinking: Boolean,
+    )
 
     private fun observe() {
         lifecycleScope.launch {
