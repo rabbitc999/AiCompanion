@@ -18,6 +18,8 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 包名 `com.rabbitc.aicompanion`，Android AI 伴侣 App：Kotlin + XML/ViewBinding，无 Compose、无 Fragment、无导航图。本地优先：Room + 本机文件，API Key 用 Keystore 加密。单聊 + AI 群聊，角色 / 关系 / 长期记忆 / 灵魂画像 / 主动消息 / 加密备份 / 局域网分享。
 
+**分发口径**：不打算上架任何应用商店（Google Play / 国内应用市场 / App Store 均不上），只通过 GitHub Releases 发布 APK 供下载侧载。release 无正式 keystore 时回落 debug 签名，覆盖安装保数据。
+
 **页面结构**（改动前必读）：每个页面是独立 Activity，返回就是系统返回栈。四个根页平级：消息 `MainActivity`（launcher）/ 通讯录 `ContactsActivity` / 收藏 `FavoritesActivity` / 设置 `SettingsActivity`，共用 `view_bottom_nav.xml` + `BottomNav.bind()` 切换（startActivity + finish + 无动画，栈里始终只有一个根页）。**别引入 Fragment / 多 Screen 容器，别给根页加返回箭头。** 层级最多两层：根页 → 设置 → 二级页；聊天页 → 聊天设置 → 记忆 / 画像。加页面就新建 Activity 并在清单注册（`screenOrientation="portrait"`），别引 navigation。
 
 - 通讯录：顶部固定「群聊」入口（独立 `GroupContactsActivity`，不参与 A-Z），角色按拼音首字母 A-Z / #，右侧 27 格索引拖动跳转；拼音走 `core/common/PinyinIndex`（GB2312 码位边界，纯 JVM，别用 Android `Collator`）。

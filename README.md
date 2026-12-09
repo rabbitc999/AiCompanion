@@ -4,7 +4,7 @@
 
 - 聊天记录、长期记忆、灵魂画像都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.5.2**（`versionCode 63`），个人开发中、可侧载，尚未上架
+- 当前版本 **1.5.2**（`versionCode 63`），个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
 
 ## 能做什么
 
@@ -31,6 +31,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 第一次使用：消息页右上角齿轮 →「AI 服务」新建服务（填 baseUrl / 模型名 / API Key）→ 右上角「＋」新建角色 → 开始聊天。标题栏「≡」进聊天设置。
+
+**下载安装**：本项目不打算上架 Google Play / 各应用商店 / App Store，只在 [GitHub Releases](https://github.com/rabbitc999/AiCompanion/releases) 发布 APK。手机下载后点开安装，系统提示"未知来源"时放行即可；首次安装不建议卸载旧包，直接覆盖以保留聊天数据。
 
 没有正式 keystore 时 release 回落到 debug 签名，方便侧载升级覆盖旧包、聊天数据不丢。
 
