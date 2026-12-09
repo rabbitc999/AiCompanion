@@ -956,7 +956,7 @@ class ChatActivity : AppCompatActivity() {
         binding.subtitle.text = when {
             conv == null -> "群聊"
             // 「N 人」= N 个 AI + 我。只有 AI 一个是「1 人」很怪，用户会以为是漏了谁。
-            conv.topic.isNotBlank() -> "${count + 1} 人 · ${conv.topic}"
+            conv.topic.isNotBlank() -> "${count + 1} 人"
             else -> "${count + 1} 人"
         }
         val path = conv?.avatarPath.orEmpty()
@@ -1071,8 +1071,7 @@ class ChatActivity : AppCompatActivity() {
                 text = "@$name"
                 textSize = 14f
                 gravity = android.view.Gravity.CENTER
-                setTextColor(ThemeStyle.color(context, R.attr.mcAccentDeep))
-                setBackgroundResource(R.drawable.bg_icon_ripple)
+                setTextColor(android.graphics.Color.GRAY)
                 layoutParams = android.widget.LinearLayout.LayoutParams(cellW, cellH).apply {
                     marginStart = gap
                     marginEnd = gap
