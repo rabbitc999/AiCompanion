@@ -67,6 +67,7 @@ class HiddenConversationsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 vm.rows.collect { rows ->
+                    if (rows == null) return@collect // 首帧 DB 还没查完，先别画空态
                     sessions = rows.filterIsInstance<ConversationRow.Hidden>()
                         .firstOrNull()
                         ?.sessions

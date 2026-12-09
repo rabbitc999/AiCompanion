@@ -91,13 +91,17 @@ enum class Gender(val label: String) {
 /**
  * 角色头像预设。
  *
- * 共 10 张，全部是程序化生成的矢量头像（见 `tools/gen_avatars.py`）：
- * `avatar_m*` 偏男性 / `avatar_f*` 偏女性 / `avatar_n*` 中性。
+ * 共 5 张，全部是 drawable-nodpi 下的 PNG 插画（见 README 头像素材说明）：
+ * - `m1/m2`：两张日系水彩风男性头像（`avatar_3/4`，AI 生成）；
+ * - `f1/f2`：两张日系水彩风女性头像（`avatar_1/2`）；
+ * - `bunny`：APP 图标那只抱爱心的兔子（`avatar_user`），归中性。
  *
- * 早期的 4 张插画头像（`avatar_1..4`）已删除——它们风格和其它图对不上，
- * 而且都是偏女性向的，和「性别可选」这件事自相矛盾。
+ * 早先那批程序化矢量头像（avatar_m / avatar_f / avatar_n 系列，见 tools/gen_avatars.py）已全部移除：
+ * 画风不统一，而且和新插画摆在一起很跳。老角色表里指向这批头像的引用由
+ * **数据库迁移 v16→v17**（`AvatarMigrator`）按性别随机重映射到上面 5 张 PNG。
  *
- * 角色表里的 `avatarUri` 存**预设 key**（如 `"m2"`、`"3"`）；为空时按角色 id 取模，
+ * key 沿用 `m` / `f` / 其余 的前缀约定，[Gender.fromAvatar] 仍能靠前缀推断老数据的性别。
+ * 角色表里的 `avatarUri` 存**预设 key**（如 `"m2"`）；为空时按角色 id 取模，
  * 保证老数据也有稳定头像。
  */
 object AvatarPresets {
@@ -112,30 +116,33 @@ object AvatarPresets {
     data class Preset(val key: String, val res: Int, val gender: Gender?)
 
     private val male = listOf(
-        Preset("m1", R.drawable.avatar_m1, Gender.MALE),
-        Preset("m2", R.drawable.avatar_m2, Gender.MALE),
-        Preset("m3", R.drawable.avatar_m3, Gender.MALE),
-        Preset("m4", R.drawable.avatar_m4, Gender.MALE),
+        Preset("m1", R.drawable.avatar_3, Gender.MALE),   // 日系水彩·暖桃色
+        Preset("m2", R.drawable.avatar_4, Gender.MALE),   // 日系水彩·薄荷绿
     )
 
     private val female = listOf(
-        Preset("f1", R.drawable.avatar_f1, Gender.FEMALE),
-        Preset("f2", R.drawable.avatar_f2, Gender.FEMALE),
-        Preset("f3", R.drawable.avatar_f3, Gender.FEMALE),
-        Preset("f4", R.drawable.avatar_f4, Gender.FEMALE),
+        Preset("f1", R.drawable.avatar_1, Gender.FEMALE), // 日系水彩·长发
+        Preset("f2", R.drawable.avatar_2, Gender.FEMALE), // 日系水彩·短发
     )
 
     private val neutral = listOf(
-        Preset("n1", R.drawable.avatar_n1, null),
-        Preset("n2", R.drawable.avatar_n2, null),
+        Preset("bunny", R.drawable.avatar_user, null),    // APP 图标：抱爱心的兔子
     )
+
+    /**
+     * 性别未定（自定义 / 秘密）时的候选：一女、一男、一只兔子。
+     *
+     * 不把所有头像都摊开：既然角色本身不预设性别，就只给一张偏女、一张偏男
+     * 加一张中性的，避免用户在这三档里还要在四张人脸之间挑。
+     */
+    private val genderless = listOf(female[1], male[0], neutral[0])
 
     /** 全部可选头像，顺序即展示顺序（老的插画在前，用户已有的选择不会跳位）。 */
     val all: List<Preset> = male + female + neutral
 
     val size: Int get() = all.size
 
-    /** 用户自己的头像（矢量人像，浅灰底）；可在设置页换成相册图片。 */
+    /** 用户自己的头像（APP 图标：抱爱心的兔子）；可在设置页换成相册图片。 */
     val user: Int = R.drawable.avatar_user
 
     fun at(index: Int): Int = all[((index % size) + size) % size].res
@@ -143,15 +150,14 @@ object AvatarPresets {
     fun byKey(key: String?): Preset? = all.firstOrNull { it.key == key }
 
     /**
-     * 按某种性别筛出推荐的一组（用于编辑页「按性别挑头像」）。
+     * 创建 / 编辑角色页按性别给出的候选头像。
      *
-     * 自定义 / 秘密都不指向某一组，所以从**中性**开始排，再依次男女——
-     * 顺序本身就是「先给不预设性别的那几张」。
+     * 男 / 女：本性别两张 + 兔子；自定义 / 秘密：只给 avatar_2（女）、avatar_3（男）和兔子。
      */
     fun forGender(gender: Gender): List<Preset> = when (gender) {
         Gender.MALE -> male + neutral
         Gender.FEMALE -> female + neutral
-        Gender.CUSTOM, Gender.SECRET -> neutral + male + female
+        Gender.CUSTOM, Gender.SECRET -> genderless
     }
 
     /** 按角色 id 取默认头像。 */
@@ -167,8 +173,10 @@ object AvatarPresets {
         val key = avatarRef?.trim().orEmpty()
         if (key.isEmpty()) return forCompanion(companionId)
         byKey(key)?.let { return it.res }
-        // 老数据存的是被删掉的插画下标（"0".."3"）：按 id 取模重新分配一张，
+        // 查不到的 key（被移除的矢量头像 / 老数字下标）：按 id 取模重新分配一张，
         // 千万别返回 0（那会让老角色的头像变成空白）。
+        // 正常路径下 v16→v17 迁移已经把这些引用换成新 key；这里是给迁移没覆盖到的
+        // 边缘数据（如迁移后导入的老备份）兜底。
         return forCompanion(companionId)
     }
 }

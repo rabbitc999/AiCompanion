@@ -97,7 +97,7 @@ class ChatSettingsActivity : AppCompatActivity() {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
         binding.rowRelation.root.setOnClickListener { openRelation() }
-        // 长期记忆 / 记忆画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
+        // 长期记忆 / 灵魂画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
         binding.rowMemory.root.setOnClickListener {
             startActivity(MemoryActivity.intent(this, companionId))
         }
@@ -198,7 +198,7 @@ class ChatSettingsActivity : AppCompatActivity() {
             bindRow(
                 row = binding.rowSoul,
                 icon = R.drawable.ic_insight,
-                title = "记忆画像",
+                title = "灵魂画像",
             )
             bindRow(
                 row = binding.rowCopy,
@@ -259,7 +259,7 @@ class ChatSettingsActivity : AppCompatActivity() {
     // ---------- 关于 Ta（关系与好感度） ----------
 
     /**
-     * 长期记忆 / 记忆画像的入口统一留在角色那边；这里只留「关系」——
+     * 长期记忆 / 灵魂画像的入口统一留在角色那边；这里只留「关系」——
      * 它和这段对话绑得最紧（好感度就是聊出来的），聊天时想回看曲线的频率也最高。
      */
     private fun openRelation() {

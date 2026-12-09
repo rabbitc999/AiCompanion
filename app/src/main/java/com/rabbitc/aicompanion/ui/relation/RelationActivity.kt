@@ -64,7 +64,6 @@ class RelationActivity : AppCompatActivity() {
         val locked: Boolean,
         val moodEvents: List<MoodEventEntity>,
         val moodEnabled: Boolean,
-        val splitEnabled: Boolean,
         val comfortEnabled: Boolean,
         val silenceEnabled: Boolean,
     )
@@ -112,7 +111,6 @@ class RelationActivity : AppCompatActivity() {
             }
         }
         bindSwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
-        bindSwitch(binding.splitSwitch, ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT)
         bindSwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
         bindSwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         load()
@@ -145,9 +143,6 @@ class RelationActivity : AppCompatActivity() {
                     moodEvents = db.moodEventDao().getByCompanion(companionId),
                     moodEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-                    ),
-                    splitEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT,
                     ),
                     comfortEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
@@ -195,7 +190,9 @@ class RelationActivity : AppCompatActivity() {
                 else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
             },
         )
-        binding.relationSummary.text = "${profile.kind.label} · ${tier.label}"
+        // 只显示关系类型；好感度档位（陌生人/熟悉/亲近…）不跟在后面重复显示。
+        // 数值本身已经在下面的 affinityBig 和滑杆上体现了，不必再用一句话说一遍。
+        binding.relationSummary.text = profile.kind.label
 
         // 曲线
         val curve = AffinityCurve.from(
@@ -207,21 +204,12 @@ class RelationActivity : AppCompatActivity() {
         binding.curve.setData(curve)
         binding.curve.isVisible = !curve.isEmpty
         binding.curveEmpty.isVisible = curve.isEmpty
-        binding.curveStats.text = if (curve.isEmpty) {
-            ""
-        } else {
-            val net = curve.netChange
-            val peak = curve.peak?.value ?: profile.affinity
-            val trough = curve.trough?.value ?: profile.affinity
-            "净变化 ${if (net >= 0) "+" else ""}$net · 最高 $peak · 最低 $trough · 共 ${history.size} 次变化"
-        }
 
         renderMood(c, data.moodEvents, data.moodEnabled)
         renderKinds()
         renderGenders()
         binding.lockSwitch.isChecked = locked
         binding.moodSwitch.isChecked = data.moodEnabled
-        binding.splitSwitch.isChecked = data.splitEnabled
         binding.comfortSwitch.isChecked = data.comfortEnabled
         binding.silenceSwitch.isChecked = data.silenceEnabled
 
@@ -231,20 +219,13 @@ class RelationActivity : AppCompatActivity() {
     /** 情绪曲线只画最近 24 小时；文案只给档位和原因，不给小数。 */
     private fun renderMood(c: CompanionEntity, events: List<MoodEventEntity>, enabled: Boolean) {
         if (!enabled) {
-            binding.moodSummary.text = "情绪系统已关闭"
             binding.moodCurve.isVisible = false
             binding.moodCurveEmpty.isVisible = true
             return
         }
         val now = System.currentTimeMillis()
         val profile = MoodProfile.from(c.personalityJson)
-        val state = MoodDynamics.at(events, profile, now)
         val curve = MoodCurve.from(events, profile, now)
-        binding.moodSummary.text = if (curve.isEmpty) {
-            "还没有明显的情绪变化，Ta 现在是${state.describe()}。"
-        } else {
-            "最近 24 小时：${state.describe()}。"
-        }
         binding.moodCurve.setData(curve)
         binding.moodCurve.isVisible = !curve.isEmpty
         binding.moodCurveEmpty.isVisible = curve.isEmpty

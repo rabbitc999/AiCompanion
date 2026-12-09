@@ -25,9 +25,15 @@ data class RemoteModel(
 ) {
     val supportsVision: Boolean get() = inputModalities.contains("image")
 
+    /**
+     * 弹框 / 列表里的显示名。标准 OpenAI `/models` 只给 `id`，`name` 是空的；
+     * 直接显示 name 会变成一排空白项（看起来像白字看不见），所以回退到 id。
+     */
+    val displayName: String get() = name.ifBlank { id }
+
     /** 列表里一行能读完的摘要。 */
     fun summary(): String = buildString {
-        append(name.ifBlank { id })
+        append(displayName)
         if (name.isNotBlank() && name != id) append(" · ").append(id)
         contextWindow?.let { append(" · 上下文 ").append(tokens(it)) }
         maxOutputTokens?.let { append(" · 输出 ").append(tokens(it)) }

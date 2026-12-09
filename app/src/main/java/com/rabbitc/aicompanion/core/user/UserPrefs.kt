@@ -38,6 +38,12 @@ object UserPrefs {
         app = context.applicationContext
     }
 
+    /**
+     * 后台组件（Worker / 群聊引擎工厂）读宿主缓存时用的 Application Context。
+     * 没初始化时（JVM 单测）返回 null，调用方按「没有位置天气」处理即可。
+     */
+    fun appContext(): Context? = app
+
     /** 当前称呼；没设过（或 JVM 单测里没初始化）时是空串，调用方按「没设」处理。 */
     fun nickname(context: Context? = app): String =
         context?.let { prefs(it).getString(KEY_NICKNAME, "").orEmpty() }.orEmpty()

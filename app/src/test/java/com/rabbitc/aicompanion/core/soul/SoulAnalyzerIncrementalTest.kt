@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 记忆画像增量更新的 prompt 口径。
+ * 灵魂画像增量更新的 prompt 口径。
  *
  * 锁两件事：已有画像和新记忆要真的进请求；模型输出的非法维度要被丢掉。
  */
@@ -39,6 +39,7 @@ class SoulAnalyzerIncrementalTest {
         assertTrue(user.contains("消息id=11"))
         assertTrue(prompt.first().content.contains("只输出这轮对话带来变化的维度"))
         assertTrue(prompt.first().content.contains("不超过 60 字"))
+        assertTrue(prompt.first().content.contains("同一件事只放进一个最贴切的维度"))
     }
 
     @Test

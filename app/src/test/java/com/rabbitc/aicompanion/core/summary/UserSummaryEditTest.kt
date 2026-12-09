@@ -15,9 +15,9 @@ class UserSummaryEditTest {
     }
 
     @Test
-    fun `edit caps at the same limit as AI summaries`() {
-        val write = UserSummaryEdit.edit("字".repeat(2000), cursor = 7)
-        assertEquals(SingleChatSummarizer.SUMMARY_LIMIT, write.text.length)
+    fun `edit caps at the same token limit as AI summaries`() {
+        val write = UserSummaryEdit.edit("字".repeat(SingleChatSummarizer.SUMMARY_LIMIT * 3), cursor = 7)
+        assertEquals(SingleChatSummarizer.SUMMARY_LIMIT, TokenEstimator.count(write.text))
         assertEquals(7, write.cursor)
     }
 

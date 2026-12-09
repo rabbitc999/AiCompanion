@@ -123,22 +123,7 @@
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
 
-                <!-- 位置：默认关闭；开启后才请求定位权限，并把城市/区县作为动态上下文 -->
-                <LinearLayout
-                    style="@style/QqRow"
-                    android:layout_marginTop="@dimen/gap_8">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="让 AI 知道我的位置和当地天气" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/locationSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+                <!-- 位置与天气已插件化：能力开关移到「设置 → 插件 → 我的位置和当地天气」 -->
             </LinearLayout>
 
             <!-- 配色样式：独立入口卡 -->

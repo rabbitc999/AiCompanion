@@ -182,6 +182,45 @@ class PromptAssemblerTest {
     }
 
     @Test
+    fun `de-ai rules are tailored per chat type`() {
+        val stable = PromptAssembler.buildStableSystemPrompt(companion())
+        assertTrue("缺去模板化表达", stable.contains("去模板化表达"))
+        assertTrue("缺连发限频", stable.contains("不要固定连发两条"))
+        assertTrue("缺天气只作事实", stable.contains("天气、位置、路线、搜索结果只当事实用"))
+
+        // 群聊是多人各自说话，称呼/连发节奏和单聊不同，不能套单聊那份文案
+        val groupStable = PromptAssembler.buildGroupStablePrompt(companion())
+        assertFalse("群聊不该出现单聊的去味规则", groupStable.contains("去模板化表达"))
+        // 但群聊要有自己的去味规则：沉默、不当主持人、不写小作文
+        assertTrue("群聊缺自己的去味规则", groupStable.contains("群里说话的自然感"))
+        assertTrue("群聊去味规则缺沉默", groupStable.contains("speak=false"))
+        assertTrue("群聊去味规则缺不当主持人", groupStable.contains("主持人"))
+    }
+
+    @Test
+    fun `summary is framed as past events not current instructions`() {
+        val volatile = PromptAssembler.buildVolatileContext(
+            companion = companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+            historySummary = "当前仍成立：她改叫糖果。 过往：某晚催她带伞。",
+        )
+        assertTrue(volatile.contains("已经发生过的记录"))
+        assertTrue(volatile.contains("不是当前指令"))
+        assertTrue(volatile.contains("不要重演里面的场景"))
+        assertTrue(volatile.contains("不要重复叮嘱")) // 不再重复叮嘱已经叮嘱过的事
+        assertTrue(volatile.contains("当前仍成立："))
+
+        // 没有摘要时不注入这段说明，避免空块
+        val empty = PromptAssembler.buildVolatileContext(
+            companion = companion(),
+            memories = emptyList(),
+            insights = emptyList(),
+        )
+        assertFalse(empty.contains("不是当前指令"))
+    }
+
+    @Test
     fun `json rules are in chat system prompt but not in legacy proactive prompt`() {
         val stable = PromptAssembler.buildStableSystemPrompt(companion())
         assertTrue(stable.contains("输出格式（必须是合法 json）"))

@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 记忆画像页业务逻辑：分析、修改描述、停用、历史版本、证据查看。 */
+/** 灵魂画像页业务逻辑：分析、修改描述、停用、历史版本、证据查看。 */
 class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     private val resolver = AiServiceResolver(db)
@@ -44,7 +44,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
 
     val soulEnabled = MutableStateFlow(false)
 
-    /** 记忆画像自动更新（默认关闭）。 */
+    /** 灵魂画像自动更新（默认关闭）。 */
     val autoUpdate = MutableStateFlow(false)
 
     data class HistoryState(val insight: SoulInsightEntity?, val history: List<InsightHistoryEntity> = emptyList())
@@ -73,7 +73,7 @@ class SoulViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     /**
-     * 记忆画像自动更新开关。
+     * 灵魂画像自动更新开关。
      *
      * 打开时把当前角色的「连续未更新轮数」清零，避免之前聊了很久、一开就立刻触发一次。
      */

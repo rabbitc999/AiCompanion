@@ -25,8 +25,10 @@ data class MoodDirective(
 ) {
     companion object {
         const val SENTINEL = "<<MOOD:"
-        const val SPLIT = "<<SPLIT>>"
         const val SILENCE_MARKER = "[[SILENCE]]"
+
+        /** 老版本连发协议，历史消息里可能还有；只负责剥掉，不再生成。 */
+        private const val LEGACY_SPLIT = "<<SPLIT>>"
 
         /** 沉默消息：空正文 + 特殊标记，不是「干脆不发消息」。 */
         fun silence(note: String = ""): String =
@@ -51,24 +53,12 @@ data class MoodDirective(
             return body to parse(match.groupValues[1])
         }
 
-        /** 剥掉所有协议行：情绪哨兵 + 连发分隔符 + 沉默标记。关系哨兵由 RelationDirective 负责。 */
+        /** 剥掉所有协议行：情绪哨兵 + 老连发分隔符 + 沉默标记。关系哨兵由 RelationDirective 负责。 */
         fun stripAll(text: String): String =
             PATTERN.replace(text, "")
                 .replace(SILENCE_PATTERN, "")
-                .replace(SPLIT, "")
+                .replace(LEGACY_SPLIT, "")
                 .trimEnd()
-
-        /**
-         * 连发两条：一次调用里用 `<<SPLIT>>` 分段，客户端拆成两个气泡。
-         * 第二条 ≤40 字，最多两条；群聊不调用这里。
-         */
-        fun splitReply(reply: String, splitEnabled: Boolean, secondLimit: Int = 40): List<String> {
-            val cleaned = PATTERN.replace(reply, "").replace(SILENCE_PATTERN, "").trim()
-            if (!splitEnabled) return listOf(cleaned)
-            val parts = cleaned.split(SPLIT).map { it.trim() }.filter { it.isNotBlank() }
-            if (parts.size < 2) return listOf(cleaned)
-            return listOf(parts[0], parts[1].take(secondLimit))
-        }
 
         private fun parse(raw: String): MoodDirective? {
             val fields = raw.split(',')

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 相机拍照的落点：应用私有 filesDir/camera/。
+     只开放这一个目录，不共享整个 filesDir，更不碰外部存储；
+     系统相机通过 FileProvider 临时授权写入，拍完文件就是普通本地附件。 -->
+<paths>
+    <files-path
+        name="camera"
+        path="camera/" />
+</paths>

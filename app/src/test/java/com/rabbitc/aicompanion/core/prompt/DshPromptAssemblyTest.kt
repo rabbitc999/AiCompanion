@@ -53,6 +53,15 @@ class DshPromptAssemblyTest {
     }
 
     @Test
+    fun `portrait and memory are background only`() {
+        val single = PromptAssembler.buildVolatileContext(companion(), memories, insights)
+        assertTrue("单聊不许复述画像原话", single.contains("不要复述画像原话"))
+
+        val group = PromptAssembler.buildGroupVolatilePrompt(companion(), memories, insights)
+        assertTrue("群聊不许泄露记忆", group.contains("不要把记忆内容直接说出口"))
+    }
+
+    @Test
     fun `affinity changes only the volatile block`() {
         val stableLow = PromptAssembler.buildStableSystemPrompt(companion(20))
         val stableHigh = PromptAssembler.buildStableSystemPrompt(companion(90))

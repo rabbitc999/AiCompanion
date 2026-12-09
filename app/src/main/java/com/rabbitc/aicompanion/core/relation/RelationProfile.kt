@@ -98,10 +98,31 @@ object Affinity {
      * 什么时候该跳这么大由 prompt 的软约束（关系成熟 + 用户承诺）决定。
      */
     const val AI_MAX_STEP = 25
+
+    /** 从这一档（亲近，45）起，关系进入「稳不稳」的阶段，提示词改用稳定度口径。 */
+    const val STABILITY_START = 45
+
+    /** 稳定度上限。 */
+    const val STABILITY_MAX = 100
 }
 
 /**
- * 关系档案 = 类型 + 好感度 + 文字扮演资料。
+ * 隐藏的「冷静期」状态：AI 情绪上头想降格时，先进入这里而不是真改 [kind]。
+ *
+ * **只可意会，不可言传**：用户看不到、UI 不显示「冷静期」，关系类型不变；
+ * 它只通过 prompt 的冷淡语气让角色「冷一点」，连续两轮仍负向才真的降格。
+ */
+data class CooldownState(
+    /** 想降到哪个类型；null = 不在冷静期。 */
+    val target: RelationKind? = null,
+    /** 连续负向轮数；达到 [RelationRules.COOLDOWN_TURNS] 才真降。 */
+    val turns: Int = 0,
+) {
+    val active: Boolean get() = target != null
+}
+
+/**
+ * 关系档案 = 类型 + 好感度 + 稳定度 + 文字扮演资料 + 隐藏冷静期。
  *
  * 存在 `CompanionEntity.personalityJson` 里（不改表），键见 [KEY_*]。
  * 为什么不加列：personalityJson 本来就是「设定」的集合，关系档案也是设定的一部分，
@@ -116,17 +137,50 @@ data class RelationProfile(
     val companionGender: String = "",
     /** 用户性别。同上；角色叫对方时可以据此选「他/她/TA」。 */
     val userGender: String = "",
+    /**
+     * 关系稳定度 0..100：好感度到顶后的二级维度，衡量「处得稳不稳」。
+     * 从 [Affinity.STABILITY_START] 起启用；好感满 100 后正向增量转到这里，
+     * 避免模型填正数被 clamp 白填、还以为「可以突然升温」。
+     * 新字段一律放最后，保持前 5 个位置参数不变（老代码大量用位置参数构造）。
+     */
+    val stability: Int = 0,
+    /** 隐藏冷静期；默认空。不进 UI、不写 relationshipStage。 */
+    val cooldown: CooldownState = CooldownState(),
 ) {
     val tier: AffinityTier get() = AffinityTier.of(affinity)
 
+    /**
+     * 满档（90+）的称呼按关系类型走：情侣才叫「挚爱」，
+     * 闺蜜 / 死党 / 基友等其他亲近关系叫「至交」，别把柏拉图式亲密写成爱情。
+     */
+    val displayTierLabel: String get() =
+        if (tier == AffinityTier.DEVOTED && kind != RelationKind.LOVER) "至交" else tier.label
+
     /** 给界面用的一行摘要：「闺蜜 · 亲近 58」。 */
-    fun summary(): String = "${kind.label} · ${tier.label} $affinity"
+    fun summary(): String = "${kind.label} · $displayTierLabel $affinity"
 
     fun withAffinity(value: Int): RelationProfile = copy(affinity = Affinity.clamp(value))
+
+    /** 好感度到顶后，正向增量转存稳定度，负数先扣稳定度再扣好感度。 */
+    fun withGrowth(delta: Int): RelationProfile {
+        if (delta == 0) return this
+        return if (delta > 0 && affinity >= Affinity.MAX) {
+            copy(stability = (stability + delta).coerceIn(0, Affinity.STABILITY_MAX))
+        } else if (delta < 0 && stability > 0) {
+            val absorbed = (-delta).coerceAtMost(stability)
+            copy(
+                stability = stability - absorbed,
+                affinity = (affinity + delta + absorbed).coerceIn(Affinity.MIN, Affinity.MAX),
+            )
+        } else {
+            withAffinity(affinity + delta)
+        }
+    }
 
     companion object {
         const val KEY_KIND = "relationKind"
         const val KEY_AFFINITY = "affinity"
+        const val KEY_STABILITY = "relationStability"
         const val KEY_ROLEPLAY = "roleplay"
         const val KEY_COMPANION_GENDER = "companionGender"
         const val KEY_USER_GENDER = "userGender"

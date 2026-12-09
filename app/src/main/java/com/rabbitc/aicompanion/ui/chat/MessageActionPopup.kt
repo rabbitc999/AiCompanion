@@ -15,7 +15,6 @@ import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.core.theme.ThemeStyle
 
 /**
  * 消息长按菜单：贴着气泡上下的浮层，不是居中的 Dialog。
@@ -37,8 +36,8 @@ object MessageActionPopup {
 
     data class Item(val label: String, val icon: Int, val action: () -> Unit)
 
-    private const val ARROW_WIDTH_DP = 16
-    private const val ARROW_HEIGHT_DP = 8
+    private const val ARROW_WIDTH_DP = 14
+    private const val ARROW_HEIGHT_DP = 7
     private const val EDGE_DP = 8
     private const val GAP_DP = 6
 
@@ -60,12 +59,13 @@ object MessageActionPopup {
         val gap = dp(GAP_DP)
         lateinit var popup: PopupWindow
 
-        val tint = ThemeStyle.color(activity, R.attr.mcBubbleDeep)
-        val textColor = ContextCompat.getColor(activity, R.color.qq_text)
+        // 和会话长按菜单同一套中性黑白：深灰卡片 + 白字白图标，不随主题色切换。
+        val tint = Color.WHITE
+        val textColor = Color.WHITE
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = ContextCompat.getDrawable(activity, R.drawable.bg_popup_menu)
+            background = ContextCompat.getDrawable(activity, R.drawable.bg_popup_dark)
             setPadding(cardPaddingH, dp(10), cardPaddingH, dp(10))
         }
         items.chunked(columns).forEach { rowItems ->
@@ -150,7 +150,7 @@ object MessageActionPopup {
             .coerceIn(edge, width - arrowWidth - edge)
 
         val arrow = ImageView(activity).apply {
-            setImageResource(R.drawable.ic_popup_arrow)
+            setImageResource(R.drawable.ic_popup_arrow_dark)
             layoutParams = LinearLayout.LayoutParams(arrowWidth, arrowHeight).apply {
                 marginStart = arrowMargin
             }

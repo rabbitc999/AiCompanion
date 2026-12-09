@@ -212,7 +212,7 @@ class DataCenterActivity : AppCompatActivity() {
                 buildString {
                     appendLine("格式 v${preview.formatVersion} · 备份版本 ${preview.appVersion}")
                     appendLine("角色 ${preview.companions} · 会话 ${preview.conversations} · 消息 ${preview.messages}")
-                    appendLine("长期记忆 ${preview.memories} · 记忆画像 ${preview.insights}")
+                    appendLine("长期记忆 ${preview.memories} · 灵魂画像 ${preview.insights}")
                     append("附件 ${preview.attachmentsSizeBytes / 1024} KB · 冲突项 ${preview.conflicts} 个同名角色")
                 },
             )

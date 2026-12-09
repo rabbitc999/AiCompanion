@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.core.voice
 
+import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
+import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.reply.BareFileJson
 import com.rabbitc.aicompanion.core.reply.BareImageJson
 
@@ -29,6 +31,9 @@ object SpeechText {
     /** 旧版本的 `<<REL:...>>` / `<<MOOD:...>>` 标记。 */
     private val SENTINEL = Regex("<<[A-Za-z]+:[\\s\\S]*?>>")
 
+    /** 沉默占位的协议标记；只剥标记，保留它带的说明文字（如「她现在不想说话」）。 */
+    private val SILENCE = Regex("""\[\[SILENCE\]\]\|?""")
+
     private val SPACES = Regex("[ \\t]{2,}")
     private val BLANK_LINES = Regex("(?:\\n[ \\t]*){2,}")
 
@@ -43,6 +48,7 @@ object SpeechText {
     /** 洗成能朗读的纯文字；没有可读内容时返回空串（调用方据此不播报）。 */
     fun clean(raw: String): String {
         if (raw.isBlank()) return ""
+        ForwardSnapshot.decode(raw)?.let { return "[记录] ${it.title}" }
         // 裸图片 JSON 没有可读正文，别让 TTS 把字段名念出来
         if (BareImageJson.parse(raw) != null) return ""
         // 裸文件 JSON（历史脏消息）：朗读里面的文件内容，别把字段名念出来
@@ -52,6 +58,7 @@ object SpeechText {
         s = SVG.replace(s, "\n")
         s = HTML.replace(s, "\n")
         s = SENTINEL.replace(s, " ")
+        s = SILENCE.replace(s, "")
         s = TAG_LINE.replace(s, "")
         s = SPACES.replace(s, " ")
         s = BLANK_LINES.replace(s, "\n")
@@ -70,8 +77,14 @@ object SpeechText {
      * 换行与连续空白压成一个空格，最后按字数截断。
      */
     fun preview(raw: String, maxChars: Int = 60): String {
-        val image = hasImage(raw)
-        val text = clean(raw).replace(WHITESPACE, " ").trim()
+        // 沉默占位是客户端协议：列表只显示它带的说明（「她现在不想说话」），
+        // 绝不能把 [[SILENCE]] 标记摊出来；没写说明时用默认文案。
+        val note = MoodDirective.silenceNote(raw)
+        val source = note ?: MoodDirective.stripAll(raw)
+        // 转发快照是一条内联 JSON，绝不能把字段名 / 括号摊在会话列表里
+        ForwardSnapshot.decode(source)?.let { return "[记录] ${it.title}" }
+        val image = hasImage(source)
+        val text = clean(source).replace(WHITESPACE, " ").trim()
         val body = when {
             text.isBlank() && image -> "[图片]"
             image -> "$text [图片]"

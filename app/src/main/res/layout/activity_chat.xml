@@ -172,29 +172,6 @@
 
     </FrameLayout>
 
-    <!-- ===== 待发送图片 ===== -->
-    <LinearLayout
-        android:id="@+id/attachmentRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/qq_card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/gap_16"
-        android:visibility="gone">
-
-        <TextView
-            android:id="@+id/attachmentText"
-            style="@style/QqMuted"
-            android:layout_width="0dp"
-            android:layout_weight="1" />
-
-        <TextView
-            android:id="@+id/btnClearAttachment"
-            style="@style/QqLinkText"
-            android:text="移除" />
-    </LinearLayout>
-
     <ProgressBar
         android:id="@+id/generatingBar"
         style="?android:attr/progressBarStyleHorizontal"
@@ -263,6 +240,26 @@
                 android:tint="@color/qq_muted" />
         </LinearLayout>
 
+        <!-- 待发附件预览：照片缩略图和文件卡片共用一个横向预览框，一行看完；右上角叉号单独删除 -->
+        <HorizontalScrollView
+            android:id="@+id/pendingImageScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:overScrollMode="never"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/pendingImageRow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/gap_12"
+                android:paddingTop="@dimen/gap_10"
+                android:paddingEnd="@dimen/gap_12"
+                android:paddingBottom="@dimen/gap_4" />
+        </HorizontalScrollView>
+
         <LinearLayout
             android:id="@+id/inputBar"
             android:layout_width="match_parent"
@@ -307,7 +304,7 @@
         </LinearLayout>
 
         <!-- 底部工具条：只留「说话相关」的动作。
-             长期记忆 / 记忆画像 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
+             长期记忆 / 灵魂画像 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -327,6 +324,14 @@
                 android:src="@drawable/ic_image" />
 
             <ImageButton
+                android:id="@+id/btnTakePhoto"
+                style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:contentDescription="拍照发送"
+                android:src="@drawable/ic_camera" />
+
+            <ImageButton
                 android:id="@+id/btnPickFile"
                 style="@style/QqToolIcon"
                 android:layout_width="0dp"
@@ -341,6 +346,14 @@
                 android:layout_weight="1"
                 android:contentDescription="表情"
                 android:src="@drawable/ic_emoji" />
+
+            <ImageButton
+                android:id="@+id/btnFavorite"
+                style="@style/QqToolIcon"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:contentDescription="发送收藏"
+                android:src="@drawable/ic_folder_heart" />
         </LinearLayout>
     </LinearLayout>
 
@@ -379,6 +392,11 @@
             android:id="@+id/btnCopySelected"
             style="@style/QqLinkText"
             android:text="复制" />
+
+        <TextView
+            android:id="@+id/btnForwardSelected"
+            style="@style/QqLinkText"
+            android:text="转发" />
 
         <TextView
             android:id="@+id/btnDeleteSelected"

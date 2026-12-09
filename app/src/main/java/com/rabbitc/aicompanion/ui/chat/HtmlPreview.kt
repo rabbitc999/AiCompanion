@@ -5,6 +5,7 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -15,10 +16,12 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import com.rabbitc.aicompanion.R
 import kotlin.math.roundToInt
 
 /**
@@ -58,11 +61,18 @@ object HtmlPreview {
         val context = container.context
         val gap = ImageMessages.dp(context, 6)
         blocks.forEachIndexed { index, block ->
-            val isSvg = block.code.contains("<svg", true)
             val wrapper = FrameLayout(context).apply {
-                // SVG 高度是按 viewBox 精确算出来的，可以放心铺底色；
-                // HTML 的高度只能估，铺底色就会在多出来的地方露出一块灰，所以不铺。
-                if (isSvg) setBackgroundResource(com.rabbitc.aicompanion.R.drawable.bg_field)
+                // 和聊天里的照片走同一条描边：圆角保留，外加 1dp 灰边。
+                // SVG / HTML 都铺同一层浅灰底，卡片内容区一眼能看出来。
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = ImageMessages.dp(context, 10).toFloat()
+                    setStroke(
+                        ImageMessages.dp(context, 1),
+                        ContextCompat.getColor(context, R.color.qq_image_border),
+                    )
+                    setColor(ContextCompat.getColor(context, R.color.qq_field))
+                }
                 val pad = ImageMessages.dp(context, 6)
                 setPadding(pad, pad, pad, pad)
                 layoutParams = LinearLayout.LayoutParams(maxWidthPx, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

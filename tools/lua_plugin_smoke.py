@@ -41,6 +41,7 @@ local __ms = 1765000000000
 function host_millis() __ms = __ms + 2000; return tostring(__ms) end
 function host_location() return '北京市海淀区中关村' end
 function host_location_json() return '{"has_location":true,"description":"北京市海淀区中关村","city":"北京","kind":"gps","lat":39.9842,"lon":116.3265,"updated_at":1765000000000}' end
+function host_weather() return '【天气】北京（数据获取于 2026-12-08 15:00，来源 Open-Meteo）\n实况：晴，12°C\n今天 12-08：晴，8~14°C\n天气只依据本块。' end
 function host_kv_get(k) return kv[k] or '' end
 function host_kv_set(k, v) kv[k] = v end
 function host_secret_get(k) return settings[k] or '' end

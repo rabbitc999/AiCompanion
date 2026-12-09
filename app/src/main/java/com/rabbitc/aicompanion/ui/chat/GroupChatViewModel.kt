@@ -3,6 +3,7 @@ package com.rabbitc.aicompanion.ui.chat
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.rabbitc.aicompanion.core.data.MessagePaging
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,10 +73,33 @@ class GroupChatViewModel(
         return if (cleaned.isBlank()) null else message.copy(content = cleaned)
     }
 
+    /** 懒加载窗口：首屏 20 条，上滑到顶再往前翻 30 条；只影响展示，不影响上下文。 */
+    private val _visibleLimit = MutableStateFlow(MessagePaging.INITIAL_LIMIT)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messages: StateFlow<List<MessageEntity>> =
-        combine(db.messageDao().observeByConversation(conversationId), _toolBubbles) { saved, bubbles ->
-            saved.mapNotNull(::cleanSaved) + bubbles
+        // limit 是 query 参数：窗口变化时 flatMapLatest 取消旧订阅、用新 limit 重新查。
+        _visibleLimit.flatMapLatest { limit ->
+            combine(db.messageDao().observeWindow(conversationId, limit), _toolBubbles) { saved, bubbles ->
+                saved.mapNotNull(::cleanSaved) + bubbles
+            }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * 上面还有没有更早消息。群聊 ViewModel 与会话一一对应，不需要重置窗口。
+     *
+     * 与单聊同理用 [SharingStarted.Eagerly]：界面只读 value、不会 collect，
+     * WhileSubscribed 会让 COUNT 查询不启动、value 恒为 false，上滑翻页就失效。
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val hasMore: StateFlow<Boolean> =
+        combine(db.messageDao().observeCount(conversationId), _visibleLimit) { total, limit ->
+            MessagePaging.hasMore(total, limit)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun loadOlder() {
+        _visibleLimit.value = MessagePaging.nextLimit(_visibleLimit.value)
+    }
 
     val members: StateFlow<List<GroupMemberEntity>> =
         db.groupMemberDao().observeByConversation(conversationId)

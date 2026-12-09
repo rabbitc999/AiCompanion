@@ -53,7 +53,6 @@ data class ToolIntent(
  *   "silent": false,
  *   "image": [{"type": "svg", "content": "<svg ...>"}],
  *   "file": [{"name": "笔记.md", "content": "..."}],
- *   "second": "可选：连发的第二条，≤40 字",
  *   "relation": {"kind": "BRO", "delta": 2, "reason": "一句话"},
  *   "mood": {"v": -0.6, "a": 0.7, "cause": "对方", "why": "一句评价"}
  * }
@@ -67,8 +66,6 @@ data class ChatReply(
     val text: String,
     /** 模型选择沉默已读：不写正文、不显示气泡，只留已读占位。 */
     val silent: Boolean = false,
-    /** 连发第二条；空 = 只有一条。 */
-    val second: String = "",
     val images: List<ReplyImage> = emptyList(),
     val files: List<ReplyFile> = emptyList(),
     val relation: RelationDirective? = null,
@@ -94,6 +91,26 @@ data class ChatReply(
                 else -> body + "\n\n" + fences.joinToString("\n\n")
             }
         }
+
+    /**
+     * 一次回复拆成几条气泡：正文里每出现一个空行（双换行）就是一次连发。
+     *
+     * 旧协议靠 JSON 的 `second` 字段，最多两条、第二条还被砍到 40 字；用户截图里
+     * AI 把三段话塞进同一条气泡，读起来很挤。现在改成「空行即分段」：
+     * 想连发几条就写几段，段与段之间空一行，客户端按空行拆开依次落库。
+     * 图片 / 文件卡片只挂第一段，不跟着正文重复。
+     */
+    fun bubbles(): List<String> {
+        if (silent) return emptyList()
+        val fences = images.mapNotNull { it.fence().takeIf(String::isNotBlank) }
+        val body = text.trim()
+        if (body.isEmpty()) {
+            return if (fences.isEmpty()) emptyList() else listOf(fences.joinToString("\n\n"))
+        }
+        val slices = BubbleSplitter.split(body)
+        return if (fences.isEmpty()) slices
+        else slices.toMutableList().also { it[0] = it[0] + "\n\n" + fences.joinToString("\n\n") }
+    }
 
     companion object {
 
@@ -154,10 +171,7 @@ data class ChatReply(
             if (body.trimStart().startsWith("{")) {
                 val text = extractString(body, "text")
                 if (text != null) {
-                    return ChatReply(
-                        text = clean(text),
-                        second = clean(extractString(body, "second").orEmpty()),
-                    )
+                    return ChatReply(text = clean(text))
                 }
                 // 形如 JSON 但没有可识别字段：别把整段字段名念给用户
                 if (looksLikeJsonObject(body)) return ChatReply("")
@@ -176,7 +190,7 @@ data class ChatReply(
             if (source.isBlank()) return ""
             if (DsmlToolCall.contains(raw) && DsmlToolCall.parse(raw).isNotEmpty()) return ""
             if (DsmlToolCall.isToolIntentOnly(source)) return ""
-            parseJson(source)?.let { return it.text.ifBlank { it.second } }
+            parseJson(source)?.let { return it.text }
             val body = stripFence(source)
             // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
             if (BareImageJson.parse(body) != null) return ""
@@ -207,20 +221,18 @@ data class ChatReply(
             if (dto.silent) return ChatReply("", silent = true)
 
             val first = clean(dto.text)
-            val second = clean(dto.second.orEmpty())
             val images = dto.image.orEmpty().mapNotNull { it.toReplyImage() }.take(2)
             val files = dto.file.orEmpty().mapNotNull { it.toReplyFile() }.take(5)
             val relation = dto.relation?.toDirective()
             val mood = dto.mood?.toDirective()
 
-            if (first.isBlank() && second.isBlank() && images.isEmpty() && files.isEmpty() &&
+            if (first.isBlank() && images.isEmpty() && files.isEmpty() &&
                 relation == null && mood == null
             ) {
                 return null
             }
             return ChatReply(
-                text = first.ifBlank { second },
-                second = if (first.isBlank()) "" else second,
+                text = first,
                 images = images,
                 files = files,
                 relation = relation,
@@ -329,10 +341,8 @@ data class ChatReply(
             }
             val relation = RelationDirective.parseAndStrip(raw).second
             val mood = MoodDirective.parseAndStrip(raw).second
-            val parts = raw.split(MoodDirective.SPLIT)
-            val first = clean(parts.firstOrNull().orEmpty())
-            val second = clean(parts.getOrNull(1).orEmpty())
-            return ChatReply(text = first, second = second, relation = relation, mood = mood)
+            // 老回复里可能残留 `<<SPLIT>>`：parseAndStrip 已经剥掉，分段统一走正文空行。
+            return ChatReply(text = clean(raw), relation = relation, mood = mood)
         }
     }
 }
@@ -341,7 +351,6 @@ data class ChatReply(
 private data class JsonReply(
     val text: String = "",
     val silent: Boolean = false,
-    val second: String? = null,
     val image: List<JsonImage>? = null,
     val file: List<JsonFile>? = null,
     val relation: JsonRelation? = null,

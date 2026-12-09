@@ -75,6 +75,11 @@ class RelationKindChangeTest {
         assertEquals("好感度 10 不该算稳定", AffinityTier.STRANGER, lowAsLover.tier)
 
         val highAsFriend = RelationProfile(RelationKind.FRIEND, 95)
-        assertEquals("朋友也能到挚爱档", AffinityTier.DEVOTED, highAsFriend.tier)
+        assertEquals("朋友也能到满档", AffinityTier.DEVOTED, highAsFriend.tier)
+        // 但满档称呼按类型走：情侣叫挚爱，其他亲近关系叫至交
+        assertEquals("至交", highAsFriend.displayTierLabel)
+        assertEquals("挚爱", RelationProfile(RelationKind.LOVER, 95).displayTierLabel)
+        assertEquals("至交", RelationProfile(RelationKind.BESTIE, 95).displayTierLabel)
+        assertEquals("至交", RelationProfile(RelationKind.BRO, 95).displayTierLabel)
     }
 }

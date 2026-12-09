@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 转发用「选择聊天」：取消 / 标题 / 多选切换。
+     只列最近聊天（单聊 + 群聊），不显示「最近转发」；「从联系人选择」替代「创建聊天」。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcHead"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <TextView
+            android:id="@+id/btnCancel"
+            style="@style/QqLinkText"
+            android:text="取消" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="选择聊天" />
+
+        <TextView
+            android:id="@+id/btnMultiToggle"
+            style="@style/QqLinkText"
+            android:text="多选" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/qq_card"
+        android:paddingStart="@dimen/gap_16"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/gap_16"
+        android:paddingBottom="@dimen/gap_6">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/search_height"
+            android:background="@drawable/bg_search_field"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_12">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_search"
+                android:tint="@color/qq_muted" />
+
+            <EditText
+                android:id="@+id/searchInput"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginStart="@dimen/gap_6"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="搜索"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:maxLines="1"
+                android:textColor="@color/qq_text"
+                android:textColorHint="@color/qq_muted"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/qq_card">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/emptyHint"
+            style="@style/QqMuted"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:text="还没有聊天，先去打个招呼吧"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 多选操作栏：进入多选显示，点「完成(N)」发送 -->
+    <LinearLayout
+        android:id="@+id/multiBar"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="@color/qq_card"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/gap_16"
+        android:paddingEnd="@dimen/gap_16"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/multiInfo"
+            style="@style/QqMuted"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="已选 0 项" />
+
+        <TextView
+            android:id="@+id/btnDone"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:background="@drawable/bg_onboard_button"
+            android:gravity="center"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_12"
+            android:text="完成"
+            android:textColor="@color/white"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

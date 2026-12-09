@@ -197,7 +197,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持图片理解（可以给AI发图片识别）"
+                    android:text="支持图片理解"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
@@ -206,7 +206,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持文件解析（可以给AI发文件）"
+                    android:text="支持文件解析"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
@@ -215,7 +215,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持联网搜索（说搜索相关提示词才启用）"
+                    android:text="支持联网搜索"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
             </LinearLayout>

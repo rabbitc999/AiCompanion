@@ -48,12 +48,14 @@ class MoodPromptTest {
     }
 
     @Test
-    fun `关系类型决定表露规则`() {
+    fun `情绪块只写状态与评价规则不再重复关系分寸`() {
         val profile = MoodProfile.from("{}")
         val lover = MoodPrompt.volatilePart(null, profile, true, RelationKind.LOVER)
         val stranger = MoodPrompt.volatilePart(null, profile, true, RelationKind.STRANGER)
-        assertTrue(lover.contains("够亲近"))
-        assertTrue(stranger.contains("还不熟"))
+        // 分寸已合并到统一的状态块，由好感度/关系类型负责，情绪块不再各写一遍
+        assertFalse("情绪块不该再说够亲近", lover.contains("你们够亲近"))
+        assertFalse("情绪块不该再说还不熟", stranger.contains("你们还不熟"))
+        assertTrue("情绪块只留状态", lover.contains("此刻情绪"))
     }
 
     @Test

@@ -18,6 +18,9 @@ import kotlinx.serialization.json.jsonPrimitive
  */
 object RelationCodec {
 
+    private const val KEY_COOLDOWN_TARGET = "relationCooldownTarget"
+    private const val KEY_COOLDOWN_TURNS = "relationCooldownTurns"
+
     private val json = Json { ignoreUnknownKeys = true }
 
     fun read(personalityJson: String): RelationProfile {
@@ -26,12 +29,24 @@ object RelationCodec {
         fun str(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
         val value = runCatching { obj[RelationProfile.KEY_AFFINITY]?.jsonPrimitive?.intOrNull }
             .getOrNull() ?: Affinity.DEFAULT
+        val stability = runCatching { obj[RelationProfile.KEY_STABILITY]?.jsonPrimitive?.intOrNull }
+            .getOrNull() ?: 0
+        val cooldownTarget = RelationKind.entries.firstOrNull {
+            it.name.equals(str(KEY_COOLDOWN_TARGET), true)
+        }
+        val cooldownTurns = runCatching { obj[KEY_COOLDOWN_TURNS]?.jsonPrimitive?.intOrNull }
+            .getOrNull() ?: 0
         return RelationProfile(
             kind = RelationKind.fromKey(str(RelationProfile.KEY_KIND)),
             affinity = Affinity.clamp(value),
+            stability = stability.coerceIn(0, Affinity.STABILITY_MAX),
             roleplay = str(RelationProfile.KEY_ROLEPLAY),
             companionGender = str(RelationProfile.KEY_COMPANION_GENDER),
             userGender = str(RelationProfile.KEY_USER_GENDER),
+            cooldown = CooldownState(
+                target = cooldownTarget,
+                turns = if (cooldownTarget == null) 0 else cooldownTurns.coerceAtLeast(0),
+            ),
         )
     }
 
@@ -47,6 +62,14 @@ object RelationCodec {
         val merged = LinkedHashMap(obj)
         merged[RelationProfile.KEY_KIND] = JsonPrimitive(profile.kind.name)
         merged[RelationProfile.KEY_AFFINITY] = JsonPrimitive(Affinity.clamp(profile.affinity))
+        // 稳定度只在真正启用（≥45 或有累积）时写，避免给新角色塞一堆 0 字段
+        if (profile.stability > 0 || profile.affinity >= Affinity.STABILITY_START) {
+            merged[RelationProfile.KEY_STABILITY] = JsonPrimitive(
+                profile.stability.coerceIn(0, Affinity.STABILITY_MAX),
+            )
+        } else {
+            merged.remove(RelationProfile.KEY_STABILITY)
+        }
         if (profile.roleplay.isBlank()) {
             merged.remove(RelationProfile.KEY_ROLEPLAY)
         } else {
@@ -58,6 +81,14 @@ object RelationCodec {
             RelationProfile.KEY_USER_GENDER to profile.userGender,
         )) {
             if (value.isBlank()) merged.remove(key) else merged[key] = JsonPrimitive(value)
+        }
+        // 隐藏冷静期：只在激活时写，退出后彻底删除，不留残留字段
+        if (profile.cooldown.active) {
+            merged[KEY_COOLDOWN_TARGET] = JsonPrimitive(profile.cooldown.target!!.name)
+            merged[KEY_COOLDOWN_TURNS] = JsonPrimitive(profile.cooldown.turns)
+        } else {
+            merged.remove(KEY_COOLDOWN_TARGET)
+            merged.remove(KEY_COOLDOWN_TURNS)
         }
         return JsonObject(merged).toString()
     }
@@ -155,7 +186,10 @@ object RelationCodec {
             "relation_volatile",
             mapOf(
                 "affinity" to profile.affinity,
-                "tierLabel" to tier.label,
+                "tierLabel" to profile.displayTierLabel,
+                "stabilityOn" to (profile.affinity >= Affinity.STABILITY_START),
+                "stability" to profile.stability,
+                "affinityMaxed" to (profile.affinity >= Affinity.MAX),
                 "toneHostile" to (tier == AffinityTier.HOSTILE),
                 "toneCold" to (tier == AffinityTier.COLD),
                 "toneStranger" to (tier == AffinityTier.STRANGER),
@@ -163,11 +197,12 @@ object RelationCodec {
                 "toneClose" to (tier == AffinityTier.CLOSE),
                 "toneIntimate" to (tier == AffinityTier.INTIMATE),
                 "toneDevoted" to (tier == AffinityTier.DEVOTED),
+                "inCooldown" to profile.cooldown.active,
             ),
         ).trimEnd()
         // 关系标记说明放在可变区末尾：它虽然内容稳定，但只在情绪真变化时才用得上，
         // 放稳定区等于每轮都白带约 400 字符。挪到这里，锁定状态切换也不会让稳定区失效。
-        return head + directiveInstruction(policy)
+        return head + directiveInstruction(policy, profile.affinity)
     }
 
     /**
@@ -176,12 +211,16 @@ object RelationCodec {
      * 协议已经改成 JSON 的 `relation` 字段（见 PromptAssembler 的输出格式），
      * 这里只补策略细节：**别滥用**、**改类型要给理由**、**用户看不到这个字段**。
      */
-    fun directiveInstruction(policy: RelationPolicy): String = PromptTemplates.render(
+    fun directiveInstruction(
+        policy: RelationPolicy,
+        affinity: Int = Affinity.DEFAULT,
+    ): String = PromptTemplates.render(
         "relation_directive",
         mapOf(
             "locked" to policy.locked,
             "maxStep" to Affinity.AI_MAX_STEP,
             "allowKind" to policy.allowKindChange,
+            "affinityMaxed" to (affinity >= Affinity.MAX),
             "kinds" to RelationKind.entries.joinToString("、") { it.name },
         ),
     )

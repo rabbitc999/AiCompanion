@@ -35,6 +35,9 @@ class ConversationListAdapter(
     private val onHide: (ConversationRow) -> Unit,
 ) : ListAdapter<ConversationRow, ConversationListAdapter.VH>(DIFF) {
 
+    /** 草稿按会话 key 索引，由主页每次 render 前刷新进来。 */
+    var drafts: Map<String, com.rabbitc.aicompanion.core.chat.ChatDrafts.Draft> = emptyMap()
+
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
     private val dateFormat = SimpleDateFormat("MM-dd", Locale.getDefault())
     private val touchSlop = ViewConfiguration.getTouchSlop()
@@ -127,10 +130,13 @@ class ConversationListAdapter(
                     val row = item.row
                     AvatarLoader.bind(b.avatar, row.companionId, row.avatarRef)
                     b.name.text = row.companionName
-                    b.preview.text = row.lastMessage
-                        ?.let { RichContent.preview(it, 60) }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "还没有聊天，去打个招呼吧"
+                    bindPreview(
+                        draftKey = com.rabbitc.aicompanion.core.chat.ChatDrafts.singleKey(row.companionId),
+                        fallback = row.lastMessage
+                            ?.let { RichContent.preview(it, 60) }
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "还没有聊天，去打个招呼吧",
+                    )
                     b.time.text = formatTime(row.updatedAt)
                     b.front.setOnClickListener { onOpenSingle(row) }
                 }
@@ -146,11 +152,14 @@ class ConversationListAdapter(
                     }
                     b.name.text = "${row.title}（${row.memberCount + 1}）"
                     val who = row.lastSenderName?.takeIf { it.isNotBlank() }
-                    b.preview.text = row.lastMessage
-                        ?.let { RichContent.preview(it, if (who != null) 54 else 60) }
-                        ?.let { if (who != null && it.isNotBlank()) "$who：$it" else it }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "群里还没人说话，进去起个头"
+                    bindPreview(
+                        draftKey = com.rabbitc.aicompanion.core.chat.ChatDrafts.groupKey(row.conversationId),
+                        fallback = row.lastMessage
+                            ?.let { RichContent.preview(it, if (who != null) 54 else 60) }
+                            ?.let { if (who != null && it.isNotBlank()) "$who：$it" else it }
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "群里还没人说话，进去起个头",
+                    )
                     b.time.text = formatTime(row.updatedAt)
                     b.front.setOnClickListener { onOpenGroup(row) }
                 }
@@ -181,6 +190,22 @@ class ConversationListAdapter(
         fun resetSwipe() {
             swiping = false
             b.front.translationX = 0f
+        }
+
+        /** 有草稿时预览行显示橙色铅笔 + 草稿内容，盖掉最后一条消息；没有就恢复普通样式。 */
+        private fun bindPreview(draftKey: String, fallback: String) {
+            val draft = drafts[draftKey]
+            if (draft != null && !draft.isEmpty) {
+                b.preview.text = draft.preview
+                b.preview.setCompoundDrawablesWithIntrinsicBounds(
+                    androidx.core.content.ContextCompat.getDrawable(b.root.context, R.drawable.ic_draft),
+                    null, null, null,
+                )
+                b.preview.compoundDrawablePadding = 4
+            } else {
+                b.preview.text = fallback
+                b.preview.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null)
+            }
         }
 
         private fun bindUnread(count: Int) {

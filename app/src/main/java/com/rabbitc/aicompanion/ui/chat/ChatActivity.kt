@@ -5,8 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import android.widget.Toast
 import android.view.View
 import android.view.inputmethod.InputMethodManager
@@ -24,12 +26,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.group.GroupBudget
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.FavoriteEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
+import com.rabbitc.aicompanion.core.forward.ForwardItem
+import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
+import com.rabbitc.aicompanion.core.favorite.FavoriteSend
+import com.rabbitc.aicompanion.ui.favorites.FavoriteSendActivity
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.weather.WeatherRepository
@@ -45,12 +53,17 @@ import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.databinding.ActivityChatBinding
+import com.rabbitc.aicompanion.databinding.ItemPendingFileBinding
+import com.rabbitc.aicompanion.databinding.ItemPendingImageBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 单聊页（独立 Activity，参考 QQ 单聊）。
@@ -74,24 +87,39 @@ class ChatActivity : AppCompatActivity() {
     /** 播报基线：进聊天页不补读历史，打开播报也不补读，只读之后新到的回复（判定见 [SpeechBaseline]）。 */
     private val speechBaseline = SpeechBaseline()
 
+    /** 连发的多条气泡先攒着，最后一条落库后合并成一次播报。 */
+    private val pendingSpeech = mutableListOf<String>()
+    private var speechFlushJob: Job? = null
+
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
     private val groupConversationId: Long by lazy { intent.getLongExtra(EXTRA_GROUP_CONVERSATION_ID, 0L) }
+
+    /**
+     * ViewModel 挂在应用上：退出聊天页 / 切到首页 / 按 Home 都不会取消正在接收的回复。
+     * 具体说明见 [com.rabbitc.aicompanion.CompanionApp.chatViewModelStoreOwner]。
+     */
+    private val appVmOwner: androidx.lifecycle.ViewModelStoreOwner
+        get() = (application as com.rabbitc.aicompanion.CompanionApp).chatViewModelStoreOwner
 
     /** 群聊（AGENTS.md §11）：走独立的 ViewModel，不复用刚聊那套「一问一答」的状态。 */
     private val isGroup: Boolean get() = groupConversationId > 0
 
+    /** 草稿按会话存：单聊认角色、群聊认会话 id，互不相干。 */
+    private val draftKey: String
+        get() = if (isGroup) ChatDrafts.groupKey(groupConversationId) else ChatDrafts.singleKey(companionId)
+
     private val vm: ChatViewModel by lazy {
         ViewModelProvider(
-            this,
+            appVmOwner,
             ChatViewModel.factory(this, companionId),
-        )[ChatViewModel::class.java]
+        )["single_$companionId", ChatViewModel::class.java]
     }
 
     private val groupVm: GroupChatViewModel by lazy {
         ViewModelProvider(
-            this,
+            appVmOwner,
             GroupChatViewModel.factory(this, groupConversationId),
-        )[GroupChatViewModel::class.java]
+        )["group_$groupConversationId", GroupChatViewModel::class.java]
     }
 
     private val adapter = MessageAdapter(
@@ -100,6 +128,7 @@ class ChatActivity : AppCompatActivity() {
         onOpenFile = { path -> showFileHint(path) },
         onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
         onQuoteClick = { msg -> jumpToQuote(msg) },
+        onOpenForward = { content -> openForwardDetail(content) },
     ).apply { onToggleSelect = { msg -> toggleSelect(msg) } }
 
     private val groupAdapter by lazy {
@@ -110,6 +139,7 @@ class ChatActivity : AppCompatActivity() {
             onOpenFile = { path -> showFileHint(path) },
             onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
             onQuoteClick = { msg -> jumpToQuote(msg) },
+            onOpenForward = { content -> openForwardDetail(content) },
         ).apply { onToggleSelect = { msg -> toggleSelect(msg) } }
     }
 
@@ -156,6 +186,38 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 相机拍照：调用系统相机，把照片写进应用私有目录，再走和相册一样的图片链路。
+     *
+     * 用 TakePicture + FileProvider 而不是自己写相机预览：权限归系统相机 App，
+     * 我们既不申请 CAMERA 权限也不碰相机硬件，只提供一块私有文件让它写入。
+     * 拍照取消（success=false）时把空文件删掉，不留在目录里占空间。
+     */
+    private var pendingCameraUri: Uri? = null
+    private val takePictureLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (!success || uri == null) {
+            runCatching { uri?.let { contentResolver.delete(it, null, null) } }
+            return@registerForActivityResult
+        }
+        // 拍完走和相册完全相同的分发：群聊直接发，单聊进待发附件栏。
+        if (isGroup) {
+            lifecycleScope.launch {
+                val id = groupVm.addImage(this@ChatActivity, uri)
+                if (id > 0L) {
+                    sendGroupWithBudgetNotice(binding.inputBox.text.toString(), listOf(id), pendingQuote)
+                } else {
+                    Toast.makeText(this@ChatActivity, "照片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else {
+            vm.addImageAttachment(this, uri)
+        }
+    }
+
     /** 选文件（文档）发给角色：只在单聊可用，群聊只支持图片。 */
     private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
@@ -168,6 +230,19 @@ class ChatActivity : AppCompatActivity() {
             SystemPermissionRequester.onPermissionResult(lastRequestedPermission, granted)
         }
     private var lastRequestedPermission: String = android.Manifest.permission.ACCESS_FINE_LOCATION
+
+    /**
+     * 「发送收藏」：挑一条收藏发进当前会话。
+     *
+     * 选择页只回传收藏 id，正文在聊天页现查现取——收藏快照可能被删，
+     * 拿到 id 再查能顺带发现「这条收藏已经不在了」。
+     */
+    private val favoritePicker =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode != android.app.Activity.RESULT_OK) return@registerForActivityResult
+            val id = result.data?.getLongExtra(FavoriteSendActivity.EXTRA_FAVORITE_ID, 0L) ?: 0L
+            if (id > 0) sendFavorite(id)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
@@ -184,7 +259,7 @@ class ChatActivity : AppCompatActivity() {
         db = AppDatabase.get(this)
 
         MetroInsets.padHead(binding.headBar)
-        // 副标题显示「关系类型 · 档位 好感度」，点一下进关系页看曲线。
+        // 副标题显示关系类型，点一下进关系页看好感度曲线。
         // 群聊不接（群没有关系档案），toast 提示一下，免得用户以为点了没反应。
         binding.subtitle.setOnClickListener {
             val id = companionId
@@ -204,6 +279,7 @@ class ChatActivity : AppCompatActivity() {
 
         binding.messageList.layoutManager = LinearLayoutManager(this)
         binding.messageList.adapter = if (isGroup) groupAdapter else adapter
+        setupLoadOlder()
 
         binding.btnBack.setOnClickListener {
             if (selectMode) exitSelectMode() else goBack()
@@ -241,14 +317,19 @@ class ChatActivity : AppCompatActivity() {
         binding.btnErrorClose.setOnClickListener { vm.clearError() }
         binding.btnRetry.setOnClickListener { vm.retryLast() }
         binding.btnPickImage.setOnClickListener { sendOrPickImage() }
+        binding.btnTakePhoto.setOnClickListener { takePhoto() }
         binding.btnPickFile.setOnClickListener { pickFile() }
         binding.btnEmoji.setOnClickListener { showEmojiPicker() }
+        binding.btnFavorite.setOnClickListener { favoritePicker.launch(FavoriteSendActivity.intent(this)) }
         binding.btnCancelQuote.setOnClickListener { clearQuote() }
         binding.btnExitSelect.setOnClickListener { exitSelectMode() }
         binding.btnSelectAll.setOnClickListener { selectAllMessages() }
         binding.btnCopySelected.setOnClickListener { copySelectedMessages() }
+        binding.btnForwardSelected.setOnClickListener {
+            startForward(messages.filter { it.id in selectedIds }.map { it.id }.reversed())
+        }
         binding.btnDeleteSelected.setOnClickListener { confirmDeleteSelected() }
-        // 长期记忆 / 记忆画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
+        // 长期记忆 / 灵魂画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
         // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
         binding.avatar.setOnClickListener { openRelation() }
         binding.btnChatSettings.setOnClickListener { openChatSettings() }
@@ -257,6 +338,7 @@ class ChatActivity : AppCompatActivity() {
             VoiceSettings.setTtsEnabled(this, enabled)
             renderVoiceIcon()
             if (!enabled) {
+                cancelPendingSpeech()
                 chatSpeech?.stop()
                 Toast.makeText(this, "已关闭语音播报", Toast.LENGTH_SHORT).show()
             } else {
@@ -264,9 +346,6 @@ class ChatActivity : AppCompatActivity() {
                 // 这样关掉再打开也不会把刚取消的那条重播一遍。
                 Toast.makeText(this, "已开启语音播报", Toast.LENGTH_SHORT).show()
             }
-        }
-        binding.btnClearAttachment.setOnClickListener {
-            vm.pendingAttachments.value.forEach { vm.removePendingAttachment(it.attachmentId) }
         }
         binding.inputBox.doAfterTextChanged { text ->
             // 群聊里输入 @ 就弹成员选择器。不靠按键事件（不同输入法/剪贴板行为不一致）：
@@ -283,6 +362,10 @@ class ChatActivity : AppCompatActivity() {
                     mentionShownForAt = false
                 }
             }
+            // 输入即存草稿：退出聊天页或切会话后还能回来接着写。
+            ChatDrafts.saveText(this@ChatActivity, draftKey, text?.toString().orEmpty())
+            // 相关性排序跟着输入走，附加 Token 的预览也要实时重算
+            if (!isGroup) vm.onComposing(text?.toString().orEmpty())
             updateSendState()
         }
 
@@ -300,6 +383,36 @@ class ChatActivity : AppCompatActivity() {
             observe()
         }
         loadBackground()
+        restoreDraft()
+    }
+
+    /** 把当前待发附件写进草稿（群聊没有待发栏，只有单聊走这条）。 */
+    private fun saveDraftAttachments() {
+        if (isGroup) return
+        ChatDrafts.saveItems(this, draftKey, vm.pendingAttachments.value.map {
+            ChatDrafts.DraftAttachment(
+                id = it.attachmentId,
+                path = it.localPath,
+                dataUrls = it.dataUrls,
+                name = it.doc?.name.orEmpty(),
+                kind = it.doc?.kind?.name.orEmpty(),
+                pages = it.doc?.pages ?: 0,
+                remoteFileId = it.doc?.remoteFileId.orEmpty(),
+                text = it.doc?.text.orEmpty(),
+            )
+        })
+    }
+
+    /** 进聊天页先回填上次的未发送内容：草稿只存本机，发送后自动清掉。 */
+    private fun restoreDraft() {
+        val draft = ChatDrafts.load(this, draftKey)
+        if (draft.text.isNotBlank()) {
+            binding.inputBox.setText(draft.text)
+            binding.inputBox.setSelection(draft.text.length)
+        }
+        if (!isGroup && draft.items.isNotEmpty()) {
+            vm.restorePendingAttachments(draft.items)
+        }
     }
 
     override fun onResume() {
@@ -313,6 +426,8 @@ class ChatActivity : AppCompatActivity() {
         }
         // 沉默有 3–15 分钟上限：回到聊天页时重算一次，已读状态才会按时消失
         if (!isGroup) lifecycleScope.launch { vm.refreshMood() }
+        // 设置页可能刚改过记忆 / 画像 / 摘要开关，回来立刻重算附加 Token 预览
+        if (!isGroup) vm.refreshAttachedTokens()
         // 聊天摘要：关着 app 期间如果攒够了轮数，回聊天页时补一次
         if (!isGroup) vm.maybeRollSummary()
         // 从聊天背景页选完回来，这里重读一次才生效（背景存在 app_settings 里）
@@ -332,6 +447,10 @@ class ChatActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        // 只要切出去就落一次草稿：输入中 / 选了图还没发，回来要能接着写。
+        // doAfterTextChanged 已经实时存文字，这里兜底再存一次 + 补上附件。
+        ChatDrafts.saveText(this, draftKey, binding.inputBox.text.toString())
+        saveDraftAttachments()
         chatSpeech?.stop()
         ConversationPresence.clear()
         super.onPause()
@@ -406,9 +525,37 @@ class ChatActivity : AppCompatActivity() {
     }
 
     /**
-     * 朗读一条 AI 回复。
+     * 连发的多条气泡：先攒着，等最后一条落库后再一次念完。
      *
-     * 打开播报时不会调用这里；只有 [SpeechBaseline.consume] 判定「这是新到的一条」时才播。
+     * 每条一到就播会被 `QUEUE_FLUSH` 互相打断，听起来只有最后一段。
+     * 延迟要大于 ChatViewModel 里 900ms 的气泡间隔；主动消息（没有连发）也会走这里，
+     * 只是在下一条来之前安静一小会儿，听感上没差别。
+     */
+    private fun queueSpeech(contents: List<String>) {
+        if (isGroup || contents.isEmpty()) return
+        val cleaned = contents.map(SpeechText::clean).filter { it.isNotBlank() }
+        if (cleaned.isEmpty()) return
+        pendingSpeech.addAll(cleaned)
+        speechFlushJob?.cancel()
+        speechFlushJob = lifecycleScope.launch {
+            delay(SPEECH_MERGE_DELAY_MS)
+            val merged = pendingSpeech.joinToString("\n")
+            pendingSpeech.clear()
+            if (merged.isNotBlank()) speakReply(merged)
+        }
+    }
+
+    /** 关播报 / 离开聊天页时丢掉还没念的攒批，别过一会儿突然出声。 */
+    private fun cancelPendingSpeech() {
+        speechFlushJob?.cancel()
+        speechFlushJob = null
+        pendingSpeech.clear()
+    }
+
+    /**
+     * 朗读一段 AI 回复（可能已经是把连发几条拼起来的整段）。
+     *
+     * 打开播报时不会调用这里；只有 [SpeechBaseline.consumeAll] 判定「这是新到的回复」时才播。
      */
     private fun speakReply(text: String) {
         if (!VoiceSettings.isTtsEnabled(this)) return
@@ -417,7 +564,7 @@ class ChatActivity : AppCompatActivity() {
         val plain = SpeechText.clean(text)
         if (plain.isBlank()) return
         lifecycleScope.launch {
-            ensureChatSpeech().speak(plain.take(800)) {}
+            ensureChatSpeech().speak(plain.take(SPEECH_MAX_CHARS)) {}
         }
     }
 
@@ -450,8 +597,9 @@ class ChatActivity : AppCompatActivity() {
                 launch {
                     vm.messages.collect {
                         messages = it
-                        // 基线判定见 SpeechBaseline：空的首帧不能当基线，否则历史会被念出来
-                        if (!isGroup) speechBaseline.consume(it)?.let { text -> speakReply(text) }
+                        // 基线判定见 SpeechBaseline：空的首帧不能当基线，否则历史会被念出来。
+                        // 连发拆出的几条一起攒着，等最后一条落库后合并播报。
+                        if (!isGroup) queueSpeech(speechBaseline.consumeAll(it))
                         renderMessages()
                     }
                 }
@@ -464,7 +612,8 @@ class ChatActivity : AppCompatActivity() {
                 }
                 launch {
                     vm.silenceActive.collect {
-                        adapter.readReceiptVisible = it
+                        // 已读落点由 renderMessages 统一按「沉默中 + 最新用户消息」算，
+                        // 避免这里直接设布尔值时旧消息不重绑、残留已读标记。
                         renderMessages()
                     }
                 }
@@ -478,32 +627,80 @@ class ChatActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    vm.pendingAttachments.collect {
-                        binding.attachmentRow.isVisible = it.isNotEmpty()
-                        val images = it.count { p -> !p.isFile }
-                        // 页数分级（文档 §2.4）：超过上限只读前 10 页，这里直接告诉用户，
-                        // 免得他以为整份都读完了
-                        val files = it.filter { p -> p.isFile }.map { p ->
-                            val doc = p.doc!!
-                            val suffix = if (doc.remoteFileId.isNotBlank()) "（服务商解析）" else ""
-                            if (doc.pages > com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES) {
-                                "${doc.name}（共 ${doc.pages} 页，这次只读前 " +
-                                    "${com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES} 页）"
-                            } else {
-                                doc.name + suffix
+                    vm.pendingAttachments.collect { pending ->
+                        // 缩略图解码放 IO：大图即使降采样也要读一次文件，别卡住主线程。
+                        val thumbs = withContext(Dispatchers.IO) {
+                            pending.filter { !it.isFile }.associateWith { p ->
+                                ImageMessages.load(p.localPath, 192)
                             }
                         }
-                        binding.attachmentText.text = when {
-                            it.isEmpty() -> ""
-                            files.isEmpty() -> "已选 $images 张图片，将随下一条消息发送"
-                            images == 0 -> "将发送文件：${files.joinToString("、")}"
-                            else -> "$images 张图片 + 文件 ${files.joinToString("、")}"
-                        }
+                        renderPendingAttachments(pending, thumbs)
+                        saveDraftAttachments()
                         updateSendState()
                     }
                 }
             }
         }
+    }
+
+    /**
+     * 待发附件统一渲染成一个横向预览框：照片是缩略图，文件是卡片，右上角叉号各自单独删除。
+     *
+     * 为什么单列表而不是照片 / 文件各一行：用户要的是「一行看完」，多一行就多一次上下扫视；
+     * 卡片宽度固定、横向滚动，10 张图也不会把输入区顶高。
+     */
+    private fun renderPendingAttachments(
+        pending: List<ChatViewModel.PendingAttachment>,
+        thumbs: Map<ChatViewModel.PendingAttachment, android.graphics.Bitmap?>,
+    ) {
+        val row = binding.pendingImageRow
+        row.removeAllViews()
+        binding.pendingImageScroll.isVisible = pending.isNotEmpty()
+        pending.forEach { item ->
+            if (item.isFile) {
+                val card = ItemPendingFileBinding.inflate(layoutInflater, row, false)
+                val doc = item.doc!!
+                card.pendingFileName.text = doc.name
+                card.pendingFileMeta.text = buildFileMeta(item)
+                card.btnRemovePending.setOnClickListener { vm.removePendingAttachment(item.attachmentId) }
+                card.root.setOnClickListener { previewPendingAttachment(item) }
+                row.addView(card.root)
+            } else {
+                val card = ItemPendingImageBinding.inflate(layoutInflater, row, false)
+                thumbs[item]?.let { card.pendingThumb.setImageBitmap(it) }
+                card.btnRemovePending.setOnClickListener { vm.removePendingAttachment(item.attachmentId) }
+                card.root.setOnClickListener { previewPendingAttachment(item) }
+                row.addView(card.root)
+            }
+        }
+    }
+
+    /** 点待发缩略图 / 文件卡片：走和聊天记录里一样的预览，不打断输入状态。 */
+    private fun previewPendingAttachment(item: ChatViewModel.PendingAttachment) {
+        if (item.isFile) {
+            runCatching { startActivity(FilePreviewActivity.intent(this, item.localPath)) }
+                .onFailure { Toast.makeText(this, "这个文件打不开了", Toast.LENGTH_SHORT).show() }
+        } else {
+            ImagePreviewDialog.show(this, item.localPath)
+        }
+    }
+
+    /** 文件卡片副标题：类型 + 大小，PDF 额外标页数（超过上限时说明只读前 10 页）。 */
+    private fun buildFileMeta(item: ChatViewModel.PendingAttachment): String {
+        val doc = item.doc ?: return ""
+        val type = doc.name.substringAfterLast('.', "").uppercase().ifBlank { doc.kind.name }
+        val size = runCatching { File(item.localPath).length() }.getOrDefault(0)
+        val sizeText = when {
+            size >= 1024 * 1024 -> "${size / (1024 * 1024)}MB"
+            size >= 1024 -> "${size / 1024}KB"
+            else -> "${size}B"
+        }
+        val pageText = if (doc.kind == com.rabbitc.aicompanion.core.files.FileDoc.Kind.PDF && doc.pages > 0) {
+            if (doc.pages > com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES) {
+                " · 共 ${doc.pages} 页，读前 ${com.rabbitc.aicompanion.core.files.PdfRasterizer.MAX_PAGES} 页"
+            } else " · ${doc.pages} 页"
+        } else ""
+        return "$type | $sizeText$pageText"
     }
 
     private fun renderHeader() {
@@ -512,7 +709,7 @@ class ChatActivity : AppCompatActivity() {
         binding.subtitle.text = when {
             c == null -> "还没有角色"
             else -> {
-                // 显示「关系类型 · 档位 好感度」，点一下进关系页看曲线
+                // 聊天标题栏只显示关系类型（称谓），好感度收进关系页——标题栏是浏览入口，不承载数值
                 val p = com.rabbitc.aicompanion.core.relation.RelationCodec.read(c.personalityJson)
                 val profile = if (c.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
                     p
@@ -520,10 +717,85 @@ class ChatActivity : AppCompatActivity() {
                     com.rabbitc.aicompanion.core.relation.RelationCodec
                         .legacyStageFrom(c.relationshipStage)
                 }
-                profile.summary()
+                profile.kind.label
             }
         }
         binding.emptyHint.isVisible = messages.isEmpty() && !generation.generating
+    }
+
+    /** 加载更早消息前的锚点（第一条可见消息 id + 顶部偏移），渲染完把视线放回同一条。 */
+    private var pendingScrollAnchor: Pair<Long, Int>? = null
+    private var loadingOlder = false
+
+    /**
+     * 首次进入聊天页：第一帧消息到齐后先滚到最新一条。
+     * ViewModel 挂在 Application 上复用后，重进页面时 messages 会立即发射已有数据，
+     * 若不主动滚，视线就停在中间。滚一次后交还给「上滑锚点 / 生成跟随」逻辑。
+     */
+    private var pendingInitialScroll = true
+
+    /**
+     * 消息懒加载：滑到列表顶部时往前翻 30 条。
+     *
+     * 两个触发时机都要留：
+     * 1. 上滑过程中（dy < 0）第一条可见项接近顶部——这时翻页最跟手；
+     * 2. 滚动停下来（IDLE）时再补一次——列表已经顶到头之后继续拖不再产生 dy<0，
+     *    只看 onScrolled 会出现「滑到顶了却纹丝不动」。
+     *
+     * 翻页期间加锁防止连翻。新消息照旧滚到底，只有用户主动往上翻才保留位置
+     * ——见两个 render 里的锚点恢复。
+     */
+    private fun setupLoadOlder() {
+        binding.messageList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy < 0) tryLoadOlder(rv)
+            }
+
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) tryLoadOlder(rv)
+            }
+        })
+    }
+
+    /** 到顶且上面还有消息时往前翻一页，并记下锚点；否则什么都不做。 */
+    private fun tryLoadOlder(rv: RecyclerView) {
+        if (loadingOlder) return
+        val lm = rv.layoutManager as? LinearLayoutManager ?: return
+        val first = lm.findFirstVisibleItemPosition()
+        if (first < 0 || first > 2) return
+        // hasMore 在 ViewModel 里用 Eagerly 启动，这里读到的 value 才是实时值
+        val canLoad = if (isGroup) groupVm.hasMore.value else vm.hasMore.value
+        if (!canLoad) return
+        val list = if (isGroup) groupAdapter.currentList else adapter.currentList
+        val anchor = list.getOrNull(first) ?: return
+        pendingScrollAnchor = anchor.id to (lm.findViewByPosition(first)?.top ?: 0)
+        loadingOlder = true
+        if (isGroup) groupVm.loadOlder() else vm.loadOlder()
+    }
+
+    /** submitList 完成后：有锚点就恢复视线，否则按原逻辑滚到底 / 跟随新消息。 */
+    private fun restoreOrStick(items: List<MessageEntity>, stick: Boolean) {
+        val anchor = pendingScrollAnchor
+        if (anchor != null) {
+            pendingScrollAnchor = null
+            loadingOlder = false
+            val index = items.indexOfFirst { it.id == anchor.first }
+            if (index >= 0) {
+                (binding.messageList.layoutManager as? LinearLayoutManager)
+                    ?.scrollToPositionWithOffset(index, anchor.second)
+                // 翻页完成：这次不跟随新消息，保留用户正在看的位置
+                return
+            }
+            // 锚点被清洗掉了也别滚到底——保持当前位置比跳走好
+            return
+        }
+        // 首次进入：先滚到最新一条，消费掉标志。此时不能有锚点（重进页面不会有翻页锚点）。
+        if (pendingInitialScroll && items.isNotEmpty()) {
+            pendingInitialScroll = false
+            binding.messageList.scrollToPosition(items.size - 1)
+            return
+        }
+        if (stick && items.isNotEmpty()) binding.messageList.scrollToPosition(items.size - 1)
     }
 
     private fun renderMessages() {
@@ -532,10 +804,26 @@ class ChatActivity : AppCompatActivity() {
             com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
         }.toMutableList()
         if (selectMode) retainSelection()
-        // 流式临时气泡不再进列表：正文生成完后直接落库显示正式气泡，
-        // 避免它和正式消息同时出现两条一模一样的内容。
+        // 流式临时气泡：按空行分段、id 用负数（不入库），只在生成期间上屏。
+        // 正文落库后 ViewModel 会清空这些段，正式气泡无缝替换，绝不会同时出现两条。
+        generation.streamBubbles.forEachIndexed { index, body ->
+            if (body.isBlank()) return@forEachIndexed
+            items += MessageEntity(
+                id = -(index + 1L),
+                conversationId = 0L, // 纯 UI 临时气泡，不入库
+                role = "assistant",
+                content = body,
+            )
+        }
         adapter.submitList(items) {
-            if (items.isNotEmpty()) binding.messageList.scrollToPosition(items.size - 1)
+            // 列表提交后再定已读落点：只给最新一条真实用户消息挂「已读」，且仅在沉默期。
+            // 放在 submitList 回调里，setter 的 notifyItemRangeChanged 才作用在新列表上，
+            // 把旧消息残留的已读一并重绑清掉（连发多条时 DiffUtil 本不会重绑旧项）。
+            adapter.readReceiptTargetId = if (vm.silenceActive.value) {
+                items.lastOrNull { it.id > 0 && it.role == "user" }?.id ?: -1L
+            } else -1L
+            // 生成中有临时气泡时持续跟随底部，让用户看到气泡一段段长出来。
+            restoreOrStick(items, stick = generation.generating || generation.streamBubbles.isNotEmpty())
         }
         binding.emptyHint.isVisible = items.isEmpty()
     }
@@ -682,9 +970,7 @@ class ChatActivity : AppCompatActivity() {
             (tailId != lastGroupRenderTail && tailId > 0)
         lastGroupRenderSize = items.size
         lastGroupRenderTail = tailId
-        groupAdapter.submitList(items) {
-            if (items.isNotEmpty() && shouldStick) binding.messageList.scrollToPosition(items.size - 1)
-        }
+        groupAdapter.submitList(items) { restoreOrStick(items, stick = shouldStick) }
         binding.emptyHint.isVisible = items.isEmpty()
     }
 
@@ -704,6 +990,28 @@ class ChatActivity : AppCompatActivity() {
     private fun sendOrPickImage() {
         // 群聊也支持发图了：选完直接发出去，成员那边按「服务是否支持视觉」决定能看到图还是只能看到文字提示
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+
+    /**
+     * 调系统相机拍照。先建好空文件再交给相机写入——TakePicture 要求目标 Uri 真实可写。
+     * FileProvider 把私有文件临时授权给相机 App，拍完授权即失效，照片仍是我们的本地附件。
+     */
+    private fun takePhoto() {
+        val dir = File(filesDir, "camera").apply { mkdirs() }
+        val photo = File(dir, "photo_${System.currentTimeMillis()}.jpg")
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", photo)
+        }.getOrNull()
+        if (uri == null) {
+            Toast.makeText(this, "相机启动失败", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingCameraUri = uri
+        runCatching { takePictureLauncher.launch(uri) }.onFailure {
+            pendingCameraUri = null
+            photo.delete()
+            Toast.makeText(this, "没有可用的相机应用", Toast.LENGTH_SHORT).show()
+        }
     }
 
     /**
@@ -903,6 +1211,7 @@ class ChatActivity : AppCompatActivity() {
         }
         if (!isSystem) {
             items += MessageActionPopup.Item("引用", R.drawable.ic_quote) { startQuote(msg) }
+            items += MessageActionPopup.Item("转发", R.drawable.ic_forward) { startForward(listOf(msg.id)) }
             items += MessageActionPopup.Item("收藏", R.drawable.ic_heart) { favorite(msg) }
             items += MessageActionPopup.Item("多选", R.drawable.ic_multi_select) { enterSelectMode(msg.id) }
         }
@@ -1037,6 +1346,40 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 把一条收藏发进当前会话。
+     *
+     * 走正常的发送链路（单聊 `vm.send` / 群聊 `sendGroupWithBudgetNotice`），
+     * 所以模型会像收到普通消息一样回应。气泡用引用块样式展示「引用收藏 · 发送者」，
+     * 正文是收藏快照里的内容（见 [FavoriteSend]）。
+     *
+     * 收藏夹里的快照可能已经被删：查不到就提示一句，不静默失败。
+     */
+    private fun sendFavorite(favoriteId: Long) {
+        lifecycleScope.launch {
+            val favorite = db.favoriteDao().getById(favoriteId)
+            if (favorite == null) {
+                Toast.makeText(this@ChatActivity, "这条收藏已经不在了", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val text = FavoriteSend.body(favorite.content)
+            if (text.isEmpty()) {
+                Toast.makeText(this@ChatActivity, "这条收藏没有可发送的内容", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            // 走引用块渲染：气泡里先一块「引用收藏 · 小圆」的抬头，下面是收藏正文，
+            // 和手动引用消息长得一样；引用块的 messageId=0，点了不会跳原消息。
+            val quote = FavoriteSend.quote(favorite)
+            if (isGroup) {
+                sendGroupWithBudgetNotice(text, quote = quote)
+            } else {
+                // 空会话里发第一条：没有历史可以当基线，回过来这条要能读出来
+                if (messages.isEmpty()) speechBaseline.startFresh()
+                vm.send(text, quote)
+            }
+        }
+    }
+
     // ---------- 多选 ----------
 
     private fun enterSelectMode(initialId: Long) {
@@ -1084,7 +1427,7 @@ class ChatActivity : AppCompatActivity() {
         if (!selectMode) return
         binding.selectInfo.text = "已选 ${ids.size} 项"
         val enabled = ids.isNotEmpty()
-        listOf(binding.btnCopySelected, binding.btnDeleteSelected).forEach {
+        listOf(binding.btnCopySelected, binding.btnForwardSelected, binding.btnDeleteSelected).forEach {
             it.isEnabled = enabled
             it.alpha = if (enabled) 1f else 0.4f
         }
@@ -1135,6 +1478,52 @@ class ChatActivity : AppCompatActivity() {
             }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    // ---------- 转发聊天记录 ----------
+
+    /** 长按菜单 / 多选栏的「转发」：先把选中的消息压成快照，再交给选择聊天页。 */
+    private fun startForward(ids: List<Long>) {
+        val picked = messages.filter { it.id in ids && it.id > 0 }
+            .sortedBy { it.createdAt }
+        if (picked.isEmpty()) {
+            Toast.makeText(this, "先勾选消息", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = if (isGroup) {
+            ForwardSnapshot.GROUP_TITLE
+        } else {
+            ForwardSnapshot.singleTitle(active?.name ?: "Ta")
+        }
+        val items = picked.map { msg ->
+            val paths = msg.attachmentIds.split(",")
+                .mapNotNull { it.trim().toLongOrNull() }
+                .mapNotNull { attachmentPath(it) }
+            val hasImage = paths.any { FileCards.isImage(it) }
+            val hasFile = paths.any { !FileCards.isImage(it) }
+            val isForward = msg.role == ForwardSnapshot.ROLE
+            ForwardItem(
+                sender = senderLabel(msg),
+                mine = isForward || msg.role == "user",
+                at = msg.createdAt,
+                text = if (isForward) {
+                    ForwardSnapshot.decode(msg.content)?.title ?: "[记录]"
+                } else {
+                    plainText(msg)
+                },
+                hasImage = hasImage,
+                hasFile = hasFile,
+                hasRecord = isForward,
+            )
+        }
+        val snapshot = ForwardSnapshot(title = title, sourceGroup = isGroup, items = items)
+        exitSelectMode()
+        startActivity(ForwardPickActivity.intent(this, ForwardSnapshot.encode(snapshot)))
+    }
+
+    /** 点聊天气泡里的转发卡片：进只读详情页。 */
+    private fun openForwardDetail(content: String) {
+        startActivity(ForwardDetailActivity.intent(this, content))
     }
 
     // ---------- 跳转主界面二级页 ----------
@@ -1239,6 +1628,7 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         SystemPermissionRequester.unregister()
+        cancelPendingSpeech()
         chatSpeech?.destroy()
         chatSpeech = null
         binding.messageList.adapter = null
@@ -1251,6 +1641,10 @@ class ChatActivity : AppCompatActivity() {
         private const val EXTRA_GROUP_CONVERSATION_ID = "groupConversationId"
         private const val EMOJI_PER_ROW = 6
         private const val MENTION_PER_ROW = 3
+        /** 大于连发气泡的 900ms 间隔，确保最后一条落库后才开始念。 */
+        private const val SPEECH_MERGE_DELAY_MS = 1_200L
+        /** 合并播报的上限，防止一次超长输出把 TTS 引擎卡住。 */
+        private const val SPEECH_MAX_CHARS = 4_000
 
         /**
          * 打开单聊。

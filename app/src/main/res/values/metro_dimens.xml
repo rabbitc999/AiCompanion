@@ -46,6 +46,18 @@
     <dimen name="link_text_height">40dp</dimen>
     <dimen name="link_text_padding">6dp</dimen>
 
+    <!--
+        MaterialSwitch 开关本体缩小到 0.75 倍（文字大小不变）。
+        Material 库的 thumb / track drawable 尺寸全部引用下面这几个 dimen，
+        应用在同名 dimen 上的覆盖会压过库默认值，一处生效、全 App 所有开关一致。
+        原值：thumb 32dp、track 52×32dp、文字间距 16dp、图标 16dp。
+    -->
+    <dimen name="mtrl_switch_thumb_size">24dp</dimen>
+    <dimen name="mtrl_switch_track_width">39dp</dimen>
+    <dimen name="mtrl_switch_track_height">24dp</dimen>
+    <dimen name="mtrl_switch_text_padding">12dp</dimen>
+    <dimen name="mtrl_switch_thumb_icon_size">12dp</dimen>
+
     <!-- 通用间隙 -->
     <dimen name="gap_2">2dp</dimen>
     <dimen name="gap_4">4dp</dimen>

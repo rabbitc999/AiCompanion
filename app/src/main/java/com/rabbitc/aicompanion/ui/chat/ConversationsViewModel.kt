@@ -45,7 +45,15 @@ sealed class ConversationRow {
  */
 class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
 
-    val rows = combine(
+    /**
+     * 会话行。初始值 null = 数据库还没查出第一帧，**不是「没有会话」**——
+     * 界面据此先不画空态，避免冷启动闪一下「还没有角色」。
+     *
+     * 用 [SharingStarted.Eagerly] 而不是 WhileSubscribed：列表数据要在 ViewModel 建好
+     * 就开始查（和 Activity 初始化并行），且离开首页后仍保持最新；WhileSubscribed
+     * 会先给一个空初值、等订阅后才查，回到首页容易看到旧数据或空列表。
+     */
+    val rows: kotlinx.coroutines.flow.StateFlow<List<ConversationRow>?> = combine(
         db.conversationDao().observeChatList(),
         db.conversationDao().observeGroupList(),
     ) { singles, groups ->
@@ -58,7 +66,7 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
         if (hidden.isEmpty()) sorted else sorted + ConversationRow.Hidden(
             hidden.sortedByDescending { it.sortTime },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun togglePin(row: ConversationRow) = viewModelScope.launch {
         when (row) {

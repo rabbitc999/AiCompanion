@@ -17,7 +17,7 @@ import java.io.File
 class BuiltinPluginsTest {
     private val root = File("src/main/assets/plugins")
     private val expectedIds = setOf(
-        "language-boost", "metro-planner", "navigation-service",
+        "language-boost", "location-weather", "metro-planner", "navigation-service",
         "table-view", "web-search",
     )
 
@@ -36,7 +36,7 @@ class BuiltinPluginsTest {
             PluginManager.uninstallAllowed("my_custom_plugin", expectedIds))
         assertTrue("nothing is builtin when the set is empty",
             PluginManager.uninstallAllowed("my_custom_plugin", emptySet()))
-        // 5 个系统插件一个都不能漏。
+        // 全部系统插件一个都不能漏。
         expectedIds.forEach { id ->
             assertFalse("$id is a system plugin and must not be uninstallable",
                 PluginManager.uninstallAllowed(id, expectedIds))
@@ -80,6 +80,20 @@ class BuiltinPluginsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `location weather is a prompt-only plugin with no settings`() {
+        val manifest = PluginManifest.parse(File(root, "location-weather/manifest.json").readText(Charsets.UTF_8))
+        assertTrue("位置天气必须走提示词增强", manifest.isPrompt)
+        assertFalse("位置天气不是工具插件", manifest.isTool)
+        assertTrue("必须声明 on_prompt 钩子", manifest.hasHook("on_prompt"))
+        assertTrue("位置天气没有可调设置", manifest.settings.isEmpty())
+        assertTrue("提示词插件不声明工具", manifest.tools.isEmpty())
+        assertTrue("需要 location 权限读位置与天气缓存", "location" in manifest.permissions)
+        val lua = File(root, "location-weather/main.lua").readText(Charsets.UTF_8)
+        assertTrue("on_prompt 必须读位置", lua.contains("host_location()"))
+        assertTrue("on_prompt 必须读天气", lua.contains("host_weather()"))
     }
 
     @Test

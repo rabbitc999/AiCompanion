@@ -61,6 +61,32 @@ class SpeechBaselineTest {
     }
 
     @Test
+    fun `all new bubbles in one frame are returned for merged speech`() {
+        val baseline = SpeechBaseline()
+        baseline.consume(emptyList())
+        baseline.consume(history)
+        // 连发的三条一起到达：全都要带回去拼起来播，不能只念最后一条
+        val split = history + listOf(
+            msg(3, "assistant", "第一段"),
+            msg(4, "assistant", "第二段"),
+            msg(5, "assistant", "第三段"),
+        )
+        assertEquals(listOf("第一段", "第二段", "第三段"), baseline.consumeAll(split))
+        assertEquals(emptyList<String>(), baseline.consumeAll(split))
+    }
+
+    @Test
+    fun `silence placeholder is not spoken`() {
+        val baseline = SpeechBaseline()
+        baseline.consume(emptyList())
+        baseline.consume(history)
+        val withSilence = history + listOf(
+            msg(3, "assistant", com.rabbitc.aicompanion.core.mood.MoodDirective.silence("不想说话")),
+        )
+        assertEquals(emptyList<String>(), baseline.consumeAll(withSilence))
+    }
+
+    @Test
     fun `reply that arrived while muted is not spoken later`() {
         val baseline = SpeechBaseline()
         baseline.consume(emptyList())

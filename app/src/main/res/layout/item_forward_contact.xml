@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 转发「从联系人选择」里的一行：头像 + 名字 + 右侧勾选圈。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:minHeight="@dimen/list_row_min_height"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/gap_16"
+    android:paddingEnd="@dimen/gap_16"
+    android:paddingTop="@dimen/gap_8"
+    android:paddingBottom="@dimen/gap_8"
+    android:layout_marginStart="@dimen/gap_8"
+    android:layout_marginEnd="@dimen/gap_8">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/avatar"
+        android:layout_width="42dp"
+        android:layout_height="42dp"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
+
+    <TextView
+        android:id="@+id/name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/gap_12"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/qq_text"
+        android:textSize="15sp" />
+
+    <FrameLayout
+        android:layout_width="22dp"
+        android:layout_height="22dp">
+
+        <View
+            android:id="@+id/checkBox"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/bg_check_circle_off" />
+
+        <ImageView
+            android:id="@+id/checkTick"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_check"
+            android:visibility="gone" />
+    </FrameLayout>
+</LinearLayout>

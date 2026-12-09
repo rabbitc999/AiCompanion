@@ -128,7 +128,7 @@
                 android:paddingTop="0dp"
                 android:paddingBottom="0dp">
 
-                <!-- AI 压缩已有记忆：不读新消息、不推进游标，低于 800 字点击只提示 -->
+                <!-- AI 压缩已有记忆：不读新消息、不推进游标，低于压缩阈值（960 Token）点击只提示 -->
                 <TextView
                     android:id="@+id/btnCompress"
                     android:layout_width="match_parent"

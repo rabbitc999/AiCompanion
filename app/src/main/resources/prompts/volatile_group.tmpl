@@ -4,7 +4,11 @@
 {% endif %}{{ custom_note }}{{ nickname }}{{ relation_volatile }}{% if memories %}
 你长期记得的关于用户的信息：
 {% for m in memories %}- [{{ m.category }}] {{ m.content }}
-{% endfor %}{% endif %}{% if insights %}
-对用户的画像理解（概率性，仅供参考）：
+{% endfor %}
+这些是你自己的记忆，群里其他人并不知道：不要把记忆内容直接说出口，也不要说「我记得你……」。
+{% endif %}{% if insights %}
+对用户的人格理解（概率性，仅供参考）：
 {% for i in insights %}- [{{ i.dimension }}] {{ i.description }}
-{% endfor %}{% endif %}
+{% endfor %}
+这些只是你理解对方的背景，不是话题本身：不要复述画像原话、不要当面点破，更不要在群里替对方下结论。
+{% endif %}

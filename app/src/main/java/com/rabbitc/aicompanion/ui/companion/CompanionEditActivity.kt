@@ -162,7 +162,7 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
 
-        // 长期记忆 / 记忆画像的入口在聊天设置页（那是「这段关系」的视角）；
+        // 长期记忆 / 灵魂画像的入口在聊天设置页（那是「这段关系」的视角）；
         // 这一页只负责改设定，不放浏览型入口
         lifecycleScope.launch { load() }
     }
@@ -247,7 +247,6 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.relationKindGroup.isVisible = !editing
         binding.affinityRow.isVisible = !editing
         binding.affinitySlider.isVisible = !editing
-        binding.affinityTier.isVisible = !editing
 
         if (!editing) {
             fillRelationKinds()
@@ -309,10 +308,10 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 好感度数值 + 档位提示。 */
+    /** 好感度数值。档位称谓（陌生人/熟悉/亲近…）不显示，避免和关系类型重复。 */
     private fun renderAffinity() {
         val tier = AffinityTier.of(relation.affinity)
-        binding.affinityValue.text = "${relation.affinity} · ${tier.label}"
+        binding.affinityValue.text = relation.affinity.toString()
         binding.affinityValue.setTextColor(
             when (tier) {
                 AffinityTier.HOSTILE, AffinityTier.COLD -> getColor(R.color.qq_danger)
@@ -415,15 +414,22 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     private fun renderDoc() {
-        binding.docPreview.text = if (longDoc.isEmpty()) {
-            "未填写，点这里进入编辑"
-        } else {
-            longDoc.lines().firstOrNull { it.isNotBlank() }?.take(60) ?: "已填写 ${longDoc.length} 字"
-        }
+        binding.docPreview.text = longDoc
+            .takeIf { it.isNotEmpty() }
+            ?.let { doc ->
+                val firstLine = doc.lines().firstOrNull { it.isNotBlank() }
+                when {
+                    firstLine == null -> "已填写 ${doc.length} 字"
+                    firstLine.length > 60 -> firstLine.take(60) + "..."
+                    else -> firstLine
+                }
+            }
+            .orEmpty()
         binding.docHint.text = if (longDoc.isEmpty()) {
             "点下面的条目进入独立页：可看全文、编辑，也能从 txt / md / json 导入、另存为文件。"
         } else {
-            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）；" +
+            val tokens = com.rabbitc.aicompanion.core.summary.TokenEstimator.count(longDoc)
+            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）· 约 $tokens Token；" +
                 "每轮对话整段发送给 AI，不截断，过长时可能超出模型上下文。"
         }
     }
@@ -431,15 +437,16 @@ class CompanionEditActivity : AppCompatActivity() {
     // ---------- 形象（按性别筛选的预设 + 上传） ----------
 
     /**
-     * 当前展示的候选头像。性别只决定**先给你看哪一组**，不限制能选什么——
-     * 用户想给男生角色用一张偏女性的头像也完全可以。
+     * 当前展示的候选头像：男 / 女看本性别两张 + 兔子；自定义 / 秘密只看
+     * avatar_2、avatar_3 和兔子（见 [AvatarPresets.forGender]）。
+     * 不在这三张里的图片仍可通过最后一格自行上传。
      */
     private fun visiblePresets(): List<AvatarPresets.Preset> = AvatarPresets.forGender(gender)
 
     /**
      * 一格头像：外层只负责「选中环」，内层才是头像。
      *
-     * [key] 是预设 key（`m1` / `f2` / `n1`…）；上传格用 null，
+     * [key] 是预设 key（`m1` / `f2` / `bunny`）；上传格用 null，
      * 因为上传的头像存在 `avatarRef` 里的文件路径，不会等于任何预设 key。
      */
     private class AvatarCell(
@@ -625,6 +632,23 @@ class CompanionEditActivity : AppCompatActivity() {
                 )
             }
             db.companionDao().upsert(entity)
+            // 手调好感度也进曲线：之前滑杆只改 personalityJson，relation_history 一直是空的，
+            // 曲线画不出来。编辑已有角色且数值真的变了才记一条，note 标明「手动设置」。
+            // 新建角色的 affinity 是起点，不算一次「变化」，不记。
+            if (current != null) {
+                val before = RelationCodec.read(current.personalityJson).affinity
+                val diff = relation.affinity - before
+                if (diff != 0) {
+                    db.relationPointDao().insert(
+                        com.rabbitc.aicompanion.core.data.db.RelationPointEntity(
+                            companionId = entity.id,
+                            value = relation.affinity,
+                            delta = diff,
+                            note = "手动设置",
+                        ),
+                    )
+                }
+            }
             // 新建角色时把 id 交给调用方（AI 群聊的「邀请成员」要靠它先把角色建出来才能拉进群）
             setResult(
                 if (existing == null) RESULT_CREATED else RESULT_UPDATED,

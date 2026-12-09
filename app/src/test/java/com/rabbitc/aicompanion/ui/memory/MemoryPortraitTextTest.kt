@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * 长期记忆页里「记忆画像」预览的拼接口径。
+ * 长期记忆页里「灵魂画像」预览的拼接口径。
  *
  * 截图里出现过「。；」和截断在「并且」上的情况，这里锁住清洗规则。
  */

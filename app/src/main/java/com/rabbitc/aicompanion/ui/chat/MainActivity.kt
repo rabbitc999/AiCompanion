@@ -24,7 +24,10 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.rabbitc.aicompanion.CompanionApp
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.ai.LowBalanceWatcher
+import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.companion.SampleCompanions
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.update.UpdateChecker
@@ -34,7 +37,9 @@ import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import com.rabbitc.aicompanion.ui.settings.SettingsActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 消息页（首页，也是启动页）：像 QQ 消息列表那样，一屏看到一个角色 / 一个群 + 最近一条消息 + 时间。
@@ -44,7 +49,7 @@ import kotlinx.coroutines.launch
  * 首页是一个**根**，不是某个页面的下级——它有自己的标题栏、自己的返回语义（返回=退出应用），
  * 挂在导航图里会跟「设置 / 记忆」这些真正的二级页共用一套返回栈，越用越绕。
  *
- * 长期记忆 / 记忆画像 / 数据中心也各自是 Activity（带着角色 id 打开），全应用不再有导航图。
+ * 长期记忆 / 灵魂画像 / 数据中心也各自是 Activity（带着角色 id 打开），全应用不再有导航图。
  */
 class MainActivity : AppCompatActivity() {
 
@@ -66,6 +71,12 @@ class MainActivity : AppCompatActivity() {
 
     private var allRows: List<ConversationRow> = emptyList()
     private var query: String = ""
+
+    /** 草稿读取的代次：行数据变了会重读，旧结果回来时别覆盖新的。 */
+    private var draftsGen = 0
+
+    /** 已经弹过的低余额批次（按 seq），避免切页面回来重复打扰。 */
+    private var lastLowBalanceSeq = 0L
 
     /** 新消息通知：首次进首页时申请一次，之后由用户在系统设置里管。 */
     private val notifPermissionLauncher =
@@ -112,9 +123,20 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vm.rows.collect {
-                    allRows = it
+                vm.rows.collect { rows ->
+                    // null = 首帧 DB 查询还没回来。别 render()：否则会先画一帧空态，
+                    // 再等草稿读取 / 布局走完才看到列表，看起来像卡了 3 秒。
+                    if (rows == null) return@collect
+                    allRows = rows
                     render()
+                    refreshDrafts()
+                    // 人物列表首屏渲染完成后才查余额：fetchBalance 是同步阻塞网络调用
+                    // （readTimeout 最高 60s），放在 App.onCreate 会和首屏加载抢 IO 线程池，
+                    // 让人物列表显示变慢。post 到下一帧确保列表已完成一次布局；App 侧幂等，
+                    // 切页面回来重复到这也不会再查一次。
+                    binding.list.post {
+                        (application as CompanionApp).ensureLowBalanceScan()
+                    }
                 }
             }
         }
@@ -123,6 +145,41 @@ class MainActivity : AppCompatActivity() {
         // 之前挂在 Application.onCreate 时查到了也弹不出来。限频和同版本只提示一次都在
         // checkOnLaunch 内部，onCreate 调一次不会重复打扰。
         UpdateChecker.checkOnLaunch(this)
+
+        // 冷启动扫到的低余额服务：以 Activity 上下文弹窗（Application 没有 token）。
+        // 检测在后台跑，弹窗时结果可能还没到，所以订阅 StateFlow；seq 保证每批只弹一次。
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                (application as CompanionApp).lowBalance.collect { notice ->
+                    if (notice.services.isEmpty() || notice.seq <= lastLowBalanceSeq) return@collect
+                    lastLowBalanceSeq = notice.seq
+                    showLowBalanceTip(notice.services)
+                }
+            }
+        }
+    }
+
+    /**
+     * 余额见底的温暖提醒：把「谁的口粮快没了 + 可能回不动 + 记得投喂」说清楚。
+     * 只做一个「知道啦」按钮，不引导跳页——充值入口在 AI 服务页本来就有。
+     */
+    private fun showLowBalanceTip(services: List<LowBalanceWatcher.LowService>) {
+        val title = "给 Ta 们投喂一下吧～"
+        val body = services.joinToString("\n\n") { it.message }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton("知道啦", null)
+            .show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 从聊天页回来时草稿可能新增 / 清空了，StateFlow 去重不一定重绑，主动刷一次
+        if (::binding.isInitialized) {
+            render()
+            refreshDrafts()
+        }
     }
 
     /**
@@ -192,6 +249,26 @@ class MainActivity : AppCompatActivity() {
         binding.btnAddSamples.isVisible = allRows.isEmpty()
         binding.emptySub.isVisible = allRows.isEmpty()
         applySearchStyle(hasPinned = allRows.any { it.pinned })
+    }
+
+    /**
+     * 草稿预览异步加载。
+     *
+     * `ChatDrafts.all()` 会把整个草稿 SharedPreferences 读进内存——图片附件的 base64 也可能
+     * 在其中。放在 render() 里同步做，首屏会被它拖住几秒才看到列表。这里先让列表用
+     * 「最后一条消息」正常显示，草稿读回来再局部刷新那几行。
+     */
+    private fun refreshDrafts() {
+        val gen = ++draftsGen
+        lifecycleScope.launch(Dispatchers.IO) {
+            val drafts = ChatDrafts.all(this@MainActivity)
+            withContext(Dispatchers.Main) {
+                if (gen != draftsGen || isFinishing || isDestroyed) return@withContext
+                adapter.drafts = drafts
+                // 草稿变了但行数据没变时 DiffUtil 不会重绑，手动刷一下可见项
+                adapter.notifyItemRangeChanged(0, adapter.itemCount)
+            }
+        }
     }
 
     /**

@@ -209,7 +209,7 @@ class ProviderEditActivity : AppCompatActivity() {
     }
 
     private fun showModelPicker(models: List<RemoteModel>) {
-        val labels = models.map { it.name }.toTypedArray()
+        val labels = models.map { it.displayName }.toTypedArray()
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("选择模型（${models.size}）")
             .setItems(labels) { _, which -> applyModel(models[which]) }

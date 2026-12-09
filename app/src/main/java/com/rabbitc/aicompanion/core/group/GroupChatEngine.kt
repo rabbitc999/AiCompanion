@@ -34,6 +34,9 @@ class GroupChatEngine(
     imageResolver: (String) -> List<String> = { emptyList() },
     /** 用户昵称：群里叫用户的方式（设置页「我的信息」）。 */
     userNickname: String = "",
+    /** 用户位置 / 天气：进群成员 system 的可变区（见 GroupEngines 直读缓存）。 */
+    userLocation: String = "",
+    weatherContext: String = "",
     /** 群聊插件工具桥接；不传就没有工具（JVM 单测保持原行为）。 */
     pluginBridge: GroupToolBridge? = null,
     val orchestrator: GroupOrchestrator = GroupOrchestrator(
@@ -47,6 +50,8 @@ class GroupChatEngine(
         onRoundEnd = { conversationId, _, _ -> GroupSummarizer.rollIfDue(db, resolver, conversationId) },
         imageResolver = imageResolver,
         userNickname = userNickname,
+        userLocation = userLocation,
+        weatherContext = weatherContext,
         pluginBridge = pluginBridge,
     ),
 ) {

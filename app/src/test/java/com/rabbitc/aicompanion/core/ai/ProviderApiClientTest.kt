@@ -66,6 +66,21 @@ class ProviderApiClientTest {
     }
 
     @Test
+    fun `standard models without name still show their id in the picker`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"object":"list","data":[{"id":"gpt-4o-mini","object":"model"},{"id":"gpt-4o","name":"GPT-4o"}]}""",
+            ),
+        )
+
+        val models = ProviderApiClient.listModels(server.url("/v1").toString(), "sk-test")
+
+        assertEquals("gpt-4o-mini", models[0].displayName)
+        assertEquals("GPT-4o", models[1].displayName)
+        assertTrue(models.all { it.displayName.isNotBlank() })
+    }
+
+    @Test
     fun `parses balance`() = runBlocking {
         server.enqueue(
             MockResponse().setBody(

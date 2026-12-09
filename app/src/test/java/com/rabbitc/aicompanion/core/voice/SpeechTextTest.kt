@@ -113,4 +113,31 @@ class SpeechTextTest {
     fun `preview of plain text is unchanged`() {
         assertEquals("在呢", SpeechText.preview("在呢"))
     }
+
+    // ---------------------------------------------------------------- 沉默占位
+
+    @Test
+    fun `silence marker is never shown in preview`() {
+        // 截图里那轮模型吐出的原文案：标记 + 说明，说明要留、标记要剥
+        assertEquals("她现在不想说话", SpeechText.preview("[[SILENCE]]她现在不想说话"))
+        // 客户端标准格式（带竖线）
+        assertEquals("她现在不想说话", SpeechText.preview("[[SILENCE]]|她现在不想说话"))
+        assertFalse(SpeechText.preview("[[SILENCE]]|她现在不想说话").contains("SILENCE"))
+    }
+
+    @Test
+    fun `bare silence marker falls back to default note`() {
+        assertEquals("她现在不想说话", SpeechText.preview("[[SILENCE]]"))
+    }
+
+    @Test
+    fun `silence note keeps its own pronoun`() {
+        assertEquals("他现在不想说话", SpeechText.preview("[[SILENCE]]|他现在不想说话"))
+        assertEquals("Ta现在不想说话", SpeechText.preview("[[SILENCE]]Ta现在不想说话"))
+    }
+
+    @Test
+    fun `silence marker is stripped from clean text too`() {
+        assertEquals("她现在不想说话", SpeechText.clean("[[SILENCE]]|她现在不想说话"))
+    }
 }

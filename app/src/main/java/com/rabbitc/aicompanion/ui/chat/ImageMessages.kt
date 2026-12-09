@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.ui.chat
 
 import android.app.Dialog
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -14,8 +15,10 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import com.google.android.material.imageview.ShapeableImageView
+import com.rabbitc.aicompanion.R
 import com.google.android.material.shape.CornerFamily
 import com.google.android.material.shape.ShapeAppearanceModel
 import java.io.File
@@ -112,6 +115,12 @@ object ImageMessages {
         view.shapeAppearanceModel = ShapeAppearanceModel.builder()
             .setAllCorners(CornerFamily.ROUNDED, corner)
             .build()
+        // 圆角保留，同时给 1dp 灰色描边：白气泡 / 浅灰底上的图片不至于「糊」成一块。
+        // ShapeableImageView 的描边画在图片边缘内侧，不会把图片挤出既定宽高。
+        view.strokeWidth = dp(context, 1).toFloat()
+        view.strokeColor = ColorStateList.valueOf(
+            ContextCompat.getColor(context, R.color.qq_image_border),
+        )
         view.scaleType = ImageView.ScaleType.CENTER_CROP
         val bitmap = load(path, maxOf(width, height))
         if (bitmap != null) {

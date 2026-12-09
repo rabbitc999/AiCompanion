@@ -155,4 +155,65 @@ class GroupPromptAssemblerTest {
         assertTrue(GroupPromptAssembler.stanceOrDefault("", "{}").isNotBlank())
         assertEquals("自定义立场", GroupPromptAssembler.stanceOrDefault("自定义立场", "{}"))
     }
+
+    @Test
+    fun `forwarded records in history become readable text instead of raw json`() {
+        val snapshot = com.rabbitc.aicompanion.core.forward.ForwardSnapshot(
+            title = com.rabbitc.aicompanion.core.forward.ForwardSnapshot.GROUP_TITLE,
+            sourceGroup = true,
+            items = listOf(
+                com.rabbitc.aicompanion.core.forward.ForwardItem(
+                    sender = "我", mine = true, at = 1000L, text = "看这个方案", hasImage = true,
+                ),
+            ),
+        )
+        val history = listOf(
+            MessageEntity(
+                id = 1, conversationId = 7,
+                role = com.rabbitc.aicompanion.core.forward.ForwardSnapshot.ROLE,
+                content = com.rabbitc.aicompanion.core.forward.ForwardSnapshot.encode(snapshot),
+            ),
+            MessageEntity(id = 2, conversationId = 7, role = "assistant", content = "看到了", senderId = 2, senderName = "挑刺"),
+        )
+        val built = GroupPromptAssembler.buildHistory(selfId = 2, history)
+        val text = built.joinToString("\n") { it.content }
+        assertTrue(text.contains("【聊天记录：群聊的聊天记录】"))
+        assertTrue(text.contains("看这个方案"))
+        assertTrue(text.contains("[图片]"))
+        assertFalse("裸 JSON 绝不能进 prompt", text.contains("[[FORWARD]]"))
+    }
+
+    @Test
+    fun `location and weather are injected into the system prompt reminder`() {
+        val prompt = GroupPromptAssembler.buildSystemPrompt(
+            me(), members, names, profile,
+            userLocation = "北京市海淀区",
+            weatherContext = "【天气】晴，25℃",
+        )
+        assertTrue(prompt.contains("<system-reminder>"))
+        assertTrue(prompt.contains("用户当前所在位置：北京市海淀区"))
+        assertTrue(prompt.contains("【天气】晴，25℃"))
+        assertTrue("位置天气属于可变区，应排在群档案之后",
+            prompt.indexOf("群名：") < prompt.indexOf("用户当前所在位置"))
+
+        val without = GroupPromptAssembler.buildSystemPrompt(me(), members, names, profile)
+        assertFalse(without.contains("用户当前所在位置"))
+        assertFalse(without.contains("<system-reminder>"))
+    }
+
+    @Test
+    fun `buildMessages propagates location and weather from the caller`() {
+        val messages = GroupPromptAssembler.buildMessages(
+            speaker = me(),
+            members = members,
+            names = names,
+            profile = profile,
+            history = emptyList(),
+            trigger = "（接一句）",
+            userLocation = "上海市",
+            weatherContext = "【天气】小雨",
+        )
+        assertTrue(messages.first().content.contains("用户当前所在位置：上海市"))
+        assertTrue(messages.first().content.contains("【天气】小雨"))
+    }
 }

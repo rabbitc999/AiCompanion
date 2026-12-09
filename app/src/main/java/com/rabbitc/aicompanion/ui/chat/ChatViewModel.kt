@@ -15,6 +15,7 @@ import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.data.MessagePaging
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
@@ -41,6 +42,7 @@ import com.rabbitc.aicompanion.core.tool.ChatToolGate
 import com.rabbitc.aicompanion.core.tool.ToolCall
 import com.rabbitc.aicompanion.core.tool.ToolDirectReply
 import com.rabbitc.aicompanion.core.tool.ToolResult
+import com.rabbitc.aicompanion.core.reply.BubbleSplitter
 import com.rabbitc.aicompanion.core.reply.ChatReply
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.core.reply.ReplyFile
@@ -50,26 +52,30 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.memory.MemoryExtractor
+import com.rabbitc.aicompanion.core.memory.ContextSelector
+import com.rabbitc.aicompanion.core.memory.PreviewTokenCounter
 import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
-import com.rabbitc.aicompanion.core.location.LocationRepository
-import com.rabbitc.aicompanion.core.weather.WeatherRepository
+import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.files.FileTextExtractor
 import com.rabbitc.aicompanion.core.files.PdfRasterizer
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.platform.ConversationNotifier
 import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
+import com.rabbitc.aicompanion.core.soul.SoulFreshness
 import com.rabbitc.aicompanion.core.soul.SoulUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -133,16 +139,24 @@ class ChatViewModel(
         return if (cleaned.isBlank()) null else message.copy(content = cleaned)
     }
 
-    /** 当前会话消息流。 */
+    /**
+     * 懒加载窗口大小：首屏 20 条，上滑到顶时 [loadOlder] 再往前翻 30 条。
+     *
+     * 只影响**展示**——上下文 / 摘要 / 记忆抽取仍走 `getLatest` 的完整口径，
+     * 不会因为界面只显示 20 条就把 AI 的历史记忆截断。
+     */
+    private val _visibleLimit = MutableStateFlow(MessagePaging.INITIAL_LIMIT)
+
+    /** 当前会话消息流（只含最近 [visibleLimit] 条落库消息 + 本轮临时工具气泡）。 */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messages: StateFlow<List<MessageEntity>> =
-        combine(activeCompanion, selectedConversationId, _toolCallBubbles) { c, sel, bubbles ->
-            Triple(c, sel, bubbles)
+        combine(activeCompanion, selectedConversationId, _toolCallBubbles, _visibleLimit) { c, sel, bubbles, limit ->
+            Quad(c, sel, bubbles, limit)
         }
-            .flatMapLatest { (_, sel, bubbles) ->
+            .flatMapLatest { (_, sel, bubbles, limit) ->
                 val convId = sel
                 if (convId > 0) {
-                    db.messageDao().observeByConversation(convId).map { rows ->
+                    db.messageDao().observeWindow(convId, limit).map { rows ->
                         (rows.mapNotNull(::sanitizeHistoryForDisplay) +
                             bubbles.filter { it.conversationId == convId })
                             .sortedWith(compareBy<MessageEntity> { it.createdAt }.thenBy { it.id })
@@ -152,6 +166,33 @@ class ChatViewModel(
                 }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * 会话总数，用来判断「上面还有没有更早消息」。
+     *
+     * 注意这里必须用 [SharingStarted.Eagerly]：界面只在滚动时用 `hasMore.value` 读取，
+     * 不会 collect 这条流；若用 WhileSubscribed，上游 COUNT 查询永远不启动，
+     * value 会一直是初始的 false，导致上滑翻页永远不触发。
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val hasMore: StateFlow<Boolean> =
+        combine(selectedConversationId, _visibleLimit) { sel, limit -> sel to limit }
+            .flatMapLatest { (sel, limit) ->
+                if (sel > 0) {
+                    db.messageDao().observeCount(sel).map { total -> MessagePaging.hasMore(total, limit) }
+                } else {
+                    flowOf(false)
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** 上滑加载更早的 30 条；到头后界面不会再调，这里仍单调增，重复调用无害。 */
+    fun loadOlder() {
+        _visibleLimit.value = MessagePaging.nextLimit(_visibleLimit.value)
+    }
+
+    /** combine 四元的容器：Kotlin 的 combine 到四元就写成 data class。 */
+    private data class Quad<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
 
     /** 附件 id → 本地文件路径，消息气泡靠它把「1 张图片」换成真图。 */
     val attachments: StateFlow<Map<Long, String>> =
@@ -163,6 +204,11 @@ class ChatViewModel(
         val generating: Boolean = false,
         /** 模型正在输出思维链（思考模式）。 */
         val thinking: Boolean = false,
+        /**
+         * 流式上屏的临时气泡正文（按空行分段），只活在 UI 层、不入库。
+         * id 由渲染层按 -1、-2… 生成；落库后清空，用正式消息替换。
+         */
+        val streamBubbles: List<String> = emptyList(),
         val error: String = "",
     )
 
@@ -194,6 +240,73 @@ class ChatViewModel(
     private val _pendingAttachments = MutableStateFlow<List<PendingAttachment>>(emptyList())
     val pendingAttachments: StateFlow<List<PendingAttachment>> = _pendingAttachments
 
+    /**
+     * 输入框里正在打的字：只用来重算「本条消息附加多少 Token」的预览，不落库。
+     *
+     * 输入一变，ContextSelector 的相关性排序就可能变（选中不同的记忆），预览要跟着变；
+     * 但真正发消息仍走 [buildPayload] 的同一套筛选，预览不会比实际多报或少报。
+     */
+    private val _composingText = MutableStateFlow("")
+
+    /** 预览数据的强制刷新信号：从设置页切回、确认记忆后手动打一下。 */
+    private val _previewRefresh = MutableStateFlow(0)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val attachedTokens: StateFlow<PreviewTokenCounter.Breakdown> =
+        combine(activeCompanion, _composingText, messages, _previewRefresh) { c, text, msgs, _ ->
+            Triple(c, text, msgs)
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { (companion, text, msgs) ->
+                if (companion == null) {
+                    flowOf(PreviewTokenCounter.Breakdown())
+                } else {
+                    flow {
+                        emit(computeAttachedTokens(companion, text, msgs))
+                    }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PreviewTokenCounter.Breakdown())
+
+    /** 输入变化时刷新附加 Token 预览。 */
+    fun onComposing(text: String) {
+        _composingText.value = text
+    }
+
+    /** 记忆/画像/摘要开关变化后刷新预览（设置页返回时调用）。 */
+    fun refreshAttachedTokens() {
+        _previewRefresh.value++
+    }
+
+    /** 真实发消息时的同一套筛选口径，这里只读库、不发请求。 */
+    private suspend fun computeAttachedTokens(
+        companion: CompanionEntity,
+        input: String,
+        msgs: List<MessageEntity>,
+    ): PreviewTokenCounter.Breakdown = withContext(Dispatchers.IO) {
+        val memories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
+        val insights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
+            db.soulInsightDao().getEnabledForPrompt(
+                companion.id,
+                SoulFreshness.MIN_CONFIDENCE,
+                SoulFreshness.cutoff(),
+            )
+        } else emptyList()
+        val summary = if (db.appSettingsDao().getBool(
+                ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
+            )
+        ) {
+            db.conversationDao().getLatest(companion.id)?.summary.orEmpty()
+        } else ""
+        PreviewTokenCounter.count(
+            memories = memories,
+            insights = insights,
+            summary = summary,
+            currentText = input,
+            recentTexts = msgs.takeLast(2).map { it.content },
+        )
+    }
+
     private var sendJob: Job? = null
 
     init {
@@ -211,8 +324,12 @@ class ChatViewModel(
                 .map { it?.id }
                 .distinctUntilChanged()
                 .collect { id ->
-                    selectedConversationId.value =
-                        if (id == null) 0L else db.conversationDao().getLatest(id)?.id ?: 0L
+                    val nextId = if (id == null) 0L else db.conversationDao().getLatest(id)?.id ?: 0L
+                    // 换角色 = 换会话，窗口回到首屏；否则会带着上一个角色的翻页深度进来
+                    if (nextId != selectedConversationId.value) {
+                        _visibleLimit.value = MessagePaging.INITIAL_LIMIT
+                    }
+                    selectedConversationId.value = nextId
                     activeCompanion.value?.let { refreshMood(it) }
                 }
         }
@@ -392,6 +509,26 @@ class ChatViewModel(
         return "文件_${System.currentTimeMillis()}.txt"
     }
 
+    /**
+     * 从草稿恢复待发附件：草稿里只存元数据 + data-url，不重新读文件（避免恢复时再编码一遍大图）。
+     * 原文件已被删除 / 被别处消费掉的条目直接跳过，不让坏草稿卡住聊天页。
+     */
+    fun restorePendingAttachments(items: List<ChatDrafts.DraftAttachment>) {
+        _pendingAttachments.value = items.mapNotNull { d: ChatDrafts.DraftAttachment ->
+            if (!java.io.File(d.path).exists()) return@mapNotNull null
+            val doc: FileDoc? = if (d.isFile) {
+                val kind = runCatching {
+                    FileDoc.Kind.valueOf(d.kind)
+                }.getOrDefault(FileDoc.Kind.TEXT)
+                FileDoc(
+                    name = d.name, text = d.text, kind = kind, pages = d.pages,
+                    remoteFileId = d.remoteFileId,
+                )
+            } else null
+            PendingAttachment(d.id, d.path, d.dataUrls, doc)
+        }
+    }
+
     fun removePendingAttachment(attachmentId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             val item = _pendingAttachments.value.firstOrNull { it.attachmentId == attachmentId } ?: return@launch
@@ -515,7 +652,7 @@ class ChatViewModel(
                 // 转成一条上下文提示，引导模型调用 web_search 工具。
                 val finalPayload = withSearchPluginHint(payload, input)
                 val reply = requestReplyWithTools(conversation.id, endpoint, finalPayload, webSearch = false)
-                afterReply(companion, skipBackgroundLearning, reply)
+                afterReply(companion, conversation.id, skipBackgroundLearning, reply, input.trim())
                 _generation.value = GenerationState()
             } catch (e: AiException) {
                 if (e != AiException.Cancelled) android.util.Log.e(TAG, "发送失败(${e.javaClass.simpleName})", e)
@@ -543,11 +680,6 @@ class ChatViewModel(
         files: List<FileDoc> = emptyList(),
         extraContext: String = "",
     ): List<ChatMessage> {
-        // 低可信度记忆不写进提示词：宁可少记一条，也不要让模型把猜测当事实
-        val memories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
-        val insights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
-            db.soulInsightDao().getEnabled(companion.id)
-        } else emptyList()
         val history = db.messageDao()
             .getLatest(conversationId, DshContext.HISTORY_FETCH_LIMIT)
             .asReversed()
@@ -558,6 +690,25 @@ class ChatViewModel(
                 role = "user",
                 content = input,
             )
+        // 低可信度记忆不写进提示词：宁可少记一条，也不要让模型把猜测当事实。
+        // 画像另加 0.85 门槛 + 24h「近期状态」过期（DAO 已过滤，纯函数再兜一层）。
+        // ContextSelector 只留当前还成立、和这一轮有关的部分，并限制总 Token。
+        val rawMemories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
+        val rawInsights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
+            db.soulInsightDao().getEnabledForPrompt(
+                companion.id,
+                SoulFreshness.MIN_CONFIDENCE,
+                SoulFreshness.cutoff(),
+            )
+        } else emptyList()
+        val selected = ContextSelector.select(
+            memories = rawMemories,
+            insights = rawInsights,
+            currentText = input,
+            recentTexts = history.takeLast(2).map { it.content },
+        )
+        val memories = selected.memories
+        val insights = selected.insights
         val userGender = UserPrefs.gender(appContext)
         val moodEnabled = db.appSettingsDao().getBool(
             ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
@@ -593,10 +744,19 @@ class ChatViewModel(
             userGender = userGender,
             // 角色叫我的昵称。只进动态快照，改一次不会打穿缓存前缀
             userNickname = UserPrefs.nickname(appContext),
-            // 位置只读缓存：发送消息时不阻塞等定位；开关关闭 / 超过 24 小时自动为空
-            userLocation = appContext?.let { LocationRepository.cachedDescription(it) }.orEmpty(),
-            // 天气也只读缓存：进聊天页时后台刷新；没数据时注入「不知道」兜底，别让模型猜
-            weatherContext = appContext?.let { WeatherRepository.cachedPrompt(it) }.orEmpty(),
+            // 位置 / 天气直接读宿主缓存注入。
+            //
+            // 之前改成「只靠 location-weather 插件的 on_prompt 注入」，真机上插件虽已启用、
+            // 缓存也有数据，但 on_prompt 实际返回空，模型完全不知道用户在哪、天气如何。
+            // 这里恢复直读作为可靠来源：开关/缓存状态由 Repository 自己把门（没开就返回空）。
+            // 插件链路保留给其他增强，但位置天气不再依赖它，避免同一份数据注入两遍——
+            // 只有插件没启用时才算它不存在（否则插件返回非空会重复）。
+            userLocation = if (pluginContext.contains("用户当前所在位置：")) "" else {
+                appContext?.let { com.rabbitc.aicompanion.core.location.LocationRepository.cachedDescription(it) }.orEmpty()
+            },
+            weatherContext = if (pluginContext.contains("【天气】")) "" else {
+                appContext?.let { com.rabbitc.aicompanion.core.weather.WeatherRepository.cachedPrompt(it) }.orEmpty()
+            },
             // 单聊滚动摘要：最近 20 轮之外的旧对话，掉出窗口后靠它保持连续；开关关闭时不注入
             historySummary = if (db.appSettingsDao()
                     .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
@@ -1016,8 +1176,15 @@ class ChatViewModel(
             when (event) {
                 is OpenAiCompatibleClient.StreamEvent.Delta -> {
                     raw += event.text
-                    // 不再渲染流式临时气泡，这里只更新「思考中」状态
-                    _generation.value = _generation.value.copy(thinking = false)
+                    // 从增量 JSON 里只抠出 text 正文（没解析出正文前上屏为空，绝不把 JSON 露给用户），
+                    // 再按空行切成多条临时气泡。整段 raw 每次重算，BubbleSplitter 的已定段保持稳定，
+                    // 只有最后一段随字增长；落库后这些 id<0 的气泡会被正式消息替换。
+                    val body = ChatReply.streamPreview(raw)
+                    val bubbles = BubbleSplitter.split(body)
+                    _generation.value = _generation.value.copy(
+                        thinking = false,
+                        streamBubbles = bubbles,
+                    )
                 }
                 is OpenAiCompatibleClient.StreamEvent.ReasoningDelta -> {
                     _generation.value = _generation.value.copy(thinking = true)
@@ -1030,20 +1197,17 @@ class ChatViewModel(
         return fullText
     }
 
-    /** 一次调用拆出的两条气泡：第一条立刻落，第二条隔 0.6–1.2 秒再落。 */
+    /**
+     * 一次调用拆出的多条气泡：正文里的空行（双换行）就是一次连发。
+     * 第一条立刻落（带附件），后面每条隔约 0.9 秒再落，像真人连着发微信。
+     */
     private suspend fun persistReply(
+        companion: CompanionEntity,
         conversationId: Long,
         reply: ChatReply,
         moodHint: String = "",
     ) {
-        val splitEnabled = db.appSettingsDao().getBool(
-            ProactivePolicy.KEY_SPLIT_ENABLED, ProactivePolicy.DEFAULT_SPLIT,
-        )
-        val parts = if (splitEnabled && reply.second.isNotBlank()) {
-            listOf(reply.displayText, reply.second.take(40))
-        } else {
-            listOf(reply.displayText)
-        }
+        val parts = reply.bubbles()
         val body = parts.firstOrNull().orEmpty()
         val generated = saveReplyFiles(reply.files)
         if (body.isBlank() && generated.isEmpty()) {
@@ -1067,9 +1231,15 @@ class ChatViewModel(
         }
         db.conversationDao().touch(conversationId)
 
+        // 第一条正式消息已经落库：此刻撤掉流式临时气泡，让 Room 的正式气泡无缝接上。
+        // 放在落库之后而不是解析之后，是为了避免出现「临时气泡没了、正式气泡还没到」的空窗。
+        if (_generation.value.streamBubbles.isNotEmpty()) {
+            _generation.value = _generation.value.copy(streamBubbles = emptyList())
+        }
+
         // 用户已经退出这个会话时，消息算未读并给一条系统通知；还在聊天页就不打扰。
-        val companion = activeCompanion.value
-        if (companion != null && !ConversationPresence.isShowingSingle(companion.id)) {
+        // 用本轮自己的 companion，不读 activeCompanion：后台生成期间可能已经切到别的角色。
+        if (!ConversationPresence.isShowingSingle(companion.id)) {
             db.companionDao().addUnread(companion.id)
             appContext?.let {
                 ConversationNotifier.notifySingle(
@@ -1081,10 +1251,11 @@ class ChatViewModel(
             }
         }
 
-        if (parts.size > 1) {
+        // 连发段：只落正文，不再重复带附件 / 关系变化 / 情绪提示
+        parts.drop(1).forEach { part ->
             delay(900)
             db.messageDao().upsert(
-                MessageEntity(conversationId = conversationId, role = "assistant", content = parts[1]),
+                MessageEntity(conversationId = conversationId, role = "assistant", content = part),
             )
             db.conversationDao().touch(conversationId)
         }
@@ -1222,15 +1393,23 @@ class ChatViewModel(
      * 把 JSON 里的 `relation` 表态落到实处。
      * 指令从 [ChatReply] 里取，不再扫正文哨兵。
      */
-    /** @return 本轮关系是否真的变了；记忆画像拿它当「重要轮次」信号。 */
+    /** @return 本轮关系是否真的变了；灵魂画像拿它当「重要轮次」信号。 */
     private suspend fun applyRelationDirective(
         companion: CompanionEntity,
+        conversationId: Long,
         directive: RelationDirective?,
     ): Boolean {
         val fresh = db.companionDao().getById(companion.id) ?: return false
         val current = RelationCodec.read(fresh.personalityJson)
         val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-        val (updated, note) = RelationRules.apply(current, directive, RelationPolicy(locked = locked))
+        // 升格要有用户近期表态、降格要走隐藏冷静期：用本轮自己的会话，不受后台期间切换角色影响
+        val recentUserTexts = db.messageDao().getLatest(conversationId, RECENT_RELATION_TEXTS)
+            .asReversed()
+            .filter { it.role == "user" }
+            .map { com.rabbitc.aicompanion.core.relation.RelationDirective.parseAndStrip(it.content).first }
+        val (updated, note) = RelationRules.apply(
+            current, directive, RelationPolicy(locked = locked), recentUserTexts,
+        )
         if (updated == current) return false
         commitRelation(fresh, current, updated, note)
         return true
@@ -1243,21 +1422,23 @@ class ChatViewModel(
      */
     private suspend fun afterReply(
         companion: CompanionEntity,
+        conversationId: Long,
         skipBackgroundLearning: Boolean,
         rawReply: String,
+        userInput: String = "",
     ) {
-        val conversationId = selectedConversationId.value
         android.util.Log.d(TAG, "原始回复(${rawReply.length}): ${rawReply.take(1500)}")
         // 一次解析，正文 / 关系 / 情绪都从这里取，不再各自扫一遍哨兵
         val reply = ChatReply.parse(rawReply)
         android.util.Log.d(
             TAG,
-            "ChatReply: text=${reply.text.length} second=${reply.second.length} " +
+            "ChatReply: text=${reply.text.length} bubbles=${reply.bubbles().size} " +
                 "images=${reply.images.size} files=${reply.files.size} " +
                 "relation=${reply.relation} mood=${reply.mood} silent=${reply.silent}",
         )
         // 模型主动选择沉默已读：只落一条占位，不显示气泡，也不跑情绪 / 关系 / 记忆
         if (reply.silent) {
+            // 沉默轮没有正式气泡：临时气泡（若有）连同生成态一起清空。
             _generation.value = GenerationState()
             _silenceActive.value = true
             insertSilencePlaceholder(conversationId, "")
@@ -1265,13 +1446,12 @@ class ChatViewModel(
         }
         if (reply.displayText.isBlank() && reply.files.isEmpty()) {
             android.util.Log.e(TAG, "解析后正文为空，原始回复=${rawReply.take(1500)}")
-        } else {
-            // 正文已经在手，先收掉 id=-1 的流式临时气泡；
-            // 否则落库后的正式气泡会和它同时显示，出现两条一模一样的消息。
-            _generation.value = GenerationState()
         }
+        // 注意：这里不清 streamBubbles。临时气泡要一直留在屏幕上，
+        // 直到 persistReply 第一条正式消息落库后再撤掉，避免出现「空白空窗」。
+        // 生成态的 generating/thinking 也保留到 persistReply 之后统一收尾。
 
-        /** 这一轮是否记录了情绪事件（|Δv| ≥ 0.15），记忆画像用它当重要信号。 */
+        /** 这一轮是否记录了情绪事件（|Δv| ≥ 0.15），灵魂画像用它当重要信号。 */
         var moodChanged = false
         /** 挂在气泡下的情绪变化提示；空 = 这一轮没有明显变化。 */
         var moodHint = ""
@@ -1288,78 +1468,108 @@ class ChatViewModel(
             val profile = MoodProfile.from(companion.personalityJson)
 
             if (moodEnabled) {
+                val state = MoodDynamics.at(events, profile, now)
+                // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议
+                // （实测 246 轮只中 1 次，导致沉默系统形同虚设）。命中则本轮只记这一条，
+                // 跳过模型 directive，避免同一轮双重计入。
+                val appraised = MoodDynamics.appraiseInput(state, userInput, profile, now)
+                    ?.copy(companionId = companion.id)
                 val directive = reply.mood
-                if (directive != null) {
-                    val state = MoodDynamics.at(events, profile, now)
-                    val event = MoodDynamics
-                        .applyDirective(state, directive, profile, now, events)
+                val event = appraised ?: directive?.let { d ->
+                    MoodDynamics.applyDirective(state, d, profile, now, events)
                         ?.copy(companionId = companion.id)
-                    if (event != null) {
-                        db.moodEventDao().insert(event)
-                        events = events + event
-                        moodChanged = true
-                        val after = MoodDynamics.at(events, profile, now)
-                        val dv = after.v - state.v
-                        moodHint = if (dv >= 0.05 || dv <= -0.05) {
-                            "情绪 ${if (dv > 0) "+" else ""}${String.format("%.1f", dv)} · ${after.label}"
-                        } else {
-                            "情绪：${after.label}"
-                        }
-                        if (SilenceController.shouldStart(
-                                after, directive, profile, companion.id, events, now, silenceEnabled,
-                            )) {
-                            db.moodEventDao().insert(
-                                MoodDynamics.startSilence(
-                                    after, now, SilenceController.severity(after),
-                                ).copy(companionId = companion.id),
-                            )
-                            insertSilencePlaceholder(conversationId, "她现在不想说话")
-                            refreshMood(companion)
-                            return
-                        }
+                }
+                if (event != null) {
+                    db.moodEventDao().insert(event)
+                    events = events + event
+                    moodChanged = true
+                    val after = MoodDynamics.at(events, profile, now)
+                    // 沉默判定：客户端评价命中时 synthesize 一个等价 directive；
+                    // 否则用模型 directive。两者都为空时不会走到这里（event==null）。
+                    val forSilence = directive ?: MoodDirective(
+                        v = event.v, a = event.a, cause = event.cause, why = event.why,
+                    )
+                    moodHint = after.label
+                    if (SilenceController.shouldStart(
+                            after, forSilence, profile, companion.id, events, now, silenceEnabled,
+                        )) {
+                        db.moodEventDao().insert(
+                            MoodDynamics.startSilence(
+                                after, now, SilenceController.severity(after),
+                            ).copy(companionId = companion.id),
+                        )
+                        insertSilencePlaceholder(conversationId, "她现在不想说话")
+                        refreshMood(companion)
+                        return
                     }
                 }
             }
         }
 
-        persistReply(conversationId, reply, moodHint)
+        persistReply(companion, conversationId, reply, moodHint)
         if (skipBackgroundLearning) return
 
-        val relationChanged = applyRelationDirective(companion, reply.relation)
+        val relationChanged = applyRelationDirective(companion, conversationId, reply.relation)
         refreshMood(companion)
 
-        // 自动记忆提取
+        // 自动记忆提取（默认开启：长期事实要真正进 memories，不能只活在摘要的故事里）
         val newMemories = mutableListOf<String>()
-        if (db.appSettingsDao().getBool("auto_memory_learn", false)) {
+        if (db.appSettingsDao().getBool("auto_memory_learn", true)) {
             runCatching {
                 val endpoint = resolver.resolve(companion)
                 val recent = db.messageDao().getLatest(conversationId, 10).asReversed()
                     .filter { MoodDirective.silenceNote(it.content) == null }
-                val candidates = withContext(Dispatchers.IO) { MemoryExtractor.extract(endpoint, recent) }
-                val taken = db.memoryDao().getByCompanion(companion.id)
-                    .map { it.content }
-                    .toMutableList()
+                    // 转发的聊天记录是本地卡片，JSON 快照不能进记忆提取（会污染角色记忆）
+                    .filter { it.role != com.rabbitc.aicompanion.core.forward.ForwardSnapshot.ROLE }
+                // 只拿当前仍有效的记忆喂给抽取模型：已失效的旧说法不该再参与判断
+                val existing = db.memoryDao().getActive(companion.id)
+                val candidates = withContext(Dispatchers.IO) {
+                    MemoryExtractor.extract(endpoint, recent, existing)
+                }
+                val pool = existing.toMutableList()
+                val taken = pool.map { it.content }.toMutableList()
                 candidates.filter { it.content.isNotBlank() }.forEach { c ->
                     val content = c.content.take(200)
+                    val confidence = c.confidence.coerceIn(0.0, 1.0)
+                    // 同一件事换个说法再被抽到时不再丢弃，而是给已有条目加可信度；
+                    // 反复出现达到 0.85 才算「值得提醒用户确认」的候选。
+                    val near = pool.firstOrNull { similarMemory(it.content, content) }
+                    if (near != null) {
+                        val bumped = (near.confidence + MemoryExtractor.REPEAT_BOOST).coerceAtMost(1.0)
+                        if (bumped > near.confidence) {
+                            val updated = near.copy(confidence = bumped)
+                            db.memoryDao().upsert(updated)
+                            pool[pool.indexOf(near)] = updated
+                            if (bumped >= MemoryExtractor.MIN_CONFIDENCE) newMemories += content
+                        }
+                        return@forEach
+                    }
                     if (taken.any { similarMemory(it, content) }) return@forEach
+                    // 低于捕获门槛的随口猜测连库都不进，避免待确认列表被刷满
+                    if (confidence < MemoryExtractor.MIN_CAPTURE_CONFIDENCE) return@forEach
                     taken += content
-                    newMemories += content
-                    db.memoryDao().upsert(
-                        MemoryEntity(
-                            companionId = companion.id,
-                            content = content,
-                            category = c.category,
-                            confidence = c.confidence.coerceIn(0.0, 1.0),
-                            sourceMessageId = c.sourceMessageId,
-                            confirmed = false,
-                            enabled = false,
-                        ),
+                    if (confidence >= MemoryExtractor.MIN_CONFIDENCE) newMemories += content
+                    // 模型给了 supersedesId 就用它；没给则用本地「改口」规则兜底判断。
+                    // 注意这里只存意图，真正让旧记忆失效要等用户确认这条新记忆。
+                    val supersedes = c.supersedesId.takeIf { it > 0 }
+                        ?: com.rabbitc.aicompanion.core.memory.MemorySupersede.resolve(content, pool)
+                    val inserted = MemoryEntity(
+                        companionId = companion.id,
+                        content = content,
+                        category = c.category,
+                        confidence = confidence,
+                        sourceMessageId = c.sourceMessageId,
+                        confirmed = false,
+                        enabled = false,
+                        supersedesId = supersedes,
                     )
+                    db.memoryDao().upsert(inserted)
+                    pool += inserted
                 }
             }
         }
 
-        // 记忆画像：重要轮次后增量更新。跑在 AUX 通道且内部限频；失败静默，不影响聊天。
+        // 灵魂画像：重要轮次后增量更新。跑在 AUX 通道且内部限频；失败静默，不影响聊天。
         runCatching {
             val recent = db.messageDao()
                 .getLatest(conversationId, SoulAnalyzer.INCREMENTAL_MESSAGE_LIMIT)
@@ -1450,7 +1660,13 @@ class ChatViewModel(
                     withSearchPluginHint(payload, lastUser.content),
                     webSearch = false,
                 )
-                afterReply(companion, skipBackgroundLearning = false, rawReply = reply)
+                afterReply(
+                    companion,
+                    lastUser.conversationId,
+                    skipBackgroundLearning = false,
+                    rawReply = reply,
+                    userInput = lastUser.content,
+                )
                 _generation.value = GenerationState()
             } catch (e: AiException) {
                 _generation.value =
@@ -1508,7 +1724,7 @@ class ChatViewModel(
         }
     }
 
-    /** 触发记忆画像分析。 */
+    /** 触发灵魂画像分析。 */
     fun analyzeSoul(onResult: (String) -> Unit) {
         val companion = activeCompanion.value ?: return
         viewModelScope.launch {
@@ -1588,6 +1804,8 @@ class ChatViewModel(
         private const val MAX_TOOL_ROUNDS = 4
         private const val MAX_SKILL_INJECT_CHARS = 3_000
         private const val MAX_TOOL_RESULT_CHARS = 6_000
+        /** 判断升格表态 / 降格冷静期时回看的最近消息条数。 */
+        private const val RECENT_RELATION_TEXTS = 10
         /**
          * 「我去查一下」「帮你搜搜」「我给你画个图」这种只表态不调用工具的短回复。
          * 覆盖查询类与生成类（画图/图表/表格/小网页）动词，命中后注入强提示再要一次 tool_calls。

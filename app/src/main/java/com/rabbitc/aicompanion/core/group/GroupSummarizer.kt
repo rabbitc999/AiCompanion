@@ -33,7 +33,9 @@ object GroupSummarizer {
         val endpoint = resolver.resolveDefault()
         val tail = db.messageDao().getRecentChatter(conversationId, TAIL_LIMIT).reversed()
         if (tail.isEmpty()) return false
-        val transcript = tail.joinToString("\n") { m ->
+        val transcript = tail.filterNot {
+            it.role == com.rabbitc.aicompanion.core.forward.ForwardSnapshot.ROLE
+        }.joinToString("\n") { m ->
             val name = if (m.senderId == 0L) GroupPromptAssembler.HUMAN_NAME else m.senderName.ifBlank { "成员" }
             "【$name】${m.content.take(120)}"
         }

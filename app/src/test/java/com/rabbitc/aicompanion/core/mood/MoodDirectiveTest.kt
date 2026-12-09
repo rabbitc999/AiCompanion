@@ -39,12 +39,9 @@ class MoodDirectiveTest {
     }
 
     @Test
-    fun `连发最多两条且第二条不超过四十字`() {
-        val raw = "第一条<<SPLIT>>" + "很长".repeat(50)
-        val parts = MoodDirective.splitReply(raw, splitEnabled = true, secondLimit = 40)
-        assertEquals(2, parts.size)
-        assertEquals(40, parts[1].length)
-        assertEquals(1, MoodDirective.splitReply(raw, splitEnabled = false).size)
+    fun `老连发标记仍被剥掉不漏进气泡`() {
+        val raw = "第一条<<SPLIT>>第二条"
+        assertEquals("第一条第二条", MoodDirective.stripAll(raw))
     }
 
     @Test

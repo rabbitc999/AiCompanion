@@ -61,6 +61,12 @@ class GroupOrchestrator(
      * 放最后是因为它只影响措辞，不影响编排逻辑。
      */
     private val userNickname: String = "",
+    /**
+     * 用户位置 / 天气：只进群成员 system 的可变区（见 [GroupPromptAssembler.buildSystemPrompt]）。
+     * 由 [GroupChatEngine] 从宿主缓存读入；JVM 单测不传就是空串，保持原行为。
+     */
+    private val userLocation: String = "",
+    private val weatherContext: String = "",
     /** 群聊插件工具桥接；不传则群聊不带工具（JVM 单测保持原行为）。 */
     private val pluginBridge: GroupToolBridge? = null,
 ) {
@@ -500,6 +506,8 @@ class GroupOrchestrator(
                     userNickname = userNickname,
                     imageResolver = imageResolver,
                     toolCatalog = toolCatalog,
+                    userLocation = userLocation,
+                    weatherContext = weatherContext,
                 ).degradeImagesForVision(endpoint.supportsVision),
                 maxOutputTokens = DEFAULT_OUTPUT_TOKENS,
             )

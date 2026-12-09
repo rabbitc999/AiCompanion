@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.databinding.ItemMessageGroupBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
@@ -39,6 +40,8 @@ class GroupChatAdapter(
     private val onOpenBlock: (RichContent.Block) -> Unit,
     /** 点引用块：跳到被引用那条原消息。 */
     private val onQuoteClick: (MessageEntity) -> Unit = {},
+    /** 点转发卡片：打开只读详情页。 */
+    private val onOpenForward: (String) -> Unit = {},
 ) : ListAdapter<MessageEntity, GroupChatAdapter.VH>(DIFF) {
 
     /** 多选模式：显示勾选框，点整行切换选中。 */
@@ -100,8 +103,17 @@ class GroupChatAdapter(
                     if (msg.id > 0) onLongPress(msg, b.root)
                     true
                 }
+                ForwardCardBinder.hide(b.forwardCard)
                 return
             }
+
+            // 转发的聊天记录：整条画成卡片，靠右（自己转发的），不进群聊的成员头像 / 名字逻辑
+            val forward = if (msg.role == ForwardSnapshot.ROLE) ForwardSnapshot.decode(msg.content) else null
+            if (forward != null) {
+                bindForward(msg, forward, onOpenForward)
+                return
+            }
+            ForwardCardBinder.hide(b.forwardCard)
 
             val rich = if (isStreaming) {
                 RichContent.Parsed(RichContent.normalize(msg.content), emptyList())
@@ -271,6 +283,48 @@ class GroupChatAdapter(
             }
             b.bubble.setOnLongClickListener { longPressBubble(if (hasText) b.bubble else b.bubbleContainer) }
             b.bubbleContainer.setOnLongClickListener { longPressBubble(b.bubbleContainer) }
+        }
+
+        /** 群聊里的转发消息：隐藏普通气泡与成员头像，只画卡片 + 我的头像。 */
+        private fun bindForward(
+            msg: MessageEntity,
+            snapshot: ForwardSnapshot,
+            onOpenForward: (String) -> Unit,
+        ) {
+            b.systemText.isVisible = false
+            b.bubble.isVisible = false
+            b.imageGrid.isVisible = false
+            b.fileCards.isVisible = false
+            b.codeContainer.isVisible = false
+            b.senderName.isVisible = false
+            b.typingHint.isVisible = false
+            b.avatarAi.isVisible = false
+            b.avatarUser.isVisible = true
+            UserAvatarStore.bind(b.avatarUser, b.root.context)
+
+            b.messageRow.gravity = Gravity.END
+            b.bubbleContainer.gravity = Gravity.END
+
+            val selectable = selectMode && msg.id > 0
+            b.selectionCheck.isVisible = selectable
+            if (selectable) {
+                val checked = msg.id in selectedIds
+                b.selectionBox.setBackgroundResource(
+                    if (checked) R.drawable.bg_check_circle_on else R.drawable.bg_check_circle_off,
+                )
+                b.selectionTick.isVisible = checked
+            }
+            val click = if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null
+            b.messageRow.setOnClickListener(click)
+            b.selectionCheck.setOnClickListener(click)
+
+            ForwardCardBinder.bind(
+                card = b.forwardCard,
+                snapshot = snapshot,
+                onClick = { onOpenForward(msg.content) },
+                selectable = selectable,
+                onToggleSelect = { onToggleSelect?.invoke(msg) },
+            )
         }
     }
 

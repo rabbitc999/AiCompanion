@@ -98,87 +98,6 @@
                     android:maxLines="1" />
             </LinearLayout>
 
-            <!-- ===== 你们的关系 ===== -->
-            <LinearLayout style="@style/QqCard">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="你们的关系" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/relationKindGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    app:chipSpacingHorizontal="@dimen/gap_6"
-                    app:chipSpacingVertical="@dimen/gap_6"
-                    app:singleSelection="true" />
-
-                <LinearLayout
-                    android:id="@+id/affinityRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_12"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="好感度" />
-
-                    <TextView
-                        android:id="@+id/affinityValue"
-                        style="@style/QqLinkText"
-                        android:layout_width="wrap_content"
-                        android:text="30" />
-                </LinearLayout>
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/affinitySlider"
-                    style="@style/QqSlider"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:stepSize="1"
-                    android:value="30"
-                    android:valueFrom="-100"
-                    android:valueTo="100" />
-
-                <TextView
-                    android:id="@+id/affinityTier"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:text="-100 仇人 … 0 陌生人 … 45 亲近 … 90 挚爱" />
-
-                <LinearLayout
-                    style="@style/QqRow"
-                    android:layout_marginTop="@dimen/gap_6">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/QqBody"
-                            android:layout_width="match_parent"
-                            android:text="锁定关系（不让 Ta 自己改）" />
-
-                        <TextView
-                            style="@style/QqMuted"
-                            android:layout_width="match_parent"
-                            android:text="锁上之后 Ta 不能再改关系类型和好感度，只有你能改" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/relationLockSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-            </LinearLayout>
-
             <!-- ===== 性格 ===== -->
             <LinearLayout style="@style/QqCard">
 
@@ -310,7 +229,7 @@
                     android:id="@+id/rowOpenDoc"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:background="?attr/mcRipple"
+                    android:background="@drawable/bg_field"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
@@ -327,13 +246,82 @@
                         android:layout_weight="1"
                         android:ellipsize="end"
                         android:maxLines="2"
-                        android:text="未填写，点这里编辑" />
+                        android:hint="未填写，点这里编辑" />
+                </LinearLayout>
+            </LinearLayout>
 
-                    <ImageView
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:contentDescription="进入编辑"
-                        android:src="@drawable/ic_chevron_right" />
+            <!-- ===== 你们的关系 ===== -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="你们的关系" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/relationKindGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+
+                <LinearLayout
+                    android:id="@+id/affinityRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_12"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="好感度" />
+
+                    <TextView
+                        android:id="@+id/affinityValue"
+                        style="@style/QqLinkText"
+                        android:layout_width="wrap_content"
+                        android:text="30" />
+                </LinearLayout>
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/affinitySlider"
+                    style="@style/QqSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="1"
+                    android:value="30"
+                    android:valueFrom="-100"
+                    android:valueTo="100" />
+
+                <LinearLayout
+                    style="@style/QqRow"
+                    android:layout_marginTop="@dimen/gap_6">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/QqBody"
+                            android:layout_width="match_parent"
+                            android:text="锁定关系" />
+
+                        <TextView
+                            style="@style/QqMuted"
+                            android:layout_width="match_parent"
+                            android:text="锁上之后 Ta 不能再改关系类型和好感度，只有你能改" />
+                    </LinearLayout>
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/relationLockSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
                 </LinearLayout>
             </LinearLayout>
 

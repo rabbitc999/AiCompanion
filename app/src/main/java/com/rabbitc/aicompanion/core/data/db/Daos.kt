@@ -238,8 +238,23 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
-    fun observeByConversation(conversationId: Long): Flow<List<MessageEntity>>
+    /**
+     * 懒加载窗口：先倒序取最近 [limit] 条，再按时间正序返回给列表。
+     *
+     * 用子查询而不是 `ORDER BY ... ASC LIMIT`——后者拿到的是最早 N 条，方向正好相反。
+     * 两层都带 id 做二级排序，和 [getLatest] 的口径保持一致，避免同一秒内多条消息顺序抖动。
+     */
+    @Query(
+        "SELECT * FROM (" +
+            "SELECT * FROM messages WHERE conversationId = :conversationId " +
+            "ORDER BY createdAt DESC, id DESC LIMIT :limit" +
+            ") ORDER BY createdAt ASC, id ASC",
+    )
+    fun observeWindow(conversationId: Long, limit: Int): Flow<List<MessageEntity>>
+
+    /** 会话总条数：界面用它判断「上面还有没有更早消息」，到头就不再触发加载。 */
+    @Query("SELECT COUNT(*) FROM messages WHERE conversationId = :conversationId")
+    fun observeCount(conversationId: Long): Flow<Int>
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
     suspend fun getByConversation(conversationId: Long): List<MessageEntity>
@@ -302,6 +317,10 @@ interface FavoriteDao {
 
     @Query("SELECT * FROM favorites ORDER BY savedAt DESC")
     suspend fun getAll(): List<FavoriteEntity>
+
+    /** 按 id 取一条收藏：发送收藏时用（选择页只回传 id，正文现查现取）。 */
+    @Query("SELECT * FROM favorites WHERE id = :id")
+    suspend fun getById(id: Long): FavoriteEntity?
 
     /** 收藏时的去重依据：同一条消息只收一次。 */
     @Query("SELECT COUNT(*) FROM favorites WHERE messageId = :messageId AND messageId > 0")
@@ -384,16 +403,30 @@ interface MemoryDao {
     @Query("SELECT * FROM memories WHERE companionId = :companionId ORDER BY createdAt DESC")
     suspend fun getByCompanion(companionId: Long): List<MemoryEntity>
 
+    /**
+     * 当前仍成立的事实：已确认 + 已启用 + 没被新记忆取代。
+     *
+     * supersededBy != 0 的旧条目仍在库里供追溯和 UI 展示，但绝不再注入 prompt——
+     * 否则「叫妹妹」被「叫糖果」覆盖后，两个相反的说法会同时进上下文。
+     */
     @Query(
         "SELECT * FROM memories WHERE companionId = :companionId AND confirmed = 1 AND enabled = 1 " +
-            "AND confidence >= :minConfidence " +
+            "AND supersededBy = 0 AND confidence >= :minConfidence " +
             "ORDER BY confidence DESC, createdAt DESC LIMIT :limit",
     )
     suspend fun getEnabled(
         companionId: Long,
         minConfidence: Double,
-        limit: Int = 20,
+        limit: Int = 50,
     ): List<MemoryEntity>
+
+    /** 把某条记忆标记为被 newerId 取代（供语义冲突时调用）。 */
+    @Query("UPDATE memories SET supersededBy = :newerId, enabled = 0 WHERE id = :oldId")
+    suspend fun markSuperseded(oldId: Long, newerId: Long)
+
+    /** 取同角色下尚未被取代的条目，用于抽取去重 / 冲突判定。 */
+    @Query("SELECT * FROM memories WHERE companionId = :companionId AND supersededBy = 0 ORDER BY createdAt DESC")
+    suspend fun getActive(companionId: Long): List<MemoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(memory: MemoryEntity): Long
@@ -437,6 +470,21 @@ interface SoulInsightDao {
 
     @Query("SELECT * FROM soul_insights WHERE companionId = :companionId AND enabled = 1")
     suspend fun getEnabled(companionId: Long): List<SoulInsightEntity>
+
+    /**
+     * 进 prompt 的画像：高置信 + 未过期的「近期状态」。
+     * 列表页仍用 [getEnabled] 展示全量，别把用户看到的内容和模型看到的内容混为一谈。
+     */
+    @Query(
+        "SELECT * FROM soul_insights WHERE companionId = :companionId AND enabled = 1 " +
+            "AND confidence >= :minConfidence " +
+            "AND (dimension != '近期状态' OR updatedAt >= :recentCutoff)",
+    )
+    suspend fun getEnabledForPrompt(
+        companionId: Long,
+        minConfidence: Double,
+        recentCutoff: Long,
+    ): List<SoulInsightEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(insight: SoulInsightEntity): Long

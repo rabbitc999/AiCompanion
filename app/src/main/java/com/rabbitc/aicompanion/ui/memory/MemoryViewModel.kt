@@ -36,7 +36,7 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** 记忆画像：和长期记忆放在同一页展示，让用户一眼看到 AI 对自己的大致印象。 */
+    /** 灵魂画像：和长期记忆放在同一页展示，让用户一眼看到 AI 对自己的大致印象。 */
     @OptIn(ExperimentalCoroutinesApi::class)
     val insights: StateFlow<List<SoulInsightEntity>> = companionId
         .flatMapLatest { id ->
@@ -44,7 +44,7 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val autoLearn = MutableStateFlow(false)
+    val autoLearn = MutableStateFlow(true)
 
     init {
         viewModelScope.launch {
@@ -52,10 +52,10 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
                 if (list.isNotEmpty() && companionId.value == 0L) companionId.value = list.first().id
             }
         }
-        viewModelScope.launch { autoLearn.value = db.appSettingsDao().getBool("auto_memory_learn", false) }
+        viewModelScope.launch { autoLearn.value = db.appSettingsDao().getBool("auto_memory_learn", true) }
         // 进页面再清一次：冷启动清理可能早于这次升级，这里保证低于阈值的历史待确认不会继续占列表
         viewModelScope.launch {
-            db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CONFIDENCE)
+            db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CAPTURE_CONFIDENCE)
         }
     }
 
@@ -69,17 +69,40 @@ class MemoryViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     fun confirm(memory: MemoryEntity) {
-        viewModelScope.launch { db.memoryDao().setConfirmed(memory.id, confirmed = true, enabled = true) }
+        viewModelScope.launch {
+            db.memoryDao().setConfirmed(memory.id, confirmed = true, enabled = true)
+            applySupersede(memory)
+        }
     }
 
     fun setEnabled(memory: MemoryEntity, enabled: Boolean) {
-        viewModelScope.launch { db.memoryDao().setConfirmed(memory.id, confirmed = true, enabled = enabled) }
+        viewModelScope.launch {
+            db.memoryDao().setConfirmed(memory.id, confirmed = true, enabled = enabled)
+            if (enabled) applySupersede(memory)
+        }
     }
 
     /** 批量启用 / 停用：和单条一样，点过就算确认过。 */
     fun setEnabled(ids: List<Long>, enabled: Boolean) {
         if (ids.isEmpty()) return
-        viewModelScope.launch { db.memoryDao().setEnabledByIds(ids, enabled) }
+        viewModelScope.launch {
+            db.memoryDao().setEnabledByIds(ids, enabled)
+            if (enabled) {
+                // 批量启用也要执行取代：先取出这些条目的 supersedesId
+                db.memoryDao().getByCompanion(companionId.value)
+                    .filter { it.id in ids && it.supersedesId > 0 }
+                    .forEach { applySupersede(it) }
+            }
+        }
+    }
+
+    /**
+     * 新记忆生效时，让它取代的旧条目失效——这样「叫妹妹」和「改叫糖果」不会同时进 prompt。
+     */
+    private suspend fun applySupersede(memory: MemoryEntity) {
+        if (memory.supersedesId > 0 && memory.supersedesId != memory.id) {
+            db.memoryDao().markSuperseded(memory.supersedesId, memory.id)
+        }
     }
 
     fun delete(memory: MemoryEntity) {

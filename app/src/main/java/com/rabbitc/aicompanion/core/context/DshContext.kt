@@ -6,6 +6,7 @@ import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.files.FileDoc
+import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.core.relation.RelationDirective
@@ -86,7 +87,7 @@ object DshContext {
         userLocation: String = "",
         /** 天气块（实况 + 3 天预报）；空 = 天气关闭。只进动态快照。 */
         weatherContext: String = "",
-        /** 单聊滚动摘要（更早对话，≤1000 字）；空 = 还没有摘要。只进动态快照。 */
+        /** 单聊滚动摘要（更早对话，≤1200 Token）；空 = 还没有摘要。只进动态快照。 */
         historySummary: String = "",
         /**
          * 插件注入的说明片段（SKILL.md + Lua 即时生成文本）。
@@ -121,6 +122,22 @@ object DshContext {
         val system = PromptAssembler.buildStableSystemPrompt(
             companion, relationLocked, userGender, toolCatalog = toolCatalog,
         )
+        // 用户常「先转发一段记录、紧接着问一句」。转发那条进 history，问句是当前消息；
+        // 若只走完整轮组装，转发会因没有回复被丢掉。这里把紧邻当前的转发材料拼进当前轮，
+        // 保证模型读得到；更早的转发由 completeTurns 正常处理。
+        val currentWithForward = if (current != null) {
+            val tailForwards = history
+                .asSequence()
+                .filter { it.role == ForwardSnapshot.ROLE }
+                .filter { it.createdAt >= (current.createdAt - 60_000L) }
+                .sortedBy { it.createdAt }
+                .mapNotNull { ForwardSnapshot.decode(it.content)?.promptText() }
+                .toList()
+            if (tailForwards.isEmpty()) current
+            else current.copy(content = tailForwards.joinToString("\n\n") + "\n\n" + current.content)
+        } else {
+            current
+        }
         // 摘要是滚动写的：工具失败轮也会进去。不清掉的话，就算消息记录被清空，
         // 模型仍会从摘要里学到「一问就失败」，下一轮继续照着说。
         val safeHistorySummary = sanitizeHistorySummary(historySummary)
@@ -148,7 +165,7 @@ object DshContext {
         val lastVisibleAt = turns.lastOrNull()?.let { turn ->
             turn.replies.lastOrNull()?.createdAt ?: turn.user.createdAt
         }
-        val time = if (current != null) {
+        val time = if (currentWithForward != null) {
             RuntimeTimeContext.render(now, zoneId, lastVisibleAt)
         } else {
             ""
@@ -176,7 +193,7 @@ object DshContext {
         if (extraContext.isNotBlank()) messages += ChatMessage("user", extraContext)
         // 时间块紧挨当前消息：模型最需要知道的是「这句话是什么时候说的」
         if (time.isNotBlank()) messages += ChatMessage("user", time)
-        current?.let {
+        currentWithForward?.let {
             messages += ChatMessage(
                 role = "user",
                 content = currentContent(it, currentFiles, attachmentLabels, zoneId),
@@ -224,6 +241,19 @@ object DshContext {
         return kept.replace(Regex("[ \\t]{2,}"), " ").trim()
     }
 
+    /**
+     * 转发消息 → 当作 user 发言的 MessageEntity。
+     *
+     * 只改 role/content，其余字段原样带过去（时间、id 都要保留：轮次排序和预算都靠它们）。
+     * 解析失败（老数据 / 脏数据）时退回一句提示，绝不让裸 JSON 漏进 prompt。
+     */
+    private fun MessageEntity.asForwardUser(): MessageEntity {
+        val snapshot = ForwardSnapshot.decode(content)
+        val text = snapshot?.promptText()
+            ?: "（用户转发了一段聊天记录，但内容已无法解析）"
+        return copy(role = "user", content = text)
+    }
+
     /** 只保留完整轮；尾部的半截 user 轮丢弃，避免和当前消息重复。 */
     internal fun completeTurns(history: List<MessageEntity>, currentId: Long?): List<Turn> {
         val ordered = history
@@ -248,6 +278,14 @@ object DshContext {
 
         for (m in ordered) {
             when (m.role) {
+                ForwardSnapshot.ROLE -> {
+                    // 转发的聊天记录是用户主动发来的材料：还原成可读文本后当作一轮 user，
+                    // 模型才知道用户在给它看什么；[[FORWARD]]JSON 绝不直接进 prompt。
+                    // 不 flush：用户常常「先转发、紧接着问一句」，两条要并进同一轮。
+                    val asUser = m.asForwardUser()
+                    user = if (user == null) asUser
+                    else user.copy(content = user.content + "\n\n" + asUser.content)
+                }
                 "user" -> {
                     flush()
                     user = m

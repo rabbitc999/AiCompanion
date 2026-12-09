@@ -1,6 +1,9 @@
 package com.rabbitc.aicompanion.core.relation
 
 import com.rabbitc.aicompanion.core.mood.MoodDirective
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * AI 对自己关系的一次「表态」。
@@ -34,17 +37,62 @@ data class RelationDirective(
         private val PATTERN = Regex("""<<REL:\s*(.*?)\s*>>""")
 
         /**
+         * 模型手滑写进正文的 JSON 形态：`relation:` 或 `relation：` 后跟（可跨行的）JSON 对象，
+         * 可能被 ``` 围栏包住，也可能没有。正常协议里 relation 是 JSON 对象的字段、不会出现在
+         * 正文，但中转站不支持 JSON Output / 模型没看懂 rules_json 时，会把它塞进 text：
+         * ```
+         * relation:
+         * {"kind":"LOVER","delta":5,"reason":"..."}
+         * ```
+         * 这类残留在气泡里就是事故，必须连同旧哨兵一起剥掉。
+         */
+        private val JSON_LEAK = Regex(
+            """(?m)^\s*`{0,3}(?:json)?\s*relation\s*[:：]\s*(\{[\s\S]*?\})\s*`{0,3}\s*$""",
+            RegexOption.IGNORE_CASE,
+        )
+        private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /**
          * 从模型回复里**剥离**哨兵，返回（正文, 指令）。
          *
-         * 无论指令是否合法，哨兵都必须从正文里删掉——它会出现在气泡里，用户看到就是事故。
+         * 无论指令是否合法，协议残留都必须从正文里删掉——它出现在气泡里用户看到就是事故。
          */
         fun parseAndStrip(reply: String): Pair<String, RelationDirective?> {
             // 顺手剥掉情绪哨兵和连发分隔符：所有历史调用点都走这里，
             // 新协议才不会因为漏改某个页面而出现在气泡里。
-            val cleaned = MoodDirective.stripAll(reply)
-            val match = PATTERN.find(cleaned) ?: return cleaned to null
-            val body = cleaned.replace(match.value, "").trimEnd()
-            return body to parse(match.groupValues[1])
+            var cleaned = MoodDirective.stripAll(reply)
+
+            // 先认旧哨兵
+            PATTERN.find(cleaned)?.let { match ->
+                val body = cleaned.replace(match.value, "").trimEnd()
+                return body to parse(match.groupValues[1])
+            }
+
+            // 再认正文里手滑写出的 `relation:` + JSON。可能一段里有多处，全剥。
+            var leaked: RelationDirective? = null
+            JSON_LEAK.findAll(cleaned).toList().asReversed().forEach { match ->
+                if (leaked == null) leaked = parseJsonDirective(match.groupValues[1])
+                cleaned = cleaned.removeRange(match.range)
+            }
+            if (leaked != null) return cleaned.trimEnd() to leaked
+
+            return cleaned to null
+        }
+
+        /** 解析正文残留 JSON 的 relation 指令；口径与 ChatReply.JsonRelation.toDirective 一致。 */
+        private fun parseJsonDirective(raw: String): RelationDirective? {
+            val obj = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+            val kindRaw = obj["kind"]?.runCatching { jsonPrimitive.content }?.getOrNull()?.trim().orEmpty()
+            val kind = if (kindRaw.isBlank()) {
+                null
+            } else {
+                RelationKind.entries.firstOrNull { it.name.equals(kindRaw, true) }
+                    ?: RelationKind.entries.firstOrNull { it.label == kindRaw }
+            }
+            val delta = obj["delta"]?.runCatching { jsonPrimitive.content }?.getOrNull()?.toIntOrNull()
+            val reason = obj["reason"]?.runCatching { jsonPrimitive.content }?.getOrNull().orEmpty().take(60)
+            val d = RelationDirective(kind, RelationCodec.sanitizeDelta(delta), reason)
+            return if (d.isEmpty) null else d
         }
 
         private fun parse(raw: String): RelationDirective? {
@@ -102,6 +150,9 @@ data class RelationPolicy(
 
 object RelationRules {
 
+    /** 情绪上头降格前要连续几轮负向才真的改类型（隐藏冷静期）。 */
+    const val COOLDOWN_TURNS = 2
+
     /**
      * 关系类型之间是否允许一步跳。
      *
@@ -126,12 +177,20 @@ object RelationRules {
         current: RelationProfile,
         directive: RelationDirective?,
         policy: RelationPolicy,
+        /**
+         * 本轮及近期用户消息，用于判断升格是否有用户明确表态、降格是否用户主动。
+         * **空列表 = 不启用这两道门槛**（老调用点/无上下文场景保持原行为）；
+         * 聊天主链路传真实消息，门槛才生效。
+         */
+        recentUserTexts: List<String> = emptyList(),
     ): Pair<RelationProfile, String> {
         if (directive == null) return current to "无指令"
         if (policy.locked) return current to "用户锁定了关系，AI 无权修改"
 
         var profile = current
         val notes = mutableListOf<String>()
+        val hasContext = recentUserTexts.isNotEmpty()
+        val breakup = hasContext && RelationEscalation.recentWantsBreakup(recentUserTexts)
 
         if (directive.kind != null && directive.kind != current.kind) {
             when {
@@ -143,16 +202,56 @@ object RelationRules {
                     val reject = canJumpTo(current.kind, directive.kind, current.affinity)
                     if (reject != null) {
                         notes += reject
+                    } else if (RelationEscalation.isCloseGroupConversion(current.kind, directive.kind)) {
+                        // 情侣/闺蜜/死党/基友是同一种亲近关系的不同形态：稳定度够就能互转，
+                        // 不按升格要求表态、也不按降格走隐藏冷静期。
+                        if (RelationEscalation.hasEnoughStability(current.stability)) {
+                            profile = profile.copy(kind = directive.kind, cooldown = CooldownState())
+                            notes += "关系够稳，转为「${directive.kind.label}」（${directive.reason}）"
+                        } else {
+                            notes += "关系还不够稳，暂不转换称谓"
+                        }
+                    } else if (RelationEscalation.isEscalation(current.kind, directive.kind) &&
+                        hasContext && !RelationEscalation.recentHasCommitment(recentUserTexts)
+                    ) {
+                        // P1：升格要有用户近期明确表态，AI 不能自己一句话就升到情侣
+                        notes += "升格需要用户明确表态，暂不改类型"
+                    } else if (RelationEscalation.isDowngrade(current.kind, directive.kind) &&
+                        hasContext && !breakup
+                    ) {
+                        // P1：情绪上头降格 → 隐藏冷静期，连续两轮仍负向才真降
+                        val pending = current.cooldown
+                        val sameTarget = pending.target == directive.kind
+                        val turns = if (sameTarget) pending.turns + 1 else 1
+                        if (turns >= COOLDOWN_TURNS) {
+                            profile = profile.copy(kind = directive.kind, cooldown = CooldownState())
+                            notes += "连续负向，关系降为「${directive.kind.label}」（${directive.reason}）"
+                        } else {
+                            profile = profile.copy(
+                                cooldown = CooldownState(target = directive.kind, turns = turns),
+                            )
+                            notes += "先冷一冷，暂不降格（第 $turns 轮）"
+                        }
                     } else {
-                        profile = profile.copy(kind = directive.kind)
+                        // 用户明确分手/绝交，或非升降的水平切换：立即照办
+                        profile = profile.copy(kind = directive.kind, cooldown = CooldownState())
                         notes += "关系改为「${directive.kind.label}」（${directive.reason}）"
                     }
                 }
             }
+        } else if (current.cooldown.active && (directive.delta >= 0 || breakup)) {
+            // 缓和轮次或用户主动了结：冷静期自然解除
+            profile = profile.copy(cooldown = CooldownState())
+            notes += "冷静期结束"
         }
         if (directive.delta != 0) {
-            profile = profile.withAffinity(profile.affinity + directive.delta)
-            notes += "好感度 ${if (directive.delta > 0) "+" else ""}${directive.delta} → ${profile.affinity}"
+            val before = profile.affinity
+            profile = profile.withGrowth(directive.delta)
+            notes += if (profile.stability > 0 && (before >= Affinity.MAX || directive.delta < 0)) {
+                "稳定度 ${directive.delta} → ${profile.stability}（好感 ${profile.affinity}）"
+            } else {
+                "好感度 ${if (directive.delta > 0) "+" else ""}${directive.delta} → ${profile.affinity}"
+            }
         }
         return profile to notes.joinToString("；").ifBlank { "无变化" }
     }

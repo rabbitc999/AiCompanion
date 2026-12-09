@@ -18,6 +18,16 @@ object QuoteNote {
 
     private val FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
+    /**
+     * 收藏气泡上的短标签。它会原样进 prompt，但「引用收藏」四个字会让模型误以为
+     * 「用户分享了一个我打不开的收藏」，于是答「我看不见，你截图给我」——真机上复现过。
+     * prompt 里把它展开成明确指令：紧随其后的正文就是收藏内容，直接读、直接回应。
+     * 气泡显示不受影响（adapter 用的是原始 quoteContent）。
+     */
+    private const val FAVORITE_MARK = "引用收藏"
+    private const val FAVORITE_HINT =
+        "引用收藏：下面紧跟着的正文就是这条收藏的具体内容，请直接阅读并回应，不要说看不到收藏"
+
     /** 没有引用内容时返回空串，调用方直接跳过（历史里绝大多数消息都没有引用）。 */
     fun render(
         sender: String,
@@ -33,10 +43,11 @@ object QuoteNote {
             ""
         }
         val header = listOf(sender.trim(), stamp).filter { it.isNotEmpty() }.joinToString(" ")
+        val shown = if (body == FAVORITE_MARK) FAVORITE_HINT else body
         return if (header.isEmpty()) {
-            "【引用消息】\n$body\n【引用结束】"
+            "【引用消息】\n$shown\n【引用结束】"
         } else {
-            "【引用消息 $header】\n$body\n【引用结束】"
+            "【引用消息 $header】\n$shown\n【引用结束】"
         }
     }
 }

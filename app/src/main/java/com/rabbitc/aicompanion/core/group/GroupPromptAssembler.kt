@@ -150,6 +150,10 @@ object GroupPromptAssembler {
         userNickname: String = "",
         /** 插件工具短目录：进稳定区，插件开关不变时逐字节稳定。 */
         toolCatalog: String = "",
+        /** 用户当前位置：只进可变区。空 = 位置关闭。 */
+        userLocation: String = "",
+        /** 天气块：只进可变区。空 = 没取到。 */
+        weatherContext: String = "",
     ): String {
         // ① 身份 + 性格 + 规范 + 画图 + 边界（稳定）
         val stable = PromptAssembler.buildGroupStablePrompt(speaker, toolCatalog)
@@ -211,6 +215,18 @@ object GroupPromptAssembler {
         if (forceSpeak) {
             sb.append(PromptTemplates.render("group_force_speak", emptyMap()))
         }
+        // 位置 / 天气只在可变区末尾：与单聊同一口径，群成员也能知道用户在哪、天气如何。
+        // 用 system-reminder 包住，明确是客户端注入而非用户台词。
+        val place = buildString {
+            if (userLocation.isNotBlank()) append("用户当前所在位置：$userLocation")
+            if (weatherContext.isNotBlank()) {
+                if (isNotBlank()) append('\n')
+                append(weatherContext.trim())
+            }
+        }
+        if (place.isNotBlank()) {
+            sb.append("\n\n<system-reminder>\n").append(place).append("\n</system-reminder>")
+        }
         return sb.toString().trim()
     }
 
@@ -228,14 +244,18 @@ object GroupPromptAssembler {
         imageResolver: (String) -> List<String> = { emptyList() },
     ): List<ChatMessage> {
         val mapped = history.filterNot {
-            it.role == "system" || (it.role == "assistant" && DsmlToolCall.isToolIntentOnly(it.content))
+            it.role == "system" ||
+                (it.role == "assistant" && DsmlToolCall.isToolIntentOnly(it.content))
         }.mapNotNull { m ->
             val images = if (m.attachmentIds.isBlank()) emptyList() else imageResolver(m.attachmentIds)
-            // 旧库里残留的 DSML 标记不能喂给模型，否则下一轮群回复会照着复述。
-            val bodyText = if (m.role == "assistant" && DsmlToolCall.contains(m.content)) {
-                DsmlToolCall.strip(m.content)
-            } else {
-                m.content
+            // 转发记录：还原成可读文本，模型才知道群里有人转了一段聊天记录进来。
+            // [[FORWARD]]JSON 绝不直接进 prompt。
+            val bodyText = when {
+                m.role == com.rabbitc.aicompanion.core.forward.ForwardSnapshot.ROLE ->
+                    com.rabbitc.aicompanion.core.forward.ForwardSnapshot.decode(m.content)
+                        ?.promptText() ?: "（转发了一段聊天记录，内容已无法解析）"
+                m.role == "assistant" && DsmlToolCall.contains(m.content) -> DsmlToolCall.strip(m.content)
+                else -> m.content
             }
             when {
                 // 纯图片消息：正文为空但带了图，也要发出去（否则群里「看不见」这张图）
@@ -316,13 +336,15 @@ object GroupPromptAssembler {
         imageResolver: (String) -> List<String> = { emptyList() },
         userNickname: String = "",
         toolCatalog: String = "",
+        userLocation: String = "",
+        weatherContext: String = "",
     ): List<ChatMessage> {
         val messages = mutableListOf<ChatMessage>()
         messages += ChatMessage(
             "system",
             buildSystemPrompt(
                 speaker, members, names, profile, forceSpeak, conflictHint,
-                memories, insights, userNickname, toolCatalog,
+                memories, insights, userNickname, toolCatalog, userLocation, weatherContext,
             ),
         )
         messages += buildHistory(speaker.id, history.takeLast(HISTORY_LIMIT), imageResolver)

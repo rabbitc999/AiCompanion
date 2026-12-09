@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 记忆画像页：标题栏 + 角色筛选 + 分析开关 + 立即分析 + 洞察卡片列表。 -->
+<!-- 灵魂画像页：标题栏 + 角色筛选 + 分析开关 + 立即分析 + 洞察卡片列表。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -20,7 +20,7 @@
         <TextView
             android:id="@+id/headTitle"
             style="@style/QqHeadTitle"
-            android:text="记忆画像" />
+            android:text="灵魂画像" />
     </LinearLayout>
 
     <!-- 顶部操作区：合并成一张卡片，避免角色筛选 / 开关 / 说明各占一条灰底 -->
@@ -62,7 +62,7 @@
                 style="@style/QqBody"
                 android:layout_width="0dp"
                 android:layout_weight="1"
-                android:text="画像分析" />
+                android:text="启用灵魂画像" />
 
             <com.google.android.material.materialswitch.MaterialSwitch
                 android:id="@+id/soulSwitch"
@@ -82,7 +82,13 @@
                 <TextView
                     style="@style/QqBody"
                     android:layout_width="match_parent"
-                    android:text="记忆画像自动更新" />
+                    android:text="灵魂画像自动更新" />
+
+                <TextView
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:textSize="12sp"
+                    android:text="只在重要轮次后更新：10 分钟冷却，每天最多 20 次" />
             </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch

@@ -1,20 +1,28 @@
 """生成一批矢量头像（drawable XML），偏男性 / 偏女性 / 中性各若干。
 
 为什么不下载图片：需要可商用授权，而且和现有插画风格对不齐。
-程序化画的好处是——颜色、发型、配饰都由参数决定，能保证一整套视觉一致，
+程序化画的好处是——颜色、发型都由参数决定，能保证一整套视觉一致，
 也不占多少 APK 体积（每个 <2KB）。
 
-设计：圆形底 + 简笔人像（头、发、颈、肩），靠
-- 底色（冷暖）
-- 发型（短发/刺头/寸头/长发/丸子头/马尾）
-- 配饰（眼镜、领巾）
-拉开差异。
+设计比例（96x96 画布，参考简约卡通头像的通用规范）：
+- 头部占画面约 1/2：脸椭圆 rx=19 / ry=20（宽 38、高 40），中心 (48,32)
+- 肩宽约为头宽的 1.5 倍：身体半圆宽 64
+- 脖子短而连体：宽 14、露出约 6px，上压进脸、下接住身体，三段无缝
+- 发型按脸的椭圆轮廓直接绘制：外轮廓在脸外侧（x≈26/70），内轮廓
+  （发际线）压进脸里（y≈17），两侧沿脸颊下垂，保证头发贴着头而不是浮在头顶。
 """
 
 import io
 import os
 
 OUT = r"app\src\main\res\drawable"
+
+# 脸 / 脖子 / 身体基准
+CX, CY = 48, 32
+RX, RY = 19, 20
+NECK_W = 14
+NECK_TOP, NECK_BOTTOM = 44, 60
+BODY_TOP = 58
 
 # 头像定义：id, 底色, 皮肤, 头发色, 发型
 AVATARS = [
@@ -48,59 +56,75 @@ TEMPLATE = '''<?xml version="1.0" encoding="utf-8"?>
 </vector>
 '''
 
-# 头部与肩部（所有头像共用，靠颜色区分）
-BASE = '''    <path
+# 脸：大椭圆
+FACE = '''    <path
         android:fillColor="{skin}"
-        android:pathData="M48,20m-15,0a15,17 0,1 1,30 0a15,17 0,1 1,-30 0" />
-    <path
+        android:pathData="M{cx},{cy}m-{rx},0a{rx},{ry} 0,1 1,{rx2},0a{rx},{ry} 0,1 1,-{rx2},0" />'''
+
+# 脖子 + 身体
+NECK_BODY = '''    <path
         android:fillColor="{skin}"
-        android:pathData="M44,50h8v10h-8z" />
+        android:pathData="M{nl},{ny}h{nw}v{nh}h-{nw}z" />
     <path
         android:fillColor="{shirt}"
-        android:pathData="M20,96C20,76 31,64 48,64C65,64 76,76 76,96Z" />'''
+        android:pathData="M16,96C16,74 30,58 48,58C66,58 80,74 80,96Z" />'''
 
+# 发型：全部按新脸参数直接绘制（中心 48,32 / rx19 / ry20）。
+# 每款都是「外轮廓沿脸外侧 + 内轮廓压进脸里」的环形，保证头发贴着头。
 HAIR = {
-    # 短发：盖住头顶一圈
+    # 短发：帽形贴头顶，两侧到耳朵
     "short": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M33,20C33,10 39,4 48,4C57,4 63,10 63,20C63,16 58,12 48,12C38,12 33,16 33,20Z" />''',
-    # 刺头：头顶锯齿
+        android:pathData="M48,8C36,8 26,18 26,33L33,33C33,24 39,18 48,18C57,18 63,24 63,33L70,33C70,18 60,8 48,8Z" />''',
+    # 刺头：贴头帽形底 + 帽顶叠锯齿（两侧圆滑包脸，尖角不从两侧外突）
     "spiky": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M33,22L36,8L41,15L45,4L49,14L54,6L58,16L63,10L63,22C58,15 38,15 33,22Z" />''',
-    # 寸头：薄薄一层
+        android:pathData="M48,8C36,8 26,18 26,33L33,33C33,24 39,18 48,18C57,18 63,24 63,33L70,33C70,18 60,8 48,8Z" />
+    <path
+        android:fillColor="{hair}"
+        android:pathData="M30,21L35,7L40,20Z" />
+    <path
+        android:fillColor="{hair}"
+        android:pathData="M39,19L44,6L49,19Z" />
+    <path
+        android:fillColor="{hair}"
+        android:pathData="M48,19L53,6L58,19Z" />
+    <path
+        android:fillColor="{hair}"
+        android:pathData="M57,20L62,7L67,21Z" />''',
+    # 寸头：薄薄一层贴头顶
     "buzz": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M34,19C34,12 40,6 48,6C56,6 62,12 62,19C60,14 55,11 48,11C41,11 36,14 34,19Z" />''',
-    # 偏分
+        android:pathData="M48,11C38,11 29,19 29,30L34,30C34,23 40,18 48,18C56,18 62,23 62,30L67,30C67,19 58,11 48,11Z" />''',
+    # 偏分：斜分 + 左侧一缕垂下
     "side": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M32,21C32,10 40,3 49,3C58,3 65,9 65,20C63,13 56,9 48,10C41,11 35,15 32,21Z" />
+        android:pathData="M48,8C36,8 27,18 27,32L33,32C33,23 40,17 49,18C57,19 62,24 62,32L69,32C69,18 60,8 48,8Z" />
     <path
         android:fillColor="{hair}"
-        android:pathData="M32,21C32,26 33,30 34,33L36,33C35,29 35,24 35,21Z" />''',
-    # 长直发：两侧垂下来
+        android:pathData="M27,32L27,43L33,43L33,32Z" />''',
+    # 长直发：两侧垂到肩，贴脸颊
     "long": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M31,24C31,10 39,3 48,3C57,3 65,10 65,24L65,60L59,60L59,30C58,18 54,13 48,13C42,13 38,18 37,30L37,60L31,60Z" />''',
-    # 丸子头
+        android:pathData="M48,7C35,7 26,17 26,32L26,56L33,56L33,30C33,21 39,16 48,16C57,16 63,21 63,30L63,56L70,56L70,32C70,17 61,7 48,7Z" />''',
+    # 丸子头：贴头帽形（顶部压到 y=8 盖住头顶，不露头皮）+ 顶部发髻
     "bun": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M48,2m-9,0a9,9 0,1 1,18 0a9,9 0,1 1,-18 0" />
+        android:pathData="M48,8C36,8 26,18 26,33L33,33C33,24 39,18 48,18C57,18 63,24 63,33L70,33C70,18 60,8 48,8Z" />
     <path
         android:fillColor="{hair}"
-        android:pathData="M33,22C33,12 39,7 48,7C57,7 63,12 63,22C61,15 55,12 48,12C41,12 35,15 33,22Z" />''',
-    # 马尾
+        android:pathData="M48,10m-8,0a8,8 0,1 1,16 0a8,8 0,1 1,-16 0" />''',
+    # 马尾：贴头短发 + 右侧马尾
     "ponytail": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M33,22C33,11 39,5 48,5C57,5 63,11 63,22C61,14 55,11 48,11C41,11 35,14 33,22Z" />
+        android:pathData="M48,8C36,8 26,18 26,32L33,32C33,24 39,18 48,18C57,18 63,24 63,32L70,32C70,18 60,8 48,8Z" />
     <path
         android:fillColor="{hair}"
-        android:pathData="M62,20C70,24 73,36 70,52L64,50C67,36 65,27 60,24Z" />''',
-    # 波波头
+        android:pathData="M65,19C76,23 79,38 75,52L68,50C71,38 69,28 63,24Z" />''',
+    # 波波头：齐耳短发贴脸颊
     "bob": '''    <path
         android:fillColor="{hair}"
-        android:pathData="M31,26C31,11 39,4 48,4C57,4 65,11 65,26L65,42L59,42L59,28C58,17 54,13 48,13C42,13 38,17 37,28L37,42L31,42Z" />''',
+        android:pathData="M48,9C35,9 26,19 26,32L26,46L33,46L33,29C33,21 39,17 48,17C57,17 63,21 63,29L63,46L70,46L70,32C70,19 61,9 48,9Z" />''',
 }
 
 SHIRTS = {
@@ -113,10 +137,16 @@ SHIRTS = {
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    nl = CX - NECK_W / 2
+    ny = NECK_TOP
+    nh = NECK_BOTTOM - NECK_TOP
     for name, bg, skin, hair, style in AVATARS:
         shirt = SHIRTS.get(bg, "#9AA5B1")
-        body = BASE.format(skin=skin, shirt=shirt)
-        body += "\n" + HAIR[style].format(hair=hair)
+        face = FACE.format(skin=skin, cx=CX, cy=CY, rx=RX, ry=RY, rx2=2*RX)
+        neck_body = NECK_BODY.format(skin=skin, shirt=shirt,
+                                     nl=nl, ny=ny, nw=NECK_W, nh=nh)
+        hair_xml = HAIR[style].format(hair=hair)
+        body = face + "\n" + neck_body + "\n" + hair_xml
         xml = TEMPLATE.format(bg=bg, body=body)
         path = os.path.join(OUT, name + ".xml")
         io.open(path, "w", encoding="utf-8", newline="\n").write(xml)

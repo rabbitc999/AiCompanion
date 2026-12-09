@@ -29,6 +29,9 @@ internal fun buildGroupMessages(
     userNickname: String = "",
     /** 插件工具短目录：进系统提示稳定区。 */
     toolCatalog: String = "",
+    /** 用户位置 / 天气：只进可变区，由调用方读宿主缓存传入。 */
+    userLocation: String = "",
+    weatherContext: String = "",
 ): List<ChatMessage> {
     val companion = companions[speaker.companionId] ?: return emptyList()
     val trigger = when {
@@ -49,6 +52,8 @@ internal fun buildGroupMessages(
         userNickname = userNickname,
         imageResolver = imageResolver,
         toolCatalog = toolCatalog,
+        userLocation = userLocation,
+        weatherContext = weatherContext,
     )
 }
 
