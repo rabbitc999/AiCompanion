@@ -103,13 +103,6 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/receiveHint"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="" />
             </LinearLayout>
 
             <!-- ===== 安全提示 ===== -->

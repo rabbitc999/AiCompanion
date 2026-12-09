@@ -201,12 +201,7 @@ class SettingsActivity : AppCompatActivity() {
         val ctx = this
         val custom = UserAvatarStore.hasCustom(ctx)
         UserAvatarStore.bind(binding.userAvatar, ctx)
-        binding.avatarState.text = if (custom) "已自定义" else "默认头像"
-        binding.avatarHint.text = if (custom) {
-            "点这里可以换一张，只保存在本机"
-        } else {
-            "点这里上传自己的图片，只保存在本机"
-        }
+        binding.avatarState.text = if (custom) "自定义头像" else "默认头像"
         binding.btnResetAvatar.isVisible = custom
     }
 }

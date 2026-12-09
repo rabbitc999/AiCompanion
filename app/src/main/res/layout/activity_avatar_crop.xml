@@ -82,7 +82,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/gap_16"
                 android:layout_weight="1"
-                android:text="拖动画面调整位置，双指缩放。圆内就是最终的圆形头像，圆外四角是半透明阴影。" />
+                android:text="拖动画面调整位置，双指缩放" />
         </LinearLayout>
 
         <LinearLayout

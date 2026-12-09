@@ -26,16 +26,16 @@ import kotlinx.coroutines.withContext
 /**
  * 聊天背景独立页。
  *
- * 从聊天设置页「聊天背景」进来，预设 + 自定义各占一行，点一下即时生效——
+ * 从系统设置主页或聊天设置页「聊天背景」进来；配色样式页也能直接选预设。
+ * 预设 + 自定义各占一行，点一下即时生效——
  * 和配色页一样的「选了就走」，不设置「保存」按钮：背景改完退回聊天页就能看到。
- * 单聊 / 群聊各记一份下标（[ChatBackgrounds.key]），自定义图两边共用。
+ * 单聊和群聊共用同一份背景（[ChatBackgrounds.KEY]），换一次所有会话都生效。
  */
 class ChatBackgroundActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityChatBackgroundBinding
     private lateinit var db: AppDatabase
 
-    private val isGroup: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_GROUP, false) }
     private var current = 0
 
     private val picker = registerForActivityResult(
@@ -68,13 +68,8 @@ class ChatBackgroundActivity : AppCompatActivity() {
             insets
         }
 
-        binding.headTitle.text = if (isGroup) "群聊背景" else "聊天背景"
+        binding.headTitle.text = "聊天背景"
         binding.btnBack.setOnClickListener { finish() }
-        binding.hint.text = if (isGroup) {
-            "群聊单独记一份背景，不影响单聊；自定义图片两边共用。"
-        } else {
-            "单聊单独记一份背景，不影响群聊；自定义图片两边共用。"
-        }
 
         load()
     }
@@ -82,7 +77,7 @@ class ChatBackgroundActivity : AppCompatActivity() {
     private fun load() {
         lifecycleScope.launch {
             current = withContext(Dispatchers.IO) {
-                db.appSettingsDao().get(ChatBackgrounds.key(isGroup))?.value?.toIntOrNull() ?: 0
+                ChatBackgrounds.readIndex { key -> db.appSettingsDao().get(key)?.value }
             }
             render()
         }
@@ -123,7 +118,7 @@ class ChatBackgroundActivity : AppCompatActivity() {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 db.appSettingsDao().put(
-                    AppSettingsEntity(ChatBackgrounds.key(isGroup), index.toString()),
+                    AppSettingsEntity(ChatBackgrounds.KEY, index.toString()),
                 )
             }
             current = index
@@ -132,10 +127,7 @@ class ChatBackgroundActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val EXTRA_IS_GROUP = "isGroup"
-
-        fun intent(context: Context, isGroup: Boolean): Intent =
+        fun intent(context: Context): Intent =
             Intent(context, ChatBackgroundActivity::class.java)
-                .putExtra(EXTRA_IS_GROUP, isGroup)
     }
 }

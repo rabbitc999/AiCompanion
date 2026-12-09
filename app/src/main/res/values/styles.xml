@@ -86,7 +86,7 @@
         <item name="android:paddingTop">@dimen/card_padding_top</item>
         <item name="android:paddingBottom">@dimen/card_padding_bottom</item>
         <!-- 卡片间距统一由样式负责，子元素不要再写 layout_marginTop，
-             否则会变成「marginTop + marginBottom」，间距翻倍（见 AGENTS.md §3）。 -->
+             否则会变成「marginTop + marginBottom」，间距翻倍（见 AGENTS.md §2.1）。 -->
         <item name="android:layout_marginBottom">@dimen/card_space</item>
     </style>
 

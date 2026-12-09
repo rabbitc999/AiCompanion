@@ -34,13 +34,6 @@
         android:layout_marginTop="@dimen/gap_8"
         android:layout_marginEnd="@dimen/page_margin">
 
-        <TextView
-            style="@style/QqMuted"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="长按聊天里的消息，点「收藏」就会收进这里。"
-            android:textSize="12sp" />
-
         <!-- 内容搜索 + 时间筛选：两者叠加后再分页 -->
         <EditText
             android:id="@+id/favoriteSearch"

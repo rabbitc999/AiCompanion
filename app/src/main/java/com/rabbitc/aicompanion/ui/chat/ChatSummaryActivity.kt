@@ -146,7 +146,6 @@ class ChatSummaryActivity : AppCompatActivity() {
 
         // 思考开关只跟单聊记忆的自动归纳有关：群聊由引擎维护，不开这个入口
         binding.thinkingRow.isVisible = !isGroup
-        binding.thinkingHint.isVisible = !isGroup
         binding.thinkingSwitch.setOnCheckedChangeListener(null)
         binding.thinkingSwitch.isChecked = thinking
         binding.thinkingSwitch.setOnCheckedChangeListener { _, checked ->
@@ -154,12 +153,6 @@ class ChatSummaryActivity : AppCompatActivity() {
         }
 
         binding.title.text = if (isGroup) "群聊记忆" else "自动更新聊天记忆"
-        binding.hint.text = when {
-            isGroup -> "群聊记忆每 ${GroupSummarizer.CURSOR_STEP} 轮自动滚动一次，由群聊引擎维护。"
-            !enabled -> "已关闭：不再更新记忆，也不会把它注入对话。"
-            else -> "每 ${SingleChatSummarizer.RECOMMENDED_STEP} 轮更新一次；最近 20 轮保留原文，" +
-                "更早的对话才进记忆。"
-        }
 
         binding.summaryText.text = when {
             summary.isNotBlank() -> summary

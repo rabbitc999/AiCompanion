@@ -1133,11 +1133,13 @@ class ChatActivity : AppCompatActivity() {
      * 背景的选择和自定义图都存在 `app_settings` / `files/backgrounds` 里，统一由
      * [ChatBackgrounds] 管；这里只负责「读出来刷到消息区」。
      *
-     * 换背景的入口已经挪进聊天设置页，回来后 [onResume] 会再调一次本方法。
+     * 换背景的入口在配色样式页和聊天设置页，回来后 [onResume] 会再调一次本方法。
      */
     private fun loadBackground() {
         lifecycleScope.launch {
-            val saved = db.appSettingsDao().get(ChatBackgrounds.key(isGroup))?.value?.toIntOrNull() ?: 0
+            val saved = ChatBackgrounds.readIndex { key ->
+                db.appSettingsDao().get(key)?.value
+            }
             ChatBackgrounds.applyTo(this@ChatActivity, binding.chatArea, saved)
         }
     }

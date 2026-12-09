@@ -114,11 +114,6 @@ class ShareActivity : AppCompatActivity() {
     private fun render(s: ShareViewModel.State) {
         binding.myIdText.text = "分享 ID：${s.myId} · 本机 ${s.myIp}"
         binding.receiveSwitch.isChecked = s.receiving
-        binding.receiveHint.text = if (s.receiving) {
-            "正在接收（端口 ${ShareProtocol.TCP_PORT}）· 附近设备能看到你"
-        } else {
-            "已关闭：别人发不进来，你也看不见附近的设备"
-        }
 
         renderPeers(s)
         renderCompanions(s)

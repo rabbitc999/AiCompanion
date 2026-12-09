@@ -14,11 +14,12 @@ import java.io.FileOutputStream
 /**
  * 聊天背景（AGENTS.md §7.10）：5 档预设 + 1 张自定义图。
  *
- * 单聊和群聊**各记一份**选择（群里往往想要安静、私聊热闹），但自定义图共用一张：
- * 手机存储里再存一份几 MB 的原图不值当，用户也不会记得自己给哪边换过。
+ * 单聊和群聊**共用同一份**背景设置：全局一个键，换一次所有会话都生效。
+ * 老版本曾把单聊/群聊分开存（`group_chat_bg`），读取时回落兼容，老用户升级后
+ * 不会突然丢掉群聊背景；一旦重新设置就统一写进新键。
  *
- * 背景是「设置」而不是「常用操作」，入口在聊天设置页（见 [ChatSettingsActivity]），
- * 不再占聊天页标题栏的一格。
+ * 入口在系统设置主页「聊天背景」（见 SettingsActivity）、会话内的聊天设置页，
+ * 以及配色样式页（ThemeStyleActivity，可直接在这页选）。
  */
 object ChatBackgrounds {
 
@@ -36,7 +37,7 @@ object ChatBackgrounds {
 
     /** 选项名，顺序和 [PRESETS] 一一对应，最后一个留给相册。 */
     private val LABELS = arrayOf(
-        "默认（浅灰）",
+        "浅灰背景",
         "蓝色渐变",
         "粉色渐变",
         "绿色渐变",
@@ -54,8 +55,22 @@ object ChatBackgrounds {
     /** 越界的下标一律回落默认，避免旧版本存的脏值把页面刷成透明。 */
     fun resourceAt(index: Int): Int = PRESETS.getOrElse(index) { PRESETS[0] }
 
-    /** 单聊 / 群聊各一个键；`backgroundKey` 在 SQLite 里就是主键。 */
-    fun key(isGroup: Boolean): String = if (isGroup) "group_chat_bg" else "chat_bg"
+    /** 全局唯一的背景键；`backgroundKey` 在 SQLite 里就是主键。 */
+    const val KEY = "chat_bg"
+
+    /** 老版本的群聊背景键，仅用于读取回落兼容，不再写入。 */
+    private const val LEGACY_GROUP_KEY = "group_chat_bg"
+
+    /**
+     * 读取背景下标：优先新键，没有再回落老群聊键，最后默认 0。
+     *
+     * 读取方传一个按键取值的 lambda（通常是 DAO 的挂起查询），这样 [ChatBackgrounds]
+     * 依旧不依赖数据库，纯逻辑可在 JVM 单测里钉住回落顺序。
+     */
+    suspend fun readIndex(get: suspend (String) -> String?): Int {
+        val raw = get(KEY) ?: get(LEGACY_GROUP_KEY)
+        return raw?.toIntOrNull() ?: 0
+    }
 
     /**
      * 把背景刷到某个 View 上。
