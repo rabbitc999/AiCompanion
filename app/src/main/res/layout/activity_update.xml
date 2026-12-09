@@ -16,11 +16,7 @@
             android:src="@drawable/ic_back" />
 
         <TextView
-            style="@style/QqSectionTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginBottom="0dp"
+            style="@style/QqHeadTitle"
             android:text="更新" />
     </LinearLayout>
 
