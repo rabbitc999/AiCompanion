@@ -44,7 +44,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textColor="@color/qq_text"
-                android:textSize="17sp"
+                android:textSize="@dimen/head_title_size"
                 android:textStyle="bold" />
 
             <TextView
