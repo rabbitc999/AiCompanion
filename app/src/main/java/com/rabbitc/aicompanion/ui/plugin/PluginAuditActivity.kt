@@ -65,7 +65,7 @@ class PluginAuditActivity : AppCompatActivity() {
 
         binding.auditEmpty.isVisible = lines.isEmpty()
         binding.auditText.isVisible = visible.isNotEmpty()
-        binding.auditText.text = visible.joinToString("\n\n")
+        binding.auditText.text = visible.joinToString("\n")
 
         val pages = Paging.pageCount(lines.size, PAGE_SIZE)
         binding.pagerBar.root.isVisible = pages > 1

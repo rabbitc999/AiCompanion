@@ -28,11 +28,6 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/pluginSwitch"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
-
     <ImageButton
         android:id="@+id/btnSettings"
         android:layout_width="32dp"
@@ -41,4 +36,10 @@
         android:contentDescription="插件设置"
         android:src="@drawable/ic_settings"
         android:tint="?attr/mcAccentDeep" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/pluginSwitch"
+        android:layout_marginStart="8dp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content" />
 </LinearLayout>

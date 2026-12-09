@@ -143,7 +143,7 @@ class SettingsActivity : AppCompatActivity() {
             renderAvatar()
         }
 
-        binding.aboutSubtitle.text = "陪伴Ta关于页面"
+        binding.aboutSubtitle.text = "陪伴Ta"
         renderAvatar()
     }
 

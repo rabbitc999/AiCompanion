@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """把 MetroAndroid 的十二城地图转成插件包内的紧凑 JSON。
 
-与直接复制原地图相比，这里做了三件事：
+与直接复制原地图相比，这里做了四件事：
 1. 只保留路径规划需要的字段（方向键图、距离表、换乘/运营规则、站点坐标）。
 2. 按 MetroAndroid 的功率模型**预计算每个区间的运行秒数**，Lua 运行时只查表。
-3. 每城输出一个 JSON 供 metro-planner 用。
+3. 未来线路只留 2026 年开通的；广州 12/13 号线只留贯穿全段的方向，短区间删除（见下方常量）。
+4. 未开通站（pending）不进站点索引，只挂在未来线上的站点一并剔除。
+5. 每城输出一个 JSON 供 metro-planner 用。
 
 用法：
   python tools/convert_metro_assets.py
@@ -33,6 +35,15 @@ CITY_FILES = {
     "suzhou": "苏州地铁.json",
     "zhengzhou": "郑州地铁.json",
     "chongqing": "重庆地铁.json",
+}
+
+# 插件只面向「现在能看到的线网」：未来线路只留 2026 年开通的那些。
+# 广州 12/13 号线例外——保留贯穿全段的延伸方向（G12 25 站 / G13 34 站），
+# 现状那几段 9 / 15 站的短区间（is_future_removed）不要，避免同一条线出现半截交路。
+KEEP_FUTURE_OPEN_YEAR = 2026
+FULL_LINE_ONLY = {
+    ("guangzhou", "G12"),
+    ("guangzhou", "G13"),
 }
 
 # ---------- MetroAndroid TrainTimeCalculator 的 Python 移植 ----------
@@ -263,6 +274,14 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         for direction in line.get("direction") or []:
             if direction.get("is_fast"):
                 continue
+            if ((foreign_id, line_id) in FULL_LINE_ONLY
+                    and direction.get("is_future_removed")):
+                # 广州 12/13 的现状短区间：已被全段方向覆盖，不再单独留一条交路。
+                continue
+            if (direction.get("is_future")
+                    and (foreign_id, line_id) not in FULL_LINE_ONLY
+                    and int(num(line.get("open_year"), 0)) != KEEP_FUTURE_OPEN_YEAR):
+                continue
             start, end = direction.get("start"), direction.get("end")
             if not start or not end:
                 continue
@@ -328,6 +347,10 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
                 entry["close"] = close
             dirs[dir_key] = entry
 
+        # 一条线若只剩被删掉的未来方向，就别在插件里留这条空线。
+        if not any(key.startswith(line_id + "|") for key in dirs):
+            lines.pop(line_id, None)
+
     stations: dict[str, list] = {}
     for st in raw.get("stations") or []:
         name = st.get("name")
@@ -336,8 +359,17 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         aliases = [a for a in (st.get("otherNames") or []) if a and a != name]
         lines_of = []
         for entry in st.get("lines") or []:
-            if entry.get("id"):
-                lines_of.append([entry["id"], entry.get("start", ""), entry.get("end", "")])
+            if not entry.get("id") or entry.get("status") == "pending":
+                continue
+            start = entry.get("start", "")
+            end = entry.get("end", "")
+            # 被过滤掉的未来方向不要留在站点索引里，免得 stationLines 出现幽灵线。
+            if f"{entry['id']}|{start}|{end}" in dirs:
+                lines_of.append([entry["id"], start, end])
+        if not lines_of:
+            # 没有一条已开通线路经过的站点就是未开通站（或只挂在未来线上），
+            # 不进插件：既不参与建图，也不参与 GPS 城市识别的凸包。
+            continue
         row = [round(num(st.get("lon")), 6), round(num(st.get("lat")), 6), lines_of]
         if aliases:
             row.append(aliases[:4])
@@ -349,7 +381,7 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
     for tr in raw.get("transfers") or []:
         station = tr.get("station")
         frm, to = tr.get("from"), tr.get("to")
-        if not station or not frm or not to:
+        if not station or station not in stations or not frm or not to:
             continue
         ttype = transfer_types.get(tr.get("type")) or {}
         status = (ttype.get("status") or tr.get("type") or "OPERATING").lower()
@@ -363,7 +395,7 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
     virtual = []
     for vt in raw.get("virtual_transfers") or []:
         a, b = vt.get("station_a"), vt.get("station_b")
-        if a and b:
+        if a and b and a in stations and b in stations:
             virtual.append([a, b, int(num(vt.get("time_minutes")) * 60)])
 
     headway = []
@@ -391,6 +423,10 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
                 ",".join(days) if isinstance(days, list) else str(days),
                 num(period.get("factor"), 1.0),
             ])
+
+    # 跟着被删的方向一起收掉规则，避免插件里留下引用不存在方向的脏数据。
+    headway = [row for row in headway if row[0] in lines]
+    crowd = [row for row in crowd if row[0] in dirs or row[0] == ""]
 
     # 站点坐标凸包，供插件按 GPS 坐标自动识别城市。
     hull = convex_hull([row for row in stations.values()])
