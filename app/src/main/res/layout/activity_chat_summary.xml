@@ -58,15 +58,6 @@
                         android:layout_height="wrap_content" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/hint"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingTop="@dimen/gap_2"
-                    android:paddingBottom="@dimen/gap_8"
-                    android:textSize="12sp" />
-
                 <!-- 摘要压缩思考模式：默认关；开着归纳更细但更慢更费 -->
                 <LinearLayout
                     android:id="@+id/thinkingRow"
@@ -84,16 +75,6 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <TextView
-                    android:id="@+id/thinkingHint"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingBottom="@dimen/gap_8"
-                    android:text="关着更快；想让归纳更细腻可以打开，会更慢一些。"
-                    android:textSize="11sp"
-                    android:visibility="gone" />
 
                 <View
                     android:layout_width="match_parent"

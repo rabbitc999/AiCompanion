@@ -429,8 +429,7 @@ class CompanionEditActivity : AppCompatActivity() {
             "点下面的条目进入独立页：可看全文、编辑，也能从 txt / md / json 导入、另存为文件。"
         } else {
             val tokens = com.rabbitc.aicompanion.core.summary.TokenEstimator.count(longDoc)
-            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）· 约 $tokens Token；" +
-                "每轮对话整段发送给 AI，不截断，过长时可能超出模型上下文。"
+            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）· 约 $tokens Token"
         }
     }
 

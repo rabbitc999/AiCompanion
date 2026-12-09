@@ -11,7 +11,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
 ```
 
-- 版本 1.5.2 / versionCode 63；单测 600+ 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+- 版本 1.5.8 / versionCode 68；单测 750+ 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。UI 行为由用户反馈。
 
 ## 1. 项目是什么
@@ -24,7 +24,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 - 通讯录：顶部固定「群聊」入口（独立 `GroupContactsActivity`，不参与 A-Z），角色按拼音首字母 A-Z / #，右侧 27 格索引拖动跳转；拼音走 `core/common/PinyinIndex`（GB2312 码位边界，纯 JVM，别用 Android `Collator`）。
 - 角色入口两个：消息页「＋」新建 / 起群；聊天的「≡ / ⋮」进**聊天设置**（角色、关系、记忆、画像、背景、导出、置顶、隐藏、删记录、删角色）。独立「角色」页已删除。
-- 「聊天背景」「改写记忆」「扮演资料」「附件预览」都是独立页。背景由 `ChatBackgrounds` 管：单聊 / 群聊各存一份下标，自定义图共用；聊天页 `onResume` 重读。长文本编辑统一「编辑框吃掉剩余高度 + 保存按钮固定底部」。
+- 「聊天背景」「改写记忆」「扮演资料」「附件预览」都是独立页。背景由 `ChatBackgrounds` 管：**单聊 / 群聊全局共用一份下标**（键 `chat_bg`，读取时回落老键 `group_chat_bg`），自定义图也共用；入口在设置主页、聊天设置页，以及配色样式页（该页直接选，不跳二级页）。聊天页 `onResume` 重读。长文本编辑统一「编辑框吃掉剩余高度 + 保存按钮固定底部」。
 - 「关于」独立页三张卡（作者 / 链接 / 故事）；故事全文读页 `AboutStoryActivity` 正文来自 `assets/about/story.md`，`core/about/AboutStory` 按块解析，字数 / 节数现算，改 md 不动布局。
 
 ## 2. 硬规则
@@ -41,6 +41,35 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 10. 不写 Compose（根脚本的 compose 插件未使用）。
 11. 公开类与关键方法写中文 KDoc，说明「为什么」而不只是「做了什么」。
 12. **AI 不操作手机**（见 §0）。
+13. **不加没必要的说明性文字**：卡片标题、行名已经说清的，不再补 tagline / 副标题 / 引导句。默认先删，不要先加；只有操作后果不明显或有风险时才配一行，且只写后果，不写功能介绍。
+
+### 2.1 页面风格（用户定稿，AI 照做）
+
+这是用户手改页面后的版式口径。先按这套做，别自己发明入口层级，也别补说明文字。
+
+**骨架**
+
+- 二级页统一：`headBar`（返回按钮 + 标题）→ `ScrollView`（`paddingStart/End=page_margin`、`paddingTop=gap_8`、`paddingBottom=page_margin`、`scrollbars=none`、`clipToPadding=false`）→ 纵向 `LinearLayout` → 若干 `QqCard`。
+- 每张 `QqCard` 第一项必须是 `QqSectionTitle`，标题写「这件事是什么」，不要写「点击这里进入什么」。
+- 卡片间距由 `QqCard.layout_marginBottom` 统一给；新写页面不要再给卡片加 `layout_marginTop`（会翻倍）。历史页已有的 `marginTop` 不是样板，别照抄。
+- 白卡里不叠白卡：列表项行若复用带 `@drawable/bg_card` 的行布局，代码里必须把 `row.root.background = null` 再塞进卡片。需要次级层次用 `QqInnerCard`（浅灰 + 圆角），不要加描边。
+
+**行类型只有四种，别混着造**
+
+1. **入口行**（仅设置主页这类根页用）：左 40dp 图标（8dp padding、`?attr/mcAccentDeep`）+ 中间粗体 `QqBody` 标题 + `QqMuted` 12sp 一句说明 + 右 16/18dp `ic_chevron_right`（`qq_muted`）；行间 `QqRowDivider`。整卡可点。
+2. **选择行**（配色 / 背景这类「点一下就生效」的页）：左视觉凭据（三个 14dp 色点，或 64×48 预览图）+ 中间粗体 `QqBody` 名称 + 右选中勾（`✓` 或 `ic_check`，`?attr/mcAccentDeep`）。**没有图标、没有副标题、没有箭头、没有 tagline。**
+3. **开关行**：`QqRow` + `QqBody` 标签 + `MaterialSwitch`；默认不写说明文字，只有后果不明显时才配一行。
+4. **动作行**（记忆页那种）：50dp 居中 `TextView` + `QqRowDivider`；危险操作用 `@color/qq_danger`。
+
+**配色样式页（`ThemeStyleActivity`）当前定稿**
+
+- **只有两张平级卡**：`主题配色`（`styleList`）和 `聊天背景`（`bgList`）。两者都是「标题 + 行列表」，在本页直接选。
+- 不要再给聊天背景加「图标 + 标题 + 箭头」的入口行，也不要跳进独立选择器再选一遍；独立 `ChatBackgroundActivity` 只保留给设置主页 / 聊天设置页。
+- 主题行只保留三个色点 + 名称 + 勾。**tagline 已删，别加回来。**
+- 背景行复用 `item_chat_background.xml` 但去掉它自己的卡片底；行间 1dp `qq_line` 分隔线由代码插入，左边距 30dp。
+- 选择即时生效：配色切完 `restartHome`，背景写完 `app_settings` 后 `onResume` 重读；**不要加「保存」按钮**。
+
+**判断口诀**：能在一张卡里用勾选解决的，就别开二级页；标题和行名已经说清的，一行说明也别加；白卡内部靠留白和 1dp 分割线分层，不靠嵌套卡片。
 
 ## 3. 性别与头像
 

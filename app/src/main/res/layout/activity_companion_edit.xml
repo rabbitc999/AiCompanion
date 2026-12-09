@@ -311,11 +311,6 @@
                             style="@style/QqBody"
                             android:layout_width="match_parent"
                             android:text="锁定关系" />
-
-                        <TextView
-                            style="@style/QqMuted"
-                            android:layout_width="match_parent"
-                            android:text="锁上之后 Ta 不能再改关系类型和好感度，只有你能改" />
                     </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch

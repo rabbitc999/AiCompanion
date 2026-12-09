@@ -76,14 +76,6 @@
                             style="@style/QqBody"
                             android:layout_width="match_parent"
                             android:text="默认头像" />
-
-                        <TextView
-                            android:id="@+id/avatarHint"
-                            style="@style/QqMuted"
-                            android:layout_width="match_parent"
-                            android:paddingTop="@dimen/gap_2"
-                            android:text="点这里上传自己的图片"
-                            android:textSize="12sp" />
                     </LinearLayout>
 
                     <TextView

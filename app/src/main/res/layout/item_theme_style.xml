@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 配色方案的一行：三个色点先给「这套是什么味道」的第一印象，再是名字与一句说明。 -->
+<!-- 配色方案的一行：三个色点先给「这套是什么味道」的第一印象，再是名字。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/styleRow"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="@dimen/card_space"
-    android:background="@drawable/bg_card"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_vertical"
@@ -57,13 +55,6 @@
             style="@style/QqBody"
             android:layout_width="match_parent"
             android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tagline"
-            style="@style/QqMuted"
-            android:layout_width="match_parent"
-            android:paddingTop="2dp"
-            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- 选中态只用勾：卡片描边在浅底上太弱，加个色块又太重 -->

@@ -83,12 +83,6 @@
                     style="@style/QqBody"
                     android:layout_width="match_parent"
                     android:text="灵魂画像自动更新" />
-
-                <TextView
-                    style="@style/QqBody"
-                    android:layout_width="match_parent"
-                    android:textSize="12sp"
-                    android:text="只在重要轮次后更新：10 分钟冷却，每天最多 20 次" />
             </LinearLayout>
 
             <com.google.android.material.materialswitch.MaterialSwitch

@@ -113,7 +113,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowSearch.root.setOnClickListener { openHistorySearch() }
         binding.rowSummary.root.setOnClickListener { openChatSummary() }
         binding.rowBackground.root.setOnClickListener {
-            startActivity(ChatBackgroundActivity.intent(this, isGroup))
+            startActivity(ChatBackgroundActivity.intent(this))
         }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
         binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }

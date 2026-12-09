@@ -39,15 +39,6 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <TextView
-                android:id="@+id/hint"
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/gap_8"
-                android:text="单聊和群聊各记一份背景，自定义图片两边共用。"
-                android:textSize="12sp" />
-
             <!-- 选项行由 ChatBackgroundActivity 按 ChatBackgrounds.labels() 顺序填充 -->
             <LinearLayout
                 android:id="@+id/bgList"
