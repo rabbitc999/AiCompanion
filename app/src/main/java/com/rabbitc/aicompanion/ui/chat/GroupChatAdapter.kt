@@ -1,10 +1,5 @@
 package com.rabbitc.aicompanion.ui.chat
 
-import android.graphics.Typeface
-import android.text.Spannable
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
-import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.View
 import android.view.LayoutInflater
@@ -16,7 +11,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.databinding.ItemMessageGroupBinding
@@ -361,16 +355,9 @@ class GroupChatAdapter(
         return listOf(msg.quoteSender, time).filter { it.isNotBlank() }.joinToString(" ")
     }
 
-    private fun linkifyMentions(text: String, context: android.content.Context): CharSequence {
-        if (!text.contains('@') && !text.contains('＠')) return text
-        val sp = SpannableString(text)
-        val color = ThemeStyle.color(context, R.attr.mcAccent)
-        Regex("[@＠]([\\p{L}\\p{N}_]{1,20})").findAll(text).forEach { match ->
-            sp.setSpan(ForegroundColorSpan(color), match.range.first, match.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sp.setSpan(StyleSpan(Typeface.NORMAL), match.range.first, match.range.last + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        return sp
-    }
+    private fun linkifyMentions(text: String, context: android.content.Context): CharSequence =
+        // 圆角半透明灰底 + 白字：以前的强调色画在蓝气泡上等于蓝底蓝字，完全看不见。
+        MentionChipSpan.apply(text)
 
 
     private companion object {
