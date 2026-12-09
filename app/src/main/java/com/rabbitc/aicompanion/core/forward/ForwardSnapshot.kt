@@ -25,6 +25,11 @@ data class ForwardItem(
     val hasFile: Boolean = false,
     /** 原消息本身也是一条转发记录：只留占位「[记录]」，不复制那份快照。 */
     val hasRecord: Boolean = false,
+    /**
+     * 发送者头像引用（自定义头像的 `file:` 路径）；空串表示用预设头像。
+     * 仅用于详情页展示真实头像，旧快照没有此字段时按默认值空串处理，兼容历史数据。
+     */
+    val avatarRef: String = "",
 ) {
     /** 卡片预览里的一行，例如「小圆：加了」。 */
     fun previewLine(): String {

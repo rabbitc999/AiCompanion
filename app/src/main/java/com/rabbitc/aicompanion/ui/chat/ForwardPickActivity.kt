@@ -33,6 +33,7 @@ import com.rabbitc.aicompanion.databinding.ItemForwardContactBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
+import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
@@ -244,7 +245,8 @@ class ForwardPickActivity : AppCompatActivity() {
 
         private class Holder(private val b: ItemForwardContactBinding) : RecyclerView.ViewHolder(b.root) {
             fun bindContacts(onClick: () -> Unit) {
-                b.avatar.setImageResource(AvatarPresets.user)
+                // 用用户真实头像（设了就显示，没设回落预设兔子）
+                UserAvatarStore.bind(b.avatar, b.root.context)
                 b.name.text = "从联系人选择"
                 b.checkBox.isVisible = false
                 b.checkTick.isVisible = false

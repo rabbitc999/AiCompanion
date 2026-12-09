@@ -2,6 +2,7 @@
 <!-- 转发详情里的一条气泡：时间分隔 + 发送者 + 左右气泡。
      方向由代码按 mine 切换（和群聊气泡同一套逻辑），所以这里只用默认左对齐。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -34,7 +35,8 @@
             android:layout_height="30dp"
             android:layout_gravity="top"
             android:contentDescription="@null"
-            android:scaleType="centerCrop" />
+            android:scaleType="centerCrop"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
 
         <LinearLayout
             android:id="@+id/bubbleContainer"
