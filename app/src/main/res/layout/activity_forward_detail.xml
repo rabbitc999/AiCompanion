@@ -24,7 +24,7 @@
             android:ellipsize="end"
             android:gravity="center"
             android:maxLines="1"
-            android:textColor="?attr/mcHead"
+            android:text="转发的消息记录"
             android:textSize="@dimen/head_title_size"
             android:textStyle="bold" />
 

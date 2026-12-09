@@ -172,12 +172,12 @@ class PluginListActivity : AppCompatActivity() {
             .setTitle("导入插件")
             .setMessage("填写插件 zip 的下载地址，下载后自动安装。也可以用本地文件。")
             .setView(box)
-            .setPositiveButton("下载并导入", null)
-            .setNeutralButton("选本地文件") { _, _ -> importLauncher.launch("application/zip") }
-            .setNegativeButton("取消", null)
+            .setNegativeButton("下载导入", null)
+            .setNeutralButton("选择文件") { _, _ -> importLauncher.launch("application/zip") }
+            .setPositiveButton("取消", null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
                 val url = input.text?.toString().orEmpty()
                 PluginUrlImporter.validateUrl(url)?.let { reason ->
                     Toast.makeText(this@PluginListActivity, reason, Toast.LENGTH_SHORT).show()

@@ -1530,9 +1530,16 @@ class ChatActivity : AppCompatActivity() {
             val hasImage = paths.any { FileCards.isImage(it) }
             val hasFile = paths.any { !FileCards.isImage(it) }
             val isForward = msg.role == ForwardSnapshot.ROLE
+            // 头像引用一并存进快照：转发详情页照此显示真实头像，不依赖查库。
+            val senderAvatarRef = if (isGroup) {
+                groupAvatars[msg.senderId]?.second.orEmpty()
+            } else if (msg.role != "user") {
+                active?.avatarUri.orEmpty()
+            } else ""
             ForwardItem(
                 sender = senderLabel(msg),
                 mine = isForward || msg.role == "user",
+                avatarRef = senderAvatarRef,
                 at = msg.createdAt,
                 text = if (isForward) {
                     ForwardSnapshot.decode(msg.content)?.title ?: "[记录]"

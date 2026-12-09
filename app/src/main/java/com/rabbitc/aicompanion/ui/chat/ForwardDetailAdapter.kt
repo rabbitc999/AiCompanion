@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.forward.ForwardItem
 import com.rabbitc.aicompanion.databinding.ItemForwardBubbleBinding
+import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
 
 /**
@@ -49,7 +50,10 @@ class ForwardDetailAdapter : ListAdapter<ForwardItem, ForwardDetailAdapter.VH>(D
             b.senderName.isVisible = !item.mine && item.sender.isNotBlank()
             b.senderName.text = item.sender
             b.avatar.isVisible = !item.mine
-            b.avatar.setImageResource(AvatarPresets.at(item.sender.hashCode()))
+            // 优先用快照里带的真实头像；没有再回落按名字稳定分配的预设头像
+            val custom = AvatarLoader.customBitmap(item.avatarRef)
+            if (custom != null) b.avatar.setImageBitmap(custom)
+            else b.avatar.setImageResource(AvatarPresets.at(item.sender.hashCode()))
 
             // 我的消息整体靠右：容器 gravity=END，行内顺序改为「气泡 → 头像(隐藏)」
             b.row.gravity = if (item.mine) Gravity.END else Gravity.START
