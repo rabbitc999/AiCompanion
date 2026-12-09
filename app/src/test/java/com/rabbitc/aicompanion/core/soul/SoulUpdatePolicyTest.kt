@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 记忆画像自动更新的触发口径。
+ * 灵魂画像自动更新的触发口径。
  *
  * 这些断言防的是两件事：普通闲聊被当成「重要」而多花 Token；
  * 以及开关、冷却、每日上限失效导致连续请求。

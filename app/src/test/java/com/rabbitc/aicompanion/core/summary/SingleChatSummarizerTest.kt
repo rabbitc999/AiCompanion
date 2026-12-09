@@ -24,11 +24,15 @@ class SingleChatSummarizerTest {
     }
 
     @Test
-    fun `sanitize flattens output and caps at 1000 chars`() {
-        val raw = "摘要：用户今天很累。\n\n- 你们聊了工作\n- 说好周末去散步"
-        assertEquals("用户今天很累。 你们聊了工作 说好周末去散步", SingleChatSummarizer.sanitize(raw))
-        val long = "字".repeat(1000)
-        assertEquals(SingleChatSummarizer.SUMMARY_LIMIT, SingleChatSummarizer.sanitize(long).length)
+    fun `sanitize flattens output and caps at SUMMARY_LIMIT tokens`() {
+        val raw = "摘要：Ta 今天很累。\n\n- 你们聊了工作\n- 说好周末去散步"
+        assertEquals("Ta 今天很累。 你们聊了工作 说好周末去散步", SingleChatSummarizer.sanitize(raw))
+        val long = "字".repeat(SingleChatSummarizer.SUMMARY_LIMIT * 2)
+        val cleaned = SingleChatSummarizer.sanitize(long)
+        assertEquals(
+            SingleChatSummarizer.SUMMARY_LIMIT,
+            TokenEstimator.count(cleaned),
+        )
     }
 
     @Test
@@ -48,77 +52,113 @@ class SingleChatSummarizerTest {
     }
 
     @Test
-    fun `transcript labels speakers and strips drawing source`() {
+    fun `transcript labels speakers with Ta and strips drawing source`() {
         val messages = listOf(
             msg(1, "user", "帮我画只猫"),
             msg(2, "assistant", "给你画了 ```svg <path d=\"M0 0\"/>``` 还有正文"),
         )
         val text = SingleChatSummarizer.transcript(messages)
-        assertTrue(text.startsWith("用户：帮我画只猫"))
+        assertTrue(text.startsWith("Ta：帮我画只猫"))
         assertTrue(text.contains("你："))
         assertFalse("画图源码不该进摘要", text.contains("<path"))
     }
 
-    fun `summary cap is one thousand and compression starts at eight hundred`() {
-        assertEquals(1000, SingleChatSummarizer.SUMMARY_LIMIT)
-        assertEquals(800, SingleChatSummarizer.COMPRESS_TRIGGER)
-        assertEquals(600, SingleChatSummarizer.compressTarget(1000))
-        assertEquals(480, SingleChatSummarizer.compressTarget(800))
+    @Test
+    fun `summary cap is 1200 tokens and compression starts at eighty percent`() {
+        assertEquals(1200, SingleChatSummarizer.SUMMARY_LIMIT)
+        assertEquals(960, SingleChatSummarizer.COMPRESS_TRIGGER)
+        assertEquals(720, SingleChatSummarizer.compressTarget(1200))
+        assertEquals(576, SingleChatSummarizer.compressTarget(960))
     }
 
     @Test
     fun `manual compression target is sixty percent of the source`() {
-        assertEquals(600, SingleChatSummarizer.manualTarget(1000))
-        assertEquals(480, SingleChatSummarizer.manualTarget(800))
+        assertEquals(720, SingleChatSummarizer.manualTarget(1200))
+        assertEquals(576, SingleChatSummarizer.manualTarget(960))
         assertEquals(180, SingleChatSummarizer.manualTarget(300))
         val messages = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 600)
-        assertTrue(messages.first().content.contains("600 字"))
+        assertTrue(messages.first().content.contains("600 Token"))
         assertTrue(messages.first().content.contains("60%"))
         assertTrue(messages.last().content.contains("60%"))
     }
 
     @Test
     fun `manual rewrite target is shorter and capped`() {
-        assertEquals(500, SingleChatSummarizer.rewriteTarget(1000))
-        assertEquals(480, SingleChatSummarizer.rewriteTarget(800))
+        assertEquals(600, SingleChatSummarizer.rewriteTarget(1200))
+        assertEquals(576, SingleChatSummarizer.rewriteTarget(960))
         assertEquals(180, SingleChatSummarizer.rewriteTarget(300))
         val messages = SingleChatSummarizer.buildRewriteMessages("旧摘要".repeat(200), 500)
         assertTrue(messages.first().content.contains("改写"))
-        assertTrue(messages.first().content.contains("500 字"))
+        assertTrue(messages.first().content.contains("500 Token"))
         assertTrue(messages.first().content.contains("不要引入"))
         assertTrue(messages.first().content.contains("删除没有必要"))
         assertTrue(messages.last().content.contains("改写得更短"))
     }
 
     @Test
-    fun `summary at eight hundred asks the model to compress`() {
-        val justUnder = "字".repeat(SingleChatSummarizer.COMPRESS_TRIGGER - 1)
-        val atTrigger = "字".repeat(SingleChatSummarizer.COMPRESS_TRIGGER)
+    fun `summary at eighty percent threshold asks the model to compress`() {
+        // 用英文字符（0.3 token/字）构造：整数个字符就能精确落在阈值两侧
+        val trigger = SingleChatSummarizer.COMPRESS_TRIGGER
+        val justUnder = "a".repeat((trigger - 1) * 10 / 3)
+        val atTrigger = "a".repeat(trigger * 10 / 3 + 1)
+        assertTrue("under=${TokenEstimator.count(justUnder)}", TokenEstimator.count(justUnder) < trigger)
+        assertTrue("at=${TokenEstimator.count(atTrigger)}", TokenEstimator.count(atTrigger) >= trigger)
         assertFalse(SingleChatSummarizer.needsCompression(justUnder))
         assertTrue(SingleChatSummarizer.needsCompression(atTrigger))
 
-        val normal = SingleChatSummarizer.buildMessages(justUnder, "用户：你好")
+        val normal = SingleChatSummarizer.buildMessages(justUnder, "Ta：你好")
         assertFalse(normal.first().content.contains("必须压缩"))
 
-        val compressed = SingleChatSummarizer.buildMessages(atTrigger, "用户：你好")
+        val compressed = SingleChatSummarizer.buildMessages(atTrigger, "Ta：你好")
         assertTrue(compressed.first().content.contains("必须压缩"))
-        assertTrue(compressed.first().content.contains("480 字"))
+        assertTrue(compressed.first().content.contains("$trigger Token"))
         assertTrue(compressed.first().content.contains("60%"))
         assertTrue(compressed.last().content.contains("压缩合并"))
-        assertTrue(compressed.last().content.contains("480 字"))
+        assertTrue(compressed.last().content.contains("$trigger Token"))
     }
 
     @Test
     fun `summary prompt limits length and forbids lists`() {
         val messages = SingleChatSummarizer.buildMessages("旧摘要", "用户：你好")
         val system = messages.first().content
-        assertTrue(system.contains("${SingleChatSummarizer.SUMMARY_LIMIT} 字"))
+        assertTrue(system.contains("${SingleChatSummarizer.SUMMARY_LIMIT} Token"))
         assertTrue(system.contains("不要评价"))
         assertTrue("摘要要带情感起伏的叙述 + 核心信息点", system.contains(SingleChatSummarizer.CORE_LABEL))
         assertTrue(system.contains("不要换行"))
         val user = messages.last().content
         assertTrue(user.contains("旧摘要"))
         assertTrue(user.contains("用户：你好"))
+    }
+
+    @Test
+    fun `summary prompt uses Ta sparingly and asks for present-past split`() {
+        val system = SingleChatSummarizer.buildMessages("旧摘要", "Ta：你好").first().content
+        // 称呼：单字 Ta、限频
+        assertTrue(system.contains("「Ta」指代用户"))
+        assertTrue(system.contains("不超过 3 次"))
+        // 两段式：现状 + 过往
+        assertTrue(system.contains("当前仍成立："))
+        assertTrue(system.contains("过往："))
+        assertTrue(system.contains("排比"))
+        // 被更正只留正确版
+        assertTrue(system.contains("被更正过的事实只写正确版本"))
+        // 重复轮折叠：同一桥段只写一次
+        assertTrue(system.contains("重复轮折叠"))
+        assertTrue(system.contains("只写一次"))
+        // 旧口径不该再出现：按时间顺序的小故事 / 用户称呼
+        assertFalse(system.contains("按时间顺序讲清"))
+        assertFalse(system.contains("用「用户」指代用户"))
+    }
+
+    @Test
+    fun `rewrite and compress prompts share the Ta and two-part rules`() {
+        val rewrite = SingleChatSummarizer.buildRewriteMessages("旧摘要", 500).first().content
+        val compress = SingleChatSummarizer.buildCompressMessages("旧摘要".repeat(200), 600).first().content
+        for (system in listOf(rewrite, compress)) {
+            assertTrue(system.contains("当前仍成立："))
+            assertTrue(system.contains("过往："))
+            assertTrue(system.contains("Ta"))
+        }
     }
 
     @Test
@@ -130,9 +170,9 @@ class SingleChatSummarizerTest {
             )
         }
         val text = SingleChatSummarizer.recentTranscript(messages)
-        assertTrue(text.startsWith("用户：第6轮"))
-        assertTrue(text.contains("用户：第25轮"))
-        assertFalse("更早的轮次不该进近期判据", text.contains("用户：第5轮"))
+        assertTrue(text.startsWith("Ta：第6轮"))
+        assertTrue(text.contains("Ta：第25轮"))
+        assertFalse("更早的轮次不该进近期判据", text.contains("Ta：第5轮"))
     }
 
     @Test

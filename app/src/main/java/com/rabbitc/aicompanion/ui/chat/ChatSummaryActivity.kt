@@ -34,8 +34,8 @@ import kotlinx.coroutines.withContext
 /**
  * 聊天记忆页（原「聊天摘要」）。
  *
- * 单聊：20 轮之外的旧对话压成 ≤1000 字记忆，超过 800 字会自动压缩；默认开启、每推荐 8 轮更新。
- * 页面里可以「压缩记忆」（达到 800 字调模型压短），也可以自己「改写记忆」/「删除记忆」——
+ * 单聊：20 轮之外的旧对话压成 ≤1200 Token 记忆，超过 960 Token（80%）会自动压缩；默认开启、每推荐 8 轮更新。
+ * 页面里可以「压缩记忆」（达到阈值调模型压短），也可以自己「改写记忆」/「删除记忆」——
  * 后两步只动文本、不动游标，不走模型。群聊记忆由引擎每 10 轮滚动，这里只能改写/删除，不给压缩和开关。
  */
 class ChatSummaryActivity : AppCompatActivity() {
@@ -196,7 +196,7 @@ class ChatSummaryActivity : AppCompatActivity() {
     /**
      * AI 压缩记忆：不读新消息、不推进游标，只把已有记忆压短。
      *
-     * 达到 800 字才真正调模型，低于门槛只提示，免得白花一次调用；思考模式跟随本页开关。
+     * 达到压缩阈值（960 Token）才真正调模型，低于门槛只提示，免得白花一次调用；思考模式跟随本页开关。
      */
     private fun compressMemory() {
         val comp = companion ?: return
@@ -205,7 +205,7 @@ class ChatSummaryActivity : AppCompatActivity() {
         if (!SingleChatSummarizer.needsCompression(summary)) {
             Toast.makeText(
                 this@ChatSummaryActivity,
-                "当前记忆 ${summary.length} 字，还没到 800 字，不用压缩",
+                "当前记忆 ${SingleChatSummarizer.tokenCount(summary)} Token，还没到 ${SingleChatSummarizer.COMPRESS_TRIGGER} Token，不用压缩",
                 Toast.LENGTH_SHORT,
             ).show()
             return
@@ -232,7 +232,7 @@ class ChatSummaryActivity : AppCompatActivity() {
                 } else {
                     Toast.makeText(
                         this@ChatSummaryActivity,
-                        "已压缩到 ${compressed.length} 字",
+                        "已压缩到 ${SingleChatSummarizer.tokenCount(compressed)} Token",
                         Toast.LENGTH_SHORT,
                     ).show()
                     load()

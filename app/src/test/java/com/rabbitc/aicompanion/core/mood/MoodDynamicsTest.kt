@@ -26,6 +26,44 @@ class MoodDynamicsTest {
     }
 
     @Test
+    fun `why expires after twice tau while tension decays slowly`() {
+        val event = MoodEventEntity(
+            companionId = 1,
+            at = 0, v = -0.8, a = 0.9, tension = 0.9,
+            why = "我觉得她偏心", cause = "对方",
+        )
+        // 1 个 τ：理由仍在，张力只回落一点点（比 v/a 慢）
+        val oneTau = MoodDynamics.at(listOf(event), profile, 90L * 60 * 1000)
+        assertTrue("一个 τ 内理由还有效", oneTau.why.contains("偏心"))
+        assertTrue("张力退得比心情慢", oneTau.tension > 0.5)
+        assertTrue("心情已明显回弹", oneTau.v > -0.5)
+
+        // 超过 2τ：理由清空、张力继续下降
+        val late = MoodDynamics.at(listOf(event), profile, 200L * 60 * 1000)
+        assertEquals("几小时前的旧评价不该再进 prompt", "", late.why)
+        assertTrue("张力随时间自然回落", late.tension < oneTau.tension)
+    }
+
+    @Test
+    fun `client appraisal records hurt and apology without model directive`() {
+        val neutral = MoodDynamics.at(emptyList(), profile, 0)
+        // 明确伤害 → 客户端直接记一条负向事件，不必等模型填 mood
+        val hurt = MoodDynamics.appraiseInput(neutral, "你根本不在乎我，随你便", profile, 1000)
+        assertNotNull(hurt)
+        assertTrue(hurt!!.v < neutral.v)
+        assertTrue(hurt.tension > neutral.tension)
+        assertEquals("对方", hurt.cause)
+
+        // 明确道歉 → 记缓和
+        val sorry = MoodDynamics.appraiseInput(neutral, "对不起，我刚才不该那样说", profile, 2000)
+        assertNotNull(sorry)
+        assertTrue(sorry!!.v > neutral.v)
+
+        // 模糊输入不记
+        assertNull(MoodDynamics.appraiseInput(neutral, "今天天气不错", profile, 3000))
+    }
+
+    @Test
     fun `变化太小不落记录`() {
         val current = MoodDynamics.at(emptyList(), profile, 0)
         val event = MoodDynamics.applyDirective(

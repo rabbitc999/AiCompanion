@@ -1,0 +1,20 @@
+{
+  "id": "location-weather",
+  "name": "位置和天气",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "prompt"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt"
+  ],
+  "permissions": [
+    "location"
+  ],
+  "settings": [],
+  "entry": "main.lua",
+  "readme": "README.md"
+}

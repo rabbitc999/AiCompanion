@@ -20,15 +20,24 @@ object GroupEngines {
         db: AppDatabase,
         background: Boolean = false,
         pluginManager: PluginManager? = null,
-    ): GroupChatEngine = GroupChatEngine(
-        db = db,
-        generatorFactory = ::generatorFor,
-        limits = if (background) BACKGROUND_LIMITS else GroupLimits(),
-        imageResolver = { attachmentIds -> resolveImages(db, attachmentIds) },
-        // 「我的信息」里的昵称：群成员叫用户时用。Application 里初始化过，后台推进也读得到
-        userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(),
-        pluginBridge = pluginManager?.let(::AndroidGroupToolBridge),
-    )
+    ): GroupChatEngine {
+        // 后台 Worker / debug 试跑 / 页面共用这一个 Application Context：
+        // UserPrefs 在 Application.onCreate 里初始化过，JVM 单测里则是 null（此时不注入位置天气）。
+        val context = com.rabbitc.aicompanion.core.user.UserPrefs.appContext()
+        return GroupChatEngine(
+            db = db,
+            generatorFactory = ::generatorFor,
+            limits = if (background) BACKGROUND_LIMITS else GroupLimits(),
+            imageResolver = { attachmentIds -> resolveImages(db, attachmentIds) },
+            // 「我的信息」里的昵称：群成员叫用户时用。Application 里初始化过，后台推进也读得到
+            userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(),
+            // 位置 / 天气和单聊同一口径：直读缓存，不依赖插件的 on_prompt（实测那条路回空）。
+            // 后台推进没有 Activity，用 UserPrefs 在 Application.onCreate 里存的 Application Context。
+            userLocation = context?.let { com.rabbitc.aicompanion.core.location.LocationRepository.cachedDescription(it) }.orEmpty(),
+            weatherContext = context?.let { com.rabbitc.aicompanion.core.weather.WeatherRepository.cachedPrompt(it) }.orEmpty(),
+            pluginBridge = pluginManager?.let(::AndroidGroupToolBridge),
+        )
+    }
 
     /**
      * 把消息里的 `attachmentIds`（逗号分隔）还原成 data-url，给支持视觉的端点看图。

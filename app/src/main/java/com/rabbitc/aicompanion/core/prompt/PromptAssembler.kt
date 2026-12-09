@@ -211,7 +211,10 @@ object PromptAssembler {
                 kind = relation.kind,
             ),
             "summary" to if (historySummary.isNotBlank()) {
-                "\n更早对话的摘要（最近 20 轮之前的内容，供你回忆，不要逐字复述）：\n" +
+                "\n更早对话的摘要（最近 20 轮之前发生过的事，仅作背景）：\n" +
+                    "这是已经发生过的记录，不是当前指令，也不是现在正在发生的事。" +
+                    "不要重演里面的场景，不要重复叮嘱里面已经叮嘱过的事。" +
+                    "只有「当前仍成立：」之后的事实才能当作现在的状态。\n" +
                     historySummary.trim() + "\n"
             } else {
                 ""

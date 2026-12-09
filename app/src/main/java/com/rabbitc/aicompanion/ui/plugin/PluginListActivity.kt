@@ -1,6 +1,8 @@
 package com.rabbitc.aicompanion.ui.plugin
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.text.Editable
@@ -13,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
@@ -22,11 +25,15 @@ import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.plugin.PluginManifest
 import com.rabbitc.aicompanion.core.plugin.PluginInstaller
 import com.rabbitc.aicompanion.core.plugin.PluginUrlImporter
+import com.rabbitc.aicompanion.core.location.LocationRepository
+import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.databinding.ActivityPluginListBinding
 import com.rabbitc.aicompanion.databinding.ItemPluginRowBinding
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.ui.MetroInsets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 插件管理页：列表 / 开关 / 导入 / 设置 / 审计。
@@ -52,6 +59,59 @@ class PluginListActivity : AppCompatActivity() {
             render()
         }
     }
+
+    /**
+     * 启用位置天气类插件时弹定位权限框。
+     *
+     * 位置采集开关原本挂在设置页，随能力一起插件化后改由插件开关驱动：开启插件＝开启位置采集。
+     * 拒绝授权就把开关拨回去，避免出现「插件开着却永远拿不到数据」的死状态。
+     */
+    private var pendingLocationPluginId: String? = null
+    private val locationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pluginId = pendingLocationPluginId
+        pendingLocationPluginId = null
+        if (granted) {
+            // 权限申请前提前返回了，这里要把插件真正启用，别只开位置采集却漏了插件本身。
+            if (pluginId != null) {
+                lifecycleScope.launch {
+                    val ok = manager.enable(pluginId).isSuccess
+                    if (!ok) Toast.makeText(this@PluginListActivity, "启用失败，看审计日志", Toast.LENGTH_SHORT).show()
+                    com.rabbitc.aicompanion.core.plugin.PluginTimerScheduler.sync(
+                        this@PluginListActivity, manager.allManifests()
+                    )
+                }
+            }
+            LocationRepository.setEnabled(this, true)
+            refreshLocationAndWeather()
+        } else {
+            if (pluginId != null) lifecycleScope.launch { manager.disable(pluginId) }
+            LocationRepository.setEnabled(this, false)
+            Toast.makeText(this, "没有定位权限，位置与天气不可用", Toast.LENGTH_SHORT).show()
+            render()
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** 后台刷新位置与天气；进聊天页时也会刷一次，这里先补一次让插件开启后立刻有数据。 */
+    private fun refreshLocationAndWeather() {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                LocationRepository.refresh(this@PluginListActivity)
+                WeatherRepository.refresh(this@PluginListActivity, force = true)
+            }
+        }
+    }
+
+    /** 是否还有启用中的位置能力插件：判断是否该关掉位置采集的真相源。 */
+    private fun anyLocationPluginEnabled(): Boolean =
+        manager.allManifests().any { m -> "location" in m.permissions && manager.isEnabled(m.id) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
@@ -173,10 +233,6 @@ class PluginListActivity : AppCompatActivity() {
         }
     }
 
-    companion object {
-        private const val PAGE_SIZE = 10
-    }
-
     private fun addRow(manifest: PluginManifest) {
         val row = ItemPluginRowBinding.inflate(LayoutInflater.from(this), binding.pluginList, false)
         row.pluginName.text = manifest.name
@@ -191,24 +247,54 @@ class PluginListActivity : AppCompatActivity() {
         }
         row.pluginSwitch.setOnCheckedChangeListener { _, checked ->
             lifecycleScope.launch {
+                val needsLocation = "location" in manifest.permissions
+                // 位置能力插件（位置天气 / 地铁 GPS）开启＝开启位置采集：先拿权限，再建 state。
+                // 别的插件照旧直接 enable，别被定位权限框打断。
+                if (checked && needsLocation && !hasLocationPermission()) {
+                    pendingLocationPluginId = manifest.id
+                    locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                    com.rabbitc.aicompanion.core.plugin.PluginTimerScheduler.sync(
+                        this@PluginListActivity, manager.allManifests()
+                    )
+                    return@launch
+                }
                 val ok = if (checked) manager.enable(manifest.id).isSuccess else {
                     manager.disable(manifest.id); true
                 }
                 if (!ok) {
                     row.pluginSwitch.isChecked = false
                     Toast.makeText(this@PluginListActivity, "启用失败，看审计日志", Toast.LENGTH_SHORT).show()
+                } else if (needsLocation) {
+                    // 位置采集跟着「还有没有启用中的位置插件」走：最后一个关掉才清缓存，
+                    // 免得关掉地铁插件却把位置天气插件还在用的数据清了。
+                    if (checked || anyLocationPluginEnabled()) {
+                        LocationRepository.setEnabled(this@PluginListActivity, true)
+                        refreshLocationAndWeather()
+                    } else {
+                        LocationRepository.setEnabled(this@PluginListActivity, false)
+                        WeatherRepository.clear(this@PluginListActivity)
+                    }
                 }
                 com.rabbitc.aicompanion.core.plugin.PluginTimerScheduler.sync(
                     this@PluginListActivity, manager.allManifests()
                 )
             }
         }
+        // 空设置插件没有可调项：按钮保留但置灰，点了没反应，避免点进去一片空白。
+        val hasSettings = manifest.settings.isNotEmpty()
+        row.btnSettings.isEnabled = hasSettings
+        row.btnSettings.alpha = if (hasSettings) 1f else 0.35f
         row.btnSettings.setOnClickListener {
+            if (!hasSettings) return@setOnClickListener
             startActivity(PluginSettingsActivity.intent(this, manifest.id))
         }
         row.root.setOnClickListener {
             startActivity(PluginDetailActivity.intent(this, manifest.id))
         }
         binding.pluginList.addView(row.root)
+    }
+
+    companion object {
+        private const val PAGE_SIZE = 10
     }
 }

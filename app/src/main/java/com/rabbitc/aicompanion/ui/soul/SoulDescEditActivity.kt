@@ -64,7 +64,6 @@ class SoulDescEditActivity : AppCompatActivity() {
                 return@launch
             }
             binding.headTitle.text = "修改「${insight.dimension}」描述"
-            binding.dimensionLabel.text = "维度：${insight.dimension} · 当前第 ${insight.version} 版"
             binding.textInput.setText(insight.description)
             binding.textInput.setSelection(insight.description.length)
         }

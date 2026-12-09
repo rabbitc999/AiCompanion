@@ -64,7 +64,7 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
      * 复制角色（副本，保留人格设定）。
      *
      * 单聊口径是「一个角色一段会话」，想开新的一段就复制角色：副本的人设 / 服务照搬，
-     * 但好感度回初始、关系阶段回「初识」，聊天记录与记忆画像都不带（见 [CompanionDuplicator]）。
+     * 但好感度回初始、关系阶段回「初识」，聊天记录与灵魂画像都不带（见 [CompanionDuplicator]）。
      */
     fun copy(existing: CompanionEntity, onDone: (CompanionEntity) -> Unit = {}) {
         viewModelScope.launch {

@@ -173,7 +173,7 @@ class RelationProfileTest {
         val hostile = RelationCodec.describeForPrompt(RelationProfile(RelationKind.RIVAL, -80))
         val devoted = RelationCodec.describeForPrompt(RelationProfile(RelationKind.LOVER, 95))
         assertTrue(hostile.contains("不耐烦"))
-        assertTrue(devoted.contains("毫不保留"))
+        assertTrue("满档降调后应是放松口径", devoted.contains("放松") || devoted.contains("敢说真话"))
     }
 
     @Test

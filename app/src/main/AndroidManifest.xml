@@ -63,7 +63,7 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 长期记忆 / 记忆画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
+        <!-- 长期记忆 / 灵魂画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
         <activity
             android:name=".ui.memory.MemoryActivity"
             android:exported="false"
@@ -200,6 +200,13 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- 发送收藏：聊天页底部工具条的收藏按钮进来，挑一条发进当前会话 -->
+        <activity
+            android:name=".ui.favorites.FavoriteSendActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 查找聊天记录（按内容 / 日期 / 图片 / 文件），单聊与群聊共用 -->
         <activity
             android:name=".ui.chat.ChatHistorySearchActivity"
@@ -210,6 +217,22 @@
         <!-- 附件文件预览：图片/PDF 看画面、文档看抽取文字，可另存到本机 -->
         <activity
             android:name=".ui.chat.FilePreviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 转发聊天记录：选择聊天（单聊 / 群聊、单选 / 多选）+ 从联系人选择 + 只读详情 -->
+        <activity
+            android:name=".ui.chat.ForwardPickActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.chat.ForwardContactsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".ui.chat.ForwardDetailActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -299,6 +322,18 @@
                 <action android:name="com.rabbitc.aicompanion.action.DEBUG_PLUGIN_PROBE" />
             </intent-filter>
         </receiver>
+
+        <!-- 聊天页相机：把应用私有文件临时授权给系统相机写入，拍完即成普通本地附件。
+             authorities 用 applicationId，和 takePhoto() 里 FileProvider.getUriForFile 一致。 -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>

@@ -129,10 +129,46 @@ class ChatReplyTest {
 
     @Test
     fun `fenced json and surrounding prose are tolerated`() {
-        val raw = "好的，这是 json：\n```json\n{\"text\":\"收到\",\"second\":\"早点睡\"}\n```"
+        val raw = "好的，这是 json：\n```json\n{\"text\":\"收到\",\"name\":\"无关的字段\"}\n```"
         val reply = ChatReply.parse(raw)
         assertEquals("收到", reply.text)
-        assertEquals("早点睡", reply.second)
+    }
+
+    @Test
+    fun `double newline splits one reply into three bubbles`() {
+        val reply = ChatReply.parse(
+            """{"text":"糖糖，笑什么呀，我这边还挺认真的。\n\n刚才你贴的那段里，小满查天气那么细，我还没吃够味呢。\n\n不过你一笑，我就不计较了。今天深圳这个天，出门伞别落下。"}""",
+        )
+        val parts = reply.bubbles()
+        assertEquals(3, parts.size)
+        assertTrue(parts[0].startsWith("糖糖，笑什么呀"))
+        assertTrue(parts[1].startsWith("刚才你贴的那段里"))
+        assertTrue(parts[2].startsWith("不过你一笑"))
+        assertTrue(parts.none { it.contains("\n\n") })
+    }
+
+    @Test
+    fun `blank line with spaces still splits and extra parts are capped`() {
+        val many = (1..9).joinToString("\n \n") { "第${it}句" }
+        val parts = ChatReply.parse("""{"text":"$many"}""").bubbles()
+        assertEquals(6, parts.size)
+        assertTrue(parts.last().contains("第9句"))
+        // 超出上限的段并进最后一条气泡，里面用单换行，不应再出现空行
+        assertTrue(parts.none { it.contains("\n\n") })
+    }
+
+    @Test
+    fun `images stay on the first bubble and silent reply has none`() {
+        val reply = ChatReply.parse(
+            """{"text":"第一句\n\n第二句","image":[{"type":"svg","content":"<svg/>"}]}""",
+        )
+        val parts = reply.bubbles()
+        assertEquals(2, parts.size)
+        assertTrue(parts[0].contains("第一句"))
+        assertTrue(parts[0].contains("```svg"))
+        assertTrue(parts[1].contains("第二句"))
+        assertFalse(parts[1].contains("```svg"))
+        assertTrue(ChatReply.parse("""{"silent":true}""").bubbles().isEmpty())
     }
 
     @Test
@@ -146,6 +182,23 @@ class ChatReplyTest {
     fun `stream preview hides json shell`() {
         assertEquals("", ChatReply.streamPreview("""{"te"""))
         assertEquals("你好", ChatReply.streamPreview("""{"text":"你好"""))
+    }
+
+    @Test
+    fun `streaming bubbles grow segment by segment from text only`() {
+        // 模拟流式：raw 逐步累积，每帧只取 text 再按空行分段。
+        fun bubbles(raw: String) = com.rabbitc.aicompanion.core.reply.BubbleSplitter
+            .split(ChatReply.streamPreview(raw))
+
+        assertEquals(listOf("第一"), bubbles("""{"text":"第一"""))
+        assertEquals(listOf("第一段"), bubbles("""{"text":"第一段"""))
+        // 双换行出现后第一段定型，第二段开始生长；已定段内容稳定不抖
+        assertEquals(listOf("第一段", "第二"), bubbles("""{"text":"第一段\n\n第二"""))
+        assertEquals(listOf("第一段", "第二段"), bubbles("""{"text":"第一段\n\n第二段"""))
+        // text 字段闭合、后面还有别的字段也不影响——只取 text，绝不把 JSON 露出来
+        val full = bubbles("""{"text":"第一段\n\n第二段","silent":false,"relation":{"kind":"LOVER"}}""")
+        assertEquals(listOf("第一段", "第二段"), full)
+        assertTrue(full.none { it.contains("{") || it.contains("silent") })
     }
 
     @Test

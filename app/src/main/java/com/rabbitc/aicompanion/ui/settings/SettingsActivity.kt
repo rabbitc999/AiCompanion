@@ -1,10 +1,8 @@
 package com.rabbitc.aicompanion.ui.settings
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity.RESULT_OK
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -15,7 +13,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -26,10 +23,8 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.BuildConfig
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.user.UserPrefs
-import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.databinding.ActivitySettingsBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarCropActivity
@@ -88,19 +83,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private val locationLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            LocationRepository.setEnabled(this, true)
-            refreshLocation()
-        } else {
-            LocationRepository.setEnabled(this, false)
-            WeatherRepository.clear(this)
-            binding.locationSwitch.isChecked = false
-            Toast.makeText(this, "没有定位权限，已保持关闭", Toast.LENGTH_SHORT).show()
-        }
-        renderLocationHint()
-    }
-
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     @SuppressLint("SetTextI18n")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -127,26 +109,6 @@ class SettingsActivity : AppCompatActivity() {
         fillUserNickname()
         fillUserGender()
 
-        binding.locationSwitch.isChecked = LocationRepository.isEnabled(this)
-        binding.locationSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked) {
-                if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED ||
-                    ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
-                    PackageManager.PERMISSION_GRANTED
-                ) {
-                    LocationRepository.setEnabled(this, true)
-                    refreshLocation()
-                } else {
-                    locationLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-                }
-            } else {
-                LocationRepository.setEnabled(this, false)
-                WeatherRepository.clear(this)
-                renderLocationHint()
-            }
-        }
-
         binding.rowAiService.setOnClickListener {
             startActivity(Intent(this, ProvidersActivity::class.java))
         }
@@ -159,7 +121,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowUpdate.setOnClickListener {
             startActivity(Intent(this, UpdateActivity::class.java))
         }
-        binding.updateSummary.text = "当前版本 v${BuildConfig.VERSION_NAME} · 检查与自动更新"
+        binding.updateSummary.text = "检查与自动更新"
         binding.rowShare.setOnClickListener {
             startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(this))
         }
@@ -181,7 +143,7 @@ class SettingsActivity : AppCompatActivity() {
             renderAvatar()
         }
 
-        binding.aboutSubtitle.text = "陪伴Ta v${BuildConfig.VERSION_NAME} 作者与故事"
+        binding.aboutSubtitle.text = "陪伴Ta关于页面"
         renderAvatar()
     }
 
@@ -191,21 +153,6 @@ class SettingsActivity : AppCompatActivity() {
      * 为什么不用 TextWatcher 之外的机制：这个值只进 prompt 的可变区，下一句话就会带上，
      * 用户不需要再点一次确认；写 prefs 用 apply()，不会卡输入。
      */
-    private fun refreshLocation() {
-        lifecycleScope.launch {
-            LocationRepository.refresh(this@SettingsActivity)
-            renderLocationHint()
-            // 天气随位置自动获取：位置刷新完成后顺带拉一次；拿不到就显示「稍后重试」
-            if (WeatherRepository.isEnabled(this@SettingsActivity)) {
-                WeatherRepository.refresh(this@SettingsActivity)
-            }
-        }
-    }
-
-    private fun renderLocationHint() {
-        Toast.makeText(this,  LocationRepository.hint(this), Toast.LENGTH_SHORT).show()
-    }
-
     private fun fillUserNickname() {
         val input = binding.userNickname
         // 先用 setText 会让 TextWatcher 立刻把「读到的值」再写回去，这里先挂监听前赋值

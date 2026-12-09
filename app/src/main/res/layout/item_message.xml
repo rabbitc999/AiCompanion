@@ -151,6 +151,11 @@
             android:orientation="vertical"
             android:visibility="gone" />
 
+        <!-- 转发的聊天记录卡片：role=forward 时显示，点一下进详情页 -->
+        <include
+            android:id="@+id/forwardCard"
+            layout="@layout/forward_chat_card" />
+
         <!-- AI 输出的 ```svg / ```html 代码块：这里渲染成图，而不是把源码摊在气泡里 -->
         <LinearLayout
             android:id="@+id/codeContainer"

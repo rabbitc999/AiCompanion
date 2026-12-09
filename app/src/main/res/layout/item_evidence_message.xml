@@ -16,7 +16,7 @@
         android:layout_gravity="top"
         android:contentDescription="@null"
         android:scaleType="centerCrop"
-        android:src="@drawable/avatar_f1"
+        android:src="@drawable/avatar_1"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
 
     <LinearLayout

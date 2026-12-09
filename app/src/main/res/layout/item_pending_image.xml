@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 待发送照片的缩略图：右上角叉号点一下就删除这一张（不删其它待发附件） -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="64dp"
+    android:layout_height="64dp"
+    android:layout_marginEnd="@dimen/gap_8">
+
+    <com.google.android.material.imageview.ShapeableImageView
+        android:id="@+id/pendingThumb"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="centerCrop"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Thumb" />
+
+    <ImageButton
+        android:id="@+id/btnRemovePending"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="2dp"
+        android:layout_marginEnd="2dp"
+        android:background="@drawable/bg_pending_remove"
+        android:contentDescription="移除这张照片"
+        android:minWidth="0dp"
+        android:minHeight="0dp"
+        android:padding="3dp"
+        android:src="@drawable/ic_close_white" />
+</FrameLayout>

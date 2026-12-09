@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.databinding.ItemMessageBinding
@@ -38,6 +39,8 @@ class MessageAdapter(
     private val onOpenBlock: (RichContent.Block) -> Unit,
     /** 点引用块：跳到被引用那条原消息。 */
     private val onQuoteClick: (MessageEntity) -> Unit = {},
+    /** 点转发卡片：打开只读详情页。 */
+    private val onOpenForward: (String) -> Unit = {},
 ) : ListAdapter<MessageEntity, MessageAdapter.VH>(DIFF) {
 
     /** 多选模式：显示勾选框，点整行切换选中。 */
@@ -86,8 +89,14 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
         }
 
-    /** 沉默期间：最新一条用户消息右下角显示「已读」，AI 一开口就由调用方关掉。 */
-    var readReceiptVisible: Boolean = false
+    /**
+     * 「已读」落在哪一条用户消息上（消息 id）；-1 表示不显示。
+     *
+     * 只存布尔不够：连发多条时 DiffUtil 只重绑新增项，旧消息会停留在「它曾是最新一条」
+     * 时的已读状态不刷新，于是好几条都挂着「已读」。改成显式记目标 id，由列表提交方
+     * 每次算出最新用户消息 id 传进来；id 一变就全量重绑，把旧的已读清掉。
+     */
+    var readReceiptTargetId: Long = -1L
         set(value) {
             if (field == value) return
             field = value
@@ -156,6 +165,7 @@ class MessageAdapter(
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
                 b.selectionCheck.isVisible = false
+                ForwardCardBinder.hide(b.forwardCard)
                 b.messageRow.setOnClickListener(null)
                 b.messageRow.gravity = Gravity.CENTER
                 b.bubbleContainer.gravity = Gravity.CENTER
@@ -176,11 +186,21 @@ class MessageAdapter(
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
                 b.selectionCheck.isVisible = false
+                ForwardCardBinder.hide(b.forwardCard)
                 b.messageRow.setOnClickListener(null)
                 b.messageRow.gravity = Gravity.CENTER
                 b.bubbleContainer.gravity = Gravity.CENTER
                 return
             }
+
+            // 转发的聊天记录：不是台词，整条显示成一张卡片，点击进只读详情页。
+            // 卡片靠右（自己转发的），头像用「我」；多选时整张卡片也可勾选。
+            val forward = if (msg.role == ForwardSnapshot.ROLE) ForwardSnapshot.decode(msg.content) else null
+            if (forward != null) {
+                bindForward(msg, forward, previousAt, onOpenForward)
+                return
+            }
+            ForwardCardBinder.hide(b.forwardCard)
 
             // 沉默是「发了一条消息」：有占位、没有气泡。关系哨兵也只给客户端看。
             val silenceNote = MoodDirective.silenceNote(msg.content)
@@ -282,9 +302,9 @@ class MessageAdapter(
             b.moodHint.isVisible = !isUser && msg.moodHint.isNotBlank()
             if (b.moodHint.isVisible) b.moodHint.text = msg.moodHint
 
-            // 只落在最新一条**真实**用户消息上：沉默占位和一次性说明都不算「AI 已开口」。
-            val latestUser = currentList.lastOrNull { it.id > 0 && it.role == "user" }
-            b.readReceipt.isVisible = isUser && readReceiptVisible && msg.id == latestUser?.id
+            // 只落在列表提交方指定的那一条用户消息上（一般是最新一条真实用户消息）。
+            // 目标 id 变化时 setter 会全量重绑，旧消息的已读标记随之清掉。
+            b.readReceipt.isVisible = isUser && msg.id > 0 && msg.id == readReceiptTargetId
 
             val attachments = msg.attachmentIds.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
@@ -331,6 +351,58 @@ class MessageAdapter(
             }
             b.bubble.setOnLongClickListener { longPressBubble(if (hasText) b.bubble else b.bubbleContainer) }
             b.bubbleContainer.setOnLongClickListener { longPressBubble(b.bubbleContainer) }
+        }
+
+        /** 转发消息独占一行：隐藏普通气泡 / 附件，只画卡片 + 我的头像。 */
+        private fun bindForward(
+            msg: MessageEntity,
+            snapshot: ForwardSnapshot,
+            previousAt: Long?,
+            onOpenForward: (String) -> Unit,
+        ) {
+            val showTime = ChatTimeLabels.startsGroup(previousAt, msg.createdAt)
+            b.timeHeader.isVisible = showTime
+            if (showTime) b.timeHeader.text = ChatTimeLabels.label(msg.createdAt)
+
+            b.bubble.isVisible = false
+            b.imageGrid.isVisible = false
+            b.fileCards.isVisible = false
+            b.codeContainer.isVisible = false
+            b.affinityHint.isVisible = false
+            b.moodHint.isVisible = false
+            b.silenceText.isVisible = false
+            b.toolCallChip.isVisible = false
+            b.readReceipt.isVisible = false
+            b.quoteBlock.isVisible = false
+            b.avatarAi.isVisible = false
+            b.avatarUser.isVisible = true
+            UserAvatarStore.bind(b.avatarUser, b.root.context)
+
+            b.messageRow.gravity = Gravity.END
+            b.bubbleContainer.gravity = Gravity.END
+            b.messageRow.updatePadding(left = 0)
+
+            val selectable = selectMode && msg.id > 0
+            b.selectionCheck.isVisible = selectable
+            if (selectable) {
+                val checked = msg.id in selectedIds
+                b.selectionBox.setBackgroundResource(
+                    if (checked) R.drawable.bg_check_circle_on else R.drawable.bg_check_circle_off,
+                )
+                b.selectionTick.isVisible = checked
+            }
+            b.messageRow.updatePadding(left = ImageMessages.dp(b.root.context, if (selectMode) 40 else 0))
+            val click = if (selectable) View.OnClickListener { onToggleSelect?.invoke(msg) } else null
+            b.messageRow.setOnClickListener(click)
+            b.selectionCheck.setOnClickListener(click)
+
+            ForwardCardBinder.bind(
+                card = b.forwardCard,
+                snapshot = snapshot,
+                onClick = { onOpenForward(msg.content) },
+                selectable = selectable,
+                onToggleSelect = { onToggleSelect?.invoke(msg) },
+            )
         }
     }
 

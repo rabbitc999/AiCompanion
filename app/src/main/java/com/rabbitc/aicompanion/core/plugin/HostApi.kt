@@ -50,6 +50,14 @@ interface HostBridge {
 
     /** 结构化位置快照（JSON）：描述 + GPS 坐标 + 城市中心 + 更新时间。 */
     fun locationJson(): String
+
+    /**
+     * 天气提示词文本（实况 + 3 天预报，或「没取到」兜底）。
+     *
+     * 只读缓存，不在这里等网络。天气跟着位置走，所以和位置共用 `location` 权限；
+     * 位置关闭时返回空串，插件据此决定不注入，避免凭常识编天气。
+     */
+    fun weather(): String
     fun openUrl(url: String): Boolean
     fun openUri(uri: String): Boolean
     fun launchApp(packageName: String): Boolean
@@ -198,6 +206,7 @@ class HostApi(
         if ("location" in permissions) {
             lua.register("host_location", LuaFunction { arrayOf(bridge.location()) })
             lua.register("host_location_json", LuaFunction { arrayOf(bridge.locationJson()) })
+            lua.register("host_weather", LuaFunction { arrayOf(bridge.weather()) })
         }
 
         if ("open_url" in permissions) {

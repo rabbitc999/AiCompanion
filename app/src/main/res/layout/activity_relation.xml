@@ -126,12 +126,6 @@
                     android:layout_marginTop="@dimen/gap_8" />
 
                 <TextView
-                    android:id="@+id/curveStats"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_8" />
-
-                <TextView
                     android:id="@+id/curveEmpty"
                     style="@style/QqMuted"
                     android:layout_width="match_parent"
@@ -148,12 +142,6 @@
                 <TextView
                     style="@style/QqSectionTitle"
                     android:text="Ta 今天的状态" />
-
-                <TextView
-                    android:id="@+id/moodSummary"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4" />
 
                 <com.rabbitc.aicompanion.ui.mood.MoodCurveView
                     android:id="@+id/moodCurve"
@@ -187,22 +175,22 @@
                     android:text="启用情绪系统" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/splitSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="偶尔连发两条" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/comfortSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="允许哄好" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/lockSwitch"
+                    android:text="锁定关系"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/silenceSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="允许沉默（默认关）" />
+                    android:text="允许沉默" />
             </LinearLayout>
 
             <!-- 性别：只影响自称与称呼，不影响关系类型 -->
@@ -241,41 +229,6 @@
                     app:chipSpacingHorizontal="@dimen/gap_6"
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
-            </LinearLayout>
-
-            <!-- 锁定 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/card_space">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/QqBody"
-                            android:layout_width="match_parent"
-                            android:text="锁定关系" />
-
-                        <TextView
-                            style="@style/QqMuted"
-                            android:layout_width="match_parent"
-                            android:text="打开后 Ta 不能自己改关系类型和好感度，只有你能改" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/lockSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
             </LinearLayout>
 
             <!-- 最近的变化 -->

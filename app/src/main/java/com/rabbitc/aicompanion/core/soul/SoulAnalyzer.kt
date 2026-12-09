@@ -10,7 +10,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /**
- * 记忆画像分析器。
+ * 灵魂画像分析器。
  *
  * 基于聊天内容的概率性洞察，不是心理诊断，不输出确定性人格结论。
  */
@@ -73,6 +73,7 @@ object SoulAnalyzer {
             "需要至少两条消息或一条明确自述支持；\n" +
             "- 「近期状态」可以更灵敏，但也要有依据；\n" +
             "- 不要因为一句情绪化的话改写人格，不要把临时事件写成长期特征；\n" +
+            "- 同一件事只放进一个最贴切的维度，不同维度不要写同一句事实；\n" +
             "- 只输出一个 JSON 数组，不要输出其他内容。每个元素格式：" +
             "{\"dimension\":\"维度\",\"description\":\"基于证据的描述\",\"evidence\":[消息id数字列表],\"confidence\":0.0到1.0}\n" +
             "维度限定为：沟通方式、情绪表达、兴趣主题、压力应对、关系需求、决策倾向、近期状态。"

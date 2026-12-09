@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
  *
  * 上下文只带最近 [DshContext.MAX_TURNS] 轮；更早的内容会被丢掉，模型就「忘了」之前聊过什么。
  * 这里每 [RECOMMENDED_STEP] 轮人类发言（溢出窗口的那部分），把已经掉出窗口的对话压成不超过
- * [SUMMARY_LIMIT] 字的摘要，写进 `conversations.summary`，由 [DshContext] 作为动态上下文注入——
+ * [SUMMARY_LIMIT] Token 的摘要，写进 `conversations.summary`，由 [DshContext] 作为动态上下文注入——
  * **最近 20 轮原文 + 更早摘要**一起构成会话的前述内容。
  *
  * 硬约束：
@@ -26,18 +26,26 @@ import kotlinx.coroutines.withContext
  * - 摘要只进动态区，不进稳定 system，避免打穿缓存前缀；
  * - 压缩 / 改写以窗口内最近 [DshContext.MAX_TURNS] 轮原文为主要判据：相关信息多处出现时简单压缩合并，
  *   只有零星一两条且近期没再提时改写成抽象画像（性格 / 整体印象），而不是继续堆事件细节；
+ * - 重复轮两端折叠：[RepeatFolder] 在输入（[transcript]）和输出（[sanitize]）各压一次，
+ *   把「同一件事说了 N 遍」并成一条，避免摘要堆重复、角色下一轮又照着重演；
  * - 失败静默、游标不动，下次再试；成功后游标推进到「已经摘要到的用户发言数」。
  */
 object SingleChatSummarizer {
 
-    /** 摘要上限：最多 1000 字。 */
-    const val SUMMARY_LIMIT = 1000
+    /**
+     * 摘要上限：最多 1200 Token（不是字数）。
+     *
+     * 用 Token 而非字符计数，和模型计费 / 上下文占用同一口径；本地用 [TokenEstimator]
+     * 估算，真实值以接口 usage 为准。中文为主时 1 字≈0.6 token，1200 token 约合
+     * 1900～2000 汉字，比旧的 1000 字上限更贴近实际预算。
+     */
+    const val SUMMARY_LIMIT = 1200
 
-    /** 达到 800 字（上限的 80%）就进入「压缩模式」，下次更新必须压到原来的 60% 左右。 */
-    const val COMPRESS_TRIGGER = 800
+    /** 压缩阈值：上限的 80%（960 Token）就进入压缩模式，下次更新压到原来的 60%。 */
+    const val COMPRESS_TRIGGER = (SUMMARY_LIMIT * 80 / 100)
 
-    /** 手动改写的最长目标；改写不受 800 字门槛限制，随时可以压得更短。 */
-    const val REWRITE_LIMIT = 500
+    /** 手动改写的最长目标 Token；改写不受压缩门槛限制，随时可以压得更短。 */
+    const val REWRITE_LIMIT = 600
 
     /**
      * 摘要里「核心信息点」的标记。
@@ -69,9 +77,10 @@ object SingleChatSummarizer {
     }
 
     /**
-     * 把原文压成一段摘要：去换行、去列表、去「摘要：」前缀，最多 [SUMMARY_LIMIT] 字。
+     * 把原文压成一段摘要：去换行、去列表、去「摘要：」前缀，最多 [SUMMARY_LIMIT] Token。
      *
      * 模型偶尔会输出多段 / Markdown 列表，这里强制收成一段，避免动态区被撑开。
+     * 截断按 Token 预算而非字符数，和滚动 / 压缩判断同一口径。
      */
     fun sanitize(raw: String): String {
         var text = raw.trim()
@@ -81,7 +90,10 @@ object SingleChatSummarizer {
         text = text.replace(Regex("\\s+[-*]\\s+"), " ")
         text = text.replace(Regex("[ \\t]{2,}"), " ")
         text = text.replace(Regex("^[#>*\\-\\s]+"), "")
-        return text.trim().take(SUMMARY_LIMIT)
+        // 输出侧折叠：模型没听劝、仍把同一句事实复述多次时，本地再并成一条，
+        // 防止重复桥段既占预算、又进 prompt 让角色下一轮继续重演。
+        text = RepeatFolder.foldSentences(text.trim()).text
+        return TokenEstimator.truncate(text, SUMMARY_LIMIT)
     }
 
     /**
@@ -108,7 +120,7 @@ object SingleChatSummarizer {
         return out
     }
 
-    /** 把整轮消息拼成「用户：… / 你：…」的纯文本，单条截断、总长封顶。 */
+    /** 把整轮消息拼成「Ta：… / 你：…」的纯文本，单条截断、总长封顶。 */
     fun transcript(messages: List<MessageEntity>): String {
         val sb = StringBuilder()
         messages.forEach { message ->
@@ -117,12 +129,16 @@ object SingleChatSummarizer {
                 .replace(Regex("\\s+"), " ")
                 .trim()
             if (text.isBlank()) return@forEach
-            val who = if (message.role == "user") "用户" else "你"
+            // 单字代称 Ta：DeepSeek 词表里「用户」是 2 个 token、「Ta」是 1 个；
+            // 更重要的是让摘要模型从输入就习惯这个称呼，输出才不会又写回「用户」。
+            val who = if (message.role == "user") "Ta" else "你"
             val line = "$who：${text.take(PER_MESSAGE_LIMIT)}\n"
             if (sb.length + line.length > TRANSCRIPT_LIMIT) return@forEach
             sb.append(line)
         }
-        return sb.toString().trim()
+        // 输入侧折叠：用户常把同一件事反复说 / 反复转发，先把重复轮并掉再喂模型，
+        // 模型就不必从 N 条近似发言里猜「这是一件事」，摘要也不会逐轮复述。
+        return RepeatFolder.foldTranscript(sb.toString().trim()).text
     }
 
     /**
@@ -160,18 +176,21 @@ object SingleChatSummarizer {
         "hasRecent" to recentTranscript.isNotBlank(),
     )
 
-    /** 已有摘要达到 80%（800 字）就需要在这次更新里主动压缩。 */
-    fun needsCompression(summary: String): Boolean = summary.length >= COMPRESS_TRIGGER
+    /** 已有摘要达到压缩阈值（[COMPRESS_TRIGGER] Token，上限的 80%）就主动压缩。 */
+    fun needsCompression(summary: String): Boolean = TokenEstimator.count(summary) >= COMPRESS_TRIGGER
 
-    /** 压缩模式的目标：约为原有摘要的 60%，给下一次滚动留出余量。 */
-    fun compressTarget(length: Int): Int = (length * 3 / 5).coerceAtLeast(1)
+    /** 摘要当前的 Token 数，供 UI 展示。 */
+    fun tokenCount(summary: String): Int = TokenEstimator.count(summary)
+
+    /** 压缩模式的目标 Token：约为原有摘要的 60%，给下一次滚动留出余量。 */
+    fun compressTarget(tokens: Int): Int = (tokens * 3 / 5).coerceAtLeast(1)
 
     /** 手动压缩的目标：同样压到原文 60% 左右。 */
-    fun manualTarget(length: Int): Int = compressTarget(length)
+    fun manualTarget(tokens: Int): Int = compressTarget(tokens)
 
-    /** 手动改写的目标：最多 500 字，约为原文的 60%，保证明显更短。 */
-    fun rewriteTarget(length: Int): Int =
-        minOf(REWRITE_LIMIT, (length * 3 / 5).coerceAtLeast(1))
+    /** 手动改写的目标 Token：最多 [REWRITE_LIMIT]，约为原文的 60%，保证明显更短。 */
+    fun rewriteTarget(tokens: Int): Int =
+        minOf(REWRITE_LIMIT, (tokens * 3 / 5).coerceAtLeast(1))
 
     /**
      * 手动改写专用的 prompt：换更紧凑的说法，不引入新内容。
@@ -235,7 +254,7 @@ object SingleChatSummarizer {
         recentTranscript: String = "",
     ): List<ChatMessage> {
         val compress = needsCompression(existingSummary)
-        val target = compressTarget(existingSummary.length)
+        val target = compressTarget(tokenCount(existingSummary))
         val model = commonModel(recentTranscript) + mapOf(
             "compress" to compress,
             "target" to target,
@@ -270,10 +289,11 @@ object SingleChatSummarizer {
         if (conversation.isGroup) return null
         val existing = conversation.summary.trim()
         if (existing.isBlank()) return null
-        // 没到 800 字不需要压缩；入口在页面上也会先提示
+        // 没到压缩阈值不需要压缩；入口在页面上也会先提示
         if (!needsCompression(existing)) return null
 
-        val target = compressTarget(existing.length)
+        val existingTokens = tokenCount(existing)
+        val target = compressTarget(existingTokens)
         val recent = recentTranscript(db.messageDao().getByConversation(conversationId))
         val endpoint = resolver.resolve(companion)
         val client = AiClient()
@@ -289,9 +309,9 @@ object SingleChatSummarizer {
         }
         var summary = sanitize(raw)
         if (summary.isBlank()) return null
-        // 模型没压短就按目标硬收一次，保证「手动压缩」一定变短
-        if (summary.length >= existing.length) summary = summary.take(target)
-        if (summary.isBlank() || summary.length >= existing.length) return null
+        // 模型没压短就按目标 Token 硬收一次，保证「手动压缩」一定变短
+        if (tokenCount(summary) >= existingTokens) summary = TokenEstimator.truncate(summary, target)
+        if (summary.isBlank() || tokenCount(summary) >= existingTokens) return null
 
         db.conversationDao().setSummary(conversationId, summary, conversation.summaryCursor)
         return summary
@@ -300,7 +320,7 @@ object SingleChatSummarizer {
     /**
      * 手动改写一次；返回改写后的摘要，失败 / 没有摘要 / 群聊返回 null。
      *
-     * 和「压缩」分开：改写不受 800 字门槛限制，不并入新消息、不推进游标；
+     * 和「压缩」分开：改写不受压缩门槛限制，不并入新消息、不推进游标；
      * 和压缩一样带最近 20 轮原文作判据，只把已有摘要换一种更短的说法。
      */
     suspend fun rewriteNow(
@@ -315,7 +335,8 @@ object SingleChatSummarizer {
         val existing = conversation.summary.trim()
         if (existing.length < 2) return null
 
-        val target = rewriteTarget(existing.length)
+        val existingTokens = tokenCount(existing)
+        val target = rewriteTarget(existingTokens)
         val recent = recentTranscript(db.messageDao().getByConversation(conversationId))
         val endpoint = resolver.resolve(companion)
         val client = AiClient()
@@ -331,8 +352,8 @@ object SingleChatSummarizer {
         }
         var summary = sanitize(raw)
         if (summary.isBlank()) return null
-        if (summary.length >= existing.length) summary = summary.take(target)
-        if (summary.isBlank() || summary.length >= existing.length) return null
+        if (tokenCount(summary) >= existingTokens) summary = TokenEstimator.truncate(summary, target)
+        if (summary.isBlank() || tokenCount(summary) >= existingTokens) return null
 
         db.conversationDao().setSummary(conversationId, summary, conversation.summaryCursor)
         return summary

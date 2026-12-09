@@ -300,10 +300,23 @@ data class MemoryEntity(
     /** 用户确认后才启用。 */
     val confirmed: Boolean = false,
     val enabled: Boolean = false,
+    /**
+     * 取代意图：>0 表示这条新记忆会取代 id 等于该值的旧记忆（抽取时由模型判断）。
+     *
+     * 落库时先存着，等用户确认/启用这条新记忆时才真正执行取代，避免待确认阶段就
+     * 让旧事实提前失效。0 = 不取代任何条目。
+     */
+    val supersedesId: Long = 0,
+    /**
+     * 被取代标记：>0 表示这条记忆已被 id 等于该值的新记忆取代，不再是当前事实。
+     *
+     * 查询当前事实时按它过滤，但仍保留记录供追溯。0 = 未被取代。
+     */
+    val supersededBy: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** 记忆画像洞察。 */
+/** 灵魂画像洞察。 */
 @Serializable
 @Entity(
     tableName = "soul_insights",

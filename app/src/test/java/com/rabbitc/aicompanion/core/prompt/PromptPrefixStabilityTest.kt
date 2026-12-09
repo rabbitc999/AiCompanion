@@ -129,7 +129,7 @@ class PromptPrefixStabilityTest {
     fun `tone hint still follows the tier`() {
         // 档位语气是「数值怎么变成语气」的唯一出口，挪到末尾后必须还在
         val warm = prompt(95)
-        assertTrue("高好感度应有对应的语气", warm.contains("毫不保留") || warm.contains("非常深"))
+        assertTrue("高好感度应有对应的语气", warm.contains("放松") || warm.contains("允许沉默"))
         val cold = prompt(5)
         assertTrue("低好感度应有冷淡语气", cold.contains("冷淡") || cold.contains("保持距离"))
     }

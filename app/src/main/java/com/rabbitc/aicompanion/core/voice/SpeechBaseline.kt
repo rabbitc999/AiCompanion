@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.voice
 
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.mood.MoodDirective
 
 /**
  * 决定「新到的 AI 回复要不要朗读」。
@@ -34,19 +35,30 @@ class SpeechBaseline {
      * 读不读的判断放在这里，调用方只负责「拿到文本就播」。
      * 注意：开关关着时这里也会照常推进基线——关着期间到的回复不算新，重新打开也不会补读。
      */
-    fun consume(messages: List<MessageEntity>): String? {
+    fun consume(messages: List<MessageEntity>): String? = consumeAll(messages).lastOrNull()
+
+    /**
+     * 喂一帧消息列表，返回这帧里**所有该朗读**的新 assistant 正文。
+     *
+     * 连发时一次回复会拆成多条消息，一帧里可能同时到好几条；只取最新那条会把前面的段落丢掉。
+     * 调用方把这些正文拼起来播一次，才是「等消息全部发完再念」。
+     * 沉默占位（`[[SILENCE]]…`）不是给用户听的话，直接跳过。
+     */
+    fun consumeAll(messages: List<MessageEntity>): List<String> {
         val newest = messages.filter { it.role == "assistant" }.maxOfOrNull { it.id } ?: 0L
         if (!baselineSet) {
-            if (messages.isEmpty()) return null
+            if (messages.isEmpty()) return emptyList()
             lastSeenId = newest
             baselineSet = true
-            return null
+            return emptyList()
         }
-        if (newest <= lastSeenId) return null
-        val fresh = messages.lastOrNull { m ->
-            m.role == "assistant" && m.id > lastSeenId && m.content.isNotBlank()
-        }
+        if (newest <= lastSeenId) return emptyList()
+        val fresh = messages.asSequence()
+            .filter { it.role == "assistant" && it.id > lastSeenId && it.content.isNotBlank() }
+            .filter { !it.content.startsWith(MoodDirective.SILENCE_MARKER) }
+            .map { it.content }
+            .toList()
         lastSeenId = newest
-        return fresh?.content
+        return fresh
     }
 }

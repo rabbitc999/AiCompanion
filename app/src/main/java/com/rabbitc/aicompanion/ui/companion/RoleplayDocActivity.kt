@@ -85,8 +85,11 @@ class RoleplayDocActivity : AppCompatActivity() {
     }
 
     private fun updateCounter() {
-        val len = binding.textInput.text?.length ?: 0
-        binding.counter.text = "$len / ${CompanionsViewModel.LONG_DOC_LIMIT} 字"
+        val text = binding.textInput.text?.toString().orEmpty()
+        val len = text.length
+        // 这段资料会整段进 prompt，字数看排版、Token 看计费，两个数都要给用户看到。
+        val tokens = com.rabbitc.aicompanion.core.summary.TokenEstimator.count(text)
+        binding.counter.text = "$len / ${CompanionsViewModel.LONG_DOC_LIMIT} 字 · 约 $tokens Token"
     }
 
     private fun save() {

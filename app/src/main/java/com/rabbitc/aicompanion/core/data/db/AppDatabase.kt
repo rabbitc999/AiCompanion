@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         com.rabbitc.aicompanion.core.plugin.PluginSettingEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginStateEntity::class,
     ],
-    version = 14,
+    version = 17,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -328,6 +328,46 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v14 -> v15：记忆新增「取代 / 被取代」两个标记。
+         *
+         * 默认 0，老记忆保持有效；只有之后被新记忆语义冲突覆盖的才会置位。
+         * 只加两列，老数据一行不动。
+         */
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `supersedesId` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `memories` ADD COLUMN `supersededBy` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v15 -> v16：历史连发拆分。
+         *
+         * schema 没有任何变化，纯粹把老版本「几段话挤在一条气泡」的 AI 回复拆成多条。
+         * 这是唯一一次切分历史消息的时机——只在数据库真正从旧版本升上来时执行；
+         * 迁移完成后冷启动不再扫描，也没有 bool 标记要判断。
+         * 拆过的消息不再含空行，重跑天然幂等。
+         */
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                com.rabbitc.aicompanion.core.data.AssistantBubbleMigrator.migrate(db)
+            }
+        }
+
+        /**
+         * v16 -> v17：头像预设从矢量图换成 PNG 插画。
+         *
+         * schema 不变，纯数据迁移：把角色表里指向已删除矢量头像的 `avatarUri` 按性别
+         * 随机重映射到 5 张新 PNG（男 m1/m2、女 f1/f2、中性 bunny）；用户自己上传的
+         * 图片原样保留。迁移只在这一刻跑一次，拆出的逻辑见 [AvatarMigrator]。
+         */
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                com.rabbitc.aicompanion.core.data.AvatarMigrator.migrate(db)
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -339,7 +379,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
-                        MIGRATION_12_13, MIGRATION_13_14,
+                        MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
+                        MIGRATION_16_17,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

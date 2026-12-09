@@ -3,6 +3,7 @@ package com.rabbitc.aicompanion.core.relation
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import org.junit.Assert.assertFalse
+
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -60,9 +61,13 @@ class RelationPromptTest {
     }
 
     @Test
-    fun `high affinity makes tone warm even for friend`() {
+    fun `high affinity tone is relaxed and allows silence not clingy`() {
         val high = prompt(RelationProfile(RelationKind.FRIEND, 95))
-        assertTrue("高好感度应该是深关系口径", high.contains("毫不保留") || high.contains("非常深"))
+        // 高好感档位降调：放松、敢说真话、允许沉默，不再把想念/叮嘱当默认口吻
+        assertTrue("应该说放松", high.contains("放松"))
+        assertTrue("应该允许沉默", high.contains("允许沉默"))
+        assertFalse("不该再把想念当默认口吻", high.contains("坦然表达在意与想念"))
+        assertFalse("不该再默认叮嘱", high.contains("主动关心对方近况"))
     }
 
     @Test

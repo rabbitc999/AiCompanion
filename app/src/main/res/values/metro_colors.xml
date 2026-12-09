@@ -19,6 +19,8 @@
     <color name="qq_text">#1A1A1A</color>
     <color name="qq_muted">#8A8A8A</color>
     <color name="qq_line">#ECECEC</color>
+    <!-- 图片消息描边：比 qq_line 稍深，浅灰底 / 照片上也看得见 -->
+    <color name="qq_image_border">#D6D8DB</color>
     <!-- 图标按钮涟漪色：主题蓝 12% -->
     <color name="qq_ripple">#1F12B7F5</color>
     <!-- 输入框 / 瓷片底 -->

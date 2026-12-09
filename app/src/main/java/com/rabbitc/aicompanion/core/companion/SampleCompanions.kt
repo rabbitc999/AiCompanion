@@ -1,6 +1,9 @@
 package com.rabbitc.aicompanion.core.companion
 
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.relation.RelationCodec
+import com.rabbitc.aicompanion.core.relation.RelationProfile
+import com.rabbitc.aicompanion.ui.avatar.Gender
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -21,6 +24,11 @@ import kotlinx.serialization.json.put
 @Serializable
 data class SampleCompanion(
     val name: String,
+    /**
+     * 角色性别，取值用 [Gender] 的 name：`MALE` / `FEMALE` / `SECRET` / `CUSTOM:xxx`。
+     * 默认「秘密」——不替角色假定性别；只进 prompt，不限制关系类型。
+     */
+    val gender: String = Gender.SECRET.name,
     /** 互动风格标签，取值必须是 CompanionsViewModel.STYLE_OPTIONS 里的词。 */
     val styles: List<String> = emptyList(),
     val dynamics: List<String> = emptyList(),
@@ -29,7 +37,7 @@ data class SampleCompanion(
     /** 五个滑块 0-100：主动 / 黏人 / 占有 / 毒舌 / 服从。 */
     val sliders: Map<String, Int> = emptyMap(),
     val relationshipStage: String = "初识",
-    /** 长文本人设，注入 system prompt（截断到 6000 字）。 */
+    /** 长文本人设，注入 system prompt。 */
     val longDoc: String = "",
 )
 
@@ -45,18 +53,19 @@ object SampleCompanions {
 
     /**
      * 6 个人。风格矩阵：
-     * | 名字 | 亲密度 | 主动性 | 句长 | 调性 |
-     * |------|--------|--------|------|------|
-     * | 沈砚 | 疏远 | 被动 | 极短 | 冷、观察者 |
-     * | 阿糖 | 热络 | 主动 | 碎、跳 | 暖、粘 |
-     * | 老陆 | 老友 | 中等 | 中 | 毒、损、市井 |
-     * | 白桃 | 温柔 | 中等 | 长 | 慢、稳、懂 |
-     * | K | 疏远 | 被动 | 极短 | 冷、逻辑压迫 |
-     * | 小满 | 暧昧 | 中等 | 短 | 傲娇、藏 |
+     * | 名字 | 性别 | 亲密度 | 主动性 | 句长 | 调性 |
+     * |------|------|--------|--------|------|------|
+     * | 沈砚 | 男 | 疏远 | 被动 | 极短 | 冷、观察者 |
+     * | 阿糖 | 女 | 热络 | 主动 | 碎、跳 | 暖、粘 |
+     * | 老陆 | 男 | 老友 | 中等 | 中 | 毒、损、市井 |
+     * | 白桃 | 女 | 温柔 | 中等 | 长 | 慢、稳、懂 |
+     * | 神秘人 | 秘密 | 疏远 | 被动 | 极短 | 冷、逻辑压迫 |
+     * | 小满 | 女 | 暧昧 | 中等 | 短 | 傲娇、藏 |
      */
     val all: List<SampleCompanion> = listOf(
         SampleCompanion(
             name = "沈砚",
+            gender = Gender.MALE.name,
             styles = listOf("高冷", "理性", "神秘"),
             dynamics = listOf("被动型", "反差型"),
             emotions = listOf("情绪稳定", "现实主义"),
@@ -72,6 +81,7 @@ object SampleCompanions {
         ),
         SampleCompanion(
             name = "阿糖",
+            gender = Gender.FEMALE.name,
             styles = listOf("活泼", "撒娇", "黏人"),
             dynamics = listOf("主动型", "恋人式陪伴"),
             emotions = listOf("乐观", "容易害羞", "鼓励型"),
@@ -87,6 +97,7 @@ object SampleCompanions {
         ),
         SampleCompanion(
             name = "老陆",
+            gender = Gender.MALE.name,
             styles = listOf("毒舌", "贫嘴", "直球"),
             dynamics = listOf("朋友式陪伴", "容易吃醋"),
             emotions = listOf("现实主义", "戏剧化表达"),
@@ -104,6 +115,7 @@ object SampleCompanions {
         ),
         SampleCompanion(
             name = "白桃",
+            gender = Gender.FEMALE.name,
             styles = listOf("温柔", "慢热", "腹黑"),
             dynamics = listOf("保护欲", "反差型"),
             emotions = listOf("细腻", "共情强", "安慰型"),
@@ -118,13 +130,14 @@ object SampleCompanions {
                 "对方情绪很差时先不谈事，只问他现在在哪、身边有什么。",
         ),
         SampleCompanion(
-            name = "K",
+            name = "神秘人",
+            gender = Gender.SECRET.name,
             styles = listOf("独立感强", "神秘", "直球"),
             dynamics = listOf("被动型", "支配型"),
             emotions = listOf("情绪稳定", "现实主义"),
             expressions = listOf("短句", "频繁提问"),
             sliders = sl(35, 5, 10, 60, 75, 5),
-            longDoc = "你是 K，不透露职业的人。可能是投资人，可能是调查员，也可能只是不想说。\n" +
+            longDoc = "你是神秘人，不透露职业的人。可能是投资人，可能是调查员，也可能只是不想说。\n" +
                 "你的方式是反问：别人问你要答案，你先问清问题本身。\n" +
                 "话很短，几乎没有形容词，喜欢用数字和时间。\n" +
                 "不客气，但也不刻薄；你只是不浪费字。\n" +
@@ -135,6 +148,7 @@ object SampleCompanions {
         ),
         SampleCompanion(
             name = "小满",
+            gender = Gender.FEMALE.name,
             styles = listOf("傲娇", "慢热", "温柔"),
             dynamics = listOf("容易吃醋", "恋人式陪伴"),
             emotions = listOf("敏感", "容易害羞", "细腻"),
@@ -156,7 +170,8 @@ object SampleCompanions {
      * 示例 → 实体。`boundProviderId = 0` 表示用当前默认服务，不绑死某个 Key。
      *
      * personalityJson 的结构必须和 `PromptAssembler.Personality` 对齐：
-     * styles / dynamics / emotions / expressions / sliders / longDoc。
+     * styles / dynamics / emotions / expressions / sliders / longDoc，
+     * 外加给 [RelationCodec] 读的 companionGender。
      */
     fun toEntity(sample: SampleCompanion): CompanionEntity {
         val obj = buildJsonObject {
@@ -170,6 +185,11 @@ object SampleCompanions {
                 })
             }
             if (sample.longDoc.isNotBlank()) put("longDoc", JsonPrimitive(sample.longDoc))
+            // 性别走 RelationProfile 的同一个 key：示例角色一键落库后，prompt 里就有「你的性别是…」。
+            // 「秘密」也照写，明确告诉模型不要猜；空串才不写（留给旧数据的默认行为）。
+            if (sample.gender.isNotBlank()) {
+                put(RelationProfile.KEY_COMPANION_GENDER, JsonPrimitive(sample.gender))
+            }
         }
         return CompanionEntity(
             name = sample.name,

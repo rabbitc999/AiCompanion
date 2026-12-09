@@ -22,8 +22,9 @@ import com.rabbitc.aicompanion.R
  * 底部一个小三角指着被长按的那一行。优先弹在行上方（QQ 的规律），上方不够才翻到下方；
  * 三角跟着换边并转 180°，尖端始终对准行中心。菜单和行之间留 6dp，不盖住被长按的行。
  *
- * 和消息气泡的 [MessageActionPopup] 分开：那个是浅色图标宫格、上下都可能弹；
+ * 和消息气泡的 [MessageActionPopup] 分开：那个是图标宫格、上下都可能弹；
  * 会话行只有两个纯文字动作，用横条更轻，也不会把侧滑按钮的语义混进来。
+ * 两者现在都是同一套中性黑白配色，只是形态（横条 vs 宫格）不同。
  */
 object ConversationActionPopup {
 

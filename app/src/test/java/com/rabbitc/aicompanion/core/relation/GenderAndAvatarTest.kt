@@ -147,7 +147,7 @@ class GenderAndAvatarTest {
     @Test
     fun `male presets exist and are selectable regardless of gender`() {
         val males = AvatarPresets.all.filter { it.gender == Gender.MALE }
-        assertTrue("至少要有一批男性头像", males.size >= 4)
+        assertTrue("至少要有一批男性头像", males.size >= 2)
         // 任何性别都能选到这套图（forGender 只是「推荐」，不是「限制」）
         for (p in males) {
             assertNotNull("菜单里必须能找到 ${p.key}", AvatarPresets.byKey(p.key))
@@ -169,11 +169,21 @@ class GenderAndAvatarTest {
     }
 
     @Test
-    fun `illustrations are gone`() {
-        // 原有 4 张插画已按要求删除，只剩矢量图
-        assertNull("插画下标不该还能查到预设", AvatarPresets.byKey("0"))
+    fun `presets are all png illustrations with semantic keys`() {
+        // 头像全部是 PNG 插画，用语义 key（m1/m2/f1/f2/bunny），老的数字下标查不到
+        assertNull("数字下标不该还能查到预设", AvatarPresets.byKey("0"))
         assertNull(AvatarPresets.byKey("3"))
-        assertEquals("只剩 10 张矢量头像", 10, AvatarPresets.all.size)
+        // 2 男 + 2 女 + 1 兔子
+        assertEquals("应为 5 张预设头像", 5, AvatarPresets.all.size)
+        assertNotNull(AvatarPresets.byKey("m1"))
+        assertNotNull(AvatarPresets.byKey("m2"))
+        assertNotNull(AvatarPresets.byKey("f1"))
+        assertNotNull(AvatarPresets.byKey("f2"))
+        assertNotNull(AvatarPresets.byKey("bunny"))
+        // 被移除的矢量头像 key 不该还在
+        assertNull(AvatarPresets.byKey("m3"))
+        assertNull(AvatarPresets.byKey("f4"))
+        assertNull(AvatarPresets.byKey("n1"))
     }
 
     @Test
@@ -196,6 +206,16 @@ class GenderAndAvatarTest {
         assertTrue("女性推荐里要有女性头像", female.any { it.gender == Gender.FEMALE })
         // 两组不应完全相同——否则「按性别挑」就失去意义
         assertFalse(male.map { it.key } == female.map { it.key })
+    }
+
+    @Test
+    fun `custom and secret show only avatar_2 avatar_3 and bunny`() {
+        val expected = listOf(com.rabbitc.aicompanion.R.drawable.avatar_2,
+            com.rabbitc.aicompanion.R.drawable.avatar_3,
+            com.rabbitc.aicompanion.R.drawable.avatar_user)
+        for (g in listOf(Gender.CUSTOM, Gender.SECRET)) {
+            assertEquals(expected, AvatarPresets.forGender(g).map { it.res })
+        }
     }
 
     @Test

@@ -15,7 +15,7 @@ import com.rabbitc.aicompanion.core.data.db.AppDatabase
  */
 object UserSummaryEdit {
 
-    /** 和 AI 摘要同一个上限，避免用户写太长把动态区撑爆。 */
+    /** 和 AI 摘要同一个上限（Token），避免用户写太长把动态区撑爆。 */
     const val LIMIT = SingleChatSummarizer.SUMMARY_LIMIT
 
     /** 一次落库的内容：文本 + 游标。游标始终沿用会话原值。 */
@@ -26,7 +26,7 @@ object UserSummaryEdit {
      *
      * 摘要注入的是动态区，换行不会打穿稳定 system 的缓存前缀，留着没问题。
      */
-    fun edit(raw: String, cursor: Int): Write = Write(raw.trim().take(LIMIT), cursor)
+    fun edit(raw: String, cursor: Int): Write = Write(TokenEstimator.truncate(raw.trim(), LIMIT), cursor)
 
     /** 删除：文本清空，游标原样带回（这是「真失忆」的关键，别顺手清零）。 */
     fun clear(cursor: Int): Write = Write("", cursor)

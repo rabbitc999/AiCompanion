@@ -27,7 +27,7 @@ import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
 /**
- * 记忆画像页。洞察一律标注可信度与依据条数，可查看证据消息、历史版本，
+ * 灵魂画像页。洞察一律标注可信度与依据条数，可查看证据消息、历史版本，
  * 并可修改描述 / 标记不准确 / 停用 / 删除；分析开关关闭后不再产生新画像。
  */
 class SoulActivity : AppCompatActivity() {
@@ -216,7 +216,7 @@ class SoulActivity : AppCompatActivity() {
         if (scopeCompanionId > 0L) {
             binding.chipBar.isVisible = false
             binding.chipDivider.isVisible = false
-            binding.headTitle.text = "记忆画像"
+            binding.headTitle.text = "灵魂画像"
             return
         }
         val group: ChipGroup = binding.companionGroup
