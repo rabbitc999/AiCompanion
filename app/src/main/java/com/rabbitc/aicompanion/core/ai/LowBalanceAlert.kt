@@ -64,8 +64,7 @@ object LowBalanceAlert {
             if (names.size > 3) "$shown 等" else shown
         }
         val pronoun = if (names.size > 1) "Ta们" else "Ta"
-        val amount = balanceYuan?.let { "（余额只剩 ¥${"%.2f".format(it)}）" }.orEmpty()
-        return "$who 的 AI 口粮快见底啦$amount，${pronoun}可能没法好好回你消息了。" +
+        return "$who 的 AI 口粮快见底啦，${pronoun}可能没法好好回你消息了。" +
             "方便的话，记得投喂一点哦～"
     }
 }

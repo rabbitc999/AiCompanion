@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * 文件进 prompt 的规矩（文档 §2.1 / §2.4 的硬约束）：
- * 1. **正文只进当前轮**，历史里只留 `[文件: 名字]` 占位；
+ * 1. **正文只进当前轮**，历史里只留 `[文件]` 占位；
  * 2. 文件排在用户文字**之后**（先「他说了什么」，再「材料」）；
  * 3. 正文绝不进稳定 system；
  * 4. 文件字数要算进预算，不能「文件塞满了还硬留 20 轮历史」。
@@ -78,7 +78,7 @@ class FilePromptTest {
 
     @Test
     fun `历史里的文件只留占位`() {
-        val labels = mapOf(7L to "[文件: 简历.docx]", 8L to "[图片]")
+        val labels = mapOf(7L to "[文件]", 8L to "[图片]")
         val plan = DshContext.assemble(
             companion = companion(),
             memories = emptyList(),
@@ -94,7 +94,7 @@ class FilePromptTest {
             attachmentLabels = labels,
         )
         val historyText = plan.messages.joinToString("\n") { it.content }
-        assertTrue(historyText.contains("[文件: 简历.docx]"))
+        assertTrue(historyText.contains("[文件]"))
         assertTrue(historyText.contains("[图片]"))
         // 历史里不该出现正文块头（正文只在当前轮）
         assertFalse(historyText.contains("【文件到此结束】"))

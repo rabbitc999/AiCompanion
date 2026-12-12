@@ -1,0 +1,23 @@
+{
+  "id": "city-weather",
+  "name": "城市天气预报",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [],
+  "tools": [
+    "city_weather"
+  ],
+  "permissions": [
+    "network:geocoding-api.open-meteo.com",
+    "network:api.open-meteo.com"
+  ],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

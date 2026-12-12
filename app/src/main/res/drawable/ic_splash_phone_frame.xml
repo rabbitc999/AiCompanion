@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  启动页手机聊天背景：只画手机框和聊天气泡，不再画兔子。
+  兔子改用 AI 超分后的原始 PNG（ic_launcher_art）叠在屏幕中央。
+  气泡颜色跟随 SplashActivity 按聊天背景套上的 overlay。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="300dp"
+    android:height="520dp"
+    android:viewportWidth="300"
+    android:viewportHeight="520">
+    <!-- 手机机身 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:strokeColor="#FF16182A"
+        android:strokeWidth="4"
+        android:pathData="M56,14 H244 A30,30 0 0 1 274,44 V476 A30,30 0 0 1 244,506 H56 A30,30 0 0 1 26,476 V44 A30,30 0 0 1 56,14 Z" />
+    <!-- 听筒 + 摄像头 -->
+    <path
+        android:fillColor="#FF16182A"
+        android:pathData="M129,28 H171 A3,3 0 0 1 174,31 V31 A3,3 0 0 1 171,34 H129 A3,3 0 0 1 126,31 V31 A3,3 0 0 1 129,28 Z" />
+    <path
+        android:fillColor="#FF16182A"
+        android:pathData="M104.5,31 A3.5,3.5 0 1 0 111.5,31 A3.5,3.5 0 1 0 104.5,31 Z" />
+    <!-- 对方气泡 -->
+    <path
+        android:fillColor="?attr/mcBubble"
+        android:strokeColor="#FF16182A"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M52,74 H150 a13,13 0 0 1 13,13 V105 a13,13 0 0 1 -13,13 H70 l-12,12 v-12 a13,13 0 0 1 -13,-13 V87 a13,13 0 0 1 13,-13 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="?attr/mcBubbleDeep"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M64,90 h64 M64,102 h46" />
+    <!-- 自己气泡 -->
+    <path
+        android:fillColor="?attr/mcAccent"
+        android:strokeColor="#FF16182A"
+        android:strokeWidth="3"
+        android:strokeLineJoin="round"
+        android:pathData="M150,132 H236 a13,13 0 0 1 13,13 V164 a13,13 0 0 1 -13,13 H224 l10,12 -20,-12 H150 a13,13 0 0 1 -13,-13 V145 a13,13 0 0 1 13,-13 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:pathData="M152,148 h72 M152,160 h52" />
+    <!-- home 指示条 -->
+    <path
+        android:fillColor="#FF16182A"
+        android:pathData="M122.5,488 H177.5 A2.5,2.5 0 0 1 180,490.5 V490.5 A2.5,2.5 0 0 1 177.5,493 H122.5 A2.5,2.5 0 0 1 120,490.5 V490.5 A2.5,2.5 0 0 1 122.5,488 Z" />
+</vector>

@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
@@ -159,7 +160,8 @@ class GroupChatViewModel(
     suspend fun addImage(context: Context, uri: android.net.Uri): Long = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.filesDir, "attachments").apply { mkdirs() }
-            val dest = File(dir, "grp_${System.currentTimeMillis()}.jpg")
+            // 多选图片会连续落库，毫秒时间戳可能撞名，带 UUID 才安全。
+            val dest = File(dir, "grp_${System.currentTimeMillis()}_${UUID.randomUUID()}.jpg")
             context.contentResolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { input.copyTo(it) }
             } ?: return@runCatching 0L
@@ -290,6 +292,19 @@ class GroupChatViewModel(
                     senderName = "",
                 )
                 s
+            }
+            is GroupEvent.DeliveryFailed -> {
+                // 发送失败说明：临时居中气泡，不落库、不进 prompt，只跟这一轮一起出现。
+                val current = _toolBubbles.value
+                _toolBubbles.value = current + MessageEntity(
+                    id = -(current.size + 2).toLong(),
+                    conversationId = conversationId,
+                    role = "system",
+                    content = "「${event.senderName}」发送失败：${event.reason}",
+                    senderName = "",
+                    createdAt = System.currentTimeMillis() + current.size,
+                )
+                s.copy(thinking = s.thinking - event.companionId)
             }
             is GroupEvent.Silent -> s.copy(thinking = s.thinking - event.companionId)
             is GroupEvent.RoundEnd -> s.copy(

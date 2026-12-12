@@ -60,6 +60,12 @@
                     android:text="显示关系类型" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/stripTrailingPunctuationSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="去掉消息末尾标点" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/moodSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

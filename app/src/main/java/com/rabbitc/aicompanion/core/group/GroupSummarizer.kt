@@ -11,19 +11,20 @@ import kotlinx.coroutines.withContext
 /**
  * 群摘要滚动（AGENTS.md §11.6 / M4）。
  *
- * 50 轮全塞上下文必然爆 token，所以每 **10 轮人类发言** 用默认服务把「上一段没摘要过的对话」
+ * 50 轮全塞上下文必然爆 token，所以每 **6 轮人类发言** 用默认服务把「上一段没摘要过的对话」
  * 压成一段 200 字以内的群摘要，写进 `conversations.summary`，并把游标推进到当前人类发言条数。
+ * 从 10 轮收紧到 6 轮：摘要进动态区，越早把旧梗压成摘要，越不容易让整段原文反复把旧话题带回新话题。
  *
  * - 失败静默（不阻断聊天），游标不动，下次再试；
  * - 只用默认服务，不挑某个成员——摘要不属于任何角色。
  */
 object GroupSummarizer {
 
-    const val CURSOR_STEP = 10
+    const val CURSOR_STEP = 6
     private const val SUMMARY_LIMIT = 200
     private const val TAIL_LIMIT = 60
 
-    /** 到了 10 轮就更新一次；没到直接返回 false。 */
+    /** 到了 6 轮就更新一次；没到直接返回 false。 */
     suspend fun rollIfDue(db: AppDatabase, resolver: AiServiceResolver, conversationId: Long): Boolean {
         val conversation = db.conversationDao().getById(conversationId) ?: return false
         if (!conversation.isGroup) return false

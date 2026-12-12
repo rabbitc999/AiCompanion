@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    心情页：专门展示某个角色此刻的心情档位与各项当前数值。
+    入口在聊天设置的心情卡。数值在这里**如实显示**（和关系页「不给小数」不同）——
+    用户明确要求「显示心情的各种当前数值以及状态」，这一页就是给看数值的。
+    版式按 AGENTS.md：标题栏 + ScrollView + 若干 QqCard，不叠白卡、不加说明文字。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar"
+        android:clickable="true"
+        android:focusable="true">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/QqHeadTitle"
+            android:text="此刻心情" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 当前档位：圆脸 + 胶囊标签，和聊天设置里的卡同一套视觉 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:gravity="center_horizontal"
+                android:paddingTop="@dimen/gap_12"
+                android:paddingBottom="@dimen/gap_12">
+
+                <com.rabbitc.aicompanion.ui.mood.MoodFaceView
+                    android:id="@+id/moodFace"
+                    android:layout_width="96dp"
+                    android:layout_height="96dp" />
+
+                <TextView
+                    android:id="@+id/moodBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:background="@drawable/bg_mood_badge"
+                    android:paddingStart="@dimen/gap_12"
+                    android:paddingTop="@dimen/gap_4"
+                    android:paddingEnd="@dimen/gap_12"
+                    android:paddingBottom="@dimen/gap_4"
+                    android:text="此刻心情：平静"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 当前数值：愉悦度 / 唤醒度 / 张力 / 强度 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="当前数值" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView style="@style/QqMuted" android:layout_width="match_parent" android:text="愉悦度" />
+                        <TextView android:id="@+id/valueV" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="0.00" android:textColor="@color/qq_text" android:textSize="18sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView style="@style/QqMuted" android:layout_width="match_parent" android:text="唤醒度" />
+                        <TextView android:id="@+id/valueA" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="0.00" android:textColor="@color/qq_text" android:textSize="18sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView style="@style/QqMuted" android:layout_width="match_parent" android:text="张力" />
+                        <TextView android:id="@+id/valueTension" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="0.00" android:textColor="@color/qq_text" android:textSize="18sp" android:textStyle="bold" />
+                    </LinearLayout>
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+                        <TextView style="@style/QqMuted" android:layout_width="match_parent" android:text="强度" />
+                        <TextView android:id="@+id/valueIntensity" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="0.00" android:textColor="@color/qq_text" android:textSize="18sp" android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 状态：评价原因 / 责任归属 / 沉默 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="状态" />
+
+                <TextView android:id="@+id/stateWhyLabel" style="@style/QqMuted" android:layout_width="match_parent" android:text="此刻在想" />
+                <TextView android:id="@+id/stateWhy" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/gap_6" android:textColor="@color/qq_text" android:textSize="14sp" />
+                <TextView android:id="@+id/stateCauseLabel" style="@style/QqMuted" android:layout_width="match_parent" android:text="和谁有关" />
+                <TextView android:id="@+id/stateCause" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/gap_6" android:textColor="@color/qq_text" android:textSize="14sp" />
+                <TextView android:id="@+id/stateSilence" style="@style/QqBody" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="14sp" />
+            </LinearLayout>
+
+            <!-- 最近 24 小时曲线 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginTop="@dimen/card_space">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="最近 24 小时" />
+
+                <com.rabbitc.aicompanion.ui.mood.MoodCurveView
+                    android:id="@+id/moodCurve"
+                    android:layout_width="match_parent"
+                    android:layout_height="140dp"
+                    android:layout_marginTop="@dimen/gap_8" />
+
+                <TextView
+                    android:id="@+id/moodCurveEmpty"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_4"
+                    android:text="还没有心情记录，聊几句之后这里会有起伏。"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

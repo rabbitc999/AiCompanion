@@ -21,15 +21,21 @@ import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
+import com.rabbitc.aicompanion.core.mood.MoodBadge
+import com.rabbitc.aicompanion.core.mood.MoodCurve
+import com.rabbitc.aicompanion.core.mood.MoodDynamics
+import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.group.GroupSummarizer
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
-import com.rabbitc.aicompanion.core.companion.CompanionDuplicator
 import com.rabbitc.aicompanion.core.export.ConversationExporter
 import com.rabbitc.aicompanion.databinding.ActivityChatSettingsBinding
 import com.rabbitc.aicompanion.databinding.ItemSettingsRowBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.group.GroupEditActivity
+import com.rabbitc.aicompanion.ui.mood.MoodActivity
 import com.rabbitc.aicompanion.ui.relation.RelationActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,6 +68,9 @@ class ChatSettingsActivity : AppCompatActivity() {
 
     /** 群成员数，只用来在「群设置」这一行显示「N 人」。 */
     private var memberCount: Int = 0
+
+    /** 单聊角色的心情事件，只在渲染心情卡时用；群聊为空。 */
+    private var moodEvents: List<MoodEventEntity> = emptyList()
 
     /** 待写入的导出内容：等系统文件选择器回来才真正落盘。 */
     private var pendingExport: String? = null
@@ -97,6 +106,9 @@ class ChatSettingsActivity : AppCompatActivity() {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
         binding.rowRelation.root.setOnClickListener { openRelation() }
+        binding.rowMood.root.setOnClickListener {
+            if (companionId > 0L) startActivity(MoodActivity.intent(this, companionId))
+        }
         // 长期记忆 / 灵魂画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
         binding.rowMemory.root.setOnClickListener {
             startActivity(MemoryActivity.intent(this, companionId))
@@ -104,7 +116,9 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowSoul.root.setOnClickListener {
             startActivity(SoulActivity.intent(this, companionId))
         }
-        binding.rowCopy.root.setOnClickListener { duplicateCompanion() }
+        binding.rowCopy.root.setOnClickListener {
+            startActivity(CompanionDuplicateActivity.intent(this, companionId))
+        }
         binding.btnDeleteCompanion.setOnClickListener { confirmDeleteCompanion() }
         binding.btnDissolveGroup.setOnClickListener { confirmDissolveGroup() }
         binding.rowGroupEdit.root.setOnClickListener {
@@ -140,11 +154,17 @@ class ChatSettingsActivity : AppCompatActivity() {
                     db.conversationDao().getLatest(companionId)
                 }
                 val members = if (isGroup) db.groupMemberDao().getByConversation(conversationId).size else 0
-                Snapshot(comp, conv, members)
+                val moodEvents: List<MoodEventEntity> = if (isGroup || comp == null) {
+                    emptyList()
+                } else {
+                    db.moodEventDao().getByCompanion(companionId)
+                }
+                Snapshot(comp, conv, members, moodEvents)
             }
             companion = snap.companion
             conversation = snap.conversation
             memberCount = snap.memberCount
+            moodEvents = snap.moodEvents
             if (isGroup && conversation == null) {
                 // 会话已经不在了（比如另一端解散了群）：没有可设置的东西，直接退出去
                 Toast.makeText(this@ChatSettingsActivity, "这段会话已经不在了", Toast.LENGTH_SHORT).show()
@@ -160,6 +180,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         val companion: CompanionEntity?,
         val conversation: ConversationEntity?,
         val memberCount: Int,
+        val moodEvents: List<MoodEventEntity>,
     )
 
     private fun render() {
@@ -169,6 +190,8 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowCompanionEdit.root.isVisible = single
         binding.rowRelation.root.isVisible = single
         binding.dividerRelation.isVisible = single
+        binding.cardMood.root.isVisible = single
+        binding.cardMoodEntry.isVisible = single
         binding.rowMemory.root.isVisible = single
         binding.dividerMemory.isVisible = single
         binding.rowSoul.root.isVisible = single
@@ -190,6 +213,12 @@ class ChatSettingsActivity : AppCompatActivity() {
                 icon = R.drawable.ic_heart,
                 title = "关系与好感度",
             )
+            bindRow(
+                row = binding.rowMood,
+                icon = R.drawable.ic_emoji,
+                title = "此刻心情",
+            )
+            renderMoodCard()
             bindRow(
                 row = binding.rowMemory,
                 icon = R.drawable.ic_memory,
@@ -224,7 +253,7 @@ class ChatSettingsActivity : AppCompatActivity() {
 
         bindRow(
             row = binding.rowSummary,
-            icon = R.drawable.ic_memory,
+            icon = R.drawable.ic_chat,
             title = "聊天记忆",
         )
 
@@ -236,6 +265,25 @@ class ChatSettingsActivity : AppCompatActivity() {
 
         bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")
         bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本")
+    }
+
+    /**
+     * 顶部心情卡（只展示，不响应点击）：档位由心情事件惰性算出，没有事件也落「平」——
+     * 卡片在单聊一定显示（用户要求，否则人和 AI 都不知道此刻的心情）。
+     * 曲线无事件时整条隐藏，不占版面、也不补空状态说明；进心情页走下方 rowMood 入口行。
+     */
+    private fun renderMoodCard() {
+        val c = companion ?: return
+        val now = System.currentTimeMillis()
+        val profile = MoodProfile.from(c.personalityJson)
+        val badge = MoodBadge.of(MoodDynamics.at(moodEvents, profile, now))
+        binding.cardMood.moodFace.setGrade(badge.grade)
+        // 和心情页同一口径：完整写「此刻心情：XXX」，两处展示效果一致。
+        binding.cardMood.moodBadge.text = "此刻心情：${badge.label}"
+
+        val curve = MoodCurve.from(moodEvents, profile, now)
+        binding.cardMood.moodCurve.setData(curve)
+        binding.cardMood.moodCurve.isVisible = !curve.isEmpty
     }
 
     /** 一行的通用绑定：图标 + 标题 +（可选）右侧值 + 箭头。 */
@@ -289,34 +337,6 @@ class ChatSettingsActivity : AppCompatActivity() {
                 isGroup = isGroup,
             ),
         )
-    }
-
-    /**
-     * 复制角色：人设 / 服务 / 头像照搬，关系从「初识」开始，聊天记录和记忆都不带。
-     *
-     * 单聊口径是「一个角色一段会话」，所以想开新的一段就是复制角色（见 [CompanionDuplicator]）。
-     * 副本建好不自动跳过去：用户常常是「先复制一份留着」，跳到新角色反而打断当前对话。
-     */
-    private fun duplicateCompanion() {
-        val source = companion ?: return
-        lifecycleScope.launch {
-            val created = withContext(Dispatchers.IO) {
-                var copyName = source.name + " 副本"
-                var n = 2
-                while (db.companionDao().findByName(copyName).isNotEmpty()) {
-                    copyName = source.name + " 副本$n"
-                    n++
-                }
-                val fresh = CompanionDuplicator.freshCopy(source, copyName)
-                val id = db.companionDao().upsert(fresh)
-                fresh.copy(id = id)
-            }
-            Toast.makeText(
-                this@ChatSettingsActivity,
-                "已复制「${created.name}」：同一个人，关系从初识开始",
-                Toast.LENGTH_LONG,
-            ).show()
-        }
     }
 
     /** 删除角色：长期记忆一并删掉（和原来的角色页一致）；消息留本地但不再展示。 */

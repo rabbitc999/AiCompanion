@@ -17,8 +17,8 @@ import java.io.File
 class BuiltinPluginsTest {
     private val root = File("src/main/assets/plugins")
     private val expectedIds = setOf(
-        "language-boost", "location-weather", "metro-planner", "navigation-service",
-        "table-view", "web-search",
+        "city-weather", "language-boost", "location-weather", "metro-planner",
+        "navigation-service", "table-view", "web-search",
     )
 
     @Test
@@ -80,6 +80,32 @@ class BuiltinPluginsTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `city weather is a network tool with bounded forecast days`() {
+        val dir = File(root, "city-weather")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("city-weather", manifest.id)
+        assertTrue("城市天气必须是工具插件", manifest.isTool)
+        assertFalse("城市天气不靠提示词注入", manifest.isPrompt)
+        assertTrue("必须导出 city_weather", manifest.tools.contains("city_weather"))
+        assertTrue(
+            "必须声明 Open-Meteo 的两个域名",
+            manifest.permissions.containsAll(
+                listOf(
+                    "network:geocoding-api.open-meteo.com",
+                    "network:api.open-meteo.com",
+                ),
+            ),
+        )
+        assertTrue("插件页要能读说明", File(dir, manifest.readme).isFile)
+        assertTrue("工具需要 SKILL", File(dir, manifest.skill).isFile)
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("必须通过宿主发起 HTTP", lua.contains("host_http"))
+        assertTrue("必须有 spec()", lua.contains("function spec()"))
+        assertTrue("必须有 handle()", lua.contains("function handle("))
+        assertTrue("天数必须限制在 1-7", lua.contains("days > 7"))
     }
 
     @Test

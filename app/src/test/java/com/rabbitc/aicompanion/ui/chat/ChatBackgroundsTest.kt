@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.ui.chat
 
+import com.rabbitc.aicompanion.R
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -26,6 +27,20 @@ class ChatBackgroundsTest {
     fun `越界下标回落默认而不是崩`() {
         assertEquals(ChatBackgrounds.resourceAt(0), ChatBackgrounds.resourceAt(99))
         assertEquals(ChatBackgrounds.labelOf(0), ChatBackgrounds.labelOf(-1))
+    }
+
+    @Test
+    fun `启动页配色跟随聊天背景，浅灰和自定义回落蓝色渐变`() {
+        val blue = R.style.ThemeOverlay_Companion_Sky
+        // 浅灰(0) / 蓝色渐变(1) / 自定义(5) / 异常值都走蓝色渐变兜底。
+        assertEquals(blue, ChatBackgrounds.splashOverlay(0))
+        assertEquals(blue, ChatBackgrounds.splashOverlay(1))
+        assertEquals(R.style.ThemeOverlay_Companion_Sakura, ChatBackgrounds.splashOverlay(2))
+        assertEquals(R.style.ThemeOverlay_Companion_Mint, ChatBackgrounds.splashOverlay(3))
+        assertEquals(R.style.ThemeOverlay_Companion_Taro, ChatBackgrounds.splashOverlay(4))
+        assertEquals(blue, ChatBackgrounds.splashOverlay(ChatBackgrounds.CUSTOM_INDEX))
+        assertEquals(blue, ChatBackgrounds.splashOverlay(-1))
+        assertEquals(blue, ChatBackgrounds.splashOverlay(99))
     }
 
     @Test

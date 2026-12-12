@@ -45,16 +45,23 @@
         android:icon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.Companion">
-        <!-- 启动页 = 引导页：首次进入看三页引导，看过（数据库标记）后直接进首页 -->
+        <!-- 启动页：白底应用图标 + 渐变应用名，至少停留 5 秒并预热消息缓存 -->
         <activity
-            android:name=".ui.onboarding.OnboardingActivity"
+            android:name=".ui.onboarding.SplashActivity"
             android:exported="true"
-            android:screenOrientation="portrait">
+            android:screenOrientation="portrait"
+            android:theme="@style/SplashTheme">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 引导页：首次进入看三页引导，看过（数据库标记）后直接进首页 -->
+        <activity
+            android:name=".ui.onboarding.OnboardingActivity"
+            android:exported="true"
+            android:screenOrientation="portrait" />
 
         <!-- 首页 = MainActivity（消息列表）。它是根页面，不挂在导航图里 -->
         <activity
@@ -97,6 +104,12 @@
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
+
+        <!-- 数据中心备份解密预览：看摘要、选导入策略，结果回传数据中心执行 -->
+        <activity
+            android:name=".ui.data.BackupPreviewActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
 
         <!-- 设置（一级页）与 AI 服务（设置的下一层）都是独立 Activity -->
         <activity
@@ -268,9 +281,9 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 群成员作用（主持人 / 常驻 / 潜水 / 只读）独立选择页，结果回传给群设置 -->
+        <!-- 群成员设置（作用内联 / 立位卡入口 / 踢出群）独立页，替代群设置里的居中弹窗 -->
         <activity
-            android:name=".ui.group.GroupRolePickActivity"
+            android:name=".ui.group.GroupMemberActionActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -287,9 +300,22 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 复制角色：改名字 / 关系 / 好感度，选是否带走记忆 -->
+        <activity
+            android:name=".ui.companion.CompanionDuplicateActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 关系页：关系类型 / 好感度曲线 / 锁定开关 -->
         <activity
             android:name=".ui.relation.RelationActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <!-- 心情页：档位 / 当前数值 / 24 小时曲线，从聊天设置的心情卡进入 -->
+        <activity
+            android:name=".ui.mood.MoodActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 

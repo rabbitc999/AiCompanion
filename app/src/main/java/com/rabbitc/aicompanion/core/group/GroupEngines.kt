@@ -26,6 +26,8 @@ object GroupEngines {
         val context = com.rabbitc.aicompanion.core.user.UserPrefs.appContext()
         return GroupChatEngine(
             db = db,
+            // 群成员发的公式 / 推导（md 文件）要落盘成附件卡片，用和单聊同一个 filesDir。
+            filesDir = context?.filesDir,
             generatorFactory = ::generatorFor,
             limits = if (background) BACKGROUND_LIMITS else GroupLimits(),
             imageResolver = { attachmentIds -> resolveImages(db, attachmentIds) },

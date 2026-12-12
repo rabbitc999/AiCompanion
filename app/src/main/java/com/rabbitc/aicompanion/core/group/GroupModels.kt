@@ -9,6 +9,7 @@ import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.reply.ReplyFile
 
 /**
  * 编排循环要用到的外部能力。全部抽象成接口，[GroupOrchestrator] 才能是纯 Kotlin、
@@ -50,6 +51,15 @@ interface GroupStore {
     suspend fun append(message: MessageEntity): MessageEntity
 
     suspend fun touch(conversationId: Long)
+
+    /**
+     * 把这一句附带的纯文本文件（公式 / 推导写成 md）落成本地附件，返回 attachment id。
+     * 默认空实现：JVM 单测没有文件系统，保持原行为；真实实现见 [RoomGroupStore]（GroupChatEngine.kt）。
+     */
+    suspend fun saveFiles(files: List<ReplyFile>): List<Long> = emptyList()
+
+    /** 把附件反向登记到消息上（删消息时一起清），默认空实现。 */
+    suspend fun attachFilesToMessage(ids: List<Long>, messageId: Long) = Unit
 }
 
 /**
@@ -77,6 +87,12 @@ sealed class GroupEvent {
 
     /** 这一轮潜水（speak=false、复读、超时），不落库。 */
     data class Silent(val companionId: Long, val reason: String) : GroupEvent()
+
+    /**
+     * 某人这一句请求失败（网络 / 服务端 / 限流等），自动重生成后仍失败。
+     * UI 落一条居中灰色临时气泡说明原因；不中断回合——换下一位继续，符合「失败当沉默」的既有口径。
+     */
+    data class DeliveryFailed(val companionId: Long, val senderName: String, val reason: String) : GroupEvent()
 
     /** 一整个回合结束（原因见 [StopReason]）。 */
     data class RoundEnd(val reason: StopReason) : GroupEvent()
@@ -118,6 +134,12 @@ data class GroupLimits(
      * 实测模型很容易顺着自己上一句继续讲，主持人会一个人把整轮说完——这是内容问题，不是排版问题。
      */
     val maxConsecutivePerPerson: Int = 2,
+    /**
+     * 同一对成员你来我往达到这个次数就算「打乒乓球」，强制换第三人（换不动才收线）。
+     * 实测一轮 12 条全被两个人包办、话题原地打转——光靠 [maxConsecutivePerPerson] 拦不住 A→B→A→B。
+     * 内容层面模型一直换词，文本相似度阈值抓不住；交替模式是确定的结构信号。
+     */
+    val pairLoopLimit: Int = 4,
 
     /** 同一个人这一刻抛 429 / 网络错误，多久内不再请他。 */
     val memberCooldownMs: Long = 20_000,

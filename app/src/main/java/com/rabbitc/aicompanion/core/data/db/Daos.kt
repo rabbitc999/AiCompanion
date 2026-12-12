@@ -175,6 +175,10 @@ interface ConversationDao {    @Query("SELECT * FROM conversations WHERE compani
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
     fun observeAll(): Flow<List<ConversationEntity>>
 
+    /** 启动预热用：一次取全部会话（含 id），配合 RecentMessageCache 预载最近消息。 */
+    @Query("SELECT * FROM conversations")
+    suspend fun getAllForPreload(): List<ConversationEntity>
+
     @Query("SELECT * FROM conversations WHERE companionId = :companionId ORDER BY updatedAt DESC")
     suspend fun getByCompanion(companionId: Long): List<ConversationEntity>
 
@@ -502,7 +506,7 @@ interface AttachmentDao {
     @Query("SELECT * FROM attachments WHERE id = :id")
     suspend fun getById(id: Long): AttachmentEntity?
 
-    /** 批量取，给「历史里这些附件该显示 [图片] 还是 [文件: 名字]」用。 */
+    /** 批量取，给「历史里这些附件该显示 [图片] 还是 [文件]」用。 */
     @Query("SELECT * FROM attachments WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<Long>): List<AttachmentEntity>
 

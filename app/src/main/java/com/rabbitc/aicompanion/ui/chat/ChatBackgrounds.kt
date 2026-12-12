@@ -7,6 +7,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
+import androidx.annotation.StyleRes
 import com.rabbitc.aicompanion.R
 import java.io.File
 import java.io.FileOutputStream
@@ -54,6 +55,23 @@ object ChatBackgrounds {
 
     /** 越界的下标一律回落默认，避免旧版本存的脏值把页面刷成透明。 */
     fun resourceAt(index: Int): Int = PRESETS.getOrElse(index) { PRESETS[0] }
+
+    /**
+     * 启动页装饰配色：跟聊天背景走，不跟主题配色走。
+     *
+     * 用户在「配色样式」页能分别选主题配色和聊天背景，这两件事互不影响：
+     * 选了樱粉主题但聊天背景还是浅灰 / 自定义图时，启动页按约定回落蓝色渐变，
+     * 所以「粉色主题 + 蓝色启动页」不是串色。只有聊天背景选了粉 / 绿 / 紫渐变，
+     * 启动页才换成对应色。映射在这里集中，SplashActivity 只管套 overlay。
+     */
+    @StyleRes
+    fun splashOverlay(index: Int): Int = when (index) {
+        2 -> R.style.ThemeOverlay_Companion_Sakura
+        3 -> R.style.ThemeOverlay_Companion_Mint
+        4 -> R.style.ThemeOverlay_Companion_Taro
+        // 浅灰(0)、蓝色渐变(1)、自定义(5) 和异常值都回落蓝色渐变。
+        else -> R.style.ThemeOverlay_Companion_Sky
+    }
 
     /** 全局唯一的背景键；`backgroundKey` 在 SQLite 里就是主键。 */
     const val KEY = "chat_bg"

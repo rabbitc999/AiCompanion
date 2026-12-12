@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
+import com.rabbitc.aicompanion.core.ai.AiFailurePolicy
 import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
 import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
@@ -16,6 +17,7 @@ import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
 import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
 import com.rabbitc.aicompanion.core.data.MessagePaging
+import com.rabbitc.aicompanion.core.data.RecentMessageCache
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
@@ -45,6 +47,7 @@ import com.rabbitc.aicompanion.core.tool.ToolResult
 import com.rabbitc.aicompanion.core.reply.BubbleSplitter
 import com.rabbitc.aicompanion.core.reply.ChatReply
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
+import com.rabbitc.aicompanion.core.reply.PlaceholderEcho
 import com.rabbitc.aicompanion.core.reply.ReplyFile
 import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -55,6 +58,7 @@ import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.memory.ContextSelector
 import com.rabbitc.aicompanion.core.memory.PreviewTokenCounter
 import com.rabbitc.aicompanion.core.context.DshContext
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.files.FileDoc
@@ -75,6 +79,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -147,7 +152,21 @@ class ChatViewModel(
      */
     private val _visibleLimit = MutableStateFlow(MessagePaging.INITIAL_LIMIT)
 
-    /** 当前会话消息流（只含最近 [visibleLimit] 条落库消息 + 本轮临时工具气泡）。 */
+    /** 把落库消息（或缓存快照）清洗 + 合并本轮气泡 + 排序，缓存首帧和 Room 结果共用一套口径。 */
+    private fun composeMessages(
+        rows: List<MessageEntity>,
+        bubbles: List<MessageEntity>,
+        convId: Long,
+    ): List<MessageEntity> =
+        (rows.mapNotNull(::sanitizeHistoryForDisplay) + bubbles.filter { it.conversationId == convId })
+            .sortedWith(compareBy<MessageEntity> { it.createdAt }.thenBy { it.id })
+
+    /**
+     * 当前会话消息流（只含最近 [visibleLimit] 条落库消息 + 本轮临时工具气泡）。
+     *
+     * 冷启动首帧先用 [RecentMessageCache] 的预热快照立刻渲染，Room 查询回来后立刻覆盖；
+     * 缓存只读不写，写操作不用同步它——避免「已删消息还在」这类一致性问题。
+     */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val messages: StateFlow<List<MessageEntity>> =
         combine(activeCompanion, selectedConversationId, _toolCallBubbles, _visibleLimit) { c, sel, bubbles, limit ->
@@ -156,16 +175,24 @@ class ChatViewModel(
             .flatMapLatest { (_, sel, bubbles, limit) ->
                 val convId = sel
                 if (convId > 0) {
-                    db.messageDao().observeWindow(convId, limit).map { rows ->
-                        (rows.mapNotNull(::sanitizeHistoryForDisplay) +
-                            bubbles.filter { it.conversationId == convId })
-                            .sortedWith(compareBy<MessageEntity> { it.createdAt }.thenBy { it.id })
+                    flow {
+                        // 首帧：预热的 40 条快照，按当前窗口截尾，和 Room 的 observeWindow 口径一致
+                        val seed = RecentMessageCache.seed(convId)
+                        if (!seed.isNullOrEmpty()) {
+                            emit(composeMessages(seed.takeLast(limit), bubbles, convId))
+                        }
+                        emitAll(
+                            db.messageDao().observeWindow(convId, limit).map { rows ->
+                                composeMessages(rows, bubbles, convId)
+                            },
+                        )
                     }
                 } else {
                     flowOf(bubbles)
                 }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
 
     /**
      * 会话总数，用来判断「上面还有没有更早消息」。
@@ -396,7 +423,8 @@ class ChatViewModel(
         withContext(Dispatchers.IO) {
             runCatching {
                 val dir = File(context.filesDir, "attachments").apply { mkdirs() }
-                val dest = File(dir, "img_${System.currentTimeMillis()}.jpg")
+                // 多选会连续落多张图，毫秒时间戳可能撞名，必须带 UUID。
+                val dest = File(dir, "img_${System.currentTimeMillis()}_${UUID.randomUUID()}.jpg")
                 context.contentResolver.openInputStream(uri)?.use { input ->
                     dest.outputStream().use { input.copyTo(it) }
                 } ?: return@runCatching null
@@ -420,7 +448,7 @@ class ChatViewModel(
      * - 文本 / docx / xlsx → 抽出纯文本，随当前这一轮发出去；
      * - PDF → 逐页渲染成 JPEG（最多 10 页），正文给一句说明，内容靠视觉通道。
      *
-     * 抽出来的正文**只进当前轮**，历史里只留 `[文件: 名字]` 占位（见 [DshContext]）。
+     * 抽出来的正文**只进当前轮**，历史里只留 `[文件]` 占位（见 [DshContext]）。
      */
     fun addFileAttachment(context: Context, uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -430,7 +458,7 @@ class ChatViewModel(
                     _generation.value = _generation.value.copy(error = "这个格式还不支持：只认文本 / Word(.docx) / Excel(.xlsx) / PDF")
                     return@launch
                 }
-                // 每个文件单独一个子目录，文件名保持原样：历史占位要显示「[文件: 报告.pdf]」，
+                // 每个文件单独一个子目录，文件名保持原样：历史占位只显示「[文件]」，
                 // 如果把时间戳拼进文件名，回放时就得再反解一次（还解不干净）。
                 val dir = File(File(context.filesDir, "attachments"), "doc_${System.currentTimeMillis()}")
                     .apply { mkdirs() }
@@ -651,17 +679,21 @@ class ChatViewModel(
                 // 互斥，会关掉插件工具协议。这里不再声明服务端联网，只把明确搜索意图
                 // 转成一条上下文提示，引导模型调用 web_search 工具。
                 val finalPayload = withSearchPluginHint(payload, input)
-                val reply = requestReplyWithTools(conversation.id, endpoint, finalPayload, webSearch = false)
+                val reply = requestWithRegenerate(
+                    conversation.id, endpoint, finalPayload, webSearch = false,
+                ) ?: return@launch // 重生成后仍失败：原因已由气泡说明，这里只收尾
                 afterReply(companion, conversation.id, skipBackgroundLearning, reply, input.trim())
                 _generation.value = GenerationState()
             } catch (e: AiException) {
-                if (e != AiException.Cancelled) android.util.Log.e(TAG, "发送失败(${e.javaClass.simpleName})", e)
-                _generation.value =
-                    if (e == AiException.Cancelled) GenerationState()
-                    else GenerationState(error = e.message ?: "未知错误")
+                if (e == AiException.Cancelled) {
+                    _generation.value = GenerationState()
+                } else {
+                    android.util.Log.e(TAG, "发送失败(${e.javaClass.simpleName})", e)
+                    publishFailureBubble(e, selectedConversationId.value)
+                }
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "发送失败(${e.javaClass.name})", e)
-                _generation.value = GenerationState(error = "发送失败：${e.message ?: e.javaClass.simpleName}")
+                publishFailureBubble(e, selectedConversationId.value)
             }
         }
     }
@@ -669,7 +701,7 @@ class ChatViewModel(
     /**
      * DSH 口径的上下文：
      * 稳定 system + 完整 turn 历史 + 动态上下文快照 + 当前 user（仅当前轮带图片 / 文件正文）。
-     * 历史里的图片留 `[图片]`、文件留 `[文件: 名字]`，避免每次重发整段 base64 或整篇正文。
+     * 历史里的图片留 `[图片]`、文件留 `[文件]`，避免每次重发整段 base64 或整篇正文。
      */
     private suspend fun buildPayload(
         companion: CompanionEntity,
@@ -791,7 +823,7 @@ class ChatViewModel(
     )
 
     /**
-     * 附件 id → 历史占位文字（`[图片]` / `[文件: 名字]`）与服务商 file_id。
+     * 附件 id → 历史占位文字（`[图片]` / `[文件]`）与服务商 file_id。
      *
      * 为什么要查库：`MessageEntity` 里只存了 id，光凭 id 分不清是图还是文档，也拿不到
      * 服务商解析返回的 file_id。一次批量查询把两件事都取回来。
@@ -808,7 +840,7 @@ class ChatViewModel(
             a.id to if (a.mimeType.startsWith("image/")) {
                 "[图片]"
             } else {
-                "[文件: ${File(a.localPath).name}]"
+                "[文件]"
             }
         }
         val fileIds = rows.filter { it.remoteFileId.isNotBlank() }
@@ -1141,7 +1173,83 @@ class ChatViewModel(
                 android.util.Log.d(TAG, "无 response_format 降级后(${raw.length}): ${raw.take(1000)}")
             }
         }
+
+        // 占位符回显：模型把历史里的 `[图片]` / `[文件]` 当正文原样吐回来（实测传过 md 后会模仿）。
+        // 这类回复没有任何可上屏内容，不能落库成气泡。带上增强提示词强制重生成一次；
+        // 只有真正附了 file/image 的回复才不算回显——那种是模型真的在发文件。
+        fun isEcho(s: String): Boolean {
+            val p = ChatReply.parse(s)
+            return !p.silent && p.toolCalls.isEmpty() && p.files.isEmpty() && p.images.isEmpty() &&
+                PlaceholderEcho.isEcho(p.text)
+        }
+        if (!webSearch && isEcho(raw)) {
+            android.util.Log.w(TAG, "模型回显附件占位符，增强提示词强制重生成；raw=${raw.take(400)}")
+            val echoNote = PromptTemplates.snippet("placeholder_retry").trim()
+            raw = call(payload + injectedNote(echoNote), true)
+            android.util.Log.d(TAG, "占位回显重试后(${raw.length}): ${raw.take(1000)}")
+            // 重试仍回显 / 空：关闭 response_format 再要一次，避免被 JSON 模式卡在占位符上。
+            if (isEcho(raw) || blank(raw)) {
+                android.util.Log.w(TAG, "回显重试无效，关闭 response_format 再试一次")
+                raw = call(payload + injectedNote(echoNote), json = false)
+                android.util.Log.d(TAG, "回显无格式降级后(${raw.length}): ${raw.take(1000)}")
+                if (isEcho(raw) || blank(raw)) throw AiException.EmptyOutput
+            }
+        }
         return raw
+    }
+
+    /**
+     * 发送层：可恢复失败（网络 / 服务端 / 限流 / 空输出）自动再打一次，带增强提示词，
+     * 只追加到请求尾部、不打穿稳定 system 前缀。Key 错误 / 余额不足 / 参数错误 /
+     * 用户取消一律不重试——那些重试只会再扣一次请求、拿到同一个错。
+     *
+     * @return 成功返回原文；重生成后仍失败返回 null，调用方直接收尾（原因已由气泡说明）。
+     */
+    private suspend fun requestWithRegenerate(
+        conversationId: Long,
+        endpoint: AiEndpointConfig,
+        payload: List<ChatMessage>,
+        webSearch: Boolean,
+    ): String? {
+        for (attempt in 0..AiFailurePolicy.MAX_REGENERATE) {
+            try {
+                return requestReplyWithTools(conversationId, endpoint, payload, webSearch)
+            } catch (e: AiException) {
+                if (e == AiException.Cancelled) throw e
+                if (attempt >= AiFailurePolicy.MAX_REGENERATE || !AiFailurePolicy.retryable(e)) throw e
+                android.util.Log.w(
+                    TAG, "发送失败(${e.javaClass.simpleName})，增强提示词自动重生成；" +
+                        "reason=${AiFailurePolicy.reason(e)}",
+                )
+                _generation.value = GenerationState(generating = true)
+                _toolCallBubbles.value = emptyList()
+                val retryPayload = payload + injectedNote(
+                    AiFailurePolicy.regenerateNote(AiFailurePolicy.reason(e)),
+                )
+                return requestReplyWithTools(conversationId, endpoint, retryPayload, webSearch)
+            }
+        }
+        return null
+    }
+
+    /**
+     * 发送失败后在消息流里留一条居中的灰色说明（role=system → [MessageAdapter] 的居中样式）。
+     *
+     * 只活在 UI 层的临时气泡：不写库、不进 [buildPayload]、不进摘要，下次发送时清空。
+     * 这样用户能看到「为什么这条没回」，又不会把故障塞进角色记忆里反复污染上下文。
+     */
+    private fun publishFailureBubble(e: Throwable, conversationId: Long) {
+        val text = "发送失败：${AiFailurePolicy.reason(e)}"
+        _toolCallBubbles.value = listOf(
+            MessageEntity(
+                id = -100L,
+                conversationId = conversationId,
+                role = "system",
+                content = text,
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        _generation.value = GenerationState()
     }
 
     /**
@@ -1655,11 +1763,11 @@ class ChatViewModel(
                     input = lastUser.content,
                     imageUrls = imageUrlsFor(lastUser),
                 )
-                val reply = requestReplyWithTools(
+                val reply = requestWithRegenerate(
                     lastUser.conversationId, endpoint,
                     withSearchPluginHint(payload, lastUser.content),
                     webSearch = false,
-                )
+                ) ?: return@launch
                 afterReply(
                     companion,
                     lastUser.conversationId,
@@ -1669,12 +1777,15 @@ class ChatViewModel(
                 )
                 _generation.value = GenerationState()
             } catch (e: AiException) {
-                _generation.value =
-                    if (e == AiException.Cancelled) GenerationState()
-                    else GenerationState(error = e.message ?: "未知错误")
+                if (e == AiException.Cancelled) {
+                    _generation.value = GenerationState()
+                } else {
+                    android.util.Log.e(TAG, "重试失败(${e.javaClass.simpleName})", e)
+                    publishFailureBubble(e, lastUser.conversationId)
+                }
             } catch (e: Exception) {
                 android.util.Log.e(TAG, "重试失败(${e.javaClass.name})", e)
-                _generation.value = GenerationState(error = "重试失败：${e.message ?: e.javaClass.simpleName}")
+                publishFailureBubble(e, lastUser.conversationId)
             }
         }
     }

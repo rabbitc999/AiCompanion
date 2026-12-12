@@ -83,11 +83,7 @@ class ChatSummaryActivity : AppCompatActivity() {
             if (checked != thinking) setThinking(checked)
         }
         binding.btnCompress.setOnClickListener { compressMemory() }
-        binding.btnEdit.setOnClickListener {
-            val conv = conversation ?: return@setOnClickListener
-            if (saving) return@setOnClickListener
-            startActivity(MemoryEditActivity.intent(this, conv.id, isGroup))
-        }
+        binding.btnEdit.setOnClickListener { openMemoryEditor() }
         binding.btnDelete.setOnClickListener { confirmDelete() }
 
         load()
@@ -138,6 +134,7 @@ class ChatSummaryActivity : AppCompatActivity() {
 
     private fun render() {
         binding.switchRow.isVisible = !isGroup
+        binding.spline.isVisible = !isGroup
         binding.summarySwitch.setOnCheckedChangeListener(null)
         binding.summarySwitch.isChecked = enabled
         binding.summarySwitch.setOnCheckedChangeListener { _, checked ->
@@ -156,9 +153,10 @@ class ChatSummaryActivity : AppCompatActivity() {
 
         binding.summaryText.text = when {
             summary.isNotBlank() -> summary
-            isGroup -> "群聊还没有记忆。聊满约 ${GroupSummarizer.CURSOR_STEP} 轮后会自动生成。"
-            else -> "还没有记忆。聊满 20 轮后，再攒 " +
-                "${SingleChatSummarizer.RECOMMENDED_STEP} 轮就会自动生成。"
+            isGroup -> "群聊还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满约 " +
+                "${GroupSummarizer.CURSOR_STEP} 轮自动生成。"
+            else -> "还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满 20 轮后再攒 " +
+                "${SingleChatSummarizer.RECOMMENDED_STEP} 轮自动生成。"
         }
         binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
         if (summary.isNotBlank()) {
@@ -173,17 +171,17 @@ class ChatSummaryActivity : AppCompatActivity() {
         binding.btnCompress.isEnabled = !saving
         binding.btnCompress.text = if (saving) "压缩中…" else "压缩记忆"
 
-        // 改写 / 删除记忆：单聊群聊都能用，摘要存在才有得改
-        val showEdit = summary.isNotBlank()
-        val showDelete = summary.isNotBlank()
-        binding.btnEdit.isVisible = showEdit
+        // 添加 / 改写记忆：单聊群聊都能用。没有摘要时也能从零写一条（见 MemoryEditActivity 的 isNew）
+        val hasSummary = summary.isNotBlank()
+        binding.btnEdit.isVisible = true
         binding.btnEdit.isEnabled = !saving
-        binding.btnDelete.isVisible = showDelete
+        binding.btnEdit.text = if (hasSummary) "改写记忆" else "添加记忆"
+        binding.btnDelete.isVisible = hasSummary
         binding.btnDelete.isEnabled = !saving
 
         // 分隔线只夹在两行可见操作之间，避免群聊（无压缩）时出现孤零零的线
-        binding.dividerBeforeEdit.isVisible = showCompress && showEdit
-        binding.dividerBeforeDelete.isVisible = showDelete && (showCompress || showEdit)
+        binding.dividerBeforeEdit.isVisible = showCompress
+        binding.dividerBeforeDelete.isVisible = hasSummary
     }
 
     /**
@@ -238,6 +236,35 @@ class ChatSummaryActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
+        }
+    }
+
+    /**
+     * 打开记忆编辑页：有记忆就是改写，没记忆就是从零添加。
+     *
+     * 新建角色还没聊过时没有会话行，而摘要挂在会话上——这时先建一条空会话再跳，
+     * 否则 MemoryEditActivity 拿到 conversationId=0 会存不进去。
+     */
+    private fun openMemoryEditor() {
+        if (saving) return
+        lifecycleScope.launch {
+            val convId = withContext(Dispatchers.IO) {
+                conversation?.id ?: run {
+                    if (companionId <= 0L) return@withContext 0L
+                    val comp = db.companionDao().getById(companionId) ?: return@withContext 0L
+                    db.conversationDao().upsert(
+                        ConversationEntity(
+                            companionId = companionId,
+                            title = "与${comp.name}的对话",
+                        ),
+                    )
+                }
+            }
+            if (convId <= 0L) {
+                Toast.makeText(this@ChatSummaryActivity, "还没有可编辑的会话", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            startActivity(MemoryEditActivity.intent(this@ChatSummaryActivity, convId, isGroup, isNew = summary.isBlank()))
         }
     }
 
