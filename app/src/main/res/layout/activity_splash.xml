@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  启动页：白底 + 聊天背景色柔和光晕装饰；居中保留「手机聊天」页面（ic_splash_phone_frame），
+  屏幕中央叠 AI 超分后的原始兔子 PNG（ic_launcher_art，不再用矢量画兔子），下方手写体「陪伴Ta」。
+  光晕和气泡跟着 SplashActivity 套上的「聊天背景 overlay」走；浅灰 / 自定义聊天背景回落蓝色渐变。
+  停留时间由 SplashActivity 控制：至少 5 秒，且缓存预热完成才进首页/引导页。
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/splashRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/white">
+
+    <!-- 背景装饰：跟随聊天背景配色的柔和渐变光晕，纯矢量圆形，不喧宾夺主 -->
+    <View
+        android:layout_width="340dp"
+        android:layout_height="340dp"
+        android:layout_gravity="center_horizontal"
+        android:layout_marginTop="120dp"
+        android:alpha="0.45"
+        android:background="@drawable/bg_onboard_halo" />
+
+    <View
+        android:layout_width="120dp"
+        android:layout_height="120dp"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="96dp"
+        android:layout_marginEnd="-24dp"
+        android:alpha="0.28"
+        android:background="@drawable/bg_onboard_halo" />
+
+    <View
+        android:layout_width="180dp"
+        android:layout_height="180dp"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="-56dp"
+        android:layout_marginBottom="180dp"
+        android:alpha="0.22"
+        android:background="@drawable/bg_onboard_halo" />
+
+    <!-- 内容层：图标居中，应用名下移到靠下位置（对齐参考图的排版节奏） -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- 手机聊天背景 + AI 超分后的原始兔子 PNG：只保留原来的手机页面，兔子不再用矢量绘制 -->
+        <FrameLayout
+            android:layout_width="264dp"
+            android:layout_height="458dp"
+            android:layout_gravity="center_horizontal">
+
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/app_name"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_splash_phone_frame" />
+
+            <ImageView
+                android:id="@+id/splashIcon"
+                android:layout_width="190dp"
+                android:layout_height="190dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="168dp"
+                android:contentDescription="@string/app_name"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_launcher_art" />
+        </FrameLayout>
+
+        <Space
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <!-- 手写体应用名：矢量字形，靠下且避开手势导航条 -->
+        <ImageView
+            android:id="@+id/splashTitle"
+            android:layout_width="200dp"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginBottom="72dp"
+            android:adjustViewBounds="true"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_splash_title" />
+    </LinearLayout>
+</FrameLayout>

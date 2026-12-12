@@ -78,9 +78,6 @@ import java.io.File
  */
 class ChatActivity : AppCompatActivity() {
 
-    /** 群聊预算提示是否已经问过（勾了「不再提示」就不再打扰）。 */
-    private val budgetAskedKey = "group_budget_asked"
-
     private lateinit var binding: ActivityChatBinding
     private lateinit var db: AppDatabase
 
@@ -174,20 +171,28 @@ class ChatActivity : AppCompatActivity() {
     private var groupLoaded = false
     private var companions: List<CompanionEntity> = emptyList()
 
-    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri == null) return@registerForActivityResult
+    /** 相册选择器：支持一次选多张；群聊合并成一条消息发出，单聊进待发附件栏。 */
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isEmpty()) return@registerForActivityResult
         // 群聊和单聊共用这个选择器，但落库走各自的路：群聊不进「待发附件」栏，选完立刻发出去
         if (isGroup) {
             lifecycleScope.launch {
-                val id = groupVm.addImage(this@ChatActivity, uri)
-                if (id > 0L) {
-                // 发图同样会触发一轮，先问预算
-                sendGroupWithBudgetNotice(binding.inputBox.text.toString(), listOf(id), pendingQuote)
-            }
-                else Toast.makeText(this@ChatActivity, "这张图片读取失败，换一张试试", Toast.LENGTH_SHORT).show()
+                val ids = mutableListOf<Long>()
+                var failed = 0
+                uris.forEach { uri ->
+                    val id = groupVm.addImage(this@ChatActivity, uri)
+                    if (id > 0L) ids += id else failed++
+                }
+                if (ids.isNotEmpty()) {
+                    // 多张图合并成一轮，不按张数重复弹预算提示 / 重复触发编排
+                    sendGroupWithBudgetNotice(binding.inputBox.text.toString(), ids, pendingQuote)
+                }
+                if (failed > 0) {
+                    Toast.makeText(this@ChatActivity, "$failed 张图片读取失败，已跳过", Toast.LENGTH_SHORT).show()
+                }
             }
         } else {
-            vm.addImageAttachment(this, uri)
+            uris.forEach { vm.addImageAttachment(this, it) }
         }
     }
 
@@ -439,24 +444,42 @@ class ChatActivity : AppCompatActivity() {
         loadBackground()
         // 关系页改完「隐藏关系/心情变化」回来要立刻生效：读设置后由 setter 全量重绑历史气泡
         lifecycleScope.launch {
-            val hide = withContext(Dispatchers.IO) {
-                db.appSettingsDao().getBool(
-                    ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
-                    ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-                ) to db.appSettingsDao().getBool(
-                    ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-                    ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+            // 四项偏好一次读完：原来三次 withContext(IO) 要做三次主↔IO 往返，
+            // 每次往返都会推迟下面的 setter / renderHeader。这里合并成一次 IO 连续查完，
+            // 再按整理好的顺序回到主线程依次赋值——读取无依赖，顺序不变、结果不变。
+            data class Prefs(
+                val hideAffinity: Boolean,
+                val hideMood: Boolean,
+                val showRelation: Boolean,
+                val strip: Boolean,
+            )
+            val p = withContext(Dispatchers.IO) {
+                val dao = db.appSettingsDao()
+                Prefs(
+                    hideAffinity = dao.getBool(
+                        ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
+                    ),
+                    hideMood = dao.getBool(
+                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
+                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
+                    ),
+                    showRelation = dao.getBool(
+                        ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
+                        ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
+                    ),
+                    strip = dao.getBool(
+                        ChatDisplayPolicy.KEY_STRIP_TRAILING_PUNCTUATION,
+                        ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
+                    ),
                 )
             }
-            adapter.hideAffinityHints = hide.first
-            adapter.hideMoodHints = hide.second
-            showRelationKind = withContext(Dispatchers.IO) {
-                db.appSettingsDao().getBool(
-                    ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
-                    ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
-                )
-            }
-            // 只有单聊标题栏的关系类型受这个开关控制；群聊走 renderGroupHeader，别覆盖
+            // 单聊三项一次应用、只重绑一次列表；群聊那行单独设（只有一项，不会连绑）
+            adapter.applyDisplayPrefs(p.hideAffinity, p.hideMood, p.strip)
+            // 去掉句末标点只改显示：两个列表都设，切单聊 / 群聊不用再读一次设置
+            groupAdapter.stripTrailingPunctuation = p.strip
+            showRelationKind = p.showRelation
+            // 标题栏最后渲染，避免前面 setter 的重绑打断标题栏样式（用户定稿顺序）
             if (!isGroup) renderHeader()
         }
         // 位置开启时每进一次聊天刷新一次；拿不到就继续用 24 小时内的缓存。
@@ -1572,18 +1595,10 @@ class ChatActivity : AppCompatActivity() {
      * 群聊没有关系档案——那种情况下图标是隐藏的，头像是拼合图，点了给个提示而不是静默无反应。
      */
     /**
-     * 群聊发送前的预算提示。
+     * 群聊发送前的额度保护。
      *
-     * 用户原话：「群聊的预算，要不然在此之前提示一下」。
-     *
-     * 为什么必须提示：**群聊发一句 ≠ 一次模型调用**。
-     * 一次发言会开一整轮编排，最多调用 `成员数 × 3` 次模型
-     * （3 人 = 9 次），每次平均 5 万 tokens。用户按私聊的直觉发一句，
-     * 实际花的是私聊 9 句的钱——不说清楚很容易把额度跑掉。
-     *
-     * 两种时机提示：
-     * 1. **首次发送**：让他知道这个机制，可以勾「不再提示」；
-     * 2. **累计用量接近上限**：必须确认，防止连发把额度耗尽。
+     * 首次发送的「群聊会消耗多次调用」确认已按反馈去掉，不再解释调用次数和费用。
+     * 只保留一道必要的保护：累计用量快用完时弹一次确认，防止连发把额度耗尽。
      */
     private fun sendGroupWithBudgetNotice(
         text: String,
@@ -1593,10 +1608,8 @@ class ChatActivity : AppCompatActivity() {
         if (text.isBlank() && attachmentIds.isEmpty()) return
         val est = groupVm.estimate()
         val usage = groupVm.budget.value
-        val prefs = getSharedPreferences("local_ui", MODE_PRIVATE)
-        val asked = prefs.getBoolean(budgetAskedKey, false)
 
-        // 累计用量快用完：每次都问，不给「不再提示」的选项
+        // 累计用量快用完：每次都问，确认后才重置额度继续发
         val nearlyOut = usage.remaining <= est.effectiveCalls
         if (nearlyOut) {
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -1617,31 +1630,7 @@ class ChatActivity : AppCompatActivity() {
             return
         }
 
-        // 已经提示过就不再打扰
-        if (asked) {
-            sendGroupNow(text, attachmentIds, quote)
-            return
-        }
-
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle("群聊会消耗多次调用")
-            .setMessage(
-                "群聊里发一句话，会触发所有成员依次发言，最多 ${est.effectiveCalls} 次模型调用\n" +
-                    "（${est.memberCount} 位成员，每次约 5 万 tokens）。\n\n" +
-                    "按当前用量估算，这一条约 ¥${"%.2f".format(est.estimatedCost)}，\n" +
-                    "实际取决于成员数量和对话长度。\n\n" +
-                    "可以在群设置里调低「轮数上限」来控制成本。",
-            )
-            .setPositiveButton("知道了，发送") { _, _ ->
-                prefs.edit().putBoolean(budgetAskedKey, true).apply()
-                sendGroupNow(text, attachmentIds, quote)
-            }
-            .setNegativeButton("取消", null)
-            .setNeutralButton("不再提示") { _, _ ->
-                prefs.edit().putBoolean(budgetAskedKey, true).apply()
-                sendGroupNow(text, attachmentIds, quote)
-            }
-            .show()
+        sendGroupNow(text, attachmentIds, quote)
     }
 
     /** 群聊真正发出去：一并清掉引用预览（取消预算提示时引用还留着）。 */

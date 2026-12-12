@@ -39,6 +39,15 @@
         <item name="android:forceDarkAllowed" tools:targetApi="q">false</item>
     </style>
 
+    <!-- 启动页：白底全屏；SplashActivity 会在 inflate 前按聊天背景套 overlay，
+         让矢量气泡 / 光晕用对应配色，避免冷启动第一帧闪烁。 -->
+    <style name="SplashTheme" parent="Theme.Companion">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
     <style name="Theme.Companion.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Metro.Dialog</item>
         <!-- 弹窗标题按 QQ 口径收小：M3 默认 24sp 配 14sp 正文会头重脚轻 -->

@@ -91,8 +91,32 @@ object GroupPromptAssembler {
      */
     fun memberTagsOf(personalityJson: String): String {
         val p = PromptAssembler.parsePersonality(personalityJson)
-        val tags = (p.styles + p.emotions).distinct().take(MEMBER_TAG_LIMIT)
+        val tags = (p.styles + p.emotions).distinct().take(MEMBER_TAG_LIMIT).toMutableList()
+        // 实测坑：复制出来的角色人设标签一字不差（都是「黏人、傲娇、慢热」），
+        // 群里谁是谁完全分不清，只能两两对刷。滑块往往差异很大（占有强度 75 vs 0、
+        // 服从倾向 0 vs 100），挑最突出的一个补成相处标签，让同款人设也能被模型区分。
+        val standout = p.sliders.maxByOrNull { kotlin.math.abs(it.value - 50) }
+        if (standout != null && kotlin.math.abs(standout.value - 50) >= 25) {
+            sliderTag(standout.key, standout.value)?.let { tag ->
+                if (tags.size >= MEMBER_TAG_LIMIT) tags[MEMBER_TAG_LIMIT - 1] = tag else tags += tag
+            }
+        }
         return tags.joinToString("、")
+    }
+
+    /** 把最突出的滑块翻成一句「相处倾向」，让同款人设在群里能被区分。 */
+    private fun sliderTag(name: String, value: Int): String? {
+        val high = value >= 75
+        val low = value <= 25
+        if (!high && !low) return null
+        return when (name) {
+            "占有强度" -> if (high) "爱较真" else "不吃醋"
+            "服从倾向" -> if (high) "随和" else "有主见"
+            "毒舌程度" -> if (high) "爱抬杠" else "嘴下留情"
+            "主动程度" -> if (high) "话多" else "慢热少言"
+            "黏人程度" -> if (high) "黏人" else "独来独往"
+            else -> null
+        }
     }
 
     fun describeMembers(profile: GroupProfile, selfId: Long?): String {
@@ -166,6 +190,7 @@ object GroupPromptAssembler {
             "group_profile",
             mapOf(
                 "identity" to "${speaker.name}（在群里，${GroupRole.label(me?.role ?: GroupRole.MEMBER)}）",
+                "selfName" to speaker.name,
                 "title" to profile.title,
                 "setting_block" to if (profile.setting.isNotBlank()) {
                     PromptTemplates.render(

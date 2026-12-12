@@ -190,16 +190,19 @@ data class ChatReply(
             if (source.isBlank()) return ""
             if (DsmlToolCall.contains(raw) && DsmlToolCall.parse(raw).isNotEmpty()) return ""
             if (DsmlToolCall.isToolIntentOnly(source)) return ""
-            parseJson(source)?.let { return it.text }
-            val body = stripFence(source)
-            // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
-            if (BareImageJson.parse(body) != null) return ""
-            if (BareFileJson.parse(body) != null) return ""
-
-            if (!body.trimStart().startsWith("{")) return clean(body)
-
-            val text = extractString(body, "text") ?: return ""
-            return clean(text)
+            val preview = parseJson(source)?.text ?: run {
+                val body = stripFence(source)
+                // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
+                if (BareImageJson.parse(body) != null || BareFileJson.parse(body) != null) return ""
+                if (body.trimStart().startsWith("{")) {
+                    clean(extractString(body, "text") ?: return "")
+                } else {
+                    clean(body)
+                }
+            }
+            // 占位符回显（[文件] / [图片] / 半截 `[文`）不上屏：
+            // 这类正文会被 requestReply 判为无效强制重生成，先别让它闪一下再被覆盖。
+            return if (PlaceholderEcho.isEchoOrPending(preview)) "" else preview
         }
 
         private fun parseJson(raw: String): ChatReply? {

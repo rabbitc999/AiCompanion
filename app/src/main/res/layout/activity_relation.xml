@@ -134,85 +134,35 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <!-- 情绪曲线：只展示最近 24 小时，不给精确数值 -->
+            <!-- 锁定关系：安全阀，打开后 AI 就改不动关系（心情开关已全部收进全局设置页） -->
             <LinearLayout
                 style="@style/QqCard"
                 android:layout_marginTop="@dimen/card_space">
 
                 <TextView
                     style="@style/QqSectionTitle"
-                    android:text="Ta 今天的状态" />
-
-                <com.rabbitc.aicompanion.ui.mood.MoodCurveView
-                    android:id="@+id/moodCurve"
-                    android:layout_width="match_parent"
-                    android:layout_height="120dp"
-                    android:layout_marginTop="@dimen/gap_8" />
-
-                <TextView
-                    android:id="@+id/moodCurveEmpty"
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_marginTop="@dimen/gap_4"
-                    android:text="聊几句之后，这里会画出最近 24 小时的情绪起伏。"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <!-- 情绪与主动性：沉默默认关，知情的冷落和突发的冷落是两回事 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/card_space">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="情绪与主动性" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/moodSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_6"
-                    android:text="启用情绪系统" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/comfortSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="允许哄好" />
+                    android:text="关系锁定" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/lockSwitch"
                     android:text="锁定关系"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/silenceSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="允许沉默" />
             </LinearLayout>
 
-            <!-- 情绪与主动性：沉默默认关，知情的冷落和突发的冷落是两回事 -->
+            <!-- 聊天显示：只管气泡下面那行小字要不要出现，不影响计算和落库 -->
             <LinearLayout
                 style="@style/QqCard"
                 android:layout_marginTop="@dimen/card_space">
 
                 <TextView
                     style="@style/QqSectionTitle"
-                    android:text="聊天设置" />
-                <!-- 只管显示：好感度 / 心情照常计算和落库，气泡下面不再画这两行小字 -->
+                    android:text="聊天显示" />
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/hideAffinityHintsSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="隐藏关系变化" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/hideMoodHintsSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="隐藏心情变化" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/showRelationKindSwitch"

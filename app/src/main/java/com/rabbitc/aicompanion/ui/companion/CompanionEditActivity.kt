@@ -157,7 +157,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
         CompanionsViewModel.SLIDERS.forEach { sliders[it] = 50 }
         buildSliders()
-        fillGenders()
+        // 标签先按默认空选中铺好，首帧就有内容；角色读回来后再同步选中态，
+        // 避免整组 Chip 等到 load() 结束才 addView，出现第二帧突然长出来的感觉。
+        buildChipGroups()
         buildAvatars()
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
@@ -213,7 +215,9 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.relationLockSwitch.isChecked = relationLocked
         loadingLock = false
 
-        buildChipGroups()
+        // 芯片已经在 onCreate 里铺好，这里只把读到的选中项同步上去，不再整组重建。
+        syncChipSelections()
+        fillGenders()
         applySliderValues()
         buildProviderChips()
         renderDoc()
@@ -268,6 +272,26 @@ class CompanionEditActivity : AppCompatActivity() {
                     db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
                 }
             }
+        }
+    }
+
+    /**
+     * 数据回来后同步四组多选 Chip 的选中态。
+     *
+     * 不重新 [fillMulti]：那会 removeAllViews + 重新 addView，标签已经显示出来又被拆一遍，
+     * 视觉上还是闪一下。直接改 isChecked 最轻，Chip 自己会重绘。
+     */
+    private fun syncChipSelections() {
+        syncMulti(binding.styleGroup, styles)
+        syncMulti(binding.dynamicsGroup, dynamics)
+        syncMulti(binding.emotionGroup, emotions)
+        syncMulti(binding.expressionGroup, expressions)
+    }
+
+    private fun syncMulti(group: ChipGroup, checked: Set<String>) {
+        for (i in 0 until group.childCount) {
+            val chip = group.getChildAt(i) as? Chip ?: continue
+            chip.isChecked = chip.text.toString() in checked
         }
     }
 

@@ -61,10 +61,10 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     /**
-     * 复制角色（副本，保留人格设定）。
+     * 复制角色（保留人格设定的简化入口，不带记忆）。
      *
-     * 单聊口径是「一个角色一段会话」，想开新的一段就复制角色：副本的人设 / 服务照搬，
-     * 但好感度回初始、关系阶段回「初识」，聊天记录与灵魂画像都不带（见 [CompanionDuplicator]）。
+     * 完整复制走独立的 `CompanionDuplicateActivity`：那边可以改名字 / 关系 / 好感度，
+     * 还能选是否带走记忆。这里只保留旧式「从头认识」的快捷复制，供非 UI 路径复用。
      */
     fun copy(existing: CompanionEntity, onDone: (CompanionEntity) -> Unit = {}) {
         viewModelScope.launch {
@@ -74,8 +74,16 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
                 copyName = existing.name + " 副本$n"
                 n++
             }
-            val fresh = com.rabbitc.aicompanion.core.companion.CompanionDuplicator
-                .freshCopy(existing, copyName)
+            val relation = com.rabbitc.aicompanion.core.relation.RelationCodec.read(existing.personalityJson)
+            val fresh = com.rabbitc.aicompanion.core.companion.CompanionDuplicator.buildCopy(
+                existing,
+                com.rabbitc.aicompanion.core.companion.CompanionDuplicator.DuplicateOptions(
+                    name = copyName,
+                    kind = relation.kind,
+                    affinity = com.rabbitc.aicompanion.core.relation.Affinity.DEFAULT,
+                    copyMemory = false,
+                ),
+            )
             val id = db.companionDao().upsert(fresh)
             onDone(fresh.copy(id = id))
         }

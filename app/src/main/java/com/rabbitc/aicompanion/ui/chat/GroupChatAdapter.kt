@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.databinding.ItemMessageGroupBinding
@@ -66,6 +67,14 @@ class GroupChatAdapter(
             notifyItemRangeChanged(0, itemCount)
         }
 
+    /** 显示时去掉正文末尾标点；数据库里的原文不动。 */
+    var stripTrailingPunctuation: Boolean = ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount)
+        }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(ItemMessageGroupBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
@@ -109,10 +118,15 @@ class GroupChatAdapter(
             }
             ForwardCardBinder.hide(b.forwardCard)
 
-            val rich = if (isStreaming) {
-                RichContent.Parsed(RichContent.normalize(msg.content), emptyList())
+            val bodyText = if (stripTrailingPunctuation) {
+                ChatDisplayPolicy.stripTrailingPunctuation(msg.content)
             } else {
-                RichContent.parse(msg.content)
+                msg.content
+            }
+            val rich = if (isStreaming) {
+                RichContent.Parsed(RichContent.normalize(bodyText), emptyList())
+            } else {
+                RichContent.parse(bodyText)
             }
             val hasText = rich.text.isNotBlank()
             b.content.text = linkifyMentions(rich.text, b.root.context)

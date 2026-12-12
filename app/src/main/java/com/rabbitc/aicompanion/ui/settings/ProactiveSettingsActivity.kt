@@ -141,6 +141,11 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
             ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
         )
+        bindDisplaySwitch(
+            binding.stripTrailingPunctuationSwitch,
+            ChatDisplayPolicy.KEY_STRIP_TRAILING_PUNCTUATION,
+            ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
+        )
         bindDisplaySwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
         bindDisplaySwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
@@ -200,6 +205,10 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                         ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
                         ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
                     ),
+                    stripPunctuation = db.appSettingsDao().getBool(
+                        ChatDisplayPolicy.KEY_STRIP_TRAILING_PUNCTUATION,
+                        ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
+                    ),
                     moodEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
                     ),
@@ -224,6 +233,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             binding.hideAffinityHintsSwitch.isChecked = s.affinity
             binding.hideMoodHintsSwitch.isChecked = s.mood
             binding.showRelationKindSwitch.isChecked = s.kind
+            binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
             binding.moodSwitch.isChecked = s.moodEnabled
             binding.comfortSwitch.isChecked = s.comfortEnabled
             binding.lockSwitch.isChecked = s.locked
@@ -240,6 +250,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val affinity: Boolean,
         val mood: Boolean,
         val kind: Boolean,
+        val stripPunctuation: Boolean,
         val moodEnabled: Boolean,
         val comfortEnabled: Boolean,
         val locked: Boolean,

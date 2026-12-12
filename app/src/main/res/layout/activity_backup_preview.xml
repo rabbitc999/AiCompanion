@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 数据中心解密预览页：解密成功后展示备份摘要，并在同一页选择导入策略。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="解密预览" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/page_margin"
+            android:paddingTop="@dimen/gap_8"
+            android:paddingEnd="@dimen/page_margin"
+            android:paddingBottom="@dimen/page_margin">
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="备份信息" />
+
+                <TextView
+                    android:id="@+id/previewMeta"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:lineSpacingExtra="@dimen/gap_4" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="数据概览" />
+
+                <TextView
+                    android:id="@+id/previewStats"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:lineSpacingExtra="@dimen/gap_4" />
+
+                <TextView
+                    android:id="@+id/conflictBox"
+                    style="@style/QqMuted"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="@dimen/gap_10"
+                    android:textColor="@color/qq_danger"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="导入方式" />
+
+                <RadioGroup
+                    android:id="@+id/strategyGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
+
+                    <RadioButton
+                        android:id="@+id/optionMerge"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:buttonTint="?attr/mcAccent"
+                        android:checked="true"
+                        android:minHeight="@dimen/list_row_min_height"
+                        android:text="合并数据"
+                        android:textColor="@color/qq_text"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/optionCopy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:buttonTint="?attr/mcAccent"
+                        android:minHeight="@dimen/list_row_min_height"
+                        android:text="新建副本"
+                        android:textColor="@color/qq_text"
+                        android:textSize="14sp" />
+
+                    <RadioButton
+                        android:id="@+id/optionOverwrite"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:buttonTint="?attr/mcAccent"
+                        android:minHeight="@dimen/list_row_min_height"
+                        android:text="覆盖全部"
+                        android:textColor="@color/qq_text"
+                        android:textSize="14sp" />
+                </RadioGroup>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/mcPageBg"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnCancel"
+                style="@style/QqWideButton.Secondary"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:text="取消" />
+
+            <Button
+                android:id="@+id/btnImport"
+                style="@style/QqWideButton"
+                android:layout_width="0dp"
+                android:layout_marginStart="@dimen/gap_8"
+                android:layout_weight="1"
+                android:text="开始导入" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

@@ -134,7 +134,7 @@ class FileTextExtractorTest {
         val doc = FileTextExtractor.extract("报告.pdf", ByteArray(0))
         assertEquals(FileDoc.Kind.PDF, doc.kind)
         assertTrue(doc.text.contains("PDF"))
-        assertEquals("[文件: 报告.pdf]", doc.placeholder())
+        assertEquals("[文件]", doc.placeholder())
     }
 
     // ---------------------------------------------------------------- 工具

@@ -20,11 +20,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 改写记忆独立页。
+ * 记忆编辑独立页：改写已有记忆，或从零添加一条。
  *
- * 从「聊天记忆」页点「改写记忆」进来，让用户在一个完整页面里编辑那段摘要——
+ * 从「聊天记忆」页进来，有摘要时是改写，没摘要时是添加——两者共用同一个输入框和
+ * [UserSummaryEdit.save]：不调模型、不读消息、不动游标，用户写的就是当前记忆。
  * 原先用弹窗，输入空间小、长文本难改，改成独立页后能专心写。
- * 保存走 [UserSummaryEdit.save]：不调模型、不读消息、不动游标，用户写的就是当前记忆。
  */
 class MemoryEditActivity : AppCompatActivity() {
 
@@ -33,6 +33,8 @@ class MemoryEditActivity : AppCompatActivity() {
 
     private val conversationId: Long by lazy { intent.getLongExtra(EXTRA_CONVERSATION_ID, 0L) }
     private val isGroup: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_GROUP, false) }
+    /** true = 现在没有记忆，用户从零写一条；false = 改写已有记忆。 */
+    private val isNew: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_NEW, false) }
     private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,7 +55,16 @@ class MemoryEditActivity : AppCompatActivity() {
             insets
         }
 
-        binding.headTitle.text = if (isGroup) "改写群聊记忆" else "改写聊天记忆"
+        binding.headTitle.text = when {
+            isNew && isGroup -> "添加群聊记忆"
+            isNew -> "添加聊天记忆"
+            isGroup -> "改写群聊记忆"
+            else -> "改写聊天记忆"
+        }
+        if (isNew) {
+            binding.hint.text = "写下你希望 Ta 记住的事，不会读取旧消息，也不会推进摘要进度。"
+            binding.textInput.hint = "写下这段记忆"
+        }
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
 
@@ -86,7 +97,7 @@ class MemoryEditActivity : AppCompatActivity() {
         if (saving) return
         val text = binding.textInput.text?.toString().orEmpty()
         if (text.isBlank()) {
-            binding.textInput.error = "记忆不能为空；要忘掉就回上一页点「删除记忆」"
+            binding.textInput.error = if (isNew) "写点什么再保存" else "记忆不能为空；要忘掉就回上一页点「删除记忆」"
             return
         }
         saving = true
@@ -95,7 +106,7 @@ class MemoryEditActivity : AppCompatActivity() {
             withContext(Dispatchers.IO) {
                 UserSummaryEdit.save(db, conversationId, text)
             }
-            Toast.makeText(this@MemoryEditActivity, "记忆已改写", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this@MemoryEditActivity, if (isNew) "记忆已添加" else "记忆已改写", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
@@ -103,10 +114,13 @@ class MemoryEditActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_CONVERSATION_ID = "conversationId"
         private const val EXTRA_IS_GROUP = "isGroup"
+        private const val EXTRA_IS_NEW = "isNew"
 
-        fun intent(context: Context, conversationId: Long, isGroup: Boolean): Intent =
+        /** [isNew]=true 表示从零添加一条记忆（当前还没有摘要）。 */
+        fun intent(context: Context, conversationId: Long, isGroup: Boolean, isNew: Boolean = false): Intent =
             Intent(context, MemoryEditActivity::class.java)
                 .putExtra(EXTRA_CONVERSATION_ID, conversationId)
                 .putExtra(EXTRA_IS_GROUP, isGroup)
+                .putExtra(EXTRA_IS_NEW, isNew)
     }
 }

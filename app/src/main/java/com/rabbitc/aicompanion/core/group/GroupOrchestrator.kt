@@ -1,11 +1,14 @@
 package com.rabbitc.aicompanion.core.group
 
 import com.rabbitc.aicompanion.core.ai.AiException
+import com.rabbitc.aicompanion.core.ai.AiFailurePolicy
+import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
+import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -208,8 +211,17 @@ class GroupOrchestrator(
             }
             round.pending.forEach { emit(it) }
             round.pending.clear()
-            if (raw == null || !reply.speak || reply.text.isBlank()) {
-                emit(GroupEvent.Silent(speaker.companionId, reply.reason.ifBlank { "这一轮不想说" }))
+            // 纯图 / 纯文件消息（text 空但带了图或文件）也算开口，不能被当成沉默丢掉。
+            if (raw == null || !reply.speak ||
+                (reply.text.isBlank() && reply.images.isEmpty() && reply.files.isEmpty())) {
+                val deliveryFailure = round.lastDeliveryFailure
+                if (deliveryFailure != null && deliveryFailure.first == speaker.companionId) {
+                    // 请求失败（重生成后仍失败）：单独发一条带原因的说明，不落库、不中断回合。
+                    emit(GroupEvent.DeliveryFailed(speaker.companionId, speaker.name, deliveryFailure.second))
+                    round.lastDeliveryFailure = null
+                } else {
+                    emit(GroupEvent.Silent(speaker.companionId, reply.reason.ifBlank { "这一轮不想说" }))
+                }
                 return null
             }
             // 防互刷：和上一条几乎一样 → 不落库，换下一位
@@ -217,7 +229,24 @@ class GroupOrchestrator(
                 emit(GroupEvent.Silent(speaker.companionId, "在复读，换人说"))
                 return null
             }
-            val saved = round.appendChat(speaker, reply.text)
+            // 图片转成 ```svg / ```html 围栏拼进正文：聊天页 RichContent 会把围栏渲染成图，
+            // 历史注入也走同一份 content，群成员能「看见」别人发的图（和单聊同口径）。
+            val body = buildString {
+                append(reply.text.trim())
+                reply.images.forEach { img ->
+                    val fence = img.fence()
+                    if (fence.isNotBlank()) {
+                        if (isNotBlank()) append("\n\n")
+                        append(fence)
+                    }
+                }
+            }
+            // 文本文件（公式 / 推导写成 md）落成本地附件，挂到这条群消息上；
+            // 聊天页的 GroupChatAdapter 已按 attachmentIds 显示文件卡片，历史注入也读得到。
+            val fileIds = store.saveFiles(reply.files)
+            val saved = round.appendChat(speaker, body, fileIds)
+            if (fileIds.isNotEmpty()) store.attachFilesToMessage(fileIds, saved.id)
+            // 复读检测只用纯文字：图片 / 文件没有「字面重复」的概念，别让它们被误判成复读。
             round.onSpoke(speaker.companionId, reply.text)
             emit(GroupEvent.Message(saved))
             // 抢话权：next 命中的成员下一轮排最前
@@ -241,6 +270,15 @@ class GroupOrchestrator(
                 while (target == null) {
                     val next = queue.firstOrNull { !round.triedThisVerdict(it.companionId) }
                     if (next == null) {
+                        // 两人打乒乓球、群里还有第三人，但第三人都沉默过 → 换不动了，收线，
+                        // 别让这一对把 12 条全聊完（实测「机器人打架」的样子）。
+                        // 只有 2 人的小群不套这条：他们本来就只能互相接。
+                        val loop = round.currentPairLoop()
+                        if (loop != null && queue.size > 2 &&
+                            queue.none { it.companionId !in loop.toList() && !round.triedThisVerdict(it.companionId) }) {
+                            emit(GroupEvent.RoundEnd(StopReason.LOOPING))
+                            return@flow
+                        }
                         // 在场的每位都被试过一次还都没开口 = 真的全员沉默
                         val forced = if (round.forcedUsed) null else round.forcePick(queue)
                         if (forced == null) {
@@ -353,8 +391,18 @@ class GroupOrchestrator(
         /** 每个成员在本回合「最近一次别人开口之后」连说了几句。 */
         private val consecutive = mutableMapOf<Long, Int>()
 
+        /** 本回合的发言者顺序（真实落库的发言，失败 / 复读不算）。用于检测两人垄断。 */
+        private val spokenIds = mutableListOf<Long>()
+
         /** 本回合已经试过、但没开口的人（避免同一个人被同一回合反复请求）。 */
         private val tried = mutableSetOf<Long>()
+
+        /**
+         * 最近一次「请求失败」的成员 id → 原因。由 [ask] 在自动重生成也失败时写入，
+         * [speak] 读完立刻清空——失败当沉默照旧换人，这里只是把原因带出去给用户看。
+         * 与「复读 / 主动沉默」区分开：那些是正常的群聊行为，不该显示成故障。
+         */
+        var lastDeliveryFailure: Pair<Long, String>? = null
 
         /** 成员 id → 本回合开口次数（决定这一轮谁先上）。 */
         private val spokenThisRound = mutableMapOf<Long, Int>()
@@ -412,18 +460,34 @@ class GroupOrchestrator(
          * 用「本回合开口次数」而不是历史位置：同一回合里说过一次的人自然排到后面，
          * 于是 A→B→C→A 这样轮下去；以前按历史位置排，结果同一人会被反复排在最前（实测 A、B 轮流，
          * 第三个人从头到尾一句话都说不上）。
+         *
+         * 另外：两人打乒乓球达 [GroupLimits.pairLoopLimit] 次时，把这对整体压到最后，
+         * 强制让第三个人插进来（如果还有第三人）。这是治理「一群机器人打架」的主闸。
          */
         fun ordered(candidates: List<Speaker>): List<Speaker> {
             val asked = mentioned.mapNotNull { id -> candidates.firstOrNull { it.companionId == id } }
+            val loopingPair = currentPairLoop()
             return candidates.sortedWith(
-                compareBy<Speaker> { if (requestNext == it.companionId) 0 else 1 }
+                // 打乒乓球时，这一对让位给第三人（第三人排前，垄断者排后）。
+                // 这一条必须排在 requestNext 之前：否则模型互相点名会把抢话权压过换人闸。
+                compareBy<Speaker> { if (loopingPair != null && it.companionId in loopingPair.toList()) 1 else 0 }
+                    .thenBy { if (requestNext == it.companionId) 0 else 1 }
                     .thenBy { consecutiveCount(it.companionId) }               // 刚说过的人往后
-                    .thenByDescending { asked.indexOf(it) }                    // 被 @ 的按 @ 顺序
+                    .thenBy { if (asked.contains(it)) asked.indexOf(it) else Int.MAX_VALUE } // 被 @ 的按 @ 顺序（没 @ 的排最后）
                     .thenBy { spokenThisRound[it.companionId] ?: 0 }           // 本回合说得少的先上
                     .thenBy { lastSpokeAt[it.companionId] ?: -1 }              // 再按历史上说得早晚
                     .thenBy { GroupRole.forcePriority(it.role) },
             )
         }
+
+        /**
+         * 本回合是否已被同一对垄断（A→B→A→B…）。
+         *
+         * 用发言者序列而不是只看上一条：只看上一条会在第三人偶尔插一句时漏判，
+         * 而「一轮 12 条里 10 条是同一对」正是实测里打架的样子。
+         */
+        fun currentPairLoop(): Pair<Long, Long>? =
+            alternatingPair(spokenIds, limits.pairLoopLimit.coerceAtLeast(2) * 2)
 
         fun markTried(id: Long) {
             tried += id
@@ -447,10 +511,15 @@ class GroupOrchestrator(
         fun consecutiveCount(companionId: Long): Int = consecutive[companionId] ?: 0
 
         /**
-         * 防互刷提示：同一对连续互相对话达到 [GroupLimits.pairRepeatLimit] 次，或者上一条是它自己说的，
-         * 就在这一位的 system 里加一句「换个角度」。返回空串表示不需要提示。
+         * 防互刷提示：本回合被同一对垄断时，给垄断者一句「换别人 / 换角度」；
+         * 或者上一条正是它自己说的（连说），给 [SELF_CONTINUE_HINT]。返回空串表示不需要提示。
+         *
+         * 注意这里用的是结构信号（谁在说），不是文本相似度——模型会不停换词，
+         * 「账本→利息→奶茶」每句字面都不同，只有交替模式是确定的。
          */
         fun conflictHint(companionId: Long): String {
+            val pair = currentPairLoop()
+            if (pair != null && companionId in pair.toList()) return PAIR_LOOP_HINT
             val last = history.lastOrNull { it.role == "assistant" } ?: return ""
             return if (last.senderId == companionId) SELF_CONTINUE_HINT else ""
         }
@@ -460,6 +529,7 @@ class GroupOrchestrator(
             turnIndex += 1
             val saved = lastSpoken ?: return
             history += saved
+            spokenIds += companionId
             lastSpokeAt[companionId] = history.lastIndex
             spokenThisRound[companionId] = (spokenThisRound[companionId] ?: 0) + 1
             // 「连说」只对真正连着说的那位累加，别人一开口就全部清零
@@ -473,7 +543,13 @@ class GroupOrchestrator(
             requestNext = null
         }
 
-        fun similarToPrevious(text: String): Boolean = isRepeating(previousText, text, limits.jaccardLimit)
+        /**
+         * 和上一条算不算复读。连续 [MAX_SIMILAR_STREAK] 条都在相似就判复读——
+         * 单条相似可能只是正常的接话附和，连着相似才是真的卡住。
+         * [consecutivePair] 在这里被真正使用（此前只累加不读，是死代码）。
+         */
+        fun similarToPrevious(text: String): Boolean =
+            isRepeating(previousText, text, limits.jaccardLimit) && consecutivePair >= MAX_SIMILAR_STREAK
 
         /**
          * 对一位成员发一次请求（限时 25 秒），失败 / 超时 / 预算用光都返回 null。
@@ -512,25 +588,59 @@ class GroupOrchestrator(
                 maxOutputTokens = DEFAULT_OUTPUT_TOKENS,
             )
             calls++
-            return try {
+            val retryHint = AiFailurePolicy.regenerateNote("请求未完成")
+
+            suspend fun request(activeTurn: GroupTurn): String? = try {
                 withTimeoutOrNull(limits.requestTimeoutMs) {
-                    generator.generate(turn, onDelta = { delta -> onDelta?.invoke(delta) })
+                    generator.generate(activeTurn, onDelta = { delta -> onDelta?.invoke(delta) })
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: AiException.RateLimit) {
-                cooldowns[speaker.companionId] = System.currentTimeMillis() + limits.memberCooldownMs
-                null
-            } catch (e: AiException.Network) {
-                cooldowns[speaker.companionId] = System.currentTimeMillis() + limits.memberCooldownMs
-                null
             } catch (e: Exception) {
+                // 可恢复失败先记下原因，交给外层决定重生成还是当沉默；
+                // 不可恢复的确定性失败（Key / 余额 / 参数）不当成「故障」广播。
+                if (e is AiException && AiFailurePolicy.retryable(e)) {
+                    lastDeliveryFailure = speaker.companionId to AiFailurePolicy.reason(e)
+                }
+                if (e is AiException.RateLimit || e is AiException.Network) {
+                    cooldowns[speaker.companionId] = System.currentTimeMillis() + limits.memberCooldownMs
+                }
                 null
             }
+
+            val first = request(turn)
+            if (first != null) {
+                // 成功就清掉失败标记：否则它会残留到后面某次正常沉默，被误报成网络故障。
+                if (lastDeliveryFailure?.first == speaker.companionId) lastDeliveryFailure = null
+                // 占位符回显：模型把历史里的 `[图片]` / `[文件]` 当正文原样吐回来（实测传过 md 后会模仿）。
+                // 这类回复群里没人看得懂，带增强提示词再要一次（只动尾部，不打穿稳定前缀）。
+                if (GroupReply.isPlaceholderEcho(first, names.values) && canCall()) {
+                    calls++
+                    val echoNote = PromptTemplates.snippet("placeholder_retry_group").trim()
+                    val second = request(turn.copy(messages = turn.messages + ChatMessage("user", echoNote)))
+                    if (second != null && !GroupReply.isPlaceholderEcho(second, names.values)) return second
+                    // 重发还是回显：当这一轮沉默，绝不落一条没人看得懂的占位气泡。
+                    return null
+                }
+                return first
+            }
+            // 可恢复失败：带增强 hint 再打一次（只动提示词尾部，不打穿稳定区前缀）。
+            // 重生成仍失败时 lastDeliveryFailure 还留在那，由 speak() emit 给用户看原因。
+            if (lastDeliveryFailure?.first == speaker.companionId) {
+                calls++
+                val second = request(turn.copy(messages = turn.messages + ChatMessage("user", retryHint)))
+                if (second != null) lastDeliveryFailure = null
+                return second
+            }
+            return null
         }
 
         /** 落库 + 更新本轮状态（串行写）。 */
-        suspend fun appendChat(speaker: Speaker, text: String): MessageEntity {
+        suspend fun appendChat(
+            speaker: Speaker,
+            text: String,
+            attachmentIds: List<Long> = emptyList(),
+        ): MessageEntity {
             val saved = writeMessage(
                 MessageEntity(
                     conversationId = session.conversationId,
@@ -539,6 +649,7 @@ class GroupOrchestrator(
                     senderId = speaker.companionId,
                     senderName = speaker.name,
                     turnIndex = turnIndex + 1,
+                    attachmentIds = attachmentIds.joinToString(",") { it.toString() },
                 ),
             )
             lastSpoken = saved
@@ -575,13 +686,26 @@ class GroupOrchestrator(
 
         /** 往回看几条历史判断「谁被点名了」。 */
         private const val CALLOUT_LOOKBACK = 4
-        private const val DEFAULT_OUTPUT_TOKENS = 200
+
+        /**
+         * 群聊单次发言的输出上限。原来是 200，只够一句纯文字；
+         * 现在提示词允许在 image 数组里画 SVG，200 会把源码截在半截导致整条 JSON 解析失败。
+         * 1024 够一句话 + 一张中等复杂 SVG，又不至于让每轮闲聊都跑满（max 是上限不是定额）。
+         */
+        private const val DEFAULT_OUTPUT_TOKENS = 1024
 
         /** 全员沉默兜底：只点名一次，要求「必须说话、别附和」。 */
         private const val FORCE_HINT = "这一轮你必须接一句，别附和，说出来你自己的看法。"
 
         /** 上一条就是自己说的：要求换个角度，别再顺着自己讲。 */
         private const val SELF_CONTINUE_HINT = "你刚说过一句了。不要顺着自己上一句继续讲，换个角度或者点别人一句。"
+
+        /** 两人打乒乓球：点名让这位把话头交给还没说过的人，别再跟同一个人来回顶。 */
+        private const val PAIR_LOOP_HINT =
+            "这一轮你和有来有回顶太久了。别再接对方那句话，换一个还没开口的人来接，或者干脆换一个新话题、直接不说话也行。"
+
+        /** 连续多少条和上一条相似才算复读（而不是正常的一句附和）。 */
+        private const val MAX_SIMILAR_STREAK = 2
 
         /** 一次发言最多几轮工具回填（普通回复不占轮数）。 */
         private const val MAX_TOOL_ROUNDS = 3

@@ -41,6 +41,17 @@ class GroupPromptAssemblerTest {
         assertTrue(prompt.contains("公开版"))
         // 我的立场卡注入
         assertTrue(prompt.contains("你在群里的立场"))
+        // 身份自指 + 旧梗清理 + 两人互顶，写进稳定区，压住「机器人打架」
+        assertTrue(prompt.contains("你就是「挑刺」本人"))
+        assertTrue(prompt.contains("不要跟同一个人反复来回顶"))
+        assertTrue(prompt.contains("别把上一段已经聊完的旧梗"))
+        // 完整 SVG 画图规则 + 群聊 JSON 输出协议都进稳定区
+        assertTrue(prompt.contains("你可以在群里直接画图"))
+        assertTrue(prompt.contains("\"image\""))
+        assertTrue(prompt.contains("方括号附件标记"))
+        assertTrue(prompt.contains("\"tool_calls\""))
+        // 不再出现单聊那套 file / relation / mood 字段（群聊协议不支持）
+        assertFalse(prompt.contains("\"relation\": null"))
         // 纯挂名的只读成员不进「群成员」清单
         val memberBlock = prompt.substringAfter("群成员").substringBefore("本群规矩：")
         assertFalse(memberBlock.contains("挂名"))
@@ -147,6 +158,18 @@ class GroupPromptAssemblerTest {
         assertEquals("user", messages.last().role)
         // 历史里不能出现「按上面的格式输出 JSON」（否则模型会把它当别人说的话复述出来）
         assertFalse(messages.drop(1).dropLast(2).any { it.content.contains("按上面的格式输出 JSON") })
+    }
+
+    @Test
+    fun `identical personalities get distinguishing slider tags`() {
+        // 三个复制角色人设标签一样，群档案里必须能靠滑块区分，否则模型只会对刷
+        val assertive = """{"styles":["黏人","傲娇"],"sliders":{"占有强度":75,"服从倾向":0}}"""
+        val easygoing = """{"styles":["黏人","傲娇"],"sliders":{"占有强度":0,"服从倾向":100}}"""
+        val a = GroupPromptAssembler.memberTagsOf(assertive)
+        val b = GroupPromptAssembler.memberTagsOf(easygoing)
+        assertTrue("同款人设没区分开：$a / $b", a != b)
+        assertTrue("强占有标签缺失：$a", a.contains("爱较真") || a.contains("有主见"))
+        assertTrue("随和标签缺失：$b", b.contains("随和") || b.contains("不吃醋"))
     }
 
     @Test

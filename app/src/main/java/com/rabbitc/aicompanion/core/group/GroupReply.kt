@@ -1,6 +1,9 @@
 package com.rabbitc.aicompanion.core.group
 
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
+import com.rabbitc.aicompanion.core.reply.PlaceholderEcho
+import com.rabbitc.aicompanion.core.reply.ReplyFile
+import com.rabbitc.aicompanion.core.reply.ReplyImage
 import com.rabbitc.aicompanion.core.reply.ToolIntent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -30,8 +33,24 @@ data class GroupReply(
     val reason: String = "",
     /** 群聊里也可以一次调用多个插件工具。 */
     val toolCalls: List<ToolIntent> = emptyList(),
+    /**
+     * 这一句附带的图（群里一次最多一张，由提示词约束、解析端限 2 张兜底）。
+     * 落库时由编排器转成 ```svg / ```html 围栏拼进正文，复用聊天页既有的渲染路径。
+     */
+    val images: List<ReplyImage> = emptyList(),
+    /**
+     * 这一句附带的纯文本文件（公式 / 推导写成 md 就走这里）。
+     * 落库时由编排器存成附件卡片，和单聊 [ReplyFile] 完全同一口径。
+     */
+    val files: List<ReplyFile> = emptyList(),
 ) {
     companion object {
+        /** 单张群聊图的源码上限：够画一张中等复杂 SVG，又不至于把上下文刷爆。 */
+        private const val GROUP_IMAGE_CHARS = 60_000
+
+        /** 单个文本文件内容上限：和单聊一致，避免一份超大输出拖垮数据库。 */
+        private const val GROUP_FILE_CHARS = 200_000
+
         /** 哨兵行：`<<NEXT:小兔>>`，整行匹配，落库前剥掉。 */
         val SENTINEL = Regex("<<\\s*NEXT\\s*[:：]\\s*([^>\\n]{0,40})>>", RegexOption.IGNORE_CASE)
 
@@ -67,6 +86,17 @@ data class GroupReply(
             return parseInternal(trimmed, names, partial = false)
         }
 
+        /**
+         * 这条原始输出是不是「附件占位符回显」：正文只有 `[图片]` / `[文件]` 这类方括号，
+         * 而且没真带 image / file / 工具。和单聊同一口径，命中即判无效、强制重生成。
+         * 流式半截（`[文`）不算，避免刚冒头就重发。
+         */
+        fun isPlaceholderEcho(raw: String, names: Collection<String> = emptyList()): Boolean {
+            val r = parse(raw, names)
+            return r.speak && r.toolCalls.isEmpty() && r.files.isEmpty() && r.images.isEmpty() &&
+                PlaceholderEcho.isEcho(r.text)
+        }
+
         private fun parseInternal(raw: String, names: Collection<String>, partial: Boolean): GroupReply {
             var trimmed = raw.trim()
             // DSML 工具标记：群聊同样归一成 tool_calls，不让 `<｜｜DSML｜｜` 漏进群消息。
@@ -91,10 +121,19 @@ data class GroupReply(
                 val reason = KEY_REASON.find(obj)?.groupValues?.get(1).orEmpty()
                 val body = stripSentinel(cleanBody(text.orEmpty(), names))
                 val tools = parseToolCalls(obj) + dsmlTools
-                return if (speak && body.isBlank() && tools.isEmpty()) {
+                // 纯图也算开口：只画图、不写正文是合法的（比如「画个梗图」），
+                // 不能因为 text 空就当沉默把图丢掉。
+                val images = parseImages(obj)
+                val files = parseFiles(obj)
+                // 纯图 / 纯文件也算开口：只发个文档、正文一句「写好了」都没有时也合法，
+                // 不能因为 text 空就当沉默把文件丢掉（和纯图同一口径）。
+                return if (speak && body.isBlank() && tools.isEmpty() && images.isEmpty() && files.isEmpty()) {
                     GroupReply(speak = false, text = "", next = "", reason = reason)
                 } else {
-                    GroupReply(speak = speak, text = body, next = next, reason = reason, toolCalls = tools)
+                    GroupReply(
+                        speak = speak, text = body, next = next, reason = reason,
+                        toolCalls = tools, images = images, files = files,
+                    )
                 }
             }
 
@@ -137,6 +176,107 @@ data class GroupReply(
                 ToolIntent(action, name, args)
             }.take(8)
         }.getOrDefault(emptyList())
+
+        /**
+         * 从群聊 JSON 里取 `image` 数组，口径和单聊 [ReplyImage] 完全一致：
+         * type 只认 svg / html、content 限长、最多两张。解析失败当没有，绝不打断编排。
+         * 群聊一次发言只该画一张，这里放宽到两张是为了兼容模型偶尔不听话。
+         */
+        private fun parseImages(obj: String): List<ReplyImage> = runCatching {
+            val root = Json.parseToJsonElement(obj).jsonObject
+            when (val v = root["image"]) {
+                is JsonArray -> v.mapNotNull { it as? JsonObject }
+                is JsonObject -> listOf(v)
+                else -> emptyList()
+            }.mapNotNull { img ->
+                val type = img["type"]?.jsonPrimitive?.content?.trim()?.lowercase().orEmpty()
+                val content = img["content"]?.jsonPrimitive?.content?.trim().orEmpty()
+                if ((type != "svg" && type != "html") || content.isBlank()) null
+                else ReplyImage(type, content.take(GROUP_IMAGE_CHARS))
+            }.take(2)
+        }.getOrDefault(emptyList())
+
+        /**
+         * 从群聊 JSON 里取 `file` 数组，口径和单聊 [ReplyFile] 一致：
+         * name 去掉路径字符、限长，content 限长，最多五个。解析失败当没有，绝不打断编排。
+         * 公式 / 推导写成 .md 放进这里，客户端会渲染成排版。
+         */
+        private fun parseFiles(obj: String): List<ReplyFile> {
+            val strict = runCatching {
+                val root = Json.parseToJsonElement(obj).jsonObject
+                when (val v = root["file"]) {
+                    is JsonArray -> v.mapNotNull { it as? JsonObject }
+                    is JsonObject -> listOf(v)
+                    else -> emptyList()
+                }.mapNotNull { file ->
+                    val name = file["name"]?.jsonPrimitive?.content ?: ""
+                    val content = file["content"]?.jsonPrimitive?.content ?: ""
+                    buildFile(name, content)
+                }
+            }.getOrNull()
+            if (!strict.isNullOrEmpty()) return strict.take(5)
+
+            // 严格解析失败：多半是公式里的 LaTeX 反斜杠没转义（"\int" 不是合法 JSON 转义），
+            // 整段 JsonObject 都会挂。手工从 file 数组的每个 {...} 里抠 name / content，
+            // 未知转义原样保留反斜杠——公式不能丢，和单聊 BareFileJson 同一口径。
+            return extractFileObjects(obj).mapNotNull { buildFile(extractJsonString(it, "name"), extractJsonString(it, "content")) }.take(5)
+        }
+
+        /** name 清洗 + content 限额；空内容不当文件。 */
+        private fun buildFile(rawName: String, rawContent: String): ReplyFile? {
+            val name = rawName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60).ifBlank { "输出.txt" }
+            val content = rawContent.trim()
+            if (content.isEmpty()) return null
+            return ReplyFile(name, content.take(GROUP_FILE_CHARS))
+        }
+
+        /** 从 JSON 里粗抠每个含 content 的对象片段（容错，不依赖严格解析）。 */
+        private fun extractFileObjects(obj: String): List<String> {
+            if (!obj.contains("\"content\"")) return emptyList()
+            // 以「,{」为界把对象拆开；每段补回花括号交给 extractJsonString 抠字段。
+            return obj.split(Regex("\\},\\s*\\{")).mapIndexed { i, part ->
+                val withBrace = if (part.startsWith("{")) part else "{$part"
+                if (i > 0 && !withBrace.endsWith("}")) "$withBrace}" else withBrace
+            }
+        }
+
+        /** 从半截 JSON 对象里抠一个字符串字段，未知转义保留反斜杠（LaTeX 公式）。 */
+        private fun extractJsonString(raw: String, key: String): String {
+            val k = raw.indexOf("\"$key\"")
+            if (k < 0) return ""
+            val colon = raw.indexOf(':', k + key.length + 2)
+            if (colon < 0) return ""
+            val quote = raw.indexOf('"', colon + 1)
+            if (quote < 0) return ""
+            val sb = StringBuilder()
+            var i = quote + 1
+            while (i < raw.length) {
+                val c = raw[i]
+                when {
+                    c == '\\' && i + 1 < raw.length -> {
+                        when (val n = raw[i + 1]) {
+                            'n' -> sb.append('\n')
+                            't' -> sb.append('\t')
+                            'r' -> sb.append('\r')
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            // 不把 \f / \b 当控制字符：公式里 \frac / \box 必须原样保住反斜杠。
+                            'u' -> {
+                                val hex = raw.substring(i + 2, minOf(i + 6, raw.length))
+                                hex.toIntOrNull(16)?.let { sb.append(it.toChar()) }
+                                i += 4
+                            }
+                            else -> sb.append('\\').append(n) // 保留 LaTeX 反斜杠
+                        }
+                        i += 2
+                    }
+                    c == '"' -> return sb.toString()
+                    else -> { sb.append(c); i++ }
+                }
+            }
+            return sb.toString()
+        }
 
         /** 取 `"text"` 字段；被截断（没有闭合引号）时取到末尾。 */
         private fun extractText(obj: String): String? {

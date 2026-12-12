@@ -251,6 +251,44 @@ class GroupOrchestratorTest {
     }
 
     @Test
+    fun `a pair looping is broken up by a third member`() = runTest {
+        // 三人本该轮流；但模型总把话头交回给同一个人，形成 A→B→A→B。
+        // 到 pairLoopLimit 次后，第三个人必须被插进来说话。
+        val store = FakeStore(
+            conversation(12),
+            members(GroupRole.HOST, GroupRole.MEMBER, GroupRole.MEMBER),
+            companions("甲", "乙", "丙"),
+        )
+        val gen = FakeGenerator { turn, k ->
+            // 甲乙互相点对方，从不点丙；丙被问到才正常说
+            val next = when (turn.speaker.name) {
+                "甲" -> "乙"
+                "乙" -> "甲"
+                else -> ""
+            }
+            reply("${turn.speaker.name} 第${k}句：话题${k % 6}", next = next)
+        }
+        val limits = GroupLimits(pairLoopLimit = 2, maxConsecutivePerPerson = 12)
+        withTimeout(20_000) { orchestrator(store, gen, limits).start(GroupRun(1), emptyList()).toList() }
+        val names = store.messages.filter { it.role == "assistant" }.map { it.senderName }
+        assertTrue("第三个人没被插进来：$names", "丙" in names)
+    }
+
+    @Test
+    fun `two-member pair is not cut off by loop guard`() = runTest {
+        // 只有两人的小群本来就只能互相接，不该被「打乒乓球」闸砍掉
+        val store = FakeStore(
+            conversation(6),
+            members(GroupRole.HOST, GroupRole.MEMBER),
+            companions("甲", "乙"),
+        )
+        val gen = FakeGenerator { turn, k -> reply("${turn.speaker.name} 第${k}句：话题${k % 6}") }
+        val limits = GroupLimits(pairLoopLimit = 2)
+        withTimeout(20_000) { orchestrator(store, gen, limits).start(GroupRun(1), emptyList()).toList() }
+        assertEquals(6, store.messages.count { it.role == "assistant" })
+    }
+
+    @Test
     fun `all silent forces exactly one person and then ends`() = runTest {
         val store = FakeStore(
             conversation(12),
@@ -420,6 +458,134 @@ class GroupOrchestratorTest {
         assertEquals(1, callbackCount)
         assertEquals(2, spoken)
         assertTrue(lastText.contains("句："))
+    }
+
+    @Test
+    fun `recoverable failure regenerates once with enhanced hint`() = runTest {
+        val store = FakeStore(
+            conversation(8),
+            members(GroupRole.HOST, GroupRole.MEMBER),
+            companions("A", "B"),
+        )
+        var hintSeen = false
+        val gen = object : GroupGenerator {
+            val calls = AtomicInteger(0)
+            override suspend fun generate(turn: GroupTurn, onDelta: (String) -> Unit, onReasoning: () -> Unit): String {
+                val n = calls.getAndIncrement()
+                if (n == 0) throw AiException.Network("网络中断")
+                if (turn.messages.any { it.content.contains("上一轮请求失败") }) hintSeen = true
+                return line(turn.speaker.name, 2)
+            }
+        }
+        val events = withTimeout(20_000) {
+            orchestrator(store, gen).start(GroupRun(1), emptyList()).toList()
+        }
+        assertTrue("可恢复失败至少要打两次（原请求 + 重生成）", gen.calls.get() >= 2)
+        assertTrue("重生成轮应带增强 hint", hintSeen)
+        assertTrue(events.any { it is GroupEvent.Message })
+        assertFalse("重生成成功后不该发失败说明", events.any { it is GroupEvent.DeliveryFailed })
+    }
+
+    @Test
+    fun `persistent failure emits delivery reason without storing message`() = runTest {
+        val store = FakeStore(
+            conversation(8),
+            members(GroupRole.HOST),
+            companions("A"),
+        )
+        val gen = object : GroupGenerator {
+            val calls = AtomicInteger(0)
+            override suspend fun generate(turn: GroupTurn, onDelta: (String) -> Unit, onReasoning: () -> Unit): String {
+                calls.getAndIncrement()
+                throw AiException.Server("服务器繁忙（503）")
+            }
+        }
+        val events = withTimeout(20_000) {
+            orchestrator(store, gen).start(GroupRun(1), emptyList()).toList()
+        }
+        assertTrue("失败后至少重生成一次", gen.calls.get() >= 2)
+        val failed = events.filterIsInstance<GroupEvent.DeliveryFailed>()
+        assertTrue("应发出带原因的失败说明", failed.isNotEmpty())
+        assertTrue(failed.first().reason.contains("503"))
+        assertTrue("失败原因不落库", store.messages.none { it.content.contains("503") })
+    }
+
+    @Test
+    fun `deterministic failure never regenerates`() = runTest {
+        val store = FakeStore(
+            conversation(8),
+            members(GroupRole.HOST),
+            companions("A"),
+        )
+        var hintSeen = false
+        val gen = object : GroupGenerator {
+            override suspend fun generate(turn: GroupTurn, onDelta: (String) -> Unit, onReasoning: () -> Unit): String {
+                if (turn.messages.any { it.content.contains("上一轮请求失败") }) hintSeen = true
+                throw AiException.Auth("认证失败（401）")
+            }
+        }
+        val events = withTimeout(20_000) {
+            orchestrator(store, gen).start(GroupRun(1), emptyList()).toList()
+        }
+        assertFalse("Key 错误不该带增强 hint 重生成", hintSeen)
+        assertTrue("确定性失败不该发网络故障说明", events.none { it is GroupEvent.DeliveryFailed })
+    }
+
+    @Test
+    fun `image reply is persisted as svg fence`() = runTest {
+        val store = FakeStore(
+            conversation(4),
+            members(GroupRole.HOST),
+            companions("画师"),
+        )
+        // 用单引号属性，避免嵌进 JSON 字符串时双引号提前闭合
+        val svg = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"""
+        val gen = FakeGenerator { _, _ ->
+            """{"speak":true,"text":"画好了","next":"","image":[{"type":"svg","content":"$svg"}]}"""
+        }
+        val events = withTimeout(20_000) {
+            orchestrator(store, gen).start(GroupRun(1), emptyList()).toList()
+        }
+        // 图片+文字都进了落库正文；纯文字里不会摊开 SVG 源码之外的东西
+        val saved = store.messages.firstOrNull { it.role == "assistant" }
+        assertTrue("应落一条助手消息", saved != null)
+        assertTrue(saved!!.content.contains("画好了"))
+        assertTrue("SVG 应还原成围栏落库", saved.content.contains("```svg"))
+        assertTrue(saved.content.contains("viewBox"))
+        assertTrue("应发出一条消息事件", events.any { it is GroupEvent.Message })
+    }
+
+    @Test
+    fun `image only reply is not treated as silence`() = runTest {
+        val store = FakeStore(
+            conversation(4),
+            members(GroupRole.HOST),
+            companions("画师"),
+        )
+        val gen = FakeGenerator { _, _ ->
+            """{"speak":true,"text":"","next":"","image":[{"type":"svg","content":"<svg viewBox='0 0 1 1'/>"}]}"""
+        }
+        withTimeout(20_000) {
+            orchestrator(store, gen).start(GroupRun(1), emptyList()).toList()
+        }
+        val saved = store.messages.firstOrNull { it.role == "assistant" }
+        assertTrue("纯图也必须落库，不能当沉默丢掉", saved != null)
+        assertTrue(saved!!.content.contains("```svg"))
+    }
+
+    @Test
+    fun `group output token budget fits an svg`() = runTest {
+        // 输出上限必须容得下一张 SVG：200 会在 JSON 中途截断导致整条回复解析失败。
+        val store = FakeStore(conversation(4), members(GroupRole.HOST), companions("画师"))
+        var seenTokens = 0
+        val gen = object : GroupGenerator {
+            override suspend fun generate(turn: GroupTurn, onDelta: (String) -> Unit, onReasoning: () -> Unit): String {
+                seenTokens = turn.maxOutputTokens
+                return reply("收到")
+            }
+        }
+        withTimeout(20_000) { orchestrator(store, gen).start(GroupRun(1), emptyList()).toList() }
+        assertTrue("群聊输出上限应足以容纳 SVG（实际 $seenTokens）", seenTokens >= 1024)
     }
 
     @Test

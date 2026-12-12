@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 复制角色独立页：改名字 / 关系 / 好感度，选是否带走记忆。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/headTitle"
+            style="@style/QqHeadTitle"
+            android:layout_marginStart="@dimen/gap_4"
+            android:text="复制角色" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingTop="@dimen/gap_8"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- 新角色的名字：默认继承原名 + 副本后缀，可改 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="名字" />
+
+                <EditText
+                    android:id="@+id/nameInput"
+                    style="@style/QqInput"
+                    android:layout_width="match_parent"
+                    android:hint="给新角色起个名字"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLines="1" />
+            </LinearLayout>
+
+            <!-- 关系和好感度：继承原角色，可在这里直接改 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="关系与好感度" />
+
+                <TextView
+                    android:id="@+id/affinityBig"
+                    style="@style/QqBody"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textSize="22sp" />
+
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/affinitySlider"
+                    style="@style/QqSlider"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:stepSize="1"
+                    android:valueFrom="-100"
+                    android:valueTo="100"
+                    app:labelBehavior="gone" />
+
+                <View style="@style/QqRowDivider" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/kindGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+            </LinearLayout>
+
+            <!-- 记忆总开关：带走四类记忆，但绝不带聊天消息 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="记忆" />
+
+                <LinearLayout style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="复制记忆" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/copyMemorySwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- 保存按钮固定在底部 -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/mcPageBg"
+        android:paddingStart="@dimen/page_margin"
+        android:paddingEnd="@dimen/page_margin"
+        android:paddingBottom="@dimen/page_margin">
+
+        <Button
+            android:id="@+id/btnSave"
+            style="@style/QqWideButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="复制" />
+    </FrameLayout>
+</LinearLayout>

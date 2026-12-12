@@ -55,7 +55,24 @@ class MoodPromptTest {
         // 分寸已合并到统一的状态块，由好感度/关系类型负责，情绪块不再各写一遍
         assertFalse("情绪块不该再说够亲近", lover.contains("你们够亲近"))
         assertFalse("情绪块不该再说还不熟", stranger.contains("你们还不熟"))
-        assertTrue("情绪块只留状态", lover.contains("此刻情绪"))
+        assertTrue("情绪块只留状态", lover.contains("此刻心情"))
+    }
+
+    @Test
+    fun `没有今天的状态也注入心情档位平`() {
+        val text = MoodPrompt.volatilePart(null, MoodProfile.from("{}"), true, RelationKind.FRIEND)
+        assertTrue("无状态也要给档位，别让 AI 不知道此刻心情", text.contains("此刻心情：平静"))
+        assertTrue(text.contains("此刻心情"))
+    }
+
+    @Test
+    fun `有状态按档位给出好坏差`() {
+        val good = MoodState(at = 0, v = 0.8, a = 0.5, tension = 0.1, why = "", cause = "")
+        val bad = MoodState(at = 0, v = -0.7, a = 0.6, tension = 0.2, why = "", cause = "")
+        assertTrue(MoodPrompt.volatilePart(good, MoodProfile.from("{}"), true, RelationKind.FRIEND)
+            .contains("此刻心情：好"))
+        assertTrue(MoodPrompt.volatilePart(bad, MoodProfile.from("{}"), true, RelationKind.FRIEND)
+            .contains("此刻心情：差"))
     }
 
     @Test

@@ -3,12 +3,8 @@ package com.rabbitc.aicompanion.ui.group
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
@@ -54,6 +50,8 @@ class GroupEditActivity : AppCompatActivity() {
 
     /** 新建时勾选的成员（按勾选顺序）及其角色；编辑时没用到。 */
     private val picked = linkedMapOf<Long, String>()
+    /** 建群草稿：成员还没落库，成员编辑页回传的立位卡先记在这，保存时一并写入。 */
+    private val pickedStance = linkedMapOf<Long, String>()
     private val rows = linkedMapOf<Long, ItemMemberPickBinding>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,27 +83,24 @@ class GroupEditActivity : AppCompatActivity() {
         lifecycleScope.launch { load() }
     }
 
-    /** 正在改作用的成员 id：角色选择页回传后要写回这个人（建群时只改 picked）。 */
-    private var pendingRoleCompanionId = 0L
+    /** 建群时正在编辑的成员 id：成员编辑页草稿回传后写回这个人。 */
+    private var pendingCreateMemberId = 0L
 
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
             REQ_NEW_COMPANION -> lifecycleScope.launch { load() }
-            REQ_PICK_ROLE -> {
-                val role = GroupRolePickActivity.pickedRole(resultCode, data) ?: return
-                val companionId = pendingRoleCompanionId
-                if (isCreate) {
-                    if (picked.containsKey(companionId)) {
-                        picked[companionId] = role
-                        render()
-                    }
-                } else {
-                    lifecycleScope.launch {
-                        db.groupMemberDao().updateRole(conversationId, companionId, role)
-                        reloadMembers()
-                    }
+            // 成员设置页：作用 / 立位卡 / 踢人都在那一页落库，这里只负责刷新
+            REQ_MEMBER_ACTION -> if (resultCode == RESULT_OK) reloadMembers()
+            // 建群草稿：成员编辑页回传 role + stance，只改 picked，保存时才落库
+            REQ_CREATE_MEMBER -> {
+                val (role, stance) = GroupMemberActionActivity.pickedDraft(resultCode, data) ?: return
+                val companionId = pendingCreateMemberId
+                if (picked.containsKey(companionId)) {
+                    picked[companionId] = role
+                    pickedStance[companionId] = stance
+                    render()
                 }
             }
         }
@@ -147,20 +142,26 @@ class GroupEditActivity : AppCompatActivity() {
             val row = ItemMemberPickBinding.inflate(layoutInflater, binding.memberList, false)
             AvatarLoader.bind(row.avatar, c.id, c.avatarUri)
             row.name.text = c.name
-            val stance = members.firstOrNull { it.companionId == c.id }
-                ?.let { GroupStanceEditor.stanceOrDefault(it.stance, c.personalityJson) }
-                ?: GroupStanceEditor.stanceOrDefault("", c.personalityJson)
+            // 建群：显示成员编辑页草稿里改过的立场（没改过就用默认）；编辑：读已落库成员
+            val stance = if (isCreate) {
+                pickedStance[c.id]?.ifBlank { null }
+                    ?: GroupStanceEditor.stanceOrDefault("", c.personalityJson)
+            } else {
+                members.firstOrNull { it.companionId == c.id }
+                    ?.let { GroupStanceEditor.stanceOrDefault(it.stance, c.personalityJson) }
+                    ?: GroupStanceEditor.stanceOrDefault("", c.personalityJson)
+            }
             row.subtitle.text = stance
             rows[c.id] = row
             if (isCreate) {
                 val checked = picked.containsKey(c.id)
                 row.check.isVisible = true
                 row.check.isChecked = checked
-                // 勾选后显示角色标签，点标签单独选角色（不触发整行的勾选切换）
+                // 勾选后显示角色标签，点标签进成员编辑页（角色 + 立场一起改，草稿回传）
                 row.roleChip.isVisible = checked
                 if (checked) {
                     row.roleChip.text = GroupRole.label(picked[c.id] ?: GroupRole.MEMBER)
-                    row.roleChip.setOnClickListener { pickCreateRole(c) }
+                    row.roleChip.setOnClickListener { editCreateMember(c) }
                 }
                 row.root.setOnClickListener { togglePick(c) }
                 row.check.setOnClickListener { togglePick(c) }
@@ -196,22 +197,23 @@ class GroupEditActivity : AppCompatActivity() {
             // 默认：第一个勾选的当主持人，其余常驻；已勾选的可点角色标签单独改
             val hasHost = picked.values.any { it == GroupRole.HOST }
             picked[c.id] = if (hasHost) GroupRole.MEMBER else GroupRole.HOST
-            if (picked.size > MAX_MEMBERS) {
-                val first = picked.keys.first()
-                picked.remove(first)
-                Toast.makeText(this, "一个群最多 $MAX_MEMBERS 个角色", Toast.LENGTH_SHORT).show()
-            }
         }
         render()
     }
 
-    /** 建群时给已勾选成员挑角色：主持人 / 常驻 / 潜水 / 只读，只改 picked 不落库。 */
-    private fun pickCreateRole(c: CompanionEntity) {
+    /** 建群时给已勾选成员改作用 + 立位卡：进成员编辑页草稿模式，回传后再改 picked / pickedStance。 */
+    private fun editCreateMember(c: CompanionEntity) {
         if (!picked.containsKey(c.id)) return
-        pendingRoleCompanionId = c.id
+        pendingCreateMemberId = c.id
         startActivityForResult(
-            GroupRolePickActivity.intent(this, c.name, picked[c.id] ?: GroupRole.MEMBER),
-            REQ_PICK_ROLE,
+            GroupMemberActionActivity.intentDraft(
+                this,
+                c.id,
+                c.name,
+                picked[c.id] ?: GroupRole.MEMBER,
+                pickedStance[c.id] ?: "",
+            ),
+            REQ_CREATE_MEMBER,
         )
     }
 
@@ -226,7 +228,7 @@ class GroupEditActivity : AppCompatActivity() {
             binding.nameInput.setText(GroupStanceEditor.defaultGroupName(names))
             binding.nameInput.setSelection(binding.nameInput.text.length)
         }
-        binding.pickCount.text = "已选 ${picked.size} / 最多 $MAX_MEMBERS"
+        binding.pickCount.text = "已选 ${picked.size} 人"
     }
 
     private fun canSave(): Boolean = if (isCreate) {
@@ -264,7 +266,9 @@ class GroupEditActivity : AppCompatActivity() {
                             conversationId = id,
                             companionId = companionId,
                             role = picked[companionId] ?: GroupRole.MEMBER,
-                            stance = GroupStanceEditor.stanceOrDefault("", c?.personalityJson ?: "{}"),
+                            // 建群时用户可在成员编辑页改立位卡；没改过（空白）才回退人格标签默认
+                            stance = pickedStance[companionId]?.ifBlank { null }
+                                ?: GroupStanceEditor.stanceOrDefault("", c?.personalityJson ?: "{}"),
                             sortOrder = index,
                         )
                     },
@@ -294,103 +298,18 @@ class GroupEditActivity : AppCompatActivity() {
 
     // ---------- 成员管理（编辑模式） ----------
 
+    /** 成员设置整页自己处理作用 / 立位卡 / 踢人，这里只负责打开和刷新。 */
     private fun showMemberActions(c: CompanionEntity) {
-        val member = members.firstOrNull { it.companionId == c.id } ?: return
-        val labels = listOf(
-            "改成${GroupRole.label(if (member.role == GroupRole.HOST) GroupRole.MEMBER else GroupRole.HOST)}",
-            "成群里的作用…",
-            "改立位卡",
-            "踢出群",
-        )
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle(c.name)
-            .setItems(labels.toTypedArray()) { _, which ->
-                when (which) {
-                    0 -> lifecycleScope.launch {
-                        val next = if (member.role == GroupRole.HOST) GroupRole.MEMBER else GroupRole.HOST
-                        db.groupMemberDao().updateRole(conversationId, c.id, next)
-                        reloadMembers()
-                    }
-                    1 -> pickRole(c)
-                    2 -> editStance(c)
-                    3 -> confirmKick(c)
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun pickRole(c: CompanionEntity) {
-        val member = members.firstOrNull { it.companionId == c.id } ?: return
-        pendingRoleCompanionId = c.id
         startActivityForResult(
-            GroupRolePickActivity.intent(this, c.name, member.role),
-            REQ_PICK_ROLE,
+            GroupMemberActionActivity.intent(this, conversationId, c.id, c.name, members.size),
+            REQ_MEMBER_ACTION,
         )
-    }
-
-    /** 立位卡编辑：一句话「我在群里坚持什么、跟谁不对付」。空着就按人格标签自动生成。 */
-    private fun editStance(c: CompanionEntity) {
-        val member = members.firstOrNull { it.companionId == c.id } ?: return
-        val input = android.widget.EditText(this).apply {
-            setText(member.stance)
-            hint = GroupStanceEditor.stanceOrDefault("", c.personalityJson)
-            background = ContextCompat.getDrawable(context, R.drawable.bg_field)
-            setPadding(24, 24, 24, 24)
-            gravity = Gravity.TOP or Gravity.START
-            minLines = 2
-            maxLines = 4
-            textSize = 14f
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(24), dp(4), dp(24), dp(4))
-        }
-        box.addView(
-            TextView(this).apply {
-                text = "例：我负责挑刺，不轻易同意别人。每轮都会注入，决定这个人在群里有没有存在感。"
-                textSize = 12f
-                setTextColor(ContextCompat.getColor(context, R.color.qq_muted))
-                setPadding(0, 0, 0, dp(8))
-            },
-        )
-        box.addView(input)
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("${c.name} 的立位卡")
-            .setView(box)
-            .setPositiveButton("保存") { _, _ ->
-                lifecycleScope.launch {
-                    db.groupMemberDao().updateStance(conversationId, c.id, input.text.toString().trim())
-                    reloadMembers()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
-    private fun confirmKick(c: CompanionEntity) {
-        // 至少保留 2 名成员（含人类），否则不允许踢
-        if (members.size <= 2) {
-            Toast.makeText(this, "群里至少要留 2 个角色，不能再少了", Toast.LENGTH_SHORT).show()
-            return
-        }
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("把「${c.name}」踢出群？")
-            .setMessage("历史消息会保留（名字按当时的快照显示），这个人之后的发言里不会再出现。")
-            .setPositiveButton("踢出") { _, _ ->
-                lifecycleScope.launch {
-                    db.groupMemberDao().remove(conversationId, c.id)
-                    reloadMembers()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     private fun invite() {
         val inGroup = members.map { it.companionId }.toSet()
         val available = companions.filter { it.id !in inGroup }
-        if (available.isEmpty() || members.size >= MAX_MEMBERS) {
+        if (available.isEmpty()) {
             Toast.makeText(this, "没有可以邀请的角色了", Toast.LENGTH_SHORT).show()
             return
         }
@@ -424,15 +343,11 @@ class GroupEditActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
-
     companion object {
         private const val EXTRA_CONVERSATION_ID = "conversation_id"
         private const val REQ_NEW_COMPANION = 1001
-        private const val REQ_PICK_ROLE = 1002
-
-        /** 一个群最多 4 个角色（加上用户刚好 4 格头像，再多也拼不下）。 */
-        const val MAX_MEMBERS = 4
+        private const val REQ_CREATE_MEMBER = 1002
+        private const val REQ_MEMBER_ACTION = 1003
 
         /** 新建群聊。 */
         fun intentCreate(context: Context): Intent = Intent(context, GroupEditActivity::class.java)

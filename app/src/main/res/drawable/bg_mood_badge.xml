@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 心情档位胶囊：浅色底 + 全圆角，和截图的白色标签同款，颜色跟主题走。 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="?attr/mcAccentSoft" />
+    <corners android:radius="999dp" />
+</shape>

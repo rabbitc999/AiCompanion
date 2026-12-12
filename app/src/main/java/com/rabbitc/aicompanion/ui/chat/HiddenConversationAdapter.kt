@@ -16,7 +16,7 @@ import java.util.Locale
 
 /**
  * 隐藏会话页的一行：复用消息列表的卡片样式，但没有侧滑动作——
- * 这里每个会话只有「恢复并打开」，长按给同一个动作的快捷入口。
+ * 点按只是进去聊天、仍保持隐藏；长按给「恢复并打开」的主动恢复入口。
  */
 class HiddenConversationAdapter(
     private val onOpen: (ConversationRow) -> Unit,

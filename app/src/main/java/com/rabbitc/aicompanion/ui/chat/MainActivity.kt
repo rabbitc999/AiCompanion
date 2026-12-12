@@ -35,6 +35,7 @@ import com.rabbitc.aicompanion.databinding.ActivityConversationsBinding
 import com.rabbitc.aicompanion.databinding.PopupAddMenuBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
+import com.rabbitc.aicompanion.ui.favorites.FavoritesActivity
 import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import com.rabbitc.aicompanion.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
@@ -65,7 +66,8 @@ class MainActivity : AppCompatActivity() {
             if (it is ConversationRow.Hidden) vm.setHidden(it, false) else vm.togglePin(it)
         },
         onHide = {
-            if (it is ConversationRow.Hidden) vm.setHidden(it, false) else confirmHide(it)
+            // 隐藏/取消隐藏都不再二次确认，和侧滑操作一样即点即生效
+            vm.setHidden(it, it !is ConversationRow.Hidden)
         },
     )
 
@@ -111,8 +113,11 @@ class MainActivity : AppCompatActivity() {
         binding.list.itemAnimator = null
 
         binding.btnAdd.setOnClickListener { showAddMenu() }
+        binding.btnFavorites.setOnClickListener {
+            startActivity(Intent(this, FavoritesActivity::class.java))
+        }
         binding.btnAddSamples.setOnClickListener { confirmAddSamples() }
-        // 收藏 / 设置已改到底部导航栏，四个根页面平级切换、无动画
+        // 底部只留信息 / 联系人 / 设置三个根页面，平级切换、无动画
         com.rabbitc.aicompanion.ui.BottomNav.bind(
             this, binding.bottomNav.root, com.rabbitc.aicompanion.ui.BottomNav.Tab.MESSAGES,
         )
@@ -175,11 +180,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // 从聊天页回来时草稿可能新增 / 清空了，StateFlow 去重不一定重绑，主动刷一次
-        if (::binding.isInitialized) {
-            render()
-            refreshDrafts()
-        }
+        // 从聊天页回来时草稿可能新增 / 清空了，只需重读草稿。
+        // 行数据由 rows 的 collect 负责，这里不再 render()：否则先用旧草稿画一遍、
+        // 异步草稿回来再画一遍，返回首页会连刷两次列表掉帧。refreshDrafts 自己会比较，
+        // 草稿没变时一次重绑都不发。
+        if (::binding.isInitialized) refreshDrafts()
     }
 
     /**
@@ -264,6 +269,9 @@ class MainActivity : AppCompatActivity() {
             val drafts = ChatDrafts.all(this@MainActivity)
             withContext(Dispatchers.Main) {
                 if (gen != draftsGen || isFinishing || isDestroyed) return@withContext
+                // onResume / 搜索每次都会走到这，草稿大多没变。比较后再决定要不要重绑：
+                // 草稿没变时跳过，省掉一次可见项全量 invalidate，返回首页不掉帧。
+                if (adapter.drafts == drafts) return@withContext
                 adapter.drafts = drafts
                 // 草稿变了但行数据没变时 DiffUtil 不会重绑，手动刷一下可见项
                 adapter.notifyItemRangeChanged(0, adapter.itemCount)
@@ -317,20 +325,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openGroup(row: com.rabbitc.aicompanion.core.data.db.GroupListRow) {
         startActivity(ChatActivity.intentGroup(this, row.conversationId))
-    }
-
-    private fun confirmHide(row: ConversationRow) {
-        val name = when (row) {
-            is ConversationRow.Single -> row.row.companionName
-            is ConversationRow.Group -> row.row.title
-            is ConversationRow.Hidden -> return
-        }
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("隐藏与「$name」的会话？")
-            .setMessage("会话会收到底部「隐藏会话」，角色 / 群和聊天记录都保留；有新消息时仍会提示你。")
-            .setPositiveButton("隐藏会话") { _, _ -> vm.setHidden(row, true) }
-            .setNegativeButton("取消", null)
-            .show()
     }
 
     /**

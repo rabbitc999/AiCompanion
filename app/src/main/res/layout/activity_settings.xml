@@ -43,9 +43,11 @@
             <LinearLayout
                 style="@style/QqCard">
 
+                <!-- 昵称：角色叫我的方式。只进「可变消息区」，不碰稳定 prompt -->
                 <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="我的信息" />
+                    android:layout_marginTop="0dp"
+                    style="@style/QqFormLabel"
+                    android:text="我的头像" />
 
                 <LinearLayout
                     android:id="@+id/avatarRow"
@@ -90,12 +92,12 @@
                 <!-- 昵称：角色叫我的方式。只进「可变消息区」，不碰稳定 prompt -->
                 <TextView
                     style="@style/QqFormLabel"
-                    android:text="角色对你的称呼" />
+                    android:text="我的昵称" />
 
                 <EditText
                     android:id="@+id/userNickname"
                     style="@style/QqInput"
-                    android:hint="留空称呼“你”，你可以使用“小笨蛋”等自定义昵称"
+                    android:hint="可以使用“小笨蛋”等自定义昵称"
                     android:importantForAutofill="no"
                     android:inputType="text"
                     android:maxLength="12"

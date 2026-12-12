@@ -1,8 +1,10 @@
 package com.rabbitc.aicompanion.core.group
 
+import android.content.Context
 import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
+import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -11,6 +13,10 @@ import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
+import com.rabbitc.aicompanion.core.reply.ReplyFile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * 群聊编排（Room 版）。
@@ -25,6 +31,8 @@ import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
  */
 class GroupChatEngine(
     private val db: AppDatabase,
+    /** 文件落库目录（Application context.filesDir）；为空时不落文件，JVM 单测保持原行为。 */
+    private val filesDir: File? = null,
     private val resolver: AiServiceResolver = AiServiceResolver(db),
     /** 按端点挑生成器：正常是 [GroupReplyGenerator]，debug 包 baseUrl 为 mock://group 时走假模型。 */
     generatorFactory: ((AiEndpointConfig) -> GroupGenerator)? = null,
@@ -40,7 +48,7 @@ class GroupChatEngine(
     /** 群聊插件工具桥接；不传就没有工具（JVM 单测保持原行为）。 */
     pluginBridge: GroupToolBridge? = null,
     val orchestrator: GroupOrchestrator = GroupOrchestrator(
-        store = RoomGroupStore(db),
+        store = RoomGroupStore(db, filesDir),
         providers = RoomGroupProvider(db, resolver),
         generator = SwitchedGenerator(
             factory = generatorFactory ?: { GroupReplyGenerator() },
@@ -119,7 +127,11 @@ class GroupChatEngine(
 }
 
 /** Room 版 [GroupStore]。 */
-class RoomGroupStore(private val db: AppDatabase) : GroupStore {
+class RoomGroupStore(
+    private val db: AppDatabase,
+    /** 文件落库目录；为空（JVM 单测）时 [saveFiles] 返回空，保持原行为。 */
+    private val filesDir: File? = null,
+) : GroupStore {
 
     override suspend fun conversation(conversationId: Long): ConversationEntity? =
         db.conversationDao().getById(conversationId)
@@ -139,6 +151,39 @@ class RoomGroupStore(private val db: AppDatabase) : GroupStore {
     }
 
     override suspend fun touch(conversationId: Long) = db.conversationDao().touch(conversationId)
+
+    /**
+     * 群里的文本文件（公式 / 推导写成 md）落成本地附件卡片，和单聊 saveReplyFiles 同一口径：
+     * 文件名做路径清洗、内容上限 20 万字，只收纯文本。没有 filesDir（单测）时返回空。
+     */
+    override suspend fun saveFiles(files: List<ReplyFile>): List<Long> = withContext(Dispatchers.IO) {
+        val root = filesDir ?: return@withContext emptyList()
+        files.mapIndexedNotNull { index, file ->
+            runCatching {
+                val dir = File(File(root, "attachments"), "group_out_${System.currentTimeMillis()}_$index")
+                    .apply { mkdirs() }
+                val safe = file.name.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(60)
+                    .ifBlank { "输出_$index.txt" }
+                val dest = File(dir, safe)
+                dest.writeText(file.content)
+                db.attachmentDao().upsert(
+                    AttachmentEntity(
+                        localPath = dest.absolutePath,
+                        mimeType = "text/plain",
+                        sizeBytes = dest.length(),
+                    ),
+                )
+            }.getOrNull()
+        }
+    }
+
+    /** 附件反向登记到消息上（删消息时一起清），和单聊 / 人类发言一致。 */
+    override suspend fun attachFilesToMessage(ids: List<Long>, messageId: Long) =
+        withContext(Dispatchers.IO) {
+            ids.forEach { id ->
+                db.attachmentDao().getById(id)?.let { db.attachmentDao().upsert(it.copy(messageId = messageId)) }
+            }
+        }
 }
 
 /** Room 版 [GroupProvider]：角色绑定服务优先，否则默认服务。 */

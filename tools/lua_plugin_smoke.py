@@ -93,6 +93,39 @@ function host_http(req)
       })
     })
   end
+  if url:find('geocoding-api.open-meteo.com', 1, true) then
+    return json.encode({
+      ok = true, status = 200,
+      body = json.encode({
+        results = {
+          {
+            name = '上海', latitude = 31.22222, longitude = 121.45806,
+            country = '中国', admin1 = '上海市', timezone = 'Asia/Shanghai'
+          }
+        }
+      })
+    })
+  end
+  if url:find('api.open-meteo.com', 1, true) then
+    return json.encode({
+      ok = true, status = 200,
+      body = json.encode({
+        timezone = 'Asia/Shanghai',
+        current = {
+          time = '2026-12-13T02:15', temperature_2m = 11.2,
+          relative_humidity_2m = 94, apparent_temperature = 9.6,
+          weather_code = 51, wind_speed_10m = 11.7, precipitation = 0.0
+        },
+        daily = {
+          time = { '2026-12-13', '2026-12-14', '2026-12-15' },
+          weather_code = { 81, 51, 80 },
+          temperature_2m_max = { 13.6, 9.6, 7.3 },
+          temperature_2m_min = { 9.6, 5.8, 4.8 },
+          precipitation_probability_max = { 100, 90, 65 }
+        }
+      })
+    })
+  end
   return '{"ok":false,"error":"测试环境无网络"}'
 end
 function host_web_search(req)
@@ -123,6 +156,7 @@ local function sample_for(name)
     return '{"title":"午饭对比","headers":["项目","价格"],"rows":[["米饭","12"],["面条","15"]]}'
   end
   if name == 'web_search' then return '{"query":"DeepSeek 最新版本"}' end
+  if name == 'city_weather' then return '{"city":"上海","days":3}' end
   return '{}'
 end
 

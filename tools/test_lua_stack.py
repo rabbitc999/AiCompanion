@@ -7,7 +7,7 @@
    status_api / memory_failures / runtime_depth / runtime_dispatch /
    runtime_fastpaths / compiler_roundtrip / jni_bridge 等回归。
 2. 插件脚本：调用 tools/lua_plugin_smoke.py，用 build-jni/lua.exe
-   加载六个内置插件的 main.lua，验证 spec()/handle()/on_prompt()。
+   加载七个内置插件的 main.lua，验证 spec()/handle()/on_prompt()。
 3. App 单测（可选 --with-gradle）：跑 Gradle testDebugUnitTest，
    校验 manifest / README / moduleDependencies / 十二城地铁数据。
 

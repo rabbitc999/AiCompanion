@@ -1,0 +1,134 @@
+package com.rabbitc.aicompanion.ui.data
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
+import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.backup.ImportPreview
+import com.rabbitc.aicompanion.core.backup.ImportStrategy
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.databinding.ActivityBackupPreviewBinding
+import com.rabbitc.aicompanion.ui.MetroInsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * 数据中心备份的解密预览页。
+ *
+ * 以前解密成功后直接用 Dialog 显示几行统计，再弹一个策略选择框；信息一多就挤在
+ * 小窗里，还容易误点「覆盖全部」。现在解密成功后进独立 Activity：上半部分看备份
+ * 摘要与冲突，下半部分直接选导入方式，确认后把策略回传给数据中心执行导入。
+ *
+ * 这里只负责展示和选择，不碰数据库：备份正文仍由 DataCenterViewModel 持有，
+ * 避免同一个信封在两个 Activity 里各解密一次、状态不一致。
+ */
+class BackupPreviewActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityBackupPreviewBinding
+
+    private val preview: ImportPreview by lazy {
+        ImportPreview(
+            companions = intent.getIntExtra(EXTRA_COMPANIONS, 0),
+            conversations = intent.getIntExtra(EXTRA_CONVERSATIONS, 0),
+            messages = intent.getIntExtra(EXTRA_MESSAGES, 0),
+            memories = intent.getIntExtra(EXTRA_MEMORIES, 0),
+            insights = intent.getIntExtra(EXTRA_INSIGHTS, 0),
+            attachmentsSizeBytes = intent.getLongExtra(EXTRA_ATTACHMENTS_SIZE, 0L),
+            conflicts = intent.getIntExtra(EXTRA_CONFLICTS, 0),
+            formatVersion = intent.getIntExtra(EXTRA_FORMAT_VERSION, 1),
+            appVersion = intent.getStringExtra(EXTRA_APP_VERSION).orEmpty(),
+            exportedAt = intent.getLongExtra(EXTRA_EXPORTED_AT, 0L),
+        )
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        ThemeStyle.applyTo(this)
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        binding = ActivityBackupPreviewBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, 0, bars.right, bars.bottom)
+            insets
+        }
+        MetroInsets.padHead(binding.headBar)
+
+        binding.btnBack.setOnClickListener { finish() }
+        binding.btnCancel.setOnClickListener { finish() }
+        binding.btnImport.setOnClickListener { confirmImport() }
+        render()
+    }
+
+    private fun render() {
+        binding.previewMeta.text = buildString {
+            appendLine("格式 v${preview.formatVersion} · 备份版本 ${preview.appVersion.ifEmpty { "未知" }}")
+            append("导出时间 ${formatTime(preview.exportedAt)}")
+        }
+
+        binding.previewStats.text = buildString {
+            appendLine("角色 ${preview.companions} · 会话 ${preview.conversations} · 消息 ${preview.messages}")
+            appendLine("长期记忆 ${preview.memories} · 灵魂画像 ${preview.insights}")
+            append("附件 ${formatSize(preview.attachmentsSizeBytes)}")
+        }
+
+        binding.conflictBox.isVisible = preview.conflicts > 0
+        if (preview.conflicts > 0) {
+            binding.conflictBox.text = "检测到 ${preview.conflicts} 个同名角色；合并数据会保留本地角色并更新设定。"
+        }
+    }
+
+    private fun confirmImport() {
+        val strategy = when (binding.strategyGroup.checkedRadioButtonId) {
+            R.id.optionCopy -> ImportStrategy.COPY
+            R.id.optionOverwrite -> ImportStrategy.OVERWRITE
+            else -> ImportStrategy.MERGE
+        }
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_STRATEGY, strategy.name))
+        finish()
+    }
+
+    private fun formatTime(timestamp: Long): String =
+        if (timestamp <= 0L) "未知"
+        else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
+
+    private fun formatSize(bytes: Long): String =
+        if (bytes <= 0L) "0 KB" else "${bytes / 1024} KB"
+
+    companion object {
+        /** 回传给数据中心：用哪一个策略执行导入。 */
+        const val EXTRA_STRATEGY = "strategy"
+
+        private const val EXTRA_COMPANIONS = "companions"
+        private const val EXTRA_CONVERSATIONS = "conversations"
+        private const val EXTRA_MESSAGES = "messages"
+        private const val EXTRA_MEMORIES = "memories"
+        private const val EXTRA_INSIGHTS = "insights"
+        private const val EXTRA_ATTACHMENTS_SIZE = "attachmentsSizeBytes"
+        private const val EXTRA_CONFLICTS = "conflicts"
+        private const val EXTRA_FORMAT_VERSION = "formatVersion"
+        private const val EXTRA_APP_VERSION = "appVersion"
+        private const val EXTRA_EXPORTED_AT = "exportedAt"
+
+        fun intent(context: Context, preview: ImportPreview): Intent =
+            Intent(context, BackupPreviewActivity::class.java)
+                .putExtra(EXTRA_COMPANIONS, preview.companions)
+                .putExtra(EXTRA_CONVERSATIONS, preview.conversations)
+                .putExtra(EXTRA_MESSAGES, preview.messages)
+                .putExtra(EXTRA_MEMORIES, preview.memories)
+                .putExtra(EXTRA_INSIGHTS, preview.insights)
+                .putExtra(EXTRA_ATTACHMENTS_SIZE, preview.attachmentsSizeBytes)
+                .putExtra(EXTRA_CONFLICTS, preview.conflicts)
+                .putExtra(EXTRA_FORMAT_VERSION, preview.formatVersion)
+                .putExtra(EXTRA_APP_VERSION, preview.appVersion)
+                .putExtra(EXTRA_EXPORTED_AT, preview.exportedAt)
+    }
+}

@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
@@ -90,6 +91,21 @@ class MessageAdapter(
         }
 
     /**
+     * 群聊专用：发送者 id → 头像引用。非空时**优先按每条消息的 senderId 取头像**，
+     * 不再统一套用 [companionId] / [companionAvatarRef]。
+     *
+     * 查找聊天记录页复用这个单聊适配器显示群消息，没有这张表就会把所有 AI 消息
+     * 画成同一个头像（companionId=0）。表里查不到的发送者（已退群）按 senderId
+     * 自动分配头像，和 GroupChatAdapter 的口径一致。
+     */
+    var senderAvatarRefs: Map<Long, String?> = emptyMap()
+        set(value) {
+            if (field == value) return
+            field = value
+            notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
+        }
+
+    /**
      * 「已读」落在哪一条用户消息上（消息 id）；-1 表示不显示。
      *
      * 只存布尔不够：连发多条时 DiffUtil 只重绑新增项，旧消息会停留在「它曾是最新一条」
@@ -103,6 +119,13 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount)
         }
 
+    /** 批量应用显示偏好期间抑制逐个 setter 的重绑，最后统一刷一次（见 [applyDisplayPrefs]）。 */
+    private var batchingDisplayPrefs = false
+
+    private fun onDisplayPrefsChanged() {
+        if (!batchingDisplayPrefs) notifyItemRangeChanged(0, itemCount)
+    }
+
     /**
      * 隐藏气泡下方的好感度 ± 提示（只管显示，关系数据照常计算落库）。
      * 从关系页改完设置回到聊天页时由 Activity 重设，setter 触发全量重绑让旧消息也立刻消失。
@@ -111,7 +134,7 @@ class MessageAdapter(
         set(value) {
             if (field == value) return
             field = value
-            notifyItemRangeChanged(0, itemCount)
+            onDisplayPrefsChanged()
         }
 
     /** 隐藏气泡下方的心情变化提示；语义同 [hideAffinityHints]。 */
@@ -119,8 +142,36 @@ class MessageAdapter(
         set(value) {
             if (field == value) return
             field = value
-            notifyItemRangeChanged(0, itemCount)
+            onDisplayPrefsChanged()
         }
+
+    /** 显示时去掉正文末尾标点；数据库里的原文不动。setter 重绑历史气泡。 */
+    var stripTrailingPunctuation: Boolean = ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION
+        set(value) {
+            if (field == value) return
+            field = value
+            onDisplayPrefsChanged()
+        }
+
+    /**
+     * 一次应用三项显示偏好，整段只重绑一次列表。
+     *
+     * 从设置页改完开关回到聊天页时三项会一起重设；逐个 setter 各发一次
+     * `notifyItemRangeChanged(0, itemCount)`，历史一多就连续重绘几次、明显卡顿。
+     * 这里把三次合成一次；值全没变（多数 onResume）时连这一次也省掉。
+     */
+    fun applyDisplayPrefs(hideAffinity: Boolean, hideMood: Boolean, strip: Boolean) {
+        if (hideAffinityHints == hideAffinity &&
+            hideMoodHints == hideMood &&
+            stripTrailingPunctuation == strip
+        ) return
+        batchingDisplayPrefs = true
+        hideAffinityHints = hideAffinity
+        hideMoodHints = hideMood
+        stripTrailingPunctuation = strip
+        batchingDisplayPrefs = false
+        notifyItemRangeChanged(0, itemCount)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemMessageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -135,7 +186,7 @@ class MessageAdapter(
 
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         if (payloads.contains(PAYLOAD_AVATAR)) {
-            holder.bindAvatar()
+            holder.bindAvatar(getItem(position))
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -149,15 +200,20 @@ class MessageAdapter(
 
     inner class VH(val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root) {
 
-        fun bindAvatar() {
-            AvatarLoader.bind(b.avatarAi, companionId, companionAvatarRef)
+        fun bindAvatar(msg: MessageEntity) {
+            val (id, ref) = if (senderAvatarRefs.isEmpty()) {
+                companionId to companionAvatarRef
+            } else {
+                msg.senderId to senderAvatarRefs[msg.senderId]
+            }
+            AvatarLoader.bind(b.avatarAi, id, ref)
             // 「我」的头像支持用户在设置页自定义，没有自定义时回落默认矢量人像
             UserAvatarStore.bind(b.avatarUser, b.root.context)
         }
 
         fun bind(msg: MessageEntity, previousAt: Long?) {
             val isUser = msg.role == "user"
-            bindAvatar()
+            bindAvatar(msg)
 
             // 时间分隔：列表第一条必显示；之后只在间隔超过 5 分钟时另起一组
             val showTime = ChatTimeLabels.startsGroup(previousAt, msg.createdAt)
@@ -224,13 +280,18 @@ class MessageAdapter(
             // 沉默是「发了一条消息」：有占位、没有气泡。关系哨兵也只给客户端看。
             val silenceNote = MoodDirective.silenceNote(msg.content)
             val (displayText, directive) = RelationDirective.parseAndStrip(msg.content)
+            val bodyText = if (stripTrailingPunctuation) {
+                ChatDisplayPolicy.stripTrailingPunctuation(displayText)
+            } else {
+                displayText
+            }
             b.silenceText.isVisible = silenceNote != null
             if (silenceNote != null) b.silenceText.text = silenceNote
             // 流式临时消息（id = -1）还没写完，围栏可能是半截，先原样当文字显示
             val rich = if (msg.id > 0) {
-                RichContent.parse(displayText)
+                RichContent.parse(bodyText)
             } else {
-                RichContent.Parsed(RichContent.normalize(displayText), emptyList())
+                RichContent.Parsed(RichContent.normalize(bodyText), emptyList())
             }
             val hasText = rich.text.isNotBlank() && silenceNote == null
             b.content.text = rich.text

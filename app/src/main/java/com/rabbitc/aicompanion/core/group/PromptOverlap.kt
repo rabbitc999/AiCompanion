@@ -84,3 +84,24 @@ fun isRepeating(previous: String, next: String, jaccardLimit: Double = 0.9): Boo
     val shorter = minOf(previous.length, next.length).coerceAtLeast(1)
     return overlaps.sum().toDouble() / shorter >= 0.6
 }
+
+/**
+ * A、B 两人是否一直在打乒乓球：最近 [window] 条发言严格在两个 id 之间交替。
+ *
+ * 这是「一群机器人打架」最可靠的结构信号——内容层面模型会不停换词（账本 / 利息 / 奶茶），
+ * 任何文本相似度阈值都抓不住，但「A→B→A→B→…」的交替模式是确定的。用它来强制换第三人，
+ * 比语义判据稳得多，也不会误伤围绕一个主题深聊的正常群聊。
+ *
+ * 返回交替的两个 id（小 id 在前），不构成交替返回 null。
+ */
+fun alternatingPair(speakers: List<Long>, window: Int): Pair<Long, Long>? {
+    if (speakers.size < window || window < 2) return null
+    val tail = speakers.takeLast(window)
+    val distinct = tail.toSet()
+    if (distinct.size != 2) return null
+    for (i in 1 until tail.size) {
+        if (tail[i] == tail[i - 1]) return null
+    }
+    val sorted = distinct.sorted()
+    return sorted[0] to sorted[1]
+}

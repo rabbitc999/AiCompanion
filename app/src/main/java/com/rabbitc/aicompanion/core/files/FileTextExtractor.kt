@@ -25,8 +25,8 @@ data class FileDoc(
 ) {
     enum class Kind { TEXT, DOCX, XLSX, PDF }
 
-    /** 历史里留的占位。和图片的 `[图片]` 对齐，但带上名字，用户回头能认出是哪份。 */
-    fun placeholder(): String = "[文件: $name]"
+    /** 历史里留的占位。只标记「当时有文件」，不带名字，免得模型照着方括号格式回一段假文件。 */
+    fun placeholder(): String = "[文件]"
 
     /** 注入当前轮的块头。给「多少字 / 多少页」，让模型知道自己看到的是全貌还是残篇。 */
     fun header(): String {

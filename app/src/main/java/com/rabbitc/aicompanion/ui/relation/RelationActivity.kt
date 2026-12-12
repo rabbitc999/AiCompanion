@@ -20,11 +20,6 @@ import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
-import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
-import com.rabbitc.aicompanion.core.mood.MoodCurve
-import com.rabbitc.aicompanion.core.mood.MoodDynamics
-import com.rabbitc.aicompanion.core.mood.MoodProfile
-import com.rabbitc.aicompanion.core.mood.ProactivePolicy
 import com.rabbitc.aicompanion.core.relation.AffinityCurve
 import com.rabbitc.aicompanion.core.relation.AffinityPoint
 import com.rabbitc.aicompanion.core.relation.AffinityTier
@@ -63,12 +58,7 @@ class RelationActivity : AppCompatActivity() {
         val companion: CompanionEntity?,
         val history: List<RelationPointEntity>,
         val locked: Boolean,
-        val moodEvents: List<MoodEventEntity>,
-        val moodEnabled: Boolean,
-        val comfortEnabled: Boolean,
-        val silenceEnabled: Boolean,
         val hideAffinityHints: Boolean,
-        val hideMoodHints: Boolean,
         val showRelationKind: Boolean,
     )
 
@@ -114,18 +104,10 @@ class RelationActivity : AppCompatActivity() {
                 }
             }
         }
-        bindSwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
-        bindSwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
-        bindSwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         bindSwitch(
             binding.hideAffinityHintsSwitch,
             ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
             ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-        )
-        bindSwitch(
-            binding.hideMoodHintsSwitch,
-            ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-            ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
         )
         bindSwitch(
             binding.showRelationKindSwitch,
@@ -159,23 +141,9 @@ class RelationActivity : AppCompatActivity() {
                     companion = db.companionDao().getById(companionId),
                     history = db.relationPointDao().getByCompanion(companionId),
                     locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
-                    moodEvents = db.moodEventDao().getByCompanion(companionId),
-                    moodEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-                    ),
-                    comfortEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
-                    ),
-                    silenceEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-                    ),
                     hideAffinityHints = db.appSettingsDao().getBool(
                         ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
                         ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-                    ),
-                    hideMoodHints = db.appSettingsDao().getBool(
-                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
                     ),
                     showRelationKind = db.appSettingsDao().getBool(
                         ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
@@ -196,14 +164,13 @@ class RelationActivity : AppCompatActivity() {
                     RelationCodec.legacyStageFrom(c.relationshipStage)
                 }
             }
-            render(c, data.history, data.locked, data)
+            render(c, data.history, data)
         }
     }
 
     private fun render(
         c: CompanionEntity,
         history: List<RelationPointEntity>,
-        locked: Boolean,
         data: ScreenData,
     ) {
         binding.title.text = "关系与好感度"
@@ -236,33 +203,13 @@ class RelationActivity : AppCompatActivity() {
         binding.curve.isVisible = !curve.isEmpty
         binding.curveEmpty.isVisible = curve.isEmpty
 
-        renderMood(c, data.moodEvents, data.moodEnabled)
         renderKinds()
         renderGenders()
-        binding.lockSwitch.isChecked = locked
-        binding.moodSwitch.isChecked = data.moodEnabled
-        binding.comfortSwitch.isChecked = data.comfortEnabled
-        binding.silenceSwitch.isChecked = data.silenceEnabled
+        binding.lockSwitch.isChecked = data.locked
         binding.hideAffinityHintsSwitch.isChecked = data.hideAffinityHints
-        binding.hideMoodHintsSwitch.isChecked = data.hideMoodHints
         binding.showRelationKindSwitch.isChecked = data.showRelationKind
 
         renderHistory(history)
-    }
-
-    /** 情绪曲线只画最近 24 小时；文案只给档位和原因，不给小数。 */
-    private fun renderMood(c: CompanionEntity, events: List<MoodEventEntity>, enabled: Boolean) {
-        if (!enabled) {
-            binding.moodCurve.isVisible = false
-            binding.moodCurveEmpty.isVisible = true
-            return
-        }
-        val now = System.currentTimeMillis()
-        val profile = MoodProfile.from(c.personalityJson)
-        val curve = MoodCurve.from(events, profile, now)
-        binding.moodCurve.setData(curve)
-        binding.moodCurve.isVisible = !curve.isEmpty
-        binding.moodCurveEmpty.isVisible = curve.isEmpty
     }
 
     /**

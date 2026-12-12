@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 消息页（唯一首页）：标题栏 + 搜索 + 对话列表。
-     底栏已经去掉，「设置」改成标题栏右侧的小齿轮，点进去是二级页。 -->
+     标题栏右侧依次是「收藏信息」和「＋」；底栏只留信息 / 联系人 / 设置三个根入口。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -18,7 +18,12 @@
             android:gravity="center_vertical"
             android:text="消息" />
 
-        <!-- 收藏 / 设置已挪到底部导航栏（四个根页面平级切换），这里只留「＋」 -->
+        <!-- 收藏信息收在「＋」旁边，作为二级页入口；底栏不再占一格 -->
+        <ImageButton
+            android:id="@+id/btnFavorites"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="收藏信息"
+            android:src="@drawable/ic_folder_heart" />
 
         <ImageButton
             android:id="@+id/btnAdd"
