@@ -94,11 +94,13 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
     // 这里只保留角色编辑页要用的选项表与冲突检测。
 
     companion object {
-        val STYLE_OPTIONS = listOf("傲娇", "腹黑", "直球", "黏人", "高冷", "慢热", "贫嘴", "撒娇", "毒舌", "温柔", "活泼", "理性", "神秘", "独立感强")
-        val DYNAMICS_OPTIONS = listOf("主动型", "被动型", "占有欲", "容易吃醋", "保护欲", "支配型", "反差型", "朋友式陪伴", "恋人式陪伴")
-        val EMOTION_OPTIONS = listOf("情绪稳定", "敏感", "细腻", "乐观", "浪漫", "容易害羞", "安慰型", "鼓励型", "共情强", "现实主义", "戏剧化表达")
-        val EXPRESSION_OPTIONS = listOf("短句", "长篇陪伴", "频繁提问", "使用昵称", "使用表情", "偶尔暧昧", "轻松玩笑", "文艺表达", "直白表达", "口语化", "正式克制")
-        val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "服从倾向")
+        // 内置标签统一从 SystemTraits 读：管理页要标出「系统标签不可管理」，
+        // 不能在这里再抄一份常量，否则两处早晚会不一致。
+        val STYLE_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.STYLES
+        val DYNAMICS_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.DYNAMICS
+        val EMOTION_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.EMOTIONS
+        val EXPRESSION_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.EXPRESSIONS
+        val SLIDERS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.SLIDERS
         val STAGES = listOf("初识", "熟悉", "亲密", "稳定")
 
         /** 文字扮演材料存储上限（字符）：可存 10 万字，注入时仍按上下文预算截断。 */
@@ -130,9 +132,11 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
             emotions: List<String>,
             expressions: List<String>,
             sliders: Map<String, Int> = emptyMap(),
+            /** 用户在自定义标签管理页声明的矛盾规则 (a, b, 原因)。 */
+            customRules: List<Triple<String, String, String>> = emptyList(),
         ): List<String> {
             val all = styles + dynamics + emotions + expressions
-            val result = CONFLICT_PAIRS
+            val result = (CONFLICT_PAIRS + customRules)
                 .filter { (a, b, _) -> a in all && b in all }
                 .map { (a, b, why) -> "$a × $b：$why" }
                 .toMutableList()

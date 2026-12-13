@@ -367,6 +367,10 @@ interface AppSettingsDao {
     @Query("SELECT * FROM app_settings")
     fun observeAll(): Flow<List<AppSettingsEntity>>
 
+    /** 全量导出备份用。 */
+    @Query("SELECT * FROM app_settings")
+    suspend fun getAll(): List<AppSettingsEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(entry: AppSettingsEntity)
 }

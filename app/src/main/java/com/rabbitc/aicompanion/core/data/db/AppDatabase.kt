@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         com.rabbitc.aicompanion.core.plugin.PluginSettingEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginStateEntity::class,
     ],
-    version = 17,
+    version = 18,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -368,6 +368,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v17 -> v18：角色级 AI 属性覆盖。四列都带「跟随服务」的默认值，
+         * 老角色升级后 [CompanionEntity.aiOverrideEnabled] 为 false，行为完全不变。
+         * 温度用 -1 表示跟随（Double 列不适合 nullable + 默认），思考 / 文件解析同理。
+         */
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiOverrideEnabled` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiTemperature` REAL NOT NULL DEFAULT -1.0")
+                db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiThinkingMode` INTEGER NOT NULL DEFAULT -1")
+                db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiFileParsingOverride` INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -380,7 +394,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                         MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-                        MIGRATION_16_17,
+                        MIGRATION_16_17, MIGRATION_17_18,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

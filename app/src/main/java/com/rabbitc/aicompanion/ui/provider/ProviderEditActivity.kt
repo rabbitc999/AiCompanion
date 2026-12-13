@@ -107,12 +107,15 @@ class ProviderEditActivity : AppCompatActivity() {
 
     // ---------- 滑块 ----------
 
+    /** 输出上限超过 1000 用 k 作单位（2048→2k、400000→400k），读起来不用数零。 */
+    private fun formatTokens(value: Int): String = format(value)
+
     private fun buildSliders() {
         binding.tempSlider.addOnChangeListener { _, value, _ ->
             binding.tempLabel.text = "温度：${"%.2f".format(value)}"
         }
         binding.tokensSlider.addOnChangeListener { _, value, _ ->
-            binding.tokensLabel.text = "最大输出：${value.toInt()}"
+            binding.tokensLabel.text = "最大输出：${formatTokens(value.toInt())}"
         }
     }
 
@@ -163,9 +166,9 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.tempSlider.value = temp
         binding.tempLabel.text = "温度：${"%.2f".format(temp)}"
 
-        val tokens = (item?.maxOutputTokens ?: 2048).coerceIn(256, 8192).let { (it / 128) * 128 }
+        val tokens = (item?.maxOutputTokens ?: 2048).coerceIn(TOKENS_MIN, TOKENS_MAX).let { (it / TOKENS_STEP) * TOKENS_STEP }
         binding.tokensSlider.value = tokens.toFloat()
-        binding.tokensLabel.text = "最大输出：$tokens"
+        binding.tokensLabel.text = "最大输出：${formatTokens(tokens)}"
 
         selectThinkingMode(item?.thinkingMode ?: 0)
         if (item == null) {
@@ -219,11 +222,11 @@ class ProviderEditActivity : AppCompatActivity() {
 
     private fun applyModel(model: RemoteModel) {
         binding.modelInput.setText(model.id)
-        // 服务商的 max_output_tokens 可能远高于滑块上限；这里只回填滑块能表达的区间
+        // 服务商声明的 max_output_tokens 回填到滑块区间；超过 400k 的部分按上限收
         model.maxOutputTokens?.let { raw ->
-            val tokens = raw.coerceIn(256, 8192).let { (it / 128) * 128 }
+            val tokens = raw.coerceIn(TOKENS_MIN, TOKENS_MAX).let { (it / TOKENS_STEP) * TOKENS_STEP }
             binding.tokensSlider.value = tokens.toFloat()
-            binding.tokensLabel.text = "最大输出：$tokens"
+            binding.tokensLabel.text = "最大输出：${formatTokens(tokens)}"
         }
         if (model.inputModalities.isNotEmpty()) {
             binding.visionCheck.isChecked = model.supportsVision
@@ -266,6 +269,19 @@ class ProviderEditActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_PROVIDER_ID = "providerId"
+        /** 最大输出滑块区间：上限放到 400k，供长输出 / 思考模型用；步长与布局保持一致。 */
+        private const val TOKENS_MIN = 256
+        private const val TOKENS_MAX = 400000
+        private const val TOKENS_STEP = 128
+
+        /** 数值显示：>1000 用 k（2048→2k、400000→400k）。抽出来供单测。 */
+        @JvmStatic
+        fun format(value: Int): String =
+            if (value > 1000) {
+                "%.1f".format(value / 1000f).trimEnd('0').trimEnd('.') + "k"
+            } else {
+                value.toString()
+            }
 
         fun intent(context: Context, providerId: Long): Intent =
             Intent(context, ProviderEditActivity::class.java).putExtra(EXTRA_PROVIDER_ID, providerId)

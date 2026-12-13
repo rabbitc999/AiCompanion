@@ -9,21 +9,18 @@ import com.rabbitc.aicompanion.core.backup.BackupException
 import com.rabbitc.aicompanion.core.backup.BackupManager
 import com.rabbitc.aicompanion.core.backup.ImportPreview
 import com.rabbitc.aicompanion.core.backup.ImportStrategy
+import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
+import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 数据中心业务逻辑：加密导出、导入预览与三种导入策略。 */
-class DataCenterViewModel(private val db: AppDatabase) : ViewModel() {
-
-    val companions = db.companionDao().observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+class DataCenterViewModel(private val db: AppDatabase, private val context: Context) : ViewModel() {
 
     private val manager get() = BackupManager(db)
 
@@ -54,9 +51,10 @@ class DataCenterViewModel(private val db: AppDatabase) : ViewModel() {
 
     val importState = MutableStateFlow(ImportState())
 
-    suspend fun collectAndEncrypt(options: BackupManager.ExportOptions, password: String, target: Uri, context: Context): String =
+    suspend fun collectAndEncrypt(password: String, target: Uri): String =
         withContext(Dispatchers.IO) {
-            val envelope = manager.collectEnvelope(options)
+            val traits = CustomTraitsStore.load(context)
+            val envelope = manager.collectEnvelope(traits)
             context.contentResolver.openOutputStream(target)?.use { out ->
                 val bytes = manager.writeEncrypted(envelope, password, out)
                 return@withContext "导出成功：${envelope.companions.size} 个角色，${envelope.messages.size} 条消息（${bytes / 1024} KB）"
@@ -71,16 +69,13 @@ class DataCenterViewModel(private val db: AppDatabase) : ViewModel() {
         preview
     }
 
-    /**
-     * 「备份到电脑」用的整包加密临时文件。
-     *
-     * 和本地导出共用 [BackupManager] 的信封格式，默认 [BackupManager.ExportOptions]
-     * 就是全部角色、全部会话 / 消息与 AI 服务配置（不含 Key）。
-     */
-    suspend fun exportAllToFile(password: String, context: Context): File = withContext(Dispatchers.IO) {
-        val file = File(context.cacheDir, "pc_backup_${System.currentTimeMillis()}.aibackup")
+    /** 「备份到电脑」用的整包加密临时文件，内容和本地导出完全一致（全量、不含 AI 配置）。 */
+    suspend fun exportAllToFile(password: String): File = withContext(Dispatchers.IO) {
+        // 电脑端服务按 .bak 后缀识别备份，内部临时文件与手动导出保持一致。
+        val file = File(context.cacheDir, "pc_backup_${System.currentTimeMillis()}.bak")
+        val traits = CustomTraitsStore.load(context)
         file.outputStream().use { out ->
-            manager.writeEncrypted(manager.collectEnvelope(BackupManager.ExportOptions()), password, out)
+            manager.writeEncrypted(manager.collectEnvelope(traits), password, out)
         }
         file
     }
@@ -96,10 +91,23 @@ class DataCenterViewModel(private val db: AppDatabase) : ViewModel() {
     suspend fun runImport(strategy: ImportStrategy) {
         val envelope = importState.value.envelope ?: throw BackupException("没有待导入的备份")
         manager.import(envelope, strategy)
+        // 自定义性格标签目录存在 SharedPreferences，导入层拿不到 Context，由这里补上。
+        if (envelope.customTraits.traits.isNotEmpty()) {
+            val merged = if (strategy == ImportStrategy.MERGE) {
+                val local = CustomTraitsStore.load(context).traits
+                val localLabels = local.map { it.label }.toSet()
+                CustomTraitCatalog(
+                    local + envelope.customTraits.traits.filterNot { it.label in localLabels },
+                )
+            } else envelope.customTraits
+            CustomTraitsStore.save(context, merged)
+        }
         importState.value = ImportState()
     }
 
     companion object {
-        fun factory(context: Context) = DbViewModelFactory(context) { DataCenterViewModel(it) }
+        fun factory(context: Context) = DbViewModelFactory(context) {
+            DataCenterViewModel(it, context.applicationContext)
+        }
     }
 }

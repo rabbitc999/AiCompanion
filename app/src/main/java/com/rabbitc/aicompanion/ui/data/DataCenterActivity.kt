@@ -10,8 +10,8 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
 import androidx.activity.viewModels
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
@@ -19,12 +19,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
-import com.rabbitc.aicompanion.core.backup.BackupManager
 import com.rabbitc.aicompanion.core.backup.ImportStrategy
 import com.rabbitc.aicompanion.core.backup.PcBackupClient
 import com.rabbitc.aicompanion.databinding.DialogPasswordBinding
@@ -39,16 +36,13 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 数据中心：全部 / 部分导出为加密 `.aibackup`，导入前预览并选择合并 / 副本 / 覆盖三种策略。
+ * 数据中心：固定全量导出为加密 `.bak`，导入前预览并选择合并 / 副本 / 覆盖三种策略。
  */
 class DataCenterActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDataCenterBinding
 
     private val vm: DataCenterViewModel by viewModels { DataCenterViewModel.factory(this) }
-
-    private var selectedCompanionId = 0L
-    private var recentDays = 0
 
     /** 电脑备份地址记住上次用的，换 Wi-Fi 后只改 IP 即可。 */
     private val pcPrefs by lazy { getSharedPreferences("local_ui", MODE_PRIVATE) }
@@ -60,18 +54,8 @@ class DataCenterActivity : AppCompatActivity() {
         vm.launch {
             try {
                 val message = vm.collectAndEncrypt(
-                    BackupManager.ExportOptions(
-                        companionId = selectedCompanionId,
-                        includeConversations = binding.checkConversations.isChecked,
-                        recentDays = recentDays,
-                        // 长期记忆 / 灵魂画像功能已移除，不再导出；保留字段兼容旧备份格式
-                        includeMemories = false,
-                        includeInsights = false,
-                        includeProviders = binding.checkProviders.isChecked,
-                    ),
                     binding.passwordInput.text.toString(),
                     uri,
-                    this,
                 )
                 // 成功只弹一次 Toast，不占页面上方的提示位；失败仍留给红色错误行。
                 Toast.makeText(this@DataCenterActivity, message, Toast.LENGTH_LONG).show()
@@ -122,7 +106,6 @@ class DataCenterActivity : AppCompatActivity() {
         MetroInsets.padHead(binding.headBar)
         binding.btnBack.setOnClickListener { finish() }
 
-        buildRangeChips()
         binding.btnExport.setOnClickListener { launchExport() }
         binding.btnChooseFile.setOnClickListener { importLauncher.launch(arrayOf("*/*")) }
         binding.passwordInput.doAfterTextChanged {
@@ -148,7 +131,6 @@ class DataCenterActivity : AppCompatActivity() {
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { vm.companions.collect { renderScopeChips(it.map { c -> c.id to c.name }) } }
                 launch {
                     vm.ui.collect {
                         binding.busyBar.isVisible = it.busy
@@ -164,65 +146,11 @@ class DataCenterActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 导出范围 / 日期 ----------
-
-    private fun renderScopeChips(items: List<Pair<Long, String>>) {
-        val group: ChipGroup = binding.scopeGroup
-        group.removeAllViews()
-        val all = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
-        all.id = View.generateViewId()
-        all.text = "全部角色"
-        all.isChecked = true
-        all.setOnClickListener {
-            clearChecks(group)
-            all.isChecked = true
-            selectedCompanionId = 0L
-        }
-        group.addView(all)
-
-        items.forEach { (id, name) ->
-            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = name
-            chip.isChecked = id == selectedCompanionId
-            chip.setOnClickListener {
-                clearChecks(group)
-                chip.isChecked = true
-                selectedCompanionId = id
-            }
-            group.addView(chip)
-        }
-    }
-
-    private fun buildRangeChips() {
-        val options = listOf(0 to "全部", 7 to "7天", 30 to "30天", 90 to "90天")
-        val group: ChipGroup = binding.rangeGroup
-        group.removeAllViews()
-        options.forEach { (days, label) ->
-            val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = label
-            chip.isChecked = days == recentDays
-            chip.setOnClickListener {
-                clearChecks(group)
-                chip.isChecked = true
-                recentDays = days
-            }
-            group.addView(chip)
-        }
-    }
-
-    private fun clearChecks(group: ChipGroup) {
-        for (i in 0 until group.childCount) {
-            (group.getChildAt(i) as? Chip)?.isChecked = false
-        }
-    }
-
     // ---------- 导出 ----------
 
     private fun launchExport() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        exportLauncher.launch("aicompanion_$stamp.aibackup")
+        exportLauncher.launch("aicompanion_$stamp.bak")
     }
 
     // ---------- 电脑备份 ----------
@@ -262,7 +190,7 @@ class DataCenterActivity : AppCompatActivity() {
             var temp: File? = null
             try {
                 vm.ui.value = vm.ui.value.copy(message = "正在生成全部数据备份…", isError = false)
-                val file = vm.exportAllToFile(password, this@DataCenterActivity)
+                val file = vm.exportAllToFile(password)
                 temp = file
                 vm.ui.value = vm.ui.value.copy(message = "正在发送到电脑…", isError = false)
                 val result = withContext(Dispatchers.IO) {
@@ -296,7 +224,7 @@ class DataCenterActivity : AppCompatActivity() {
             var temp: File? = null
             try {
                 vm.ui.value = vm.ui.value.copy(message = "正在从电脑加载…", isError = false)
-                val destination = File(cacheDir, "pc_load_${System.currentTimeMillis()}.aibackup")
+                val destination = File(cacheDir, "pc_load_${System.currentTimeMillis()}.bak")
                 temp = destination
                 val result = withContext(Dispatchers.IO) {
                     PcBackupClient.download(host, port, destination)

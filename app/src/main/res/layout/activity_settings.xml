@@ -36,7 +36,7 @@
 
             <!-- 三个入口：各占一张卡片。
                  原来是三个 chip 并排挤在一行，标题只有两个字、点哪儿都不明确；
-                 拆成卡片后每个入口都有标题 + 一句说明，和下面「分享 AI 角色 / 数据安全」同一套版式。 -->
+                 拆成卡片后每个入口都有标题 + 一句说明，和下面「数据安全」同一套版式。 -->
 
             <!-- 我的信息：头像 + 昵称 + 性别。
                  这三样描述的都是「我这个人」，和某段关系无关，所以并成一张卡、所有角色共用一份。 -->
@@ -237,6 +237,58 @@
                 style="@style/QqRowDivider"
                 android:layout_marginTop="@dimen/gap_8" />
 
+            <!-- 自定义性格标签：管理内置标签之外的标签 / 滑杆 -->
+            <LinearLayout
+                android:id="@+id/rowCustomTraits"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_edit"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="自定义性格标签"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="添加标签 / 滑杆、解释与矛盾性格"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
             <!-- 聊天设置：入口卡，聊天显示 / 主动消息 / 群聊自动聊天在 ProactiveSettingsActivity -->
             <LinearLayout
                 android:id="@+id/rowProactive"
@@ -379,59 +431,6 @@
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
                         android:text="导出加密备份、导入恢复，文件只留在本机"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
-            <View
-                style="@style/QqRowDivider"
-                android:layout_marginTop="@dimen/gap_8" />
-
-            <!-- 分享 AI 角色：同一套「一行一张卡」。
-                 单独成卡是因为它和备份不是一件事：一个传给自己，一个传给别人。 -->
-            <LinearLayout
-                android:id="@+id/rowShare"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/gap_8"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_cloud"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="分享 AI 角色"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="同一局域网内把角色发给另一台设备"
                         android:textSize="12sp" />
                 </LinearLayout>
 

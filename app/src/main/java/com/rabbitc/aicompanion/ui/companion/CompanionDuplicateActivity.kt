@@ -100,13 +100,22 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         RelationKind.entries.forEach { kind ->
             val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
             chip.id = View.generateViewId()
-            chip.text = kind.label
+            // 自定义关系沿用原角色填的字（复制页是「继承」导向，不在此重新输入）
+            chip.text = if (kind == RelationKind.CUSTOM) {
+                profile.customLabel.ifBlank { kind.label }
+            } else {
+                kind.label
+            }
             chip.isChecked = kind == profile.kind
             chip.setOnClickListener {
                 for (i in 0 until group.childCount) {
                     (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
                 }
-                profile = profile.copy(kind = kind)
+                // 切到预设类型时清掉自定义文字，避免留着脏字段
+                profile = profile.copy(
+                    kind = kind,
+                    customLabel = if (kind == RelationKind.CUSTOM) profile.customLabel else "",
+                )
             }
             group.addView(chip)
         }
@@ -147,7 +156,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
             val tier = AffinityTier.of(affinity).label
             Toast.makeText(
                 this@CompanionDuplicateActivity,
-                "已复制「${created.name}」：${profile.kind.label} · $tier" +
+                "已复制「${created.name}」：${profile.displayKindLabel} · $tier" +
                     if (binding.copyMemorySwitch.isChecked) "，记忆已带走" else "，从头认识",
                 Toast.LENGTH_LONG,
             ).show()

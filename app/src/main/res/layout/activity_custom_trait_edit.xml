@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    单个自定义性格标签的新增 / 编辑 / 只读详情页。
+    矛盾部分只预览，编辑走独立的 TraitConflictsActivity；只读页与编辑页共用同一套输入框，仅设为不可编辑。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/QqHeadTitle"
+            android:text="添加自定义标签" />
+
+        <TextView
+            android:id="@+id/btnSave"
+            style="@style/QqLinkText"
+            android:layout_width="wrap_content"
+            android:paddingStart="@dimen/gap_12"
+            android:paddingEnd="@dimen/gap_2"
+            android:text="保存"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/page_margin">
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="这条标签是什么" />
+
+                <!-- 编辑页与只读页共用；只读时由代码把输入框设为不可编辑 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqFormLabel"
+                        android:layout_marginTop="@dimen/gap_2"
+                        android:text="标签名称" />
+
+                    <EditText
+                        android:id="@+id/labelInput"
+                        style="@style/QqInput"
+                        android:hint="例如：佛系咸鱼"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLength="12"
+                        android:singleLine="true" />
+
+                    <TextView
+                        android:id="@+id/categoryLabel"
+                        style="@style/QqFormLabel"
+                        android:text="所属分类" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/categoryGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="@dimen/gap_6"
+                        app:chipSpacingVertical="@dimen/gap_6" />
+
+                    <TextView
+                        style="@style/QqFormLabel"
+                        android:text="性格解释" />
+
+                    <EditText
+                        android:id="@+id/explanationInput"
+                        style="@style/QqInput"
+                        android:gravity="top|start"
+                        android:hint="用一两句话说明这个标签是什么意思、平时怎么表现"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine"
+                        android:lineSpacingExtra="3dp"
+                        android:maxLength="200"
+                        android:minHeight="72dp"
+                        android:scrollbars="vertical" />
+
+                    <TextView
+                        style="@style/QqFormLabel"
+                        android:text="示例输出" />
+
+                    <EditText
+                        android:id="@+id/examplesInput"
+                        style="@style/QqInput"
+                        android:gravity="top|start"
+                        android:hint="写一句 Ta 会说的话，AI 只参考语气，不会照抄"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine"
+                        android:lineSpacingExtra="3dp"
+                        android:maxLength="200"
+                        android:minHeight="72dp"
+                        android:scrollbars="vertical" />
+                </LinearLayout>
+
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="这个标签和谁矛盾" />
+
+                <!-- 只读预览列表，不在本页编辑 -->
+                <LinearLayout
+                    android:id="@+id/conflictPreview"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
+                    android:id="@+id/btnEditConflicts"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加矛盾标签和说明" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnDelete"
+                style="@style/QqWideButton.Danger"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/gap_8"
+                android:text="删除这个标签"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

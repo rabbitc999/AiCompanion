@@ -349,6 +349,60 @@
                     app:chipSpacingHorizontal="@dimen/gap_6"
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
+
+                <!-- 单独设置 AI 属性：打开后这个角色用自己的温度/思考/文件解析覆盖服务配置 -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/aiOverrideSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="单独设置 AI 属性"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
+
+                <LinearLayout
+                    android:id="@+id/aiOverrideBlock"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        style="@style/QqFormLabel"
+                        android:text="深度思考" />
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/aiThinkingGroup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="@dimen/gap_6"
+                        app:chipSpacingVertical="@dimen/gap_6"
+                        app:singleSelection="true" />
+
+                    <TextView
+                        android:id="@+id/aiTempLabel"
+                        style="@style/QqFormLabel"
+                        android:text="温度 0.80" />
+
+                    <com.google.android.material.slider.Slider
+                        android:id="@+id/aiTempSlider"
+                        style="@style/QqSlider"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:stepSize="0.05"
+                        android:value="0.8"
+                        android:valueFrom="0"
+                        android:valueTo="1.2" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/aiFileParsingSwitch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/list_row_min_height"
+                        android:text="使用文件解析能力"
+                        android:textColor="@color/qq_text"
+                        android:textSize="14sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

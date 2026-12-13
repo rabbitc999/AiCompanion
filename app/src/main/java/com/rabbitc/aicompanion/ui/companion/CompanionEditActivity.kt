@@ -16,6 +16,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
@@ -64,9 +65,26 @@ class CompanionEditActivity : AppCompatActivity() {
     private val expressions = mutableSetOf<String>()
     private val sliders = mutableMapOf<String, Int>()
 
+    /** 全局自定义标签目录：编辑页只用它扩充选项和冲突规则，不在这里写库。 */
+    private var customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitCatalog()
+
+    /** 当前滑杆全集（内置 + 自定义），建行、回填、保存都读它，三处必须一致。 */
+    private val allSliderKeys: List<String>
+        get() = com.rabbitc.aicompanion.core.companion.CustomTraits.options(
+            customCatalog, com.rabbitc.aicompanion.core.companion.CustomTraitCategory.SLIDER,
+        )
+
     /** 关系档案：类型 + 好感度 + 扮演资料。保存时写进 personalityJson。 */
     private var relation: RelationProfile = RelationProfile()
+    /** 自定义关系的文字（kind=CUSTOM 时）。 */
+    private var kindCustomLabel: String = ""
     private var providerId: Long = 0L
+
+    /** 角色级 AI 属性覆盖（总开关 + 三项）。-1 = 跟随服务。 */
+    private var aiOverrideEnabled = false
+    private var aiThinkingMode = 0
+    private var aiTemperature = 0.8
+    private var aiFileParsing = false
     private var longDoc: String = ""
 
     /** 选中的头像预设下标；null 表示交给角色 id 自动分配。 */
@@ -148,8 +166,10 @@ class CompanionEditActivity : AppCompatActivity() {
         }
         binding.nameInput.doAfterTextChanged { updateSaveState() }
 
-        CompanionsViewModel.SLIDERS.forEach { sliders[it] = 50 }
+        customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitsStore.load(this)
+        allSliderKeys.forEach { sliders[it] = 50 }
         buildSliders()
+        buildAiOverrideControls()
         // 标签先按默认空选中铺好，首帧就有内容；角色读回来后再同步选中态，
         // 避免整组 Chip 等到 load() 结束才 addView，出现第二帧突然长出来的感觉。
         buildChipGroups()
@@ -177,6 +197,8 @@ class CompanionEditActivity : AppCompatActivity() {
                     RelationCodec.legacyStageFrom(c.relationshipStage)
                 }
             }
+            kindCustomLabel = relation.customLabel
+            applyAiOverrideValues(c)
             providerId = c.boundProviderId
             avatarRef = c.avatarUri
             val loaded = RelationCodec.read(c.personalityJson)
@@ -213,11 +235,31 @@ class CompanionEditActivity : AppCompatActivity() {
 
     // ---------- 标签 ----------
 
+    /** 内置标签 + 用户在设置页加的自定义标签，同名去重（自定义项在仓库里已挡住内置名）。 */
+    private fun customOptions(category: com.rabbitc.aicompanion.core.companion.CustomTraitCategory): List<String> =
+        com.rabbitc.aicompanion.core.companion.CustomTraits.options(customCatalog, category)
+
     private fun buildChipGroups() {
-        fillMulti(binding.styleGroup, CompanionsViewModel.STYLE_OPTIONS, styles)
-        fillMulti(binding.dynamicsGroup, CompanionsViewModel.DYNAMICS_OPTIONS, dynamics)
-        fillMulti(binding.emotionGroup, CompanionsViewModel.EMOTION_OPTIONS, emotions)
-        fillMulti(binding.expressionGroup, CompanionsViewModel.EXPRESSION_OPTIONS, expressions)
+        fillMulti(
+            binding.styleGroup,
+            customOptions(com.rabbitc.aicompanion.core.companion.CustomTraitCategory.STYLE),
+            styles,
+        )
+        fillMulti(
+            binding.dynamicsGroup,
+            customOptions(com.rabbitc.aicompanion.core.companion.CustomTraitCategory.DYNAMICS),
+            dynamics,
+        )
+        fillMulti(
+            binding.emotionGroup,
+            customOptions(com.rabbitc.aicompanion.core.companion.CustomTraitCategory.EMOTION),
+            emotions,
+        )
+        fillMulti(
+            binding.expressionGroup,
+            customOptions(com.rabbitc.aicompanion.core.companion.CustomTraitCategory.EXPRESSION),
+            expressions,
+        )
         configureRelationSection()
         // 性别芯片放进这里而不是只在 onCreate 铺一次：onCreate 时角色还没读出来，
         // 芯片会按默认值选中「秘密」，等档案加载完却没人重铺——老角色一进来性别就显示错了。
@@ -293,18 +335,128 @@ class CompanionEditActivity : AppCompatActivity() {
     private fun fillRelationKinds() {
         binding.relationKindGroup.removeAllViews()
         RelationKind.entries.forEach { kind ->
-            val chip = newChip(binding.relationKindGroup, kind.label)
+            val label = if (kind == RelationKind.CUSTOM) {
+                kindCustomLabel.ifBlank { kind.label }
+            } else {
+                kind.label
+            }
+            val chip = newChip(binding.relationKindGroup, label)
             chip.isChecked = kind == relation.kind
             chip.setOnClickListener {
-                relation = relation.copy(kind = kind)
-                // 单选：把同组其他的都取消
-                for (i in 0 until binding.relationKindGroup.childCount) {
-                    (binding.relationKindGroup.getChildAt(i) as? Chip)?.isChecked =
-                        binding.relationKindGroup.getChildAt(i) === chip
+                if (kind == RelationKind.CUSTOM) {
+                    askCustomKind(chip)
+                } else {
+                    relation = relation.copy(kind = kind, customLabel = "")
+                    selectOnly(binding.relationKindGroup, chip)
                 }
             }
             binding.relationKindGroup.addView(chip)
         }
+    }
+
+    /** ChipGroup 单选：把同组其他的都取消。 */
+    private fun selectOnly(group: android.view.ViewGroup, selected: Chip) {
+        for (i in 0 until group.childCount) {
+            (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === selected
+        }
+    }
+
+    /** 自定义关系：弹输入框写称谓，确认后连同 kind=CUSTOM 一起记进草稿。 */
+    private fun askCustomKind(chip: Chip) {
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val input = android.widget.EditText(this).apply {
+            hint = "比如：师徒、笔友、网友"
+            setText(kindCustomLabel)
+            setSelection(text.length)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(android.text.InputFilter.LengthFilter(RelationKind.CUSTOM_MAX))
+            setSingleLine(true)
+        }
+        val box = android.widget.FrameLayout(this).apply {
+            setPadding(pad, pad / 4, pad, 0)
+            addView(
+                input,
+                android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("自定义关系")
+            .setMessage(
+                "写几个字说明你们是什么关系，最多 ${RelationKind.CUSTOM_MAX} 个字。" +
+                    "选定后 Ta 会按这个关系说话，AI 不会自己改掉它。",
+            )
+            .setView(box)
+            .setPositiveButton("好") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isEmpty()) {
+                    Toast.makeText(this, "没填内容，按原来的设置", Toast.LENGTH_SHORT).show()
+                } else {
+                    kindCustomLabel = text
+                    relation = relation.copy(kind = RelationKind.CUSTOM, customLabel = text)
+                    chip.text = text
+                    selectOnly(binding.relationKindGroup, chip)
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    // ---------- 角色级 AI 属性覆盖 ----------
+
+    /**
+     * 「单独设置 AI 属性」的三项控件。
+     *
+     * 总开关只控制这一块显隐：打开后这个角色的温度 / 深度思考 / 文件解析覆盖所绑定的
+     * AI 服务配置，单聊和群聊都生效（都在 AiServiceResolver.resolve 里应用）。
+     * 深度思考用两档（关 / 开），对应服务层的 0 / 2。
+     */
+    private fun buildAiOverrideControls() {
+        binding.aiOverrideSwitch.setOnCheckedChangeListener { _, checked ->
+            binding.aiOverrideBlock.isVisible = checked
+            aiOverrideEnabled = checked
+        }
+        binding.aiTempSlider.addOnChangeListener { _, value, _ ->
+            aiTemperature = value.toDouble()
+            binding.aiTempLabel.text = "温度 ${"%.2f".format(value)}"
+        }
+        binding.aiFileParsingSwitch.setOnCheckedChangeListener { _, checked ->
+            aiFileParsing = checked
+        }
+        val modes = listOf(0 to "关闭", 2 to "开启")
+        modes.forEach { (value, label) ->
+            val chip = newChip(binding.aiThinkingGroup, label)
+            chip.tag = value
+            chip.isChecked = aiThinkingMode == value
+            chip.setOnClickListener {
+                for (i in 0 until binding.aiThinkingGroup.childCount) {
+                    (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.isChecked =
+                        binding.aiThinkingGroup.getChildAt(i) === chip
+                }
+                aiThinkingMode = value
+            }
+            binding.aiThinkingGroup.addView(chip)
+        }
+    }
+
+    /** 从已存的角色档案回填 AI 覆盖控件；-1（跟随）的项给一个可见的默认值。 */
+    private fun applyAiOverrideValues(c: CompanionEntity) {
+        aiOverrideEnabled = c.aiOverrideEnabled
+        binding.aiOverrideSwitch.isChecked = c.aiOverrideEnabled
+        binding.aiOverrideBlock.isVisible = c.aiOverrideEnabled
+        aiTemperature = if (c.aiTemperature >= 0) c.aiTemperature else 0.8
+        binding.aiTempSlider.value = aiTemperature.coerceIn(0.0, 1.2).toFloat()
+        binding.aiTempLabel.text = "温度 ${"%.2f".format(aiTemperature)}"
+        aiThinkingMode = if (c.aiThinkingMode >= 0) c.aiThinkingMode else 0
+        for (i in 0 until binding.aiThinkingGroup.childCount) {
+            (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.isChecked =
+                (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.tag == aiThinkingMode
+        }
+        aiFileParsing = c.aiFileParsingOverride == 1
+        binding.aiFileParsingSwitch.isChecked = aiFileParsing
     }
 
     /** 好感度数值。档位称谓（陌生人/熟悉/亲近…）不显示，避免和关系类型重复。 */
@@ -347,7 +499,7 @@ class CompanionEditActivity : AppCompatActivity() {
 
     private fun buildSliders() {
         binding.sliderContainer.removeAllViews()
-        CompanionsViewModel.SLIDERS.forEach { key ->
+        allSliderKeys.forEach { key ->
             val row = ItemSliderBinding.inflate(layoutInflater, binding.sliderContainer, false)
             row.label.text = key
             row.slider.addOnChangeListener { _, v, fromUser ->
@@ -360,7 +512,7 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     private fun applySliderValues() {
-        CompanionsViewModel.SLIDERS.forEachIndexed { index, key ->
+        allSliderKeys.forEachIndexed { index, key ->
             val row = binding.sliderContainer.getChildAt(index) ?: return@forEachIndexed
             val value = (sliders[key] ?: 50).coerceIn(0, 100)
             val slider = row.findViewById<com.google.android.material.slider.Slider>(R.id.slider)
@@ -399,6 +551,8 @@ class CompanionEditActivity : AppCompatActivity() {
             emotions = emotions.toList(),
             expressions = expressions.toList(),
             sliders = sliders,
+            // 用户在自定义标签管理页声明的矛盾关系也进同一块警告。
+            customRules = com.rabbitc.aicompanion.core.companion.CustomTraits.conflictRules(customCatalog),
         )
         binding.conflictBox.visibility = if (conflicts.isEmpty()) View.GONE else View.VISIBLE
         binding.conflictText.text = conflicts.joinToString("\n") { "· $it" }
@@ -596,8 +750,8 @@ class CompanionEditActivity : AppCompatActivity() {
             dynamics = dynamics.toList(),
             emotions = emotions.toList(),
             expressions = expressions.toList(),
-            // 只落当前五个滑块；旧「支配倾向 / 掌控感」等键不再写回
-            sliders = CompanionsViewModel.SLIDERS.associateWith { sliders[it] ?: 50 },
+            // 内置 + 自定义滑块一起落库；旧「支配倾向 / 掌控感」等键不再写回
+            sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
             customNote = binding.customNote.text.toString().trim(),
             longDoc = longDoc,
         )
@@ -605,6 +759,10 @@ class CompanionEditActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             val current = existing
+            // 总开关关闭时把三项写成 -1（跟随服务）；打开时用界面上的具体值
+            val savedTemp = if (aiOverrideEnabled) aiTemperature.coerceIn(0.0, 1.2) else -1.0
+            val savedThinking = if (aiOverrideEnabled) aiThinkingMode else -1
+            val savedFileParsing = if (aiOverrideEnabled) (if (aiFileParsing) 1 else 0) else -1
             val entity = if (current == null) {
                 CompanionEntity(
                     name = name,
@@ -615,6 +773,10 @@ class CompanionEditActivity : AppCompatActivity() {
                     ),
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
+                    aiOverrideEnabled = aiOverrideEnabled,
+                    aiTemperature = savedTemp,
+                    aiThinkingMode = savedThinking,
+                    aiFileParsingOverride = savedFileParsing,
                 )
             } else {
                 current.copy(
@@ -627,6 +789,10 @@ class CompanionEditActivity : AppCompatActivity() {
                     relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                     updatedAt = System.currentTimeMillis(),
+                    aiOverrideEnabled = aiOverrideEnabled,
+                    aiTemperature = savedTemp,
+                    aiThinkingMode = savedThinking,
+                    aiFileParsingOverride = savedFileParsing,
                 )
             }
             db.companionDao().upsert(entity)

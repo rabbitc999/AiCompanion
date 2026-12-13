@@ -33,7 +33,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("监听：{}:{}", config.bind, config.port);
     println!("备份目录：{}", dir.display());
     println!("手机与电脑需在同一 Wi-Fi；Windows 首次运行请在防火墙放行该端口。");
-    println!("协议：UPLOAD / DOWNLOAD，传输内容是已加密的 .aibackup，密码不会上网。");
+    println!("协议：UPLOAD / DOWNLOAD，传输内容是已加密的 .bak，密码不会上网。");
 
     for incoming in listener.incoming() {
         match incoming {
@@ -195,7 +195,7 @@ fn handle_upload<R: BufRead>(
     let saved = target
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("backup.aibackup");
+        .unwrap_or("backup.bak");
     send_line(stream, &format!("OK\t{saved}"))?;
     println!("[{peer}] 已保存 {saved}（{} KB）", size / 1024);
     Ok(())
@@ -203,14 +203,14 @@ fn handle_upload<R: BufRead>(
 
 fn handle_download(stream: &mut TcpStream, dir: &Path, peer: &str) -> io::Result<()> {
     let Some(path) = latest_backup(dir) else {
-        send_line(stream, "ERR\t电脑上还没有 .aibackup 备份")?;
+        send_line(stream, "ERR\t电脑上还没有 .bak 备份")?;
         return Ok(());
     };
     let size = fs::metadata(&path)?.len();
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("backup.aibackup");
+        .unwrap_or("backup.bak");
     send_line(stream, &format!("OK\t{size}\t{name}"))?;
     let mut file = File::open(&path)?;
     io::copy(&mut file, stream)?;
@@ -233,7 +233,7 @@ fn safe_name(raw: &str) -> String {
     let base = Path::new(raw)
         .file_name()
         .and_then(|name| name.to_str())
-        .unwrap_or("backup.aibackup");
+        .unwrap_or("backup.bak");
     let mut name: String = base
         .chars()
         .map(|ch| {
@@ -245,10 +245,10 @@ fn safe_name(raw: &str) -> String {
         })
         .collect();
     if name.is_empty() || name == "." || name == ".." {
-        name = "backup.aibackup".to_string();
+        name = "backup.bak".to_string();
     }
-    if !name.to_ascii_lowercase().ends_with(".aibackup") {
-        name.push_str(".aibackup");
+    if !name.to_ascii_lowercase().ends_with(".bak") {
+        name.push_str(".bak");
     }
     name
 }
@@ -258,18 +258,19 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
     if !first.exists() {
         return first;
     }
-    let stem = name
-        .strip_suffix(".aibackup")
-        .or_else(|| name.strip_suffix(".AIBACKUP"))
-        .unwrap_or(name);
+    let stem = if name.to_ascii_lowercase().ends_with(".bak") {
+        &name[..name.len() - ".bak".len()]
+    } else {
+        name
+    };
     for index in 2..10_000 {
-        let candidate = dir.join(format!("{stem}_{index}.aibackup"));
+        let candidate = dir.join(format!("{stem}_{index}.bak"));
         if !candidate.exists() {
             return candidate;
         }
     }
     dir.join(format!(
-        "{stem}_{}.aibackup",
+        "{stem}_{}.bak",
         SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|value| value.as_secs())
@@ -284,7 +285,7 @@ fn latest_backup(dir: &Path) -> Option<PathBuf> {
         let is_backup = path
             .extension()
             .and_then(|ext| ext.to_str())
-            .map(|ext| ext.eq_ignore_ascii_case("aibackup"))
+            .map(|ext| ext.eq_ignore_ascii_case("bak"))
             .unwrap_or(false);
         if !path.is_file() || !is_backup {
             continue;

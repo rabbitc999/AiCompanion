@@ -115,6 +115,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowThemeStyle.setOnClickListener {
             startActivity(Intent(this, ThemeStyleActivity::class.java))
         }
+        binding.rowCustomTraits.setOnClickListener {
+            startActivity(CustomTraitsActivity.intent(this))
+        }
         binding.rowProactive.setOnClickListener {
             startActivity(Intent(this, ProactiveSettingsActivity::class.java))
         }
@@ -122,9 +125,6 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(Intent(this, UpdateActivity::class.java))
         }
         binding.updateSummary.text = "检查与自动更新"
-        binding.rowShare.setOnClickListener {
-            startActivity(com.rabbitc.aicompanion.ui.share.ShareActivity.intent(this))
-        }
         binding.rowPlugins.setOnClickListener {
             startActivity(Intent(this, com.rabbitc.aicompanion.ui.plugin.PluginListActivity::class.java))
         }

@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 当前版本 **1.6.7 / versionCode 77**；单测 777 项，0 失败 / 0 跳过。
+- 当前版本 **1.6.8 / versionCode 78**；单测 784 项，0 失败 / 0 跳过。
 - Kotlin + XML / ViewBinding，无 Compose / Fragment / 导航图；Room + 本机文件，API Key 用 Keystore 加密。
 - 不上架任何商店，只通过 GitHub Releases 发 APK；release 无正式 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
@@ -75,7 +75,11 @@ current = 当前 user + 当前图片
 - 情绪 / 好感 / 关系三套独立：情绪 append-only `mood_events`，按角色参数惰性衰减；`MoodDynamics.appraiseInput()` 在用户明确伤害 / 道歉时直接记事件，命中后跳过模型 directive 免双计。气泡下只显示档位短句，不显示 +0.1 数字。
 - 好感满 100 后正数 delta 转 `stability`（45 起显示）；AI 单次好感 ±25，改类型无门槛可自由升降；手动滑杆要写 `relation_history`。升格要有用户近期表态，亲近组稳定度 ≥30 可组内互转；AI 降格走隐藏冷静期，用户明说分手绕过。
 - 手动改类型 / 拖好感度：`RelationActivity.guardManualChange()` 先弹提醒（改的是现在设定，记忆和关系记录还在，跨度太大会前后矛盾），带「不再提示」全局键 `relation_manual_change_warning_hidden`；取消要回滚视觉。
+- 自定义关系：`RelationKind.CUSTOM` 用 `CUSTOM:文字` 存进 `KEY_KIND`（≤10 字），`RelationProfile.customLabel` + `displayKindLabel` 负责展示与 prompt。AI 不许改自定义类型（也不许把别的改成 CUSTOM），但好感度照常浮动——区别于全局 `locked`（那个连数值都冻结）；`kinds` 候选列表排除 CUSTOM。入口在关系页 + 角色编辑页（新建），复制页沿用原文字。
 - 心情 UI 在聊天设置：`cardMood` 常显，默认 / 无状态都算「平静」，点下方 `rowMood` 进 `MoodActivity` 看 v/a/tension/intensity 和 24h 曲线。关系页不再放心情。`mood_volatile.tmpl` 开头无条件写「此刻心情：{{badge}}」。
+- 自定义性格标签：全局目录在 `core/companion/CustomTraitsStore`，SharedPreferences 存 JSON（`custom_traits` / `catalog_v1`）；内置标签常量与只读配置在 `SystemTraits`（`BUILTIN_CONFIGS`，id=标签名不带 `sys-`），自定义项 id 用 UUID。设置页入口 → `CustomTraitsActivity` 五组卡片：内置项挂「系统」徽标、点开进 `CustomTraitEditActivity` 只读详情（复用编辑页输入框、设为不可编辑，保存/删除/增删矛盾全隐藏），自定义项挂「自定义」徽标、点一下进编辑页、chip 内 closeIcon 删除；全程无弹框。角色里只存标签名，改/删定义不影响已选角色。
+- 矛盾编辑拆成独立 `TraitConflictsActivity`：详情页把 `List<CustomConflict>` 渲染成可点击列表，点某条编辑那一条、底部按钮新增；编辑页只让「单选一个对方标签（ChipGroup，候选排除自己和已被占用的）+ 写原因」，不手动输入标签名，因为是单向关系。列表以 JSON 随 Intent 往返（新标签未落库、没有 id），返回整份后详情页重铺；只读内置页不挂点击、不显示新增入口。
+- 自定义标签可写「性格解释 / 示例输出 / 多条矛盾」，矛盾是列表 `List<CustomConflict>`（每条单向目标 + 原因，独立页单选目标，不在详情页直接编辑）。prompt 组装时 `CustomTraits.guide()` 按角色已选标签把解释/示例折成 `trait_guide` 注入稳定区（单聊 + 群聊模板都 include `custom_traits.tmpl`；内置标签的解释不注入，避免和现有规范重复）。矛盾规则经 `CustomTraits.conflictRules()` 并入 `personalityConflicts()` 的 `customRules`，只有两个标签同时被选中才报警告。`CompanionApp.onCreate` 灌一次进程内缓存给纯 PromptAssembler 读。
 
 ## 6. 群聊
 
@@ -88,6 +92,8 @@ current = 当前 user + 当前图片
 
 - 提示词全是资源文件 `app/src/main/resources/prompts/*.tmpl`，`TemplateEngine` 渲染；`PromptAssembler` / `GroupPromptAssembler` 只塞数据，**别把成段提示词写回 Kotlin**。`{% if %}` 独占行会多换行，相邻条件块写成 `{% endif %}{% if x %}`。
 - 温度硬夹 `0.0..1.2`，`frequency_penalty=0.3`、`presence_penalty=0.2`；402 = `AiException.Balance` 不重试。
+- 角色级 AI 属性覆盖：`CompanionEntity.aiOverrideEnabled` 打开后，`aiTemperature` / `aiThinkingMode` / `aiFileParsingOverride` 覆盖服务配置（-1=跟随）；统一在 `AiServiceResolver.resolve()` 里应用，单聊群聊通吃（群成员也走 resolve）。Room v18 迁移，纯计算见 `AiPropertyOverride`。角色编辑页「绑定 AI 服务」卡里设置。
+- AI 服务最大输出上限 400000（`ProviderEditActivity.TOKENS_MAX`）；显示 >1000 用 k 单位（`format()`：2048→2k、400000→400k）。
 - 主聊天永远带 `response_format=json_object`（后台任务不带）；空内容重试一次，再降级 JSON→直接 text→关 response_format。单聊 JSON `{text,silent,image[],file[],second,relation,mood}`；群聊 `{speak,text,next,image[],tool_calls}`；裸 SVG/HTML 由 `BareImageJson` 识别，裸 `{name,content}` 由 `BareFileJson` 识别。解析不出字段返回空让重试，绝不把字段名当正文。
 - 表达口径：不主动报百分比 / 概率数字；括号只放客观可见动作；生气可 `silent=true`；公式走 `.md` 文件通道，正文不放 Markdown。
 - 占位回显防护：`PlaceholderEcho.isEcho()` 命中后重生成，仍无效关 response_format 再来，都失败抛 `AiException.EmptyOutput` 不落库。`ChatReply.streamPreview` 同步隐藏半截占位。
@@ -95,7 +101,8 @@ current = 当前 user + 当前图片
 - 转发走 `sendWithBackground()`：摘要背景一次性 user 消息，不落库，`analyzed=true`、`afterReply(skipBackgroundLearning=true)`；解析失败 fail-closed。
 - 语音播报默认关，只读之后新回复，用系统 TTS；`SpeechBaseline` 判基线，`SpeechText.clean()` 剥 svg/html 源码。`tts_default_synth` 为空要显式重绑 TTS 服务。语音通话功能已整体删除。
 - 位置天气已插件化：内置 `location-weather`（kind=prompt）和 `city-weather`（kind=tool），主程序不再直接注入 `userLocation/weatherContext`。任何含 location 权限的插件启用都走权限申请 + `LocationRepository.setEnabled(true)`。详细地址功能撤销。
-- 电脑备份走 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议是 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 原始加密字节；改任一端必须同步另一端和 `PcBackupClientTest`。
+- 备份 `.bak`（手机与电脑两端统一后缀，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 固定全量——全部角色 + 全部会话/消息，外加群成员、好感度记录、心情事件、收藏、附件、设置、自定义性格标签；**AI 服务配置不导出**（Key 永不落盘，覆盖导入也不删本机服务）。数据中心不再有角色/天数/会话/AI 配置开关，导出文件后缀 `.bak`。导入按 `ImportStrategy` 做 id 重映射，MERGE 不覆盖本机同名设置/标签/收藏。旧 v1 备份照常可读。`CustomTraitsStore` 的目录由 ViewModel 在导出/导入时读写，BackupManager 保持无 Context。
+- 电脑备份走 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议是 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 原始加密字节；改任一端必须同步另一端和 `PcBackupClientTest`。手机与电脑两端都只认 `.bak` 后缀（不兼容旧 `.aibackup`），内部临时文件、上传命名、重名编号、下载筛选一律 `.bak`。
 - 聊天页相机走 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选落盘文件名带 UUID。
 - 插件引擎 vendored LUA-HAL（`third_party/LUA-HAL/`，别改上游），JNI 包名必须保持 `com.luamcu.jni`。一插件一 LuaState，串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调 LuaState**；异常只禁用自己，连续 5 次失败自动停用。系统插件不可卸载，插件上限 512。
 - 消息列表：会话行侧滑置顶 / 隐藏，「隐藏会话」聚合页点开不恢复（微信行为），长按恢复；菜单走 `ConversationActionPopup`。消息长按复制 / 引用 / 收藏 / 多选 / 重新生成 / 删除，菜单 `MessageActionPopup`。查找页三页签，群聊必须塞 `senderAvatarRefs`，否则头像会画成一个样。

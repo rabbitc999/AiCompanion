@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    自定义性格标签管理页：四类标签 + 一类滑杆，一组一张卡。
+    内置标签点开只读详情；自定义标签点一下进编辑页，右侧删除按钮直接删——不走弹窗，
+    因为编辑项有多条（解释、示例、矛盾关系），弹窗塞不下也不好看。
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="?attr/mcPageBg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/headBar"
+        style="@style/QqHeadBar">
+
+        <ImageButton
+            android:id="@+id/btnBack"
+            style="@style/QqHeadIconButton"
+            android:contentDescription="返回"
+            android:src="@drawable/ic_back" />
+
+        <TextView
+            style="@style/QqHeadTitle"
+            android:text="自定义性格标签" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="@dimen/page_margin">
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="互动风格" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/styleGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6" />
+
+                <TextView
+                    android:id="@+id/addStyle"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加互动风格标签" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="关系动态" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/dynamicsGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6" />
+
+                <TextView
+                    android:id="@+id/addDynamics"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加关系动态标签" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="情绪特征" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/emotionGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6" />
+
+                <TextView
+                    android:id="@+id/addEmotion"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加情绪特征标签" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="对话表达" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/expressionGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6" />
+
+                <TextView
+                    android:id="@+id/addExpression"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加对话表达标签" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="性格强度" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/sliderGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6" />
+
+                <TextView
+                    android:id="@+id/addSlider"
+                    style="@style/QqLinkText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:drawableStart="@drawable/ic_add"
+                    android:drawablePadding="@dimen/gap_6"
+                    android:gravity="start|center_vertical"
+                    android:text="添加性格强度滑杆" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

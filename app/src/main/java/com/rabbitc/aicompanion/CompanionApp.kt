@@ -100,6 +100,8 @@ class CompanionApp : Application() {
     override fun onCreate() {
         super.onCreate()
         UserPrefs.init(this)
+        // 自定义性格标签目录：提示词组装是纯 Kotlin，读进程内缓存；冷启动在这里灌一次。
+        com.rabbitc.aicompanion.core.companion.CustomTraitsStore.load(this)
         appScope.launch {
             val db = AppDatabase.get(this@CompanionApp)
             // 插件先于其他收口任务启动：内置插件展开 + 恢复用户开启的插件 + 注册工具

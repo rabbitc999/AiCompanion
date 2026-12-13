@@ -26,6 +26,18 @@ data class CompanionEntity(
     val unreadCount: Int = 0,
     /** 隐藏会话：角色保留，只是从消息主列表收进「隐藏会话」。 */
     val hidden: Boolean = false,
+    /**
+     * 角色级 AI 属性覆盖总开关。打开后，这个角色用自己的 [aiTemperature] / [aiThinkingMode] /
+     * [aiFileParsingOverride] 覆盖所绑定 AI 服务的对应设置（单聊 / 群聊都生效）。
+     * 默认关：老角色行为完全不变。
+     */
+    val aiOverrideEnabled: Boolean = false,
+    /** 覆盖温度；-1 = 跟随服务。有效区间 0.0..1.2。 */
+    val aiTemperature: Double = -1.0,
+    /** 覆盖思考模式；-1 = 跟随服务，0 = 关，2 = 开。 */
+    val aiThinkingMode: Int = -1,
+    /** 覆盖文件解析；-1 = 跟随服务，0 = 关，1 = 开。 */
+    val aiFileParsingOverride: Int = -1,
 )
 
 /**
