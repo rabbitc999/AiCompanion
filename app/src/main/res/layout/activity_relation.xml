@@ -122,27 +122,6 @@
                     style="@style/QqSectionTitle"
                     android:text="关系设置" />
 
-                <TextView
-                    style="@style/QqFormLabel"
-                    android:text="全局设置" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/lockSwitch"
-                    android:text="锁定关系"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/hideAffinityHintsSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="隐藏关系变化" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/showRelationKindSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="显示关系类型" />
                 <!-- 手动拖滑杆改好感度：松手才落库并记一笔历史 -->
                 <TextView
                     style="@style/QqFormLabel"

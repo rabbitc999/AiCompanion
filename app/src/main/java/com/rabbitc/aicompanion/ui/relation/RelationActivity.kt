@@ -112,23 +112,6 @@ class RelationActivity : AppCompatActivity() {
         binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
             if (fromUser) binding.affinityBig.text = value.toInt().toString()
         }
-        binding.lockSwitch.setOnCheckedChangeListener { _, checked ->
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
-                }
-            }
-        }
-        bindSwitch(
-            binding.hideAffinityHintsSwitch,
-            ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
-            ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-        )
-        bindSwitch(
-            binding.showRelationKindSwitch,
-            ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
-            ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
-        )
         load()
     }
 
@@ -276,9 +259,6 @@ class RelationActivity : AppCompatActivity() {
         binding.curveEmpty.isVisible = curve.isEmpty
 
         renderKinds()
-        binding.lockSwitch.isChecked = data.locked
-        binding.hideAffinityHintsSwitch.isChecked = data.hideAffinityHints
-        binding.showRelationKindSwitch.isChecked = data.showRelationKind
     }
 
     /**
@@ -425,7 +405,7 @@ class RelationActivity : AppCompatActivity() {
                         companionId = companionId,
                         value = updated.affinity,
                         delta = delta,
-                        note = "手动调整（滑杆）",
+                        note = "手动调整",
                     ),
                 )
                 true
