@@ -66,7 +66,6 @@ class MemoryEditActivity : AppCompatActivity() {
             else -> "改写聊天记忆"
         }
         if (isNew) {
-            binding.hint.text = "写下你希望 Ta 记住的事，不会读取旧消息，也不会推进摘要进度。"
             binding.textInput.hint = "写下这段记忆"
         }
         binding.btnBack.setOnClickListener { finish() }
@@ -109,11 +108,6 @@ class MemoryEditActivity : AppCompatActivity() {
                 binding.currentInput.setText(parsed.current)
                 binding.pastInput.setText(parsed.past)
                 binding.coreInput.setText(parsed.core)
-                binding.hint.text = if (isNew) {
-                    "三段分别写，只写其中一段也可以；不会读取旧消息，也不会推进摘要进度。"
-                } else {
-                    "三段分别改，保存时合成一条记忆；不会重新读旧消息，也不会推进摘要进度。"
-                }
             } else {
                 binding.textInput.setText(text)
                 binding.textInput.setSelection(binding.textInput.text?.length ?: 0)

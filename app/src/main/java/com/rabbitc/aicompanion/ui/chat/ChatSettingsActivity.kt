@@ -180,6 +180,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         val single = !isGroup
         binding.rowCompanionEdit.root.isVisible = single
         binding.rowRelation.root.isVisible = single
+        binding.rowMood.root.isVisible = single
         binding.dividerRelation.isVisible = single
         binding.cardMood.root.isVisible = single
         binding.dividerMood.isVisible = single
@@ -193,23 +194,35 @@ class ChatSettingsActivity : AppCompatActivity() {
             bindRow(
                 row = binding.rowCompanionEdit,
                 icon = R.drawable.ic_settings,
-                title = "角色设置",
+                title = "编辑角色",
             )
             bindRow(
                 row = binding.rowRelation,
                 icon = R.drawable.ic_heart,
-                title = "Ta对你的关系",
+                title = "关系与好感度",
             )
             bindRow(
                 row = binding.rowMood,
                 icon = R.drawable.ic_emoji,
-                title = "Ta的心情",
+                title = "状态与心情",
             )
             renderMoodCard()
             bindRow(
                 row = binding.rowCopy,
                 icon = R.drawable.ic_copy,
                 title = "复制这个角色",
+            )
+
+            bindRow(
+                row = binding.rowSummary,
+                icon = R.drawable.ic_chat,
+                title = "聊天记忆",
+            )
+
+            bindRow(
+                row = binding.rowBackground,
+                icon = R.drawable.ic_palette,
+                title = "聊天背景",
             )
         }
 
@@ -220,24 +233,24 @@ class ChatSettingsActivity : AppCompatActivity() {
                 icon = R.drawable.ic_edit,
                 title = "群设置",
             )
+
+            bindRow(
+                row = binding.rowSummary,
+                icon = R.drawable.ic_chat,
+                title = "聊天记忆",
+            )
+
+            bindRow(
+                row = binding.rowBackground,
+                icon = R.drawable.ic_palette,
+                title = "聊天背景",
+            )
         }
 
         bindRow(
             row = binding.rowSearch,
             icon = R.drawable.ic_search,
             title = "查找聊天记录",
-        )
-
-        bindRow(
-            row = binding.rowSummary,
-            icon = R.drawable.ic_chat,
-            title = "聊天记忆",
-        )
-
-        bindRow(
-            row = binding.rowBackground,
-            icon = R.drawable.ic_palette,
-            title = "聊天背景",
         )
 
         bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")

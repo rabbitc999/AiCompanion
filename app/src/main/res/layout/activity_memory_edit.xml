@@ -37,19 +37,9 @@
             android:layout_marginBottom="0dp"
             android:paddingTop="@dimen/gap_8">
 
-            <TextView
-                android:id="@+id/hint"
-                style="@style/QqMuted"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/gap_8"
-                android:text="直接改这段文字，角色会按你写的内容记住；不会重新读旧消息，也不会推进摘要进度。"
-                android:textSize="12sp" />
-
             <ScrollView
                 android:layout_width="match_parent"
-                android:layout_height="0dp"
-                android:layout_weight="1"
+                android:layout_height="wrap_content"
                 android:clipToPadding="false"
                 android:scrollbars="none">
 
