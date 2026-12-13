@@ -23,7 +23,7 @@ class PcBackupClientTest {
 
     @Test
     fun `upload sends line header and exact bytes`() {
-        val source = File.createTempFile("pc-backup-", ".aibackup")
+        val source = File.createTempFile("pc-backup-", ".bak")
         source.writeBytes(ByteArray(4096) { (it * 31).toByte() })
         val received = AtomicReference<ByteArray>()
         val header = AtomicReference<String>()
@@ -59,14 +59,14 @@ class PcBackupClientTest {
     fun `download reads announced size and writes destination`() {
         val payload = ByteArray(8192) { (it * 17).toByte() }
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
-        val destination = File.createTempFile("pc-load-", ".aibackup")
+        val destination = File.createTempFile("pc-load-", ".bak")
         destination.delete()
         val worker = thread(isDaemon = true) {
             server.accept().use { socket ->
                 val input = socket.getInputStream()
                 assertEquals("DOWNLOAD", readLine(input))
                 socket.getOutputStream().apply {
-                    write("OK\t${payload.size}\tremote.aibackup\n".toByteArray())
+                    write("OK\t${payload.size}\tremote.bak\n".toByteArray())
                     write(payload)
                     flush()
                 }
@@ -77,7 +77,7 @@ class PcBackupClientTest {
             val result = PcBackupClient.download("127.0.0.1", server.localPort, destination)
             worker.join(5_000)
             assertTrue(result.ok)
-            assertEquals("remote.aibackup", result.fileName)
+            assertEquals("remote.bak", result.fileName)
             assertNotNull(result.file)
             assertArrayEquals(payload, destination.readBytes())
         } finally {

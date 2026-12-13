@@ -32,12 +32,36 @@ enum class RelationKind(
     RIVAL("对手", "对手", "互相较劲但也互相认可，嘴上不饶人"),
     ENEMY("仇人", "仇人", "互相看不顺眼，说话带刺，针锋相对"),
     STRANGER("陌生人", "陌生人", "刚认识，客气、保持距离、不打听私事"),
+    CUSTOM("自定义", "自定义", "你自己设定的关系，说话的分寸和边界按你写的来"),
     ;
 
     companion object {
         const val KEY = "relationKind"
-        fun fromKey(raw: String?): RelationKind =
-            entries.firstOrNull { it.name.equals(raw, true) } ?: STRANGER
+        /** 自定义关系在 kind 存储值里的前缀：`CUSTOM:师徒`。 */
+        const val CUSTOM_PREFIX = "CUSTOM:"
+        /** 自定义关系最多几个字——这段要进 prompt 按 token 计费，不让它变成长句子。 */
+        const val CUSTOM_MAX = 10
+
+        fun fromKey(raw: String?): RelationKind {
+            val value = raw.orEmpty().trim()
+            if (value.startsWith(CUSTOM_PREFIX)) return CUSTOM
+            return entries.firstOrNull { it.name.equals(value, true) } ?: STRANGER
+        }
+
+        /** 自定义关系的文字；非自定义返回空串。 */
+        fun customText(raw: String?): String =
+            raw.orEmpty().trim()
+                .takeIf { it.startsWith(CUSTOM_PREFIX) }
+                ?.removePrefix(CUSTOM_PREFIX)
+                ?.trim()
+                .orEmpty()
+
+        /** 写进档案的 kind 值：自定义时用 `CUSTOM:文字`，其余用枚举名。 */
+        fun encode(kind: RelationKind, customLabel: String): String =
+            if (kind == CUSTOM) CUSTOM_PREFIX + customLabel.trim().take(CUSTOM_MAX) else kind.name
+
+        /** 展示文案：自定义显示用户填的字（空则退回「自定义」）。 */
+        fun labelOf(raw: String?): String = customText(raw).ifEmpty { fromKey(raw).label }
     }
 }
 
@@ -146,8 +170,14 @@ data class RelationProfile(
     val stability: Int = 0,
     /** 隐藏冷静期；默认空。不进 UI、不写 relationshipStage。 */
     val cooldown: CooldownState = CooldownState(),
+    /** 自定义关系的文字（kind=CUSTOM 时才有值），随 kind 一起存进 KEY_KIND。 */
+    val customLabel: String = "",
 ) {
     val tier: AffinityTier get() = AffinityTier.of(affinity)
+
+    /** 展示用的关系称谓：自定义显示用户填的字，否则用枚举 label。 */
+    val displayKindLabel: String get() =
+        if (kind == RelationKind.CUSTOM) customLabel.ifBlank { RelationKind.CUSTOM.label } else kind.label
 
     /**
      * 满档（90+）的称呼按关系类型走：情侣才叫「挚爱」，
@@ -157,7 +187,7 @@ data class RelationProfile(
         if (tier == AffinityTier.DEVOTED && kind != RelationKind.LOVER) "至交" else tier.label
 
     /** 给界面用的一行摘要：「闺蜜 · 亲近 58」。 */
-    fun summary(): String = "${kind.label} · $displayTierLabel $affinity"
+    fun summary(): String = "$displayKindLabel · $displayTierLabel $affinity"
 
     fun withAffinity(value: Int): RelationProfile = copy(affinity = Affinity.clamp(value))
 

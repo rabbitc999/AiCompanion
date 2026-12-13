@@ -36,8 +36,9 @@ object RelationCodec {
         }
         val cooldownTurns = runCatching { obj[KEY_COOLDOWN_TURNS]?.jsonPrimitive?.intOrNull }
             .getOrNull() ?: 0
+        val kindRaw = str(RelationProfile.KEY_KIND)
         return RelationProfile(
-            kind = RelationKind.fromKey(str(RelationProfile.KEY_KIND)),
+            kind = RelationKind.fromKey(kindRaw),
             affinity = Affinity.clamp(value),
             stability = stability.coerceIn(0, Affinity.STABILITY_MAX),
             roleplay = str(RelationProfile.KEY_ROLEPLAY),
@@ -47,6 +48,7 @@ object RelationCodec {
                 target = cooldownTarget,
                 turns = if (cooldownTarget == null) 0 else cooldownTurns.coerceAtLeast(0),
             ),
+            customLabel = RelationKind.customText(kindRaw),
         )
     }
 
@@ -60,7 +62,9 @@ object RelationCodec {
         val obj = runCatching { json.parseToJsonElement(personalityJson) as JsonObject }.getOrNull()
             ?: JsonObject(emptyMap())
         val merged = LinkedHashMap(obj)
-        merged[RelationProfile.KEY_KIND] = JsonPrimitive(profile.kind.name)
+        merged[RelationProfile.KEY_KIND] = JsonPrimitive(
+            RelationKind.encode(profile.kind, profile.customLabel),
+        )
         merged[RelationProfile.KEY_AFFINITY] = JsonPrimitive(Affinity.clamp(profile.affinity))
         // 稳定度只在真正启用（≥45 或有累积）时写，避免给新角色塞一堆 0 字段
         if (profile.stability > 0 || profile.affinity >= Affinity.STABILITY_START) {
@@ -153,8 +157,13 @@ object RelationCodec {
     private fun relationCommonModel(profile: RelationProfile) = mapOf(
         "selfGender" to Gender.describeSelf(profile.companionGender),
         "otherGender" to Gender.describeOther(profile.userGender),
-        "kindLabel" to profile.kind.label,
-        "kindHint" to profile.kind.hint,
+        "kindLabel" to profile.displayKindLabel,
+        "kindHint" to if (profile.kind == RelationKind.CUSTOM) {
+            // 自定义关系：分寸完全按用户写的字，不套预设那句「闺蜜该怎样」的说明。
+            "（这是你自己设定的关系，具体分寸按你写的来）"
+        } else {
+            profile.kind.hint
+        },
     )
 
     /**
@@ -202,7 +211,14 @@ object RelationCodec {
         ).trimEnd()
         // 关系标记说明放在可变区末尾：它虽然内容稳定，但只在情绪真变化时才用得上，
         // 放稳定区等于每轮都白带约 400 字符。挪到这里，锁定状态切换也不会让稳定区失效。
-        return head + directiveInstruction(policy, profile.affinity)
+        // 自定义关系（CUSTOM）是用户亲手写的称谓，AI 不许改类型——相当于对该角色强制
+        // allowKindChange=false，但好感度照常浮动（和全局 locked 不同，locked 是连数值都不动）。
+        val effective = if (profile.kind == RelationKind.CUSTOM) {
+            policy.copy(allowKindChange = false)
+        } else {
+            policy
+        }
+        return head + directiveInstruction(effective, profile.affinity)
     }
 
     /**
@@ -221,7 +237,9 @@ object RelationCodec {
             "maxStep" to Affinity.AI_MAX_STEP,
             "allowKind" to policy.allowKindChange,
             "affinityMaxed" to (affinity >= Affinity.MAX),
-            "kinds" to RelationKind.entries.joinToString("、") { it.name },
+            // 自定义关系由用户独占，不进 AI 可改的候选列表。
+            "kinds" to RelationKind.entries.filter { it != RelationKind.CUSTOM }
+                .joinToString("、") { it.name },
         ),
     )
 

@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.backup
 
+import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
 import com.rabbitc.aicompanion.core.data.LegacyLocalModelCleanup
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -16,78 +17,34 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * `.aibackup` 加密导出导入。
+ * `.bak` 加密导出导入。
  *
  * 文件布局：magic(4B "AIBK") + format(1B) + salt(16B) + iv(12B) + AES-GCM 密文(JSON 信封)。
  * 密钥由用户密码经 PBKDF2-HmacSHA256（150k 迭代）派生；API Key 不包含在备份中。
  */
 class BackupManager(private val db: AppDatabase, private val appVersion: String = "0.2.0") {
 
-    data class ExportOptions(
-        /** 0 = 全部角色。 */
-        val companionId: Long = 0,
-        val includeConversations: Boolean = true,
-        /** 0 = 不限；否则只导出最近 N 天的消息与会话。 */
-        val recentDays: Int = 0,
-        val includeMemories: Boolean = true,
-        val includeInsights: Boolean = true,
-        val includeProviders: Boolean = true,
-    )
-
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     // ---------- 导出 ----------
 
-    suspend fun collectEnvelope(options: ExportOptions): BackupEnvelope {
-        val allCompanions = if (options.companionId > 0) {
-            listOfNotNull(db.companionDao().getById(options.companionId))
-        } else {
-            db.companionDao().getAll()
-        }
+    /**
+     * 全量收集：角色、会话、消息、群成员、好感度/心情历史、收藏、附件、设置、
+     * 自定义性格标签全部导出；只有 AI 服务配置（含 Key 引用）刻意排除。
+     * [customTraits] 由 UI 层从 SharedPreferences 读出后传入——备份层不依赖 Context。
+     */
+    suspend fun collectEnvelope(
+        customTraits: CustomTraitCatalog = CustomTraitCatalog(),
+    ): BackupEnvelope {
+        val allCompanions = db.companionDao().getAll()
         val companionIds = allCompanions.map { it.id }.toSet()
-        val timeFloor = if (options.recentDays > 0) System.currentTimeMillis() - options.recentDays * 86_400_000L else 0L
 
-        val conversations = if (options.includeConversations) {
-            companionIds.flatMap { db.conversationDao().getByCompanion(it) }
-                .filter { it.updatedAt >= timeFloor }
-        } else emptyList()
+        // 会话与消息固定全量导出，不受任何开关影响。
+        val conversations = db.conversationDao().getAllForPreload()
         val convIds = conversations.map { it.id }.toSet()
+        val messages = convIds.flatMap { db.messageDao().getByConversation(it) }
 
-        val messages = if (options.includeConversations) {
-            convIds.flatMap { db.messageDao().getByConversation(it) }
-                .filter { it.createdAt >= timeFloor }
-        } else emptyList()
-
-        val memories = if (options.includeMemories) {
-            companionIds.flatMap { db.memoryDao().getByCompanion(it) }
-        } else emptyList()
-
-        val insights = if (options.includeInsights) {
-            companionIds.flatMap { db.soulInsightDao().getByCompanion(it) }
-        } else emptyList()
-
-        val history = if (options.includeInsights) {
-            insights.flatMap { db.insightHistoryDao().getByInsight(it.id) }
-        } else emptyList()
-
-        val providers = if (options.includeProviders) {
-            db.aiProviderDao().getAll().map {
-                BackupProvider(
-                    name = it.name,
-                    protocol = it.protocol,
-                    baseUrl = it.baseUrl,
-                    model = it.model,
-                    temperature = it.temperature,
-                    maxOutputTokens = it.maxOutputTokens,
-                    streaming = it.streaming,
-                    supportsVision = it.supportsVision,
-                    supportsWebSearch = it.supportsWebSearch,
-                    supportsFileParsing = it.supportsFileParsing,
-                    thinkingMode = it.thinkingMode,
-                    isDefault = it.isDefault,
-                )
-            }
-        } else emptyList()
+        val insights = companionIds.flatMap { db.soulInsightDao().getByCompanion(it) }
 
         return BackupEnvelope(
             appVersion = appVersion,
@@ -95,11 +52,17 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             companions = allCompanions,
             conversations = conversations,
             messages = messages,
-            memories = memories,
+            memories = companionIds.flatMap { db.memoryDao().getByCompanion(it) },
             soulInsights = insights,
-            insightHistory = history,
-            attachments = emptyList(),
-            providers = providers,
+            insightHistory = insights.flatMap { db.insightHistoryDao().getByInsight(it.id) },
+            attachments = db.attachmentDao().getAll(),
+            providers = emptyList(),
+            groupMembers = convIds.flatMap { db.groupMemberDao().getByConversation(it) },
+            relationPoints = companionIds.flatMap { db.relationPointDao().getByCompanion(it) },
+            moodEvents = companionIds.flatMap { db.moodEventDao().getByCompanion(it) },
+            favorites = db.favoriteDao().getAll(),
+            appSettings = db.appSettingsDao().getAll(),
+            customTraits = customTraits,
         )
     }
 
@@ -131,7 +94,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         input.use {
             val magic = ByteArray(4)
             if (readFully(it, magic) != 4 || magic.toString(Charsets.US_ASCII) != MAGIC) {
-                throw BackupException("不是有效的 .aibackup 文件")
+                throw BackupException("不是有效的 .bak 文件")
             }
             val format = it.read()
             if (format != FORMAT_VERSION) throw BackupException("不支持的备份格式版本：$format")
@@ -172,6 +135,11 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             formatVersion = envelope.formatVersion,
             appVersion = envelope.appVersion,
             exportedAt = envelope.exportedAt,
+            groupMembers = envelope.groupMembers.size,
+            relationPoints = envelope.relationPoints.size,
+            moodEvents = envelope.moodEvents.size,
+            favorites = envelope.favorites.size,
+            customTraits = envelope.customTraits.traits.size,
         )
     }
 
@@ -202,14 +170,69 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             convIdMap[conv.id] = newId
         }
 
+        val messageIdMap = mutableMapOf<Long, Long>()
         envelope.messages.forEach { m ->
-            db.messageDao().upsert(
+            val newId = db.messageDao().upsert(
                 m.copy(
                     id = 0,
                     conversationId = convIdMap[m.conversationId] ?: m.conversationId,
                     favorite = false,
                 ),
             )
+            messageIdMap[m.id] = newId
+        }
+
+        // 群成员：会话 / 角色 id 都要换成导入后的新 id，否则群聊里没人说话。
+        envelope.groupMembers.forEach { member ->
+            db.groupMemberDao().upsert(
+                member.copy(
+                    id = 0,
+                    conversationId = convIdMap[member.conversationId] ?: member.conversationId,
+                    companionId = companionIdMap[member.companionId] ?: member.companionId,
+                ),
+            )
+        }
+
+        // 附件：挂在消息上，消息 id 换过就跟着换；文件本身仍在原路径。
+        envelope.attachments.forEach { attachment ->
+            db.attachmentDao().upsert(
+                attachment.copy(id = 0, messageId = messageIdMap[attachment.messageId] ?: attachment.messageId),
+            )
+        }
+
+        // 好感度曲线 / 心情事件：按角色 id 换。
+        envelope.relationPoints.forEach { point ->
+            db.relationPointDao().insert(
+                point.copy(id = 0, companionId = companionIdMap[point.companionId] ?: point.companionId),
+            )
+        }
+        envelope.moodEvents.forEach { event ->
+            db.moodEventDao().insert(
+                event.copy(id = 0, companionId = companionIdMap[event.companionId] ?: event.companionId),
+            )
+        }
+
+        // 收藏是快照：消息 id 只作去重依据，换过就更新，换不到就保留 0。
+        val existingFavorites = db.favoriteDao().getAll()
+            .map { "${it.messageId}:${it.content}" }.toSet()
+        envelope.favorites.forEach { fav ->
+            val mappedMessageId = messageIdMap[fav.messageId] ?: fav.messageId
+            if (strategy == ImportStrategy.MERGE &&
+                "$mappedMessageId:${fav.content}" in existingFavorites
+            ) return@forEach
+            db.favoriteDao().insert(
+                fav.copy(
+                    id = 0,
+                    messageId = mappedMessageId,
+                    conversationId = convIdMap[fav.conversationId] ?: fav.conversationId,
+                ),
+            )
+        }
+
+        // 设置按 key 合并：合并策略不覆盖本机已有项（如首次进入标记、当前配色）。
+        envelope.appSettings.forEach { entry ->
+            if (strategy == ImportStrategy.MERGE && db.appSettingsDao().get(entry.key) != null) return@forEach
+            db.appSettingsDao().put(entry)
         }
 
         if (strategy != ImportStrategy.MERGE || envelope.memories.isNotEmpty()) {
@@ -262,10 +285,15 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
     private suspend fun clearAll() {
         // 收藏是消息快照，覆盖式导入时一起清掉，免得旧库的收藏混进新库
         db.favoriteDao().deleteAll()
+        db.attachmentDao().getAll().forEach { db.attachmentDao().delete(it.id) }
         db.companionDao().getAll().forEach { c ->
             db.memoryDao().deleteByCompanion(c.id)
+            db.relationPointDao().clearFor(c.id)
+            db.moodEventDao().clearFor(c.id)
+            db.groupMemberDao().removeByCompanion(c.id)
             db.conversationDao().getByCompanion(c.id).forEach { conv ->
                 db.messageDao().deleteByConversation(conv.id)
+                db.groupMemberDao().removeByConversation(conv.id)
                 db.conversationDao().delete(conv.id)
             }
             db.soulInsightDao().getByCompanion(c.id).forEach { insight ->
@@ -274,7 +302,14 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             }
             db.companionDao().delete(c.id)
         }
-        db.aiProviderDao().getAll().forEach { db.aiProviderDao().delete(it.id) }
+        // 群聊会话的 companionId=0，上面按角色清不到，单独清一次。
+        db.conversationDao().getAllForPreload().filter { it.isGroup }.forEach { conv ->
+            db.messageDao().deleteByConversation(conv.id)
+            db.groupMemberDao().removeByConversation(conv.id)
+            db.conversationDao().delete(conv.id)
+        }
+        // AI 服务配置不进备份（Key 永不落盘），覆盖导入也不删本机配置，
+        // 否则导进一份新备份后用户所有服务都没了、还得重新填 Key。
     }
 
     companion object {

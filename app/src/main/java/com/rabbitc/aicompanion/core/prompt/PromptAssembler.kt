@@ -2,6 +2,8 @@ package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.companion.PersonalitySliders
+import com.rabbitc.aicompanion.core.companion.CustomTraits
+import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
@@ -153,9 +155,24 @@ object PromptAssembler {
         "expressions" to personality.expressions.joinToString("、"),
         "sliders" to personality.sliders.entries
             .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+        // 自定义标签的解释 / 示例：只对当前角色真正选中的词生效，没选就整块略过。
+        "trait_guide" to traitGuideOf(personality),
         "json" to json,
         "tool_catalog" to toolCatalog,
     )
+
+    /**
+     * 把角色选中的自定义标签的解释与示例折成稳定区的一段说明。
+     *
+     * 自定义标签名本身已经跟着 styles / sliders 进了 prompt，这里补的是「这个词是什么意思」——
+     * 否则像「佛系咸鱼」这类自造词模型只能靠字面猜，行为会和用户的预期对不上。
+     * 读进程内缓存而不是 Context：PromptAssembler 也在 JVM 单测里跑，冷启动时由 CompanionApp 灌入。
+     */
+    private fun traitGuideOf(personality: Personality): String {
+        val selected = personality.styles + personality.dynamics + personality.emotions +
+            personality.expressions + personality.sliders.keys
+        return CustomTraits.guide(selected, CustomTraitsStore.current())
+    }
 
     /**
      * DSH 口径的动态上下文：扮演资料 / 称呼 / 好感度 / 情绪 / 聊天记忆。
@@ -296,6 +313,7 @@ object PromptAssembler {
                 "expressions" to p.expressions.joinToString("、"),
                 "sliders" to p.sliders.entries
                     .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+                "trait_guide" to traitGuideOf(p),
                 "tool_catalog" to toolCatalog,
             ),
         ).trim()

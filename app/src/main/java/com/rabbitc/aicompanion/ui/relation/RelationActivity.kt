@@ -245,7 +245,7 @@ class RelationActivity : AppCompatActivity() {
         )
         // 只显示关系类型；好感度档位（陌生人/熟悉/亲近…）不跟在后面重复显示。
         // 数值本身已经在下面的 affinityBig 和滑杆上体现了，不必再用一句话说一遍。
-        binding.relationSummary.text = profile.kind.label
+        binding.relationSummary.text = profile.displayKindLabel
 
         // 曲线
         val curve = AffinityCurve.from(
@@ -271,22 +271,85 @@ class RelationActivity : AppCompatActivity() {
         RelationKind.entries.forEach { kind ->
             val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
             chip.id = View.generateViewId()
-            chip.text = kind.label
+            // 自定义关系直接显示用户填的字，没填过才显示「自定义」
+            chip.text = if (kind == RelationKind.CUSTOM) {
+                profile.customLabel.ifBlank { kind.label }
+            } else {
+                kind.label
+            }
             chip.isChecked = kind == profile.kind
             chip.setOnClickListener {
-                if (kind == profile.kind) return@setOnClickListener
-                guardManualChange(
-                    action = {
-                        // 确认后才切选中态：点「先不改」时芯片不该看起来已经换了
-                        for (i in 0 until group.childCount) {
-                            (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
-                        }
-                        changeKind(kind)
-                    },
-                )
+                if (kind == RelationKind.CUSTOM) {
+                    askCustomKind(group, chip)
+                } else {
+                    if (kind == profile.kind) return@setOnClickListener
+                    guardManualChange(
+                        action = {
+                            // 确认后才切选中态：点「先不改」时芯片不该看起来已经换了
+                            for (i in 0 until group.childCount) {
+                                (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                            }
+                            changeKind(kind)
+                        },
+                    )
+                }
             }
             group.addView(chip)
         }
+    }
+
+    /**
+     * 自定义关系：弹输入框让用户写称谓（如「师徒」「笔友」）。
+     *
+     * 和自定义性别同一套口径：填过就预填出来方便改；留空确认不动当前设定；
+     * 最多 [RelationKind.CUSTOM_MAX] 个字，因为这段要进 prompt 按 token 花钱。
+     */
+    private fun askCustomKind(group: ChipGroup, chip: Chip) {
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+        val input = android.widget.EditText(this).apply {
+            hint = "比如：师徒、笔友、网友"
+            setText(profile.customLabel)
+            setSelection(text.length)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            filters = arrayOf(android.text.InputFilter.LengthFilter(RelationKind.CUSTOM_MAX))
+            setSingleLine(true)
+        }
+        val box = FrameLayout(this).apply {
+            setPadding(pad, pad / 4, pad, 0)
+            addView(
+                input,
+                FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("自定义关系")
+            .setMessage(
+                "写几个字说明你们是什么关系，最多 ${RelationKind.CUSTOM_MAX} 个字。" +
+                    "选定后 Ta 会按这个关系说话，AI 不会自己改掉它；好感度仍会正常变化。",
+            )
+            .setView(box)
+            .setPositiveButton("好") { _, _ ->
+                val text = input.text.toString().trim()
+                if (text.isEmpty()) {
+                    android.widget.Toast.makeText(this, "没填内容，按原来的设置", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    guardManualChange(
+                        action = {
+                            // 自定义关系是用户独占的称谓，点了确认再走风险提醒再落库
+                            for (i in 0 until group.childCount) {
+                                (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                            }
+                            changeKind(RelationKind.CUSTOM, text)
+                        },
+                    )
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /**
@@ -334,10 +397,15 @@ class RelationActivity : AppCompatActivity() {
      *
      * 所以这里显式以**当前库里的实际档案**为基准，只替换 kind。
      */
-    private fun changeKind(kind: RelationKind) {
+    private fun changeKind(kind: RelationKind, customLabel: String = "") {
         val c = companion ?: return
-        val old = profile.kind
-        profile = profile.copy(kind = kind)
+        val oldLabel = profile.displayKindLabel
+        val newLabel = if (kind == RelationKind.CUSTOM) {
+            customLabel.ifBlank { RelationKind.CUSTOM.label }
+        } else {
+            kind.label
+        }
+        profile = profile.copy(kind = kind, customLabel = customLabel)
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 // 重新读一次库：用**真实**的档案当基准，而不是 UI 里那份可能来自推导的 profile
@@ -349,7 +417,10 @@ class RelationActivity : AppCompatActivity() {
                     profile
                 }
                 // 只换类型，其余字段（好感度 / 扮演资料 / 性别）原样保留
-                val updated = actual.copy(kind = kind)
+                val updated = actual.copy(
+                    kind = kind,
+                    customLabel = if (kind == RelationKind.CUSTOM) customLabel else "",
+                )
 
                 db.companionDao().upsert(
                     fresh.copy(
@@ -364,7 +435,7 @@ class RelationActivity : AppCompatActivity() {
                         companionId = companionId,
                         value = updated.affinity,
                         delta = 0,
-                        note = "关系改为「${kind.label}」（原「${old.label}」）",
+                        note = "关系改为「$newLabel」（原「$oldLabel」）",
                     ),
                 )
             }

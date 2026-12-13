@@ -15,7 +15,7 @@ class AiServiceResolver(private val db: AppDatabase) {
         } else {
             db.aiProviderDao().getDefault()
         } ?: throw AiException.BadRequest("尚未配置 AI 服务，请先在「AI 服务」页添加并设为默认")
-        return resolveProvider(provider)
+        return resolveProvider(provider, companion)
     }
 
     suspend fun resolveDefault(): AiEndpointConfig {
@@ -24,20 +24,62 @@ class AiServiceResolver(private val db: AppDatabase) {
         return resolveProvider(provider)
     }
 
-    private suspend fun resolveProvider(provider: com.rabbitc.aicompanion.core.data.db.AiProviderEntity): AiEndpointConfig {
+    private suspend fun resolveProvider(
+        provider: com.rabbitc.aicompanion.core.data.db.AiProviderEntity,
+        companion: com.rabbitc.aicompanion.core.data.db.CompanionEntity? = null,
+    ): AiEndpointConfig {
         val key = if (provider.apiKeyRef.isNotBlank()) vault.decrypt(provider.apiKeyRef).orEmpty() else ""
         if (key.isBlank()) throw AiException.Auth("API Key 未配置或解密失败，请在「AI 服务」页重新填写")
+        // 角色级覆盖（群聊成员也走这里，单聊 / 群聊同样生效）
+        val t = AiPropertyOverride.resolve(
+            enabled = companion?.aiOverrideEnabled == true,
+            temperature = companion?.aiTemperature ?: -1.0,
+            thinkingMode = companion?.aiThinkingMode ?: -1,
+            fileParsing = companion?.aiFileParsingOverride ?: -1,
+            providerTemperature = provider.temperature,
+            providerThinkingMode = provider.thinkingMode,
+            providerFileParsing = provider.supportsFileParsing,
+        )
         return AiEndpointConfig(
             baseUrl = provider.baseUrl,
             model = provider.model,
-            temperature = provider.temperature,
+            temperature = t.temperature,
             maxOutputTokens = provider.maxOutputTokens,
             streaming = provider.streaming,
             apiKey = key,
-            thinkingMode = provider.thinkingMode,
+            thinkingMode = t.thinkingMode,
             supportsVision = provider.supportsVision,
             supportsWebSearch = provider.supportsWebSearch,
-            supportsFileParsing = provider.supportsFileParsing,
+            supportsFileParsing = t.fileParsing,
+        )
+    }
+}
+
+/** 角色级 AI 属性覆盖的纯计算，便于单测；-1 表示「跟随服务」。 */
+object AiPropertyOverride {
+    data class Result(
+        val temperature: Double,
+        val thinkingMode: Int,
+        val fileParsing: Boolean,
+    )
+
+    @JvmStatic
+    fun resolve(
+        enabled: Boolean,
+        temperature: Double,
+        thinkingMode: Int,
+        fileParsing: Int,
+        providerTemperature: Double,
+        providerThinkingMode: Int,
+        providerFileParsing: Boolean,
+    ): Result {
+        if (!enabled) {
+            return Result(providerTemperature, providerThinkingMode, providerFileParsing)
+        }
+        return Result(
+            temperature = if (temperature >= 0) temperature.coerceIn(0.0, 1.2) else providerTemperature,
+            thinkingMode = if (thinkingMode >= 0) thinkingMode else providerThinkingMode,
+            fileParsing = if (fileParsing >= 0) fileParsing == 1 else providerFileParsing,
         )
     }
 }

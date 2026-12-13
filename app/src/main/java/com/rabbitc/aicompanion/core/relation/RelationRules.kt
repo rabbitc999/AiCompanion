@@ -194,6 +194,11 @@ object RelationRules {
 
         if (directive.kind != null && directive.kind != current.kind) {
             when {
+                // 自定义关系是用户亲手写下的称谓：AI 不许把它改成别的，也不许把别的改成它
+                // （模型给的 CUSTOM 没有文字，落库就是个空壳）。但好感度仍照常浮动——
+                // 这区别于 policy.locked，后者连数值都冻结。
+                current.kind == RelationKind.CUSTOM || directive.kind == RelationKind.CUSTOM ->
+                    notes += "自定义关系只能由用户设定，AI 无权改类型"
                 !policy.allowKindChange ->
                     notes += "已关闭 AI 改关系类型"
                 directive.reason.isBlank() ->

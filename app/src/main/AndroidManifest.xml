@@ -7,10 +7,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 局域网分享：UDP 广播发现 + TCP 收发，两个都要开才能「被看见 / 看见别人」 -->
-    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 位置默认关闭；开启后只在前台取一次，离线反查城市/区县 -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -246,6 +242,25 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- 自定义性格标签：内置只读，自定义长按进独立编辑页 -->
+        <activity
+            android:name=".ui.settings.CustomTraitsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.settings.CustomTraitEditActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- 矛盾标签和说明：独立编辑页，标签详情页只做预览 -->
+        <activity
+            android:name=".ui.settings.TraitConflictsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 建群 / 群设置 -->
         <activity
             android:name=".ui.group.GroupEditActivity"
@@ -301,13 +316,6 @@
             android:name=".ui.about.AboutStoryActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
-
-        <!-- 分享 AI 角色（局域网）：和「多端同步」一个思路，独立全屏页 -->
-        <activity
-            android:name=".ui.share.ShareActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
 
         <!-- debug 调试指令（装验收群 + 服务）。Receiver 自己判断 BuildConfig.DEBUG，release 里直接返回 -->
         <receiver

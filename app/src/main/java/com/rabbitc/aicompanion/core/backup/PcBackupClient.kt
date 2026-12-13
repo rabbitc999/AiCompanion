@@ -14,9 +14,9 @@ import java.net.UnknownHostException
  * 「备份到电脑 / 从电脑加载」的局域网客户端。
  *
  * 电脑端是 `tools/backup_server` 的 Rust 服务；协议刻意做成一行文本头 + 原始字节，
- * 不复用 ShareProtocol 的 JSON 帧——备份文件可能有几百 MB，不能整个塞进一帧。
+ * 而不是 JSON 帧——备份文件可能有几百 MB，不能整个塞进一帧。
  *
- * 手机上只发/收已经由 [BackupManager] 加密好的 `.aibackup`：
+ * 手机上只发/收已经由 [BackupManager] 加密好的 `.bak`：
  * 密码不上网，电脑端也不需要理解聊天数据。
  */
 object PcBackupClient {
@@ -71,7 +71,7 @@ object PcBackupClient {
     }
 
     /**
-     * 下载电脑上最新的一份 `.aibackup`。
+     * 下载电脑上最新的一份 `.bak`。
      *
      * 先写 `.part`，完整收到后再改名，避免把半截文件交给解密器。
      */
@@ -103,7 +103,7 @@ object PcBackupClient {
                 if (size <= 0L || size > MAX_FILE_BYTES) {
                     throw IOException("备份文件大小超出范围")
                 }
-                val name = parts.getOrNull(2).orEmpty().ifBlank { "backup.aibackup" }
+                val name = parts.getOrNull(2).orEmpty().ifBlank { "backup.bak" }
                 val target = destination
                 target.parentFile?.mkdirs()
                 val part = File(target.path + ".part")
@@ -154,15 +154,15 @@ object PcBackupClient {
         val cleaned = raw.map { ch ->
             if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
         }.joinToString("")
-        val name = cleaned.ifBlank { "backup.aibackup" }
-        return if (name.endsWith(".aibackup", ignoreCase = true)) name else "$name.aibackup"
+        val name = cleaned.ifBlank { "backup.bak" }
+        return if (name.endsWith(".bak", ignoreCase = true)) name else "$name.bak"
     }
 
     private fun safeDownloadName(raw: String): String {
         val name = File(raw).name.map { ch ->
             if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
         }.joinToString("")
-        return name.ifBlank { "backup.aibackup" }
+        return name.ifBlank { "backup.bak" }
     }
 
     private fun friendly(error: Throwable): String = when (error) {

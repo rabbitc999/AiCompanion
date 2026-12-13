@@ -4,7 +4,7 @@
 
 - 聊天记录、聊天记忆都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.6.7**（`versionCode 77`），个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
+- 当前版本 **1.6.8**（`versionCode 78`），个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
 
 ## 能做什么
 
@@ -20,7 +20,7 @@
 - **插件**：Lua 脚本扩展语气 / 工具 / 命令，内置我的位置和当地天气（提示词增强）、任意城市天气预报、地铁路线规划、导航、表格、联网搜索等；默认全关
 - **电脑备份**：数据中心可把全部聊天数据加密备份到同一 Wi-Fi 下的电脑，也能从电脑加载最新备份；电脑端是 `tools/backup_server` 的 Rust TCP 服务
 - **拍照**：聊天页相机按钮直接调系统相机拍照发给角色
-- **数据与分享**：加密 `.aibackup` 导出导入、局域网分享角色 / 群设定、GitHub 版本检查、五套配色
+- **数据与分享**：加密 `.bak` 导出导入、局域网分享角色 / 群设定、GitHub 版本检查、五套配色
 
 ## 快速开始
 
@@ -57,7 +57,7 @@ python tools/test_lua_stack.py --no-configure   # LUA-HAL native/JNI + 内置插
 
 本机目录：`databases/ac.db`（Room）、`files/avatar/`、`files/attachments/`、`files/backgrounds/`、`files/keys/`（Key 明文不落库）。
 
-联网只发生在：调用你配置的 AI 接口、局域网分享（同一 Wi-Fi）、GitHub 版本检查（可关）。换机用 `.aibackup` 手动导，API Key 要重填。
+联网只发生在：调用你配置的 AI 接口、局域网分享（同一 Wi-Fi）、GitHub 版本检查（可关）。换机用 `.bak` 手动导，API Key 要重填。
 
 ## 许可证
 

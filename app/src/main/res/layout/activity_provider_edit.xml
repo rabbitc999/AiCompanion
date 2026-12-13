@@ -164,7 +164,7 @@
                 <TextView
                     android:id="@+id/tokensLabel"
                     style="@style/QqFormLabel"
-                    android:text="最大输出 2048" />
+                    android:text="最大输出 2k" />
 
                 <com.google.android.material.slider.Slider
                     android:id="@+id/tokensSlider"
@@ -173,7 +173,7 @@
                     android:layout_height="wrap_content"
                     android:stepSize="128"
                     android:valueFrom="256"
-                    android:valueTo="8192" />
+                    android:valueTo="400000" />
             </LinearLayout>
 
             <!-- ===== 能力 ===== -->
