@@ -72,16 +72,16 @@
                     android:text="启用情绪系统" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/comfortSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="允许哄好" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/lockSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="锁定关系" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/comfortSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许哄好" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/silenceSwitch"
