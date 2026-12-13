@@ -53,9 +53,6 @@ import com.rabbitc.aicompanion.core.relation.RelationRules
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
-import com.rabbitc.aicompanion.core.memory.MemoryExtractor
-import com.rabbitc.aicompanion.core.memory.ContextSelector
 import com.rabbitc.aicompanion.core.memory.PreviewTokenCounter
 import com.rabbitc.aicompanion.core.context.DshContext
 import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
@@ -66,9 +63,6 @@ import com.rabbitc.aicompanion.core.files.FileTextExtractor
 import com.rabbitc.aicompanion.core.files.PdfRasterizer
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.platform.ConversationNotifier
-import com.rabbitc.aicompanion.core.soul.SoulAnalyzer
-import com.rabbitc.aicompanion.core.soul.SoulFreshness
-import com.rabbitc.aicompanion.core.soul.SoulUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -270,7 +264,7 @@ class ChatViewModel(
     /**
      * 输入框里正在打的字：只用来重算「本条消息附加多少 Token」的预览，不落库。
      *
-     * 输入一变，ContextSelector 的相关性排序就可能变（选中不同的记忆），预览要跟着变；
+     * 摘要内容变化后预览要跟着变；
      * 但真正发消息仍走 [buildPayload] 的同一套筛选，预览不会比实际多报或少报。
      */
     private val _composingText = MutableStateFlow("")
@@ -300,7 +294,7 @@ class ChatViewModel(
         _composingText.value = text
     }
 
-    /** 记忆/画像/摘要开关变化后刷新预览（设置页返回时调用）。 */
+    /** 摘要开关变化后刷新预览（设置页返回时调用）。 */
     fun refreshAttachedTokens() {
         _previewRefresh.value++
     }
@@ -311,27 +305,14 @@ class ChatViewModel(
         input: String,
         msgs: List<MessageEntity>,
     ): PreviewTokenCounter.Breakdown = withContext(Dispatchers.IO) {
-        val memories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
-        val insights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
-            db.soulInsightDao().getEnabledForPrompt(
-                companion.id,
-                SoulFreshness.MIN_CONFIDENCE,
-                SoulFreshness.cutoff(),
-            )
-        } else emptyList()
+        // 长期记忆 / 灵魂画像功能已移除：这里只统计聊天摘要
         val summary = if (db.appSettingsDao().getBool(
                 ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
             )
         ) {
             db.conversationDao().getLatest(companion.id)?.summary.orEmpty()
         } else ""
-        PreviewTokenCounter.count(
-            memories = memories,
-            insights = insights,
-            summary = summary,
-            currentText = input,
-            recentTexts = msgs.takeLast(2).map { it.content },
-        )
+        PreviewTokenCounter.count(summary = summary)
     }
 
     private var sendJob: Job? = null
@@ -722,25 +703,8 @@ class ChatViewModel(
                 role = "user",
                 content = input,
             )
-        // 低可信度记忆不写进提示词：宁可少记一条，也不要让模型把猜测当事实。
-        // 画像另加 0.85 门槛 + 24h「近期状态」过期（DAO 已过滤，纯函数再兜一层）。
-        // ContextSelector 只留当前还成立、和这一轮有关的部分，并限制总 Token。
-        val rawMemories = db.memoryDao().getEnabled(companion.id, MemoryExtractor.MIN_CONFIDENCE)
-        val rawInsights = if (db.appSettingsDao().getBool("soul_enabled", false)) {
-            db.soulInsightDao().getEnabledForPrompt(
-                companion.id,
-                SoulFreshness.MIN_CONFIDENCE,
-                SoulFreshness.cutoff(),
-            )
-        } else emptyList()
-        val selected = ContextSelector.select(
-            memories = rawMemories,
-            insights = rawInsights,
-            currentText = input,
-            recentTexts = history.takeLast(2).map { it.content },
-        )
-        val memories = selected.memories
-        val insights = selected.insights
+        // 长期记忆 / 灵魂画像功能已移除：不再读候选表、也不再传空列表占位，
+        // 只由滚动摘要（historySummary）给模型补更早对话的背景。
         val userGender = UserPrefs.gender(appContext)
         val moodEnabled = db.appSettingsDao().getBool(
             ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
@@ -770,8 +734,6 @@ class ChatViewModel(
         }.getOrDefault("")
         return DshContext.assemble(
             companion = companion,
-            memories = memories,
-            insights = insights,
             relationLocked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
             userGender = userGender,
             // 角色叫我的昵称。只进动态快照，改一次不会打穿缓存前缀
@@ -1501,7 +1463,7 @@ class ChatViewModel(
      * 把 JSON 里的 `relation` 表态落到实处。
      * 指令从 [ChatReply] 里取，不再扫正文哨兵。
      */
-    /** @return 本轮关系是否真的变了；灵魂画像拿它当「重要轮次」信号。 */
+    /** @return 本轮关系是否真的变了。 */
     private suspend fun applyRelationDirective(
         companion: CompanionEntity,
         conversationId: Long,
@@ -1524,7 +1486,7 @@ class ChatViewModel(
     }
 
     /**
-     * 回复落库后的后台任务：情绪落表 → 沉默判定 → 关系演化 → 记忆提取。
+     * 回复落库后的后台任务：情绪落表 → 沉默判定 → 关系演化 → 滚动摘要。
      *
      * 转发背景那一轮只落正文：它不是「我」和当前角色之间发生的事。
      */
@@ -1559,8 +1521,6 @@ class ChatViewModel(
         // 直到 persistReply 第一条正式消息落库后再撤掉，避免出现「空白空窗」。
         // 生成态的 generating/thinking 也保留到 persistReply 之后统一收尾。
 
-        /** 这一轮是否记录了情绪事件（|Δv| ≥ 0.15），灵魂画像用它当重要信号。 */
-        var moodChanged = false
         /** 挂在气泡下的情绪变化提示；空 = 这一轮没有明显变化。 */
         var moodHint = ""
 
@@ -1590,7 +1550,6 @@ class ChatViewModel(
                 if (event != null) {
                     db.moodEventDao().insert(event)
                     events = events + event
-                    moodChanged = true
                     val after = MoodDynamics.at(events, profile, now)
                     // 沉默判定：客户端评价命中时 synthesize 一个等价 directive；
                     // 否则用模型 directive。两者都为空时不会走到这里（event==null）。
@@ -1617,83 +1576,8 @@ class ChatViewModel(
         persistReply(companion, conversationId, reply, moodHint)
         if (skipBackgroundLearning) return
 
-        val relationChanged = applyRelationDirective(companion, conversationId, reply.relation)
+        applyRelationDirective(companion, conversationId, reply.relation)
         refreshMood(companion)
-
-        // 自动记忆提取（默认开启：长期事实要真正进 memories，不能只活在摘要的故事里）
-        val newMemories = mutableListOf<String>()
-        if (db.appSettingsDao().getBool("auto_memory_learn", true)) {
-            runCatching {
-                val endpoint = resolver.resolve(companion)
-                val recent = db.messageDao().getLatest(conversationId, 10).asReversed()
-                    .filter { MoodDirective.silenceNote(it.content) == null }
-                    // 转发的聊天记录是本地卡片，JSON 快照不能进记忆提取（会污染角色记忆）
-                    .filter { it.role != com.rabbitc.aicompanion.core.forward.ForwardSnapshot.ROLE }
-                // 只拿当前仍有效的记忆喂给抽取模型：已失效的旧说法不该再参与判断
-                val existing = db.memoryDao().getActive(companion.id)
-                val candidates = withContext(Dispatchers.IO) {
-                    MemoryExtractor.extract(endpoint, recent, existing)
-                }
-                val pool = existing.toMutableList()
-                val taken = pool.map { it.content }.toMutableList()
-                candidates.filter { it.content.isNotBlank() }.forEach { c ->
-                    val content = c.content.take(200)
-                    val confidence = c.confidence.coerceIn(0.0, 1.0)
-                    // 同一件事换个说法再被抽到时不再丢弃，而是给已有条目加可信度；
-                    // 反复出现达到 0.85 才算「值得提醒用户确认」的候选。
-                    val near = pool.firstOrNull { similarMemory(it.content, content) }
-                    if (near != null) {
-                        val bumped = (near.confidence + MemoryExtractor.REPEAT_BOOST).coerceAtMost(1.0)
-                        if (bumped > near.confidence) {
-                            val updated = near.copy(confidence = bumped)
-                            db.memoryDao().upsert(updated)
-                            pool[pool.indexOf(near)] = updated
-                            if (bumped >= MemoryExtractor.MIN_CONFIDENCE) newMemories += content
-                        }
-                        return@forEach
-                    }
-                    if (taken.any { similarMemory(it, content) }) return@forEach
-                    // 低于捕获门槛的随口猜测连库都不进，避免待确认列表被刷满
-                    if (confidence < MemoryExtractor.MIN_CAPTURE_CONFIDENCE) return@forEach
-                    taken += content
-                    if (confidence >= MemoryExtractor.MIN_CONFIDENCE) newMemories += content
-                    // 模型给了 supersedesId 就用它；没给则用本地「改口」规则兜底判断。
-                    // 注意这里只存意图，真正让旧记忆失效要等用户确认这条新记忆。
-                    val supersedes = c.supersedesId.takeIf { it > 0 }
-                        ?: com.rabbitc.aicompanion.core.memory.MemorySupersede.resolve(content, pool)
-                    val inserted = MemoryEntity(
-                        companionId = companion.id,
-                        content = content,
-                        category = c.category,
-                        confidence = confidence,
-                        sourceMessageId = c.sourceMessageId,
-                        confirmed = false,
-                        enabled = false,
-                        supersedesId = supersedes,
-                    )
-                    db.memoryDao().upsert(inserted)
-                    pool += inserted
-                }
-            }
-        }
-
-        // 灵魂画像：重要轮次后增量更新。跑在 AUX 通道且内部限频；失败静默，不影响聊天。
-        runCatching {
-            val recent = db.messageDao()
-                .getLatest(conversationId, SoulAnalyzer.INCREMENTAL_MESSAGE_LIMIT)
-                .asReversed()
-                .filter { MoodDirective.silenceNote(it.content) == null }
-            withContext(Dispatchers.IO) {
-                SoulUpdater.onReply(
-                    db = db,
-                    companion = companion,
-                    recentMessages = recent,
-                    newMemories = newMemories,
-                    relationChanged = relationChanged,
-                    moodChanged = moodChanged,
-                )
-            }
-        }
 
         // 单聊滚动摘要：每 10 轮溢出更新一次；开关关闭时跳过，失败静默，不打断聊天。
         if (db.appSettingsDao()
@@ -1722,22 +1606,6 @@ class ChatViewModel(
                 }
             }
         }
-    }
-
-    /**
-     * 两条记忆是不是同一个意思：按字符二元组做 Jaccard 相似度，
-     * 中文里「用户累的时候会弹吉他放松」和「用户疲惫时会弹吉他放松」会落到 0.6 以上。
-     */
-    private fun similarMemory(a: String, b: String): Boolean {
-        val sa = a.filterNot { it.isWhitespace() }
-        val sb = b.filterNot { it.isWhitespace() }
-        if (sa == sb) return true
-        if (sa.length < 2 || sb.length < 2) return false
-        val ga = sa.windowed(2).toSet()
-        val gb = sb.windowed(2).toSet()
-        val inter = ga.count { it in gb }
-        val union = ga.size + gb.size - inter
-        return union > 0 && inter.toDouble() / union >= 0.55
     }
 
     // ---------- 重试 ----------
@@ -1815,87 +1683,6 @@ class ChatViewModel(
     fun deleteMessages(ids: List<Long>) {
         if (ids.isEmpty()) return
         viewModelScope.launch { db.messageDao().deleteByIds(ids) }
-    }
-
-    /** 标记记忆：把该消息内容生成一条候选长期记忆（待确认）。 */
-    fun markAsMemory(message: MessageEntity) {
-        val companion = activeCompanion.value ?: return
-        viewModelScope.launch {
-            db.memoryDao().upsert(
-                MemoryEntity(
-                    companionId = companion.id,
-                    content = message.content.take(200),
-                    category = "其他",
-                    confidence = 0.9,
-                    sourceMessageId = message.id,
-                    confirmed = false,
-                    enabled = false,
-                ),
-            )
-        }
-    }
-
-    /** 触发灵魂画像分析。 */
-    fun analyzeSoul(onResult: (String) -> Unit) {
-        val companion = activeCompanion.value ?: return
-        viewModelScope.launch {
-            runCatching {
-                if (!db.appSettingsDao().getBool("soul_enabled", false)) {
-                    onResult("画像分析已关闭")
-                    return@launch
-                }
-                val endpoint = resolver.resolve(companion)
-                val conversationId = selectedConversationId.value
-                val recent = db.messageDao().getLatest(conversationId, 80).asReversed()
-                    .filter { MoodDirective.silenceNote(it.content) == null }
-                val raw = withContext(Dispatchers.IO) { SoulAnalyzer.analyze(endpoint, recent) }
-                if (raw.isEmpty()) {
-                    onResult("对话内容还不足，多聊聊再分析吧")
-                    return@launch
-                }
-                val validIds = recent.map { it.id }.toSet()
-                val existing = db.soulInsightDao().getByCompanion(companion.id)
-                raw.forEach { r ->
-                    val evidence = r.evidence.filter { it in validIds }
-                    val match = existing.firstOrNull { it.dimension == r.dimension }
-                    if (match == null) {
-                        db.soulInsightDao().upsert(
-                            com.rabbitc.aicompanion.core.data.db.SoulInsightEntity(
-                                companionId = companion.id,
-                                dimension = r.dimension,
-                                description = r.description,
-                                evidenceMessageIds = "[" + evidence.joinToString(",") + "]",
-                                evidenceCount = evidence.size,
-                                confidence = r.confidence.coerceIn(0.0, 1.0),
-                                version = 1,
-                                enabled = true,
-                            ),
-                        )
-                    } else if (match.description != r.description) {
-                        db.insightHistoryDao().insert(
-                            com.rabbitc.aicompanion.core.data.db.InsightHistoryEntity(
-                                insightId = match.id,
-                                version = match.version,
-                                description = match.description,
-                                confidence = match.confidence,
-                            ),
-                        )
-                        db.soulInsightDao().upsert(
-                            match.copy(
-                                description = r.description,
-                                evidenceMessageIds = "[" + evidence.joinToString(",") + "]",
-                                evidenceCount = evidence.size,
-                                confidence = r.confidence.coerceIn(0.0, 1.0),
-                                version = match.version + 1,
-                                enabled = true,
-                                updatedAt = System.currentTimeMillis(),
-                            ),
-                        )
-                    }
-                }
-                onResult("画像已更新（${raw.size} 个维度）")
-            }.onFailure { onResult("分析失败：${it.message}") }
-        }
     }
 
     fun clearError() {

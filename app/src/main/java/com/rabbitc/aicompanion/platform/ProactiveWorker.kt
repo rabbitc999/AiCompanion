@@ -89,7 +89,7 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         return runCatching {
             val endpoint = AiServiceResolver(db).resolve(companion)
             val system = PromptAssembler.buildSystemPrompt(
-                companion, emptyList(), emptyList(),
+                companion,
                 // 主动消息也要叫对：「我的信息」里的昵称只进可变区
                 userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(applicationContext),
             )

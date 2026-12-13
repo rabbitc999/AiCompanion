@@ -91,26 +91,6 @@
                     android:textSize="14sp" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/checkMemories"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:minHeight="@dimen/list_row_min_height"
-                    android:text="长期记忆"
-                    android:textColor="@color/qq_text"
-                    android:textSize="14sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/checkInsights"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:minHeight="@dimen/list_row_min_height"
-                    android:text="灵魂画像"
-                    android:textColor="@color/qq_text"
-                    android:textSize="14sp" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/checkProviders"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

@@ -3,7 +3,11 @@ package com.rabbitc.aicompanion.ui.chat
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.CheckBox
+import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -22,6 +26,7 @@ import com.rabbitc.aicompanion.core.group.GroupSummarizer
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.summary.SummaryEntropy
+import com.rabbitc.aicompanion.core.summary.SummarySections
 import com.rabbitc.aicompanion.core.summary.UserSummaryEdit
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityChatSummaryBinding
@@ -83,8 +88,8 @@ class ChatSummaryActivity : AppCompatActivity() {
             if (checked != thinking) setThinking(checked)
         }
         binding.btnCompress.setOnClickListener { compressMemory() }
-        binding.btnEdit.setOnClickListener { openMemoryEditor() }
-        binding.btnDelete.setOnClickListener { confirmDelete() }
+        binding.btnEdit.setOnClickListener { guardMemoryEdit { openMemoryEditor() } }
+        binding.btnDelete.setOnClickListener { guardMemoryEdit { confirmDelete() } }
 
         load()
         // AI 压缩 / 改写落库后，摘要和信息熵不用退出重进就能刷新
@@ -151,14 +156,26 @@ class ChatSummaryActivity : AppCompatActivity() {
 
         binding.title.text = if (isGroup) "群聊记忆" else "自动更新聊天记忆"
 
-        binding.summaryText.text = when {
-            summary.isNotBlank() -> summary
-            isGroup -> "群聊还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满约 " +
-                "${GroupSummarizer.CURSOR_STEP} 轮自动生成。"
-            else -> "还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满 20 轮后再攒 " +
-                "${SingleChatSummarizer.RECOMMENDED_STEP} 轮自动生成。"
+        // 单聊摘要按「当前仍成立 / 过往 / 核心信息点」拆成三块看；群聊和没有标签的旧摘要整段看。
+        // 只是显示方式，库里和 prompt 里仍是一行，不动游标。
+        val sections = SummarySections.parse(summary)
+        val showSections = !isGroup && sections.isSegmented
+        binding.sectionList.isVisible = showSections
+        binding.summaryText.isVisible = !showSections
+        if (showSections) {
+            bindSection(binding.currentText, sections.current)
+            bindSection(binding.pastText, sections.past)
+            bindSection(binding.coreText, sections.core)
+        } else {
+            binding.summaryText.text = when {
+                summary.isNotBlank() -> summary
+                isGroup -> "群聊还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满约 " +
+                    "${GroupSummarizer.CURSOR_STEP} 轮自动生成。"
+                else -> "还没有记忆。可以点下面「添加记忆」自己写一条，或等聊满 20 轮后再攒 " +
+                    "${SingleChatSummarizer.RECOMMENDED_STEP} 轮自动生成。"
+            }
+            binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
         }
-        binding.summaryText.alpha = if (summary.isBlank()) 0.6f else 1f
         if (summary.isNotBlank()) {
             binding.entropy.isVisible = true
             binding.entropy.text = SummaryEntropy.label(SummaryEntropy.of(summary))
@@ -182,6 +199,12 @@ class ChatSummaryActivity : AppCompatActivity() {
         // 分隔线只夹在两行可见操作之间，避免群聊（无压缩）时出现孤零零的线
         binding.dividerBeforeEdit.isVisible = showCompress
         binding.dividerBeforeDelete.isVisible = hasSummary
+    }
+
+    /** 空段留「暂无」占位，三段结构始终看得到；灰一点表示这段还没写。 */
+    private fun bindSection(view: TextView, content: String) {
+        view.text = content.ifBlank { "暂无" }
+        view.alpha = if (content.isBlank()) 0.6f else 1f
     }
 
     /**
@@ -236,6 +259,66 @@ class ChatSummaryActivity : AppCompatActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
+        }
+    }
+
+    /**
+     * 手动改记忆前的提醒。
+     *
+     * 只拦人主动写 / 删（AI 自动滚动照旧）：写进去的内容会被 Ta 当成真事，
+     * 后面的对话都跟着变，所以先说清楚。「不再提示」单聊 / 群聊分开记（见 [memoryWarningKey]）。
+     */
+    /** 提醒开关的键：单聊 / 群聊分开存，避免一处「不再提示」把另一处也关掉。 */
+    private fun memoryWarningKey(): String =
+        if (isGroup) "memory_edit_warning_hidden_group" else "memory_edit_warning_hidden_single"
+
+    private fun guardMemoryEdit(action: () -> Unit) {
+        // 单聊 / 群聊各记一份：关掉其中一个的提醒，不该顺带把另一个也静音。
+        val hiddenKey = memoryWarningKey()
+        lifecycleScope.launch {
+            val hidden = withContext(Dispatchers.IO) {
+                db.appSettingsDao().getBool(hiddenKey, false)
+            }
+            if (hidden) {
+                action()
+                return@launch
+            }
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            val noMore = CheckBox(this@ChatSummaryActivity).apply {
+                text = "不再提示"
+                textSize = 14f
+                setTextColor(ContextCompat.getColor(context, R.color.qq_text))
+            }
+            val box = FrameLayout(this@ChatSummaryActivity).apply {
+                setPadding(pad, pad / 4, pad, 0)
+                addView(
+                    noMore,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            val who = if (isGroup) "群里的 AI" else "Ta"
+            MaterialAlertDialogBuilder(this@ChatSummaryActivity, R.style.Theme_Companion_Dialog)
+                .setTitle(if (isGroup) "要改群聊记忆了" else "要改 Ta 的记忆了")
+                .setMessage(
+                    "这里自由度很高，但也容易玩脱：写进去的内容，$who 会当成真事，" +
+                        "之后的对话都跟着变。\n\n想清楚再继续。",
+                )
+                .setView(box)
+                .setPositiveButton("继续") { _, _ ->
+                    if (noMore.isChecked) {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                db.appSettingsDao().setBool(hiddenKey, true)
+                            }
+                        }
+                    }
+                    action()
+                }
+                .setNegativeButton("先不改", null)
+                .show()
         }
     }
 

@@ -8,9 +8,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
+import com.rabbitc.aicompanion.core.summary.SummarySections
 import com.rabbitc.aicompanion.core.summary.UserSummaryEdit
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityMemoryEditBinding
@@ -35,6 +37,8 @@ class MemoryEditActivity : AppCompatActivity() {
     private val isGroup: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_GROUP, false) }
     /** true = 现在没有记忆，用户从零写一条；false = 改写已有记忆。 */
     private val isNew: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_NEW, false) }
+    /** 单聊三段式：三个输入框分别改；群聊和没有标签的旧摘要仍用整段输入框。 */
+    private var sectionsMode = false
     private var saving = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,36 +72,66 @@ class MemoryEditActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save() }
 
-        binding.textInput.addTextChangedListener(object : android.text.TextWatcher {
+        val counterWatcher = object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: android.text.Editable?) = updateCounter()
-        })
+        }
+        listOf(binding.textInput, binding.currentInput, binding.pastInput, binding.coreInput)
+            .forEach { it.addTextChangedListener(counterWatcher) }
 
         load()
     }
 
     private fun updateCounter() {
-        val len = binding.textInput.text?.length ?: 0
+        // 三段模式下按拼回后的整条文本计数，和落库 / 注入 prompt 的口径一致
+        val len = if (sectionsMode) composedText().length else binding.textInput.text?.length ?: 0
         binding.counter.text = "$len / ${UserSummaryEdit.LIMIT} 字"
     }
+
+    private fun composedText(): String = SummarySections.compose(
+        current = binding.currentInput.text?.toString().orEmpty(),
+        past = binding.pastInput.text?.toString().orEmpty(),
+        core = binding.coreInput.text?.toString().orEmpty(),
+    )
 
     private fun load() {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) {
                 db.conversationDao().getById(conversationId)?.summary.orEmpty()
             }
-            binding.textInput.setText(text)
-            binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
+            val parsed = SummarySections.parse(text)
+            // 单聊三段式（含从零添加）分三个框写；旧摘要没标签时不硬套结构，照原文整段改。
+            sectionsMode = !isGroup && (isNew || parsed.isSegmented)
+            binding.textInput.isVisible = !sectionsMode
+            binding.sectionInputs.isVisible = sectionsMode
+            if (sectionsMode) {
+                binding.currentInput.setText(parsed.current)
+                binding.pastInput.setText(parsed.past)
+                binding.coreInput.setText(parsed.core)
+                binding.hint.text = if (isNew) {
+                    "三段分别写，只写其中一段也可以；不会读取旧消息，也不会推进摘要进度。"
+                } else {
+                    "三段分别改，保存时合成一条记忆；不会重新读旧消息，也不会推进摘要进度。"
+                }
+            } else {
+                binding.textInput.setText(text)
+                binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
+            }
             updateCounter()
         }
     }
 
     private fun save() {
         if (saving) return
-        val text = binding.textInput.text?.toString().orEmpty()
+        val text = if (sectionsMode) composedText() else binding.textInput.text?.toString().orEmpty()
         if (text.isBlank()) {
-            binding.textInput.error = if (isNew) "写点什么再保存" else "记忆不能为空；要忘掉就回上一页点「删除记忆」"
+            if (sectionsMode) {
+                binding.currentInput.error = "至少写一段再保存"
+            } else {
+                binding.textInput.error =
+                    if (isNew) "写点什么再保存" else "记忆不能为空；要忘掉就回上一页点「删除记忆」"
+            }
             return
         }
         saving = true

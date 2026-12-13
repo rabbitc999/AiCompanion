@@ -339,7 +339,7 @@ class ChatActivity : AppCompatActivity() {
             startForward(messages.filter { it.id in selectedIds }.map { it.id }.reversed())
         }
         binding.btnDeleteSelected.setOnClickListener { confirmDeleteSelected() }
-        // 长期记忆 / 灵魂画像 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
+        // 聊天记忆 / 心情 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
         // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
         binding.avatar.setOnClickListener { openRelation() }
         binding.btnChatSettings.setOnClickListener { openChatSettings() }
@@ -1270,9 +1270,6 @@ class ChatActivity : AppCompatActivity() {
         }
         if (!isGroup && msg.role == "assistant") {
             items += MessageActionPopup.Item("重新生成", R.drawable.ic_retry) { vm.retryLast() }
-        }
-        if (!isGroup && msg.role == "user") {
-            items += MessageActionPopup.Item("标记记忆", R.drawable.ic_memory) { vm.markAsMemory(msg) }
         }
         items += MessageActionPopup.Item("删除", R.drawable.ic_delete) {
             if (isGroup) lifecycleScope.launch { groupVm.deleteMessage(msg.id) } else vm.deleteMessage(msg)

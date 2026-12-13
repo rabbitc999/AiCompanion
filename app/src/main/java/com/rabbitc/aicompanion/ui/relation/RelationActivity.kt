@@ -4,13 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.CheckBox
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -45,6 +49,8 @@ import java.util.Locale
  * - 拖滑杆改好感度（-100~100，松手才落库），每次都写一条关系历史，曲线能看出是谁改的。
  *
  * **锁定开关**是这个功能的安全阀：打开后 AI 就改不动了（规则在 `RelationRules.apply`）。
+ * 手动改这两项会先弹提醒——改的只是现在的设定，旧记忆和关系历史不会跟着变，
+ * 跨度太大 AI 说话会前后矛盾；勾了「不再提示」后走全局设置键跳过。
  */
 class RelationActivity : AppCompatActivity() {
 
@@ -90,7 +96,16 @@ class RelationActivity : AppCompatActivity() {
             object : com.google.android.material.slider.Slider.OnSliderTouchListener {
                 override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) = Unit
                 override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
-                    setAffinity(slider.value.toInt())
+                    val target = slider.value.toInt()
+                    if (target == profile.affinity) return
+                    guardManualChange(
+                        action = { setAffinity(target) },
+                        // 取消时把滑杆和数字滚回库里的值，别让人以为已经改成了
+                        onCancel = {
+                            slider.value = profile.affinity.toFloat()
+                            binding.affinityBig.text = profile.affinity.toString()
+                        },
+                    )
                 }
             },
         )
@@ -126,6 +141,63 @@ class RelationActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 withContext(Dispatchers.IO) { db.appSettingsDao().setBool(key, checked) }
             }
+        }
+    }
+
+    /**
+     * 手动改关系 / 好感度前的提醒。
+     *
+     * 这里改的只是「现在的设定」，聊天记忆和关系历史不会跟着改：直接把仇人改成情侣，
+     * Ta 仍按旧账说话，输出就会前后矛盾。用户坚持要改时照改（用户说了算），但先把后果讲清楚。
+     * 「不再提示」和锁定关系一样是全局开关，存在 app_settings。
+     *
+     * @param onCancel 取消时回滚视觉（滑杆 / 芯片），避免出现「看着改了其实没存」。
+     */
+    private fun guardManualChange(action: () -> Unit, onCancel: () -> Unit = {}) {
+        lifecycleScope.launch {
+            val hidden = withContext(Dispatchers.IO) {
+                db.appSettingsDao().getBool(KEY_MANUAL_CHANGE_WARNING_HIDDEN, false)
+            }
+            if (hidden) {
+                action()
+                return@launch
+            }
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            val noMore = CheckBox(this@RelationActivity).apply {
+                text = "不再提示"
+                textSize = 14f
+                setTextColor(ContextCompat.getColor(context, R.color.qq_text))
+            }
+            val box = FrameLayout(this@RelationActivity).apply {
+                setPadding(pad, pad / 4, pad, 0)
+                addView(
+                    noMore,
+                    FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+            MaterialAlertDialogBuilder(this@RelationActivity, R.style.Theme_Companion_Dialog)
+                .setTitle("要手动改关系了？")
+                .setMessage(
+                    "这里改的是现在的设定，Ta 的记忆和关系记录还留在原处。" +
+                        "比如把仇人改成情侣，Ta 可能还按旧账跟你拌嘴，说出来的话就对不上。\n\n" +
+                        "想让关系自然转过来，就在聊天里慢慢推动；这里更适合修正写错的地方。",
+                )
+                .setView(box)
+                .setPositiveButton("继续改") { _, _ ->
+                    if (noMore.isChecked) {
+                        lifecycleScope.launch {
+                            withContext(Dispatchers.IO) {
+                                db.appSettingsDao().setBool(KEY_MANUAL_CHANGE_WARNING_HIDDEN, true)
+                            }
+                        }
+                    }
+                    action()
+                }
+                .setNegativeButton("先不改") { _, _ -> onCancel() }
+                .show()
         }
     }
 
@@ -204,12 +276,9 @@ class RelationActivity : AppCompatActivity() {
         binding.curveEmpty.isVisible = curve.isEmpty
 
         renderKinds()
-        renderGenders()
         binding.lockSwitch.isChecked = data.locked
         binding.hideAffinityHintsSwitch.isChecked = data.hideAffinityHints
         binding.showRelationKindSwitch.isChecked = data.showRelationKind
-
-        renderHistory(history)
     }
 
     /**
@@ -226,36 +295,18 @@ class RelationActivity : AppCompatActivity() {
             chip.isChecked = kind == profile.kind
             chip.setOnClickListener {
                 if (kind == profile.kind) return@setOnClickListener
-                // 单选：把同组其他芯片取消
-                for (i in 0 until group.childCount) {
-                    (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
-                }
-                changeKind(kind)
+                guardManualChange(
+                    action = {
+                        // 确认后才切选中态：点「先不改」时芯片不该看起来已经换了
+                        for (i in 0 until group.childCount) {
+                            (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === chip
+                        }
+                        changeKind(kind)
+                    },
+                )
             }
             group.addView(chip)
         }
-    }
-
-    /**
-     * 性别芯片：男 / 女 / 自定义 / 秘密。走 `chip_qq` 那套样式，和关系类型、互动风格一致。
-     * 性别**不影响能选哪些关系类型**——它只决定自称和称呼。
-     *
-     * 和角色编辑页共用 [GenderPicker]：点「自定义」弹输入框，确认后写回档案。
-     */
-    private fun renderGenders() {
-        GenderPicker.bind(
-            activity = this,
-            group = binding.genderGroup,
-            current = profile.companionGender,
-            makeChip = { label ->
-                (layoutInflater.inflate(R.layout.chip_qq, binding.genderGroup, false) as Chip)
-                    .apply {
-                        id = View.generateViewId()
-                        text = label
-                    }
-            },
-            onPicked = { value -> changeGender(value) },
-        )
     }
 
     /**
@@ -390,53 +441,12 @@ class RelationActivity : AppCompatActivity() {
         AffinityTier.DEVOTED -> "稳定"
     }
 
-    private fun renderHistory(history: List<RelationPointEntity>) {
-        val box = binding.historyList
-        box.removeAllViews()
-        val recent = history.sortedByDescending { it.at }.take(8)
-        binding.historyEmpty.isVisible = recent.isEmpty()
-        val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-        recent.forEach { p ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(6), 0, dp(6))
-            }
-            val time = TextView(this).apply {
-                text = fmt.format(Date(p.at))
-                textSize = 12f
-                setTextColor(getColor(R.color.qq_muted))
-                layoutParams = LinearLayout.LayoutParams(dp(96), LinearLayout.LayoutParams.WRAP_CONTENT)
-            }
-            val note = TextView(this).apply {
-                text = p.note.ifBlank { if (p.delta == 0) "关系变化" else "好感度变化" }
-                textSize = 12f
-                setTextColor(getColor(R.color.qq_text))
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val value = TextView(this).apply {
-                val sign = if (p.delta > 0) "+" else ""
-                text = if (p.delta != 0) "$sign${p.delta} → ${p.value}" else "→ ${p.value}"
-                textSize = 12f
-                setTextColor(
-                    when {
-                        p.delta > 0 -> ThemeStyle.color(this@RelationActivity, R.attr.mcAccentDeep)
-                        p.delta < 0 -> getColor(R.color.qq_danger)
-                        else -> getColor(R.color.qq_muted)
-                    },
-                )
-            }
-            row.addView(time)
-            row.addView(note)
-            row.addView(value)
-            box.addView(row)
-        }
-        if (recent.isEmpty()) box.isVisible = false else box.isVisible = true
-    }
-
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companion_id"
+        /** 手动改关系 / 好感度的提醒开关：勾一次「不再提示」，之后所有角色都直接改。 */
+        private const val KEY_MANUAL_CHANGE_WARNING_HIDDEN = "relation_manual_change_warning_hidden"
 
         fun intent(context: Context, companionId: Long): Intent =
             Intent(context, RelationActivity::class.java).putExtra(EXTRA_COMPANION_ID, companionId)

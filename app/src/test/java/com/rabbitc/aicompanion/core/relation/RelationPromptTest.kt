@@ -24,7 +24,7 @@ class RelationPromptTest {
             personalityJson = json,
             relationshipStage = stage,
         )
-        return PromptAssembler.buildSystemPrompt(companion, emptyList(), emptyList())
+        return PromptAssembler.buildSystemPrompt(companion, )
     }
 
     @Test
@@ -86,8 +86,6 @@ class RelationPromptTest {
                 name = "小雪",
                 personalityJson = RelationCodec.write("{}", RelationProfile(RelationKind.FRIEND, 50)),
             ),
-            emptyList(),
-            emptyList(),
             relationLocked = true,
         )
         assertFalse("锁定时不该告诉模型它能改关系", locked.contains("\"delta\""))

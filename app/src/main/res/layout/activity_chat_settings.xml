@@ -51,19 +51,8 @@
                 android:id="@+id/cardMood"
                 layout="@layout/card_mood" />
 
-            <LinearLayout
-                android:id="@+id/cardMoodEntry"
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
-
-                <include
-                    android:id="@+id/rowMood"
-                    layout="@layout/item_settings_row" />
-            </LinearLayout>
-
             <!-- ===== 关于 Ta =====
-                 群聊：保留群设置 / 聊天记忆 / 聊天背景；单聊：关系 / 记忆 / 画像 / 复制。 -->
+                 群聊：保留群设置 / 聊天记忆 / 聊天背景；单聊：关系 / 记忆 / 复制。 -->
             <LinearLayout
                 android:id="@+id/cardAbout"
                 style="@style/QqCard"
@@ -82,27 +71,19 @@
                     style="@style/QqRowDivider" />
 
                 <include
+                    android:id="@+id/rowMood"
+                    layout="@layout/item_settings_row" />
+
+                <View
+                    android:id="@+id/dividerMood"
+                    style="@style/QqRowDivider" />
+
+                <include
                     android:id="@+id/rowRelation"
                     layout="@layout/item_settings_row" />
 
                 <View
                     android:id="@+id/dividerRelation"
-                    style="@style/QqRowDivider" />
-
-                <include
-                    android:id="@+id/rowMemory"
-                    layout="@layout/item_settings_row" />
-
-                <View
-                    android:id="@+id/dividerMemory"
-                    style="@style/QqRowDivider" />
-
-                <include
-                    android:id="@+id/rowSoul"
-                    layout="@layout/item_settings_row" />
-
-                <View
-                    android:id="@+id/dividerSoul"
                     style="@style/QqRowDivider" />
 
                 <include

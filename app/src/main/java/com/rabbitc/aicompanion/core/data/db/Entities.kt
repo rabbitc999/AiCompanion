@@ -316,7 +316,7 @@ data class MemoryEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** 灵魂画像洞察。 */
+/** 旧版灵魂画像洞察：功能已删除，仅留数据兼容（备份 / 复制搬运）。 */
 @Serializable
 @Entity(
     tableName = "soul_insights",

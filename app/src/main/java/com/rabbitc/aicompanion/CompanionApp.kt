@@ -8,7 +8,6 @@ import com.rabbitc.aicompanion.core.data.ConversationConsolidator
 import com.rabbitc.aicompanion.core.data.LegacyLocalModelCleanup
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.location.LocationRepository
-import com.rabbitc.aicompanion.core.memory.MemoryExtractor
 import com.rabbitc.aicompanion.core.plugin.PluginManager
 import com.rabbitc.aicompanion.core.security.AndroidApiKeyVault
 import com.rabbitc.aicompanion.core.user.UserPrefs
@@ -121,8 +120,6 @@ class CompanionApp : Application() {
             LegacyLocalModelCleanup.purgeModelFiles(filesDir)
             ConversationConsolidator.merge(db)
             // 历史消息分段只在 Room v15→v16 迁移里做一次，迁移完成后不再扫描
-            // 低可信度候选会一直堆在「待确认」里，冷启动时顺手清掉历史遗留
-            db.memoryDao().deleteAllLowConfidencePending(MemoryExtractor.MIN_CAPTURE_CONFIDENCE)
         }
         // 余额扫描不在这里跑：它是同步阻塞网络调用，会跟首页人物列表抢 IO 线程池拖慢首屏。
         // 改由 MainActivity 在人物列表首屏渲染后调用 ensureLowBalanceScan()（幂等）。

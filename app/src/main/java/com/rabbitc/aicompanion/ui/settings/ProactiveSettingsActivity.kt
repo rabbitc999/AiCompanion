@@ -20,7 +20,6 @@ import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.mood.ProactivePolicy
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
-import com.rabbitc.aicompanion.core.soul.SoulUpdater
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityProactiveSettingsBinding
@@ -150,9 +149,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         bindDisplaySwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
         bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
-        bindDisplaySwitch(binding.autoMemorySwitch, "auto_memory_learn", true)
-        bindDisplaySwitch(binding.soulEnabledSwitch, "soul_enabled", false)
-        bindDisplaySwitch(binding.soulAutoUpdateSwitch, SoulUpdater.KEY_AUTO, false)
         bindDisplaySwitch(
             binding.chatSummarySwitch,
             ChatSummarySettings.KEY_ENABLED,
@@ -219,9 +215,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     silenceEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
                     ),
-                    autoMemory = db.appSettingsDao().getBool("auto_memory_learn", true),
-                    soulEnabled = db.appSettingsDao().getBool("soul_enabled", false),
-                    soulAuto = db.appSettingsDao().getBool(SoulUpdater.KEY_AUTO, false),
                     summary = db.appSettingsDao().getBool(
                         ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
                     ),
@@ -238,9 +231,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             binding.comfortSwitch.isChecked = s.comfortEnabled
             binding.lockSwitch.isChecked = s.locked
             binding.silenceSwitch.isChecked = s.silenceEnabled
-            binding.autoMemorySwitch.isChecked = s.autoMemory
-            binding.soulEnabledSwitch.isChecked = s.soulEnabled
-            binding.soulAutoUpdateSwitch.isChecked = s.soulAuto
             binding.chatSummarySwitch.isChecked = s.summary
             binding.chatSummaryThinkingSwitch.isChecked = s.summaryThinking
         }
@@ -255,9 +245,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val comfortEnabled: Boolean,
         val locked: Boolean,
         val silenceEnabled: Boolean,
-        val autoMemory: Boolean,
-        val soulEnabled: Boolean,
-        val soulAuto: Boolean,
         val summary: Boolean,
         val summaryThinking: Boolean,
     )

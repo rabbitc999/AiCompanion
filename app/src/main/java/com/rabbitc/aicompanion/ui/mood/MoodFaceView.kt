@@ -73,8 +73,11 @@ class MoodFaceView @JvmOverloads constructor(
 
         featurePaint.strokeWidth = maxOf(dp(3f), r * 0.07f)
         val mouthW = r * 0.46f
-        val mouthY = r * 0.20f
-        val bend = r * 0.22f
+        // 差心情的嘴整体往下放一点：原来的下垂弧中间会顶到眼睛高度，看着别扭。
+        // 同时收一点弧度，保证下移后仍是「往下撇」而不是把嘴画到眼睛上。
+        val isBad = grade == MoodGrade.BAD
+        val mouthY = r * if (isBad) 0.32f else 0.20f
+        val bend = r * if (isBad) 0.14f else 0.22f
         val path = Path()
         path.moveTo(cx - mouthW, cy + mouthY)
         when (grade) {

@@ -1,7 +1,6 @@
 package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import com.rabbitc.aicompanion.core.relation.RelationProfile
@@ -32,8 +31,8 @@ class PromptPrefixStabilityTest {
         ),
     )
 
-    private fun prompt(affinity: Int, memories: List<MemoryEntity> = emptyList()): String =
-        PromptAssembler.buildSystemPrompt(companion(affinity), memories, emptyList())
+    private fun prompt(affinity: Int): String =
+        PromptAssembler.buildSystemPrompt(companion(affinity))
 
     // ---------------------------------------------------------------- 前缀稳定
 
@@ -142,8 +141,6 @@ class PromptPrefixStabilityTest {
 
         val volatile = PromptAssembler.buildVolatileContext(
             companion = companion(30),
-            memories = emptyList(),
-            insights = emptyList(),
         )
         assertTrue(
             "扮演资料应是动态区第一块，实际开头：${volatile.take(40)}",
@@ -170,23 +167,8 @@ class PromptPrefixStabilityTest {
 
         val volatile = PromptAssembler.buildVolatileContext(
             companion = c,
-            memories = emptyList(),
-            insights = emptyList(),
         )
         assertTrue("补充设定应进动态区", volatile.contains("补充设定：怕冷，冬天喜欢热牛奶"))
-    }
-
-    @Test
-    fun `memories come after affinity`() {
-        val mem = MemoryEntity(
-            companionId = 1, category = "喜好", content = "喜欢喝美式",
-            confirmed = true, enabled = true,
-        )
-        val p = prompt(50, listOf(mem))
-        val affinity = p.indexOf("好感度：50/100")
-        val memory = p.indexOf("喜欢喝美式")
-        assertTrue("记忆没注入", memory > 0)
-        assertTrue("记忆应在好感度之后（也属可变区）", memory > affinity)
     }
 
     @Test
@@ -199,7 +181,7 @@ class PromptPrefixStabilityTest {
     @Test
     fun `locked relation still suppresses directive`() {
         val locked = PromptAssembler.buildSystemPrompt(
-            companion(50), emptyList(), emptyList(), relationLocked = true,
+            companion(50), relationLocked = true,
         )
         assertTrue("锁定时不该教模型改关系", !locked.contains("\"delta\""))
         assertTrue("锁定时应说明已锁", locked.contains("锁定"))

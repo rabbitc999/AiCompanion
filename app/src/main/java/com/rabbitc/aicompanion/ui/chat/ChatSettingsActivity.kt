@@ -13,8 +13,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.rabbitc.aicompanion.ui.memory.MemoryActivity
-import com.rabbitc.aicompanion.ui.soul.SoulActivity
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
@@ -109,13 +107,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowMood.root.setOnClickListener {
             if (companionId > 0L) startActivity(MoodActivity.intent(this, companionId))
         }
-        // 长期记忆 / 灵魂画像：进去只显示这个角色（传 companionId，页面自己收起角色筛选条）
-        binding.rowMemory.root.setOnClickListener {
-            startActivity(MemoryActivity.intent(this, companionId))
-        }
-        binding.rowSoul.root.setOnClickListener {
-            startActivity(SoulActivity.intent(this, companionId))
-        }
         binding.rowCopy.root.setOnClickListener {
             startActivity(CompanionDuplicateActivity.intent(this, companionId))
         }
@@ -191,11 +182,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowRelation.root.isVisible = single
         binding.dividerRelation.isVisible = single
         binding.cardMood.root.isVisible = single
-        binding.cardMoodEntry.isVisible = single
-        binding.rowMemory.root.isVisible = single
-        binding.dividerMemory.isVisible = single
-        binding.rowSoul.root.isVisible = single
-        binding.dividerSoul.isVisible = single
+        binding.dividerMood.isVisible = single
         // 「复制这个角色」只对单聊有意义；群聊把这一行和它后面的分割线一起藏掉
         binding.rowCopy.root.isVisible = single
         binding.dividerCopy.isVisible = single
@@ -211,24 +198,14 @@ class ChatSettingsActivity : AppCompatActivity() {
             bindRow(
                 row = binding.rowRelation,
                 icon = R.drawable.ic_heart,
-                title = "关系与好感度",
+                title = "Ta对你的关系",
             )
             bindRow(
                 row = binding.rowMood,
                 icon = R.drawable.ic_emoji,
-                title = "此刻心情",
+                title = "Ta的心情",
             )
             renderMoodCard()
-            bindRow(
-                row = binding.rowMemory,
-                icon = R.drawable.ic_memory,
-                title = "长期记忆",
-            )
-            bindRow(
-                row = binding.rowSoul,
-                icon = R.drawable.ic_insight,
-                title = "灵魂画像",
-            )
             bindRow(
                 row = binding.rowCopy,
                 icon = R.drawable.ic_copy,
@@ -307,8 +284,8 @@ class ChatSettingsActivity : AppCompatActivity() {
     // ---------- 关于 Ta（关系与好感度） ----------
 
     /**
-     * 长期记忆 / 灵魂画像的入口统一留在角色那边；这里只留「关系」——
-     * 它和这段对话绑得最紧（好感度就是聊出来的），聊天时想回看曲线的频率也最高。
+     * 关系入口只留在聊天设置——它和这段对话绑得最紧（好感度就是聊出来的），
+     * 聊天时想回看曲线的频率也最高。
      */
     private fun openRelation() {
         if (isGroup || companionId <= 0L) {
@@ -339,12 +316,12 @@ class ChatSettingsActivity : AppCompatActivity() {
         )
     }
 
-    /** 删除角色：长期记忆一并删掉（和原来的角色页一致）；消息留本地但不再展示。 */
+    /** 删除角色：消息留本地但不再展示。 */
     private fun confirmDeleteCompanion() {
         val target = companion ?: return
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("删除「${target.name}」？")
-            .setMessage("Ta 的长期记忆会一并删除，且无法恢复。\n\n聊天记录与画像保留在本机，但不会再展示。")
+            .setMessage("聊天记录与画像保留在本机，但不会再展示，且无法恢复。")
             .setPositiveButton("删除") { _, _ -> deleteCompanion(target.id) }
             .setNegativeButton("取消", null)
             .show()
@@ -353,7 +330,6 @@ class ChatSettingsActivity : AppCompatActivity() {
     private fun deleteCompanion(id: Long) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                db.memoryDao().deleteByCompanion(id)
                 db.companionDao().delete(id)
             }
             Toast.makeText(this@ChatSettingsActivity, "已删除", Toast.LENGTH_SHORT).show()

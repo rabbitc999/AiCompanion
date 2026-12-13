@@ -61,7 +61,7 @@ class PersonalityConflictsTest {
             name = "小雪",
             personalityJson = """{"longDoc":"她是海滨小城的图书管理员，说话总是慢慢的。"}""",
         )
-        val prompt = PromptAssembler.buildSystemPrompt(companion, memories = emptyList(), insights = emptyList())
+        val prompt = PromptAssembler.buildSystemPrompt(companion)
         assertTrue(prompt.contains("角色设定资料（文字扮演长文本"))
         assertTrue(prompt.contains("图书管理员"))
     }

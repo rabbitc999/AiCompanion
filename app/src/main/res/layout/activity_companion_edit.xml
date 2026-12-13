@@ -297,27 +297,6 @@
                     android:valueFrom="-100"
                     android:valueTo="100" />
 
-                <LinearLayout
-                    style="@style/QqRow"
-                    android:layout_marginTop="@dimen/gap_6">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:orientation="vertical">
-
-                        <TextView
-                            style="@style/QqBody"
-                            android:layout_width="match_parent"
-                            android:text="锁定关系" />
-                    </LinearLayout>
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/relationLockSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
             </LinearLayout>
 
             <!-- ===== 人格预览 ===== -->

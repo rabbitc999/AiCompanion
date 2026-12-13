@@ -26,14 +26,14 @@ class NicknamePromptTest {
 
     @Test
     fun `昵称为空时不注入称呼块`() {
-        val volatile = PromptAssembler.buildVolatileContext(companion(), emptyList(), emptyList())
+        val volatile = PromptAssembler.buildVolatileContext(companion(), )
         assertFalse(volatile.contains("【称呼】"))
     }
 
     @Test
     fun `昵称进入可变快照`() {
         val volatile = PromptAssembler.buildVolatileContext(
-            companion(), emptyList(), emptyList(), false, "", "宝宝",
+            companion(), false, "", "宝宝",
         )
         assertTrue(volatile.contains("【称呼】"))
         assertTrue(volatile.contains("「宝宝」"))
@@ -44,14 +44,14 @@ class NicknamePromptTest {
         val stable = PromptAssembler.buildStableSystemPrompt(companion(), false, "")
         assertFalse("稳定前缀被昵称污染了", stable.contains("宝宝"))
         // 旧的整体入口也一样：昵称只该出现在它自己的可变区
-        val legacy = PromptAssembler.buildSystemPrompt(companion(), emptyList(), emptyList())
+        val legacy = PromptAssembler.buildSystemPrompt(companion(), )
         assertFalse(legacy.contains("【称呼】"))
     }
 
     @Test
     fun `群聊可变区也带称呼`() {
         val volatile = PromptAssembler.buildGroupVolatilePrompt(
-            companion(), emptyList(), emptyList(), "老王",
+            companion(), "老王",
         )
         assertTrue(volatile.contains("「老王」"))
     }
@@ -61,8 +61,6 @@ class NicknamePromptTest {
         val current = MessageEntity(id = 1, conversationId = 1, role = "user", content = "在吗")
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             userGender = "",
             userNickname = "宝宝",

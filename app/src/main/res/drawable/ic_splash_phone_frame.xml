@@ -28,7 +28,7 @@
         android:strokeColor="#FF16182A"
         android:strokeWidth="3"
         android:strokeLineJoin="round"
-        android:pathData="M52,74 H150 a13,13 0 0 1 13,13 V105 a13,13 0 0 1 -13,13 H70 l-12,12 v-12 a13,13 0 0 1 -13,-13 V87 a13,13 0 0 1 13,-13 Z" />
+        android:pathData="M58,74 H150 a13,13 0 0 1 13,13 V105 a13,13 0 0 1 -13,13 H70 l-12,12 v-12 a13,13 0 0 1 -13,-13 V87 a13,13 0 0 1 13,-13 Z" />
     <path
         android:fillColor="@android:color/transparent"
         android:strokeColor="?attr/mcBubbleDeep"

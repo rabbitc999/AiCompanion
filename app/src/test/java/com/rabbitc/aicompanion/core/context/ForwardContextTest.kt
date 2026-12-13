@@ -36,8 +36,6 @@ class ForwardContextTest {
     fun `背景作为独立 user 消息插在当前消息之前`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(msg(1, "user", "上一条"), msg(2, "assistant", "嗯")),
             current = msg(3, "user", "看下背景"),
@@ -57,8 +55,6 @@ class ForwardContextTest {
     fun `不传 extraContext 时完全不出现背景`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = msg(3, "user", "你好"),
@@ -70,8 +66,6 @@ class ForwardContextTest {
     fun `背景不污染 system 与动态快照`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = msg(3, "user", "你好"),
@@ -88,12 +82,12 @@ class ForwardContextTest {
         }
         val bigBackground = ForwardSummarizer.Digest("", "", "背景".repeat(2000)).render("来源")
         val base = DshContext.assemble(
-            companion = companion(), memories = emptyList(), insights = emptyList(),
+            companion = companion(), 
             relationLocked = false, history = history, current = msg(100, "user", "看"),
             maxContextChars = 3000,
         )
         val withBg = DshContext.assemble(
-            companion = companion(), memories = emptyList(), insights = emptyList(),
+            companion = companion(), 
             relationLocked = false, history = history, current = msg(100, "user", "看"),
             extraContext = bigBackground, maxContextChars = 3000,
         )
