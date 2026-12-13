@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 当前版本 **1.6.1 / versionCode 72**；单测 777 项，0 失败 / 0 跳过。
+- 当前版本 **1.6.2 / versionCode 73**；单测 777 项，0 失败 / 0 跳过。
 - Kotlin + XML / ViewBinding，无 Compose / Fragment / 导航图；Room + 本机文件，API Key 用 Keystore 加密。
 - 不上架任何商店，只通过 GitHub Releases 发 APK；release 无正式 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。

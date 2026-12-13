@@ -102,9 +102,6 @@ class MoodActivity : AppCompatActivity() {
         binding.valueIntensity.text = fmt(state.intensity)
         binding.valueV.setTextColor(gradeColor(badge.grade))
 
-        binding.stateWhy.text = state.why.ifBlank { "暂时没有特别的事" }
-        binding.stateCause.text = state.cause.ifBlank { "无" }
-
         val curve = MoodCurve.from(data.events, profile, now)
         binding.moodCurve.setData(curve)
         binding.moodCurve.isVisible = !curve.isEmpty
