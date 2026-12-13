@@ -11,10 +11,6 @@
     style="@style/QqCard"
     android:orientation="vertical">
 
-    <TextView
-        style="@style/QqSectionTitle"
-        android:text="此刻心情" />
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

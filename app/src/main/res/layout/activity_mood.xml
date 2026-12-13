@@ -146,21 +146,6 @@
                     android:text="还没有心情记录，聊几句之后这里会有起伏。"
                     android:visibility="gone" />
             </LinearLayout>
-
-            <!-- 状态：评价原因 / 责任归属 / 沉默 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginTop="@dimen/card_space">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="状态" />
-
-                <TextView android:id="@+id/stateWhyLabel" style="@style/QqMuted" android:layout_width="match_parent" android:text="此刻在想" />
-                <TextView android:id="@+id/stateWhy" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/gap_6" android:textColor="@color/qq_text" android:textSize="14sp" />
-                <TextView android:id="@+id/stateCauseLabel" style="@style/QqMuted" android:layout_width="match_parent" android:text="和谁有关" />
-                <TextView android:id="@+id/stateCause" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginBottom="@dimen/gap_6" android:textColor="@color/qq_text" android:textSize="14sp" />
-            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>
