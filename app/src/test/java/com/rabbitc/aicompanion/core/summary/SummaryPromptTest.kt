@@ -31,7 +31,7 @@ class SummaryPromptTest {
         assertFalse(stable.contains(summary))
 
         val volatile = PromptAssembler.buildVolatileContext(
-            companion(), emptyList(), emptyList(), historySummary = summary,
+            companion(), historySummary = summary,
         )
         assertTrue(volatile.contains("更早对话的摘要"))
         assertTrue(volatile.contains(summary))
@@ -41,8 +41,6 @@ class SummaryPromptTest {
     fun `dsh plan carries the summary in the dynamic snapshot`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             historySummary = summary,
             history = emptyList(),
@@ -54,7 +52,7 @@ class SummaryPromptTest {
 
     @Test
     fun `blank summary leaves no empty block`() {
-        val volatile = PromptAssembler.buildVolatileContext(companion(), emptyList(), emptyList())
+        val volatile = PromptAssembler.buildVolatileContext(companion(), )
         assertFalse(volatile.contains("更早对话的摘要"))
     }
 }

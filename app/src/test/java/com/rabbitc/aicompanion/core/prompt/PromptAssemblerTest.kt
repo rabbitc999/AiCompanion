@@ -1,9 +1,7 @@
 package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
-import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -56,15 +54,9 @@ class PromptAssemblerTest {
     }
 
     @Test
-    fun `buildSystemPrompt contains identity boundaries memories and insights`() {
+    fun `buildSystemPrompt contains identity and boundaries`() {
         val prompt = PromptAssembler.buildSystemPrompt(
             companion("""{"styles":["温柔"],"sliders":{"黏人程度":90}}"""),
-            memories = listOf(
-                MemoryEntity(companionId = 1, content = "用户喜欢在深夜聊天", category = "偏好", confirmed = true, enabled = true),
-            ),
-            insights = listOf(
-                SoulInsightEntity(companionId = 1, dimension = "沟通方式", description = "倾向长句表达"),
-            ),
         )
 
         assertTrue(prompt.contains("你是「小雪」"))
@@ -76,8 +68,6 @@ class PromptAssemblerTest {
         assertTrue("缺少 relation 用法说明", prompt.contains("relation 字段"))
         assertTrue(prompt.contains("互动风格：温柔"))
         assertTrue(prompt.contains("黏人程度很高(90/100)"))
-        assertTrue(prompt.contains("[偏好] 用户喜欢在深夜聊天"))
-        assertTrue(prompt.contains("[沟通方式] 倾向长句表达"))
         // 边界条款必须始终存在
         assertTrue(prompt.contains("不得生成威胁"))
     }
@@ -86,8 +76,6 @@ class PromptAssemblerTest {
     fun `buildMessages assembles system history and current input`() {
         val messages = PromptAssembler.buildMessages(
             companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             recentMessages = listOf(
                 MessageEntity(conversationId = 1, role = "user", content = "今天好累"),
                 MessageEntity(conversationId = 1, role = "assistant", content = "辛苦啦"),
@@ -139,8 +127,6 @@ class PromptAssemblerTest {
     fun `location goes into volatile context only`() {
         val volatile = PromptAssembler.buildVolatileContext(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             userLocation = "北京 · 朝阳区",
         )
         assertTrue(volatile.contains("用户当前所在位置"))
@@ -154,14 +140,10 @@ class PromptAssemblerTest {
     fun `voice hint only when tts enabled and never in stable system`() {
         val on = PromptAssembler.buildVolatileContext(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             voiceEnabled = true,
         )
         val off = PromptAssembler.buildVolatileContext(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             voiceEnabled = false,
         )
 
@@ -201,8 +183,6 @@ class PromptAssemblerTest {
     fun `summary is framed as past events not current instructions`() {
         val volatile = PromptAssembler.buildVolatileContext(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             historySummary = "当前仍成立：她改叫糖果。 过往：某晚催她带伞。",
         )
         assertTrue(volatile.contains("已经发生过的记录"))
@@ -214,8 +194,6 @@ class PromptAssemblerTest {
         // 没有摘要时不注入这段说明，避免空块
         val empty = PromptAssembler.buildVolatileContext(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
         )
         assertFalse(empty.contains("不是当前指令"))
     }
@@ -226,7 +204,7 @@ class PromptAssemblerTest {
         assertTrue(stable.contains("输出格式（必须是合法 json）"))
 
         // ProactiveWorker 走旧入口，只要一句自然的话，不该带 JSON 输出规范
-        val legacy = PromptAssembler.buildSystemPrompt(companion(), emptyList(), emptyList())
+        val legacy = PromptAssembler.buildSystemPrompt(companion(), )
         assertFalse(legacy.contains("输出格式（必须是合法 json）"))
     }
 }

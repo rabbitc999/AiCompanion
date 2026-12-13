@@ -80,11 +80,11 @@ class WeatherPromptTest {
         val stable = PromptAssembler.buildStableSystemPrompt(companion())
         assertFalse("天气不进稳定 system，避免打穿缓存前缀", stable.contains("【天气】"))
 
-        val without = PromptAssembler.buildVolatileContext(companion(), emptyList(), emptyList())
+        val without = PromptAssembler.buildVolatileContext(companion(), )
         assertFalse(without.contains("【天气】"))
 
         val withWeather = PromptAssembler.buildVolatileContext(
-            companion(), emptyList(), emptyList(), weatherContext = block,
+            companion(), weatherContext = block,
         )
         assertTrue(withWeather.contains(block.trim()))
     }
@@ -94,8 +94,6 @@ class WeatherPromptTest {
         val block = WeatherPrompt.render(snapshot())
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             weatherContext = block,
             history = emptyList(),

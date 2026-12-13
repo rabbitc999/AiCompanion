@@ -76,7 +76,8 @@ class BackupPreviewActivity : AppCompatActivity() {
 
         binding.previewStats.text = buildString {
             appendLine("角色 ${preview.companions} · 会话 ${preview.conversations} · 消息 ${preview.messages}")
-            appendLine("长期记忆 ${preview.memories} · 灵魂画像 ${preview.insights}")
+            if (preview.memories > 0) appendLine("旧版记忆数据 ${preview.memories}")
+            if (preview.insights > 0) appendLine("旧版画像数据 ${preview.insights}")
             append("附件 ${formatSize(preview.attachmentsSizeBytes)}")
         }
 

@@ -2,9 +2,7 @@ package com.rabbitc.aicompanion.core.context
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
-import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
@@ -77,8 +75,6 @@ object DshContext {
      */
     fun assemble(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         relationLocked: Boolean,
         userGender: String = "",
         /** 用户昵称（「我的信息」里填的）。只进动态快照，不进稳定 system。 */
@@ -142,7 +138,7 @@ object DshContext {
         // 模型仍会从摘要里学到「一问就失败」，下一轮继续照着说。
         val safeHistorySummary = sanitizeHistorySummary(historySummary)
         val volatile = PromptAssembler.buildVolatileContext(
-            companion, memories, insights, relationLocked, userGender, userNickname,
+            companion, relationLocked, userGender, userNickname,
             userLocation = userLocation,
             weatherContext = weatherContext,
             historySummary = safeHistorySummary,

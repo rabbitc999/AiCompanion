@@ -46,8 +46,6 @@ class FilePromptTest {
         val current = msg(10, "user", "帮我看看这份东西")
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = current,
@@ -65,8 +63,6 @@ class FilePromptTest {
     fun `文件正文不进 system prompt`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = msg(10, "user", "看看"),
@@ -81,8 +77,6 @@ class FilePromptTest {
         val labels = mapOf(7L to "[文件]", 8L to "[图片]")
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(
                 msg(1, "user", "这是我的简历", attachments = "7"),
@@ -104,8 +98,6 @@ class FilePromptTest {
     fun `拿不到标签时退回图片占位`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(msg(1, "user", "看看", attachments = "99"), msg(2, "assistant", "嗯")),
             current = msg(10, "user", "嗯"),
@@ -117,8 +109,6 @@ class FilePromptTest {
     fun `只有文件没有文字时当前轮正文不是空的`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = msg(10, "user", ""),
@@ -137,8 +127,6 @@ class FilePromptTest {
         }
         val base = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = history,
             current = msg(100, "user", "看看"),
@@ -146,8 +134,6 @@ class FilePromptTest {
         )
         val withFile = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = history,
             current = msg(100, "user", "看看"),

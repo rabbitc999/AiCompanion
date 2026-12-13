@@ -75,7 +75,7 @@ class DataCenterViewModel(private val db: AppDatabase) : ViewModel() {
      * 「备份到电脑」用的整包加密临时文件。
      *
      * 和本地导出共用 [BackupManager] 的信封格式，默认 [BackupManager.ExportOptions]
-     * 就是全部角色、全部会话 / 消息、记忆、画像与 AI 服务配置（不含 Key）。
+     * 就是全部角色、全部会话 / 消息与 AI 服务配置（不含 Key）。
      */
     suspend fun exportAllToFile(password: String, context: Context): File = withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "pc_backup_${System.currentTimeMillis()}.aibackup")

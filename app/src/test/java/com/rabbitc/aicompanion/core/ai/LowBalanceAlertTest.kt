@@ -60,7 +60,8 @@ class LowBalanceAlertTest {
         val msg = LowBalanceAlert.warmMessage(listOf("小满", "阿糖"), 0.08)
         assertTrue(msg.contains("小满"))
         assertTrue(msg.contains("阿糖"))
-        assertTrue(msg.contains("¥0.08"))
+        // 1.5.10 起文案不再报具体余额，只提醒投喂
+        assertFalse(msg.contains("¥"))
         assertTrue(msg.contains("投喂"))
         assertTrue(msg.contains("Ta们可能"))
         assertFalse(msg.contains("错误"))

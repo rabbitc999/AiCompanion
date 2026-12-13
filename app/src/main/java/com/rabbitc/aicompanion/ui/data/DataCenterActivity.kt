@@ -64,8 +64,9 @@ class DataCenterActivity : AppCompatActivity() {
                         companionId = selectedCompanionId,
                         includeConversations = binding.checkConversations.isChecked,
                         recentDays = recentDays,
-                        includeMemories = binding.checkMemories.isChecked,
-                        includeInsights = binding.checkInsights.isChecked,
+                        // 长期记忆 / 灵魂画像功能已移除，不再导出；保留字段兼容旧备份格式
+                        includeMemories = false,
+                        includeInsights = false,
                         includeProviders = binding.checkProviders.isChecked,
                     ),
                     binding.passwordInput.text.toString(),
@@ -246,7 +247,7 @@ class DataCenterActivity : AppCompatActivity() {
     }
 
     /**
-     * 备份到电脑：直接生成一份「全部角色 + 全部会话 / 消息 + 记忆 / 画像」的加密临时包，
+     * 备份到电脑：直接生成一份「全部角色 + 全部会话 / 消息」的加密临时包，
      * 再走 TCP 发给电脑。密码只用于本地加密，不进入网络协议。
      */
     private fun backupToPc() {

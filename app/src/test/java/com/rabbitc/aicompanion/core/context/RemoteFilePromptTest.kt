@@ -29,8 +29,6 @@ class RemoteFilePromptTest {
     fun `current remote file goes as file block and skips local text`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = msg(9, "user", "总结这份报告"),
@@ -48,8 +46,6 @@ class RemoteFilePromptTest {
     fun `history attachments keep their remote file id`() {
         val plan = DshContext.assemble(
             companion = companion(),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(
                 msg(1, "user", "看这份", attachments = "7"),

@@ -76,8 +76,6 @@ class RuntimeTimeContextTest {
 
         val plan = DshContext.assemble(
             companion = CompanionEntity(id = 1, name = "小雪", personalityJson = "{}"),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = history,
             current = current,
@@ -97,8 +95,6 @@ class RuntimeTimeContextTest {
     fun `no current message means no time block`() {
         val plan = DshContext.assemble(
             companion = CompanionEntity(id = 1, name = "小雪", personalityJson = "{}"),
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = null,

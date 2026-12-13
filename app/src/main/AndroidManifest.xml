@@ -70,35 +70,7 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 长期记忆 / 灵魂画像 / 数据中心：各自独立成页，带着角色 id 打开 -->
-        <activity
-            android:name=".ui.memory.MemoryActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
-        <activity
-            android:name=".ui.soul.SoulActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
-        <!-- 编辑单条记忆 / 修改画像描述 / 查看证据消息：从上面两页点进来，带实体 id 打开 -->
-        <activity
-            android:name=".ui.memory.MemoryEntryEditActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.soul.SoulDescEditActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
-            android:name=".ui.soul.SoulEvidenceActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
+        <!-- 数据中心：独立成页 -->
         <activity
             android:name=".ui.data.DataCenterActivity"
             android:exported="false"

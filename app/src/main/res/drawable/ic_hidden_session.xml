@@ -12,7 +12,7 @@
 
     <!-- 右下角减号圆：evenOdd 把横条挖成透明，露出卡片底色 -->
     <path
-        android:fillColor="#FF000000"
+        android:fillColor="#DD000000"
         android:fillType="evenOdd"
-        android:pathData="M35,26a9,9 0,1 0,0 18a9,9 0,1 0,0 -18zM31,33h8v2h-8z" />
+        android:pathData="M35,26a9,9 0,1 0,0 18a9,9 0,1 0,0 -18zM31,34h8v2h-8z" />
 </vector>

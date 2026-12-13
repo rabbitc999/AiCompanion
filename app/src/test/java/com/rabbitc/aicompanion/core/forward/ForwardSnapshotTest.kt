@@ -99,8 +99,6 @@ class ForwardSnapshotTest {
         val reply = MessageEntity(id = 2, conversationId = 1, role = "assistant", content = "你好呀", createdAt = 3000L)
         val plan = DshContext.assemble(
             companion = companion,
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(user, forward, reply),
             current = null,
@@ -126,8 +124,6 @@ class ForwardSnapshotTest {
         val current = MessageEntity(id = 2, conversationId = 1, role = "user", content = "帮我看看这段", createdAt = 20_000L)
         val plan = DshContext.assemble(
             companion = companion,
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(forward),
             current = current,
@@ -153,8 +149,6 @@ class ForwardSnapshotTest {
         val current = MessageEntity(id = 2, conversationId = 1, role = "user", content = "你好", createdAt = 200_000L)
         val plan = DshContext.assemble(
             companion = companion,
-            memories = emptyList(),
-            insights = emptyList(),
             relationLocked = false,
             history = listOf(forward),
             current = current,

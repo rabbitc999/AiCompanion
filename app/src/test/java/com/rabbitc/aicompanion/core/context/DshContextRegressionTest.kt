@@ -1,7 +1,6 @@
 package com.rabbitc.aicompanion.core.context
 
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
@@ -42,26 +41,16 @@ class DshContextRegressionTest {
         createdAt = at,
     )
 
-    private fun memory(text: String) = MemoryEntity(
-        companionId = 1,
-        content = text,
-        category = "喜好",
-        confirmed = true,
-        enabled = true,
-        createdAt = 1,
-    )
-
     private fun plan(
         history: List<MessageEntity>,
         current: MessageEntity? = null,
         images: List<String> = emptyList(),
-        memories: List<MemoryEntity> = emptyList(),
+        historySummary: String = "",
         maxTurns: Int = DshContext.MAX_TURNS,
     ) = DshContext.assemble(
         companion = companion(),
-        memories = memories,
-        insights = emptyList(),
         relationLocked = false,
+        historySummary = historySummary,
         history = history,
         current = current,
         currentImages = images,
@@ -69,12 +58,10 @@ class DshContextRegressionTest {
     )
 
     @Test
-    fun `stable system prefix ignores affinity and memories`() {
-        val low = plan(emptyList(), memories = listOf(memory("喜欢喝美式"))).system
+    fun `stable system prefix ignores affinity and history summary`() {
+        val low = plan(emptyList(), historySummary = "喜欢喝美式").system
         val high = DshContext.assemble(
             companion = companion(affinity = 95),
-            memories = listOf(memory("喜欢喝美式")),
-            insights = emptyList(),
             relationLocked = false,
             history = emptyList(),
             current = null,
@@ -92,7 +79,7 @@ class DshContextRegressionTest {
             msg(2, "assistant", "辛苦啦"),
         )
         val current = msg(3, "user", "抱抱")
-        val p = plan(history, current, memories = listOf(memory("喜欢喝美式")))
+        val p = plan(history, current, historySummary = "喜欢喝美式")
 
         val roles = p.messages.map { it.role }
         assertEquals(listOf("system", "user", "assistant", "user", "user", "user"), roles)
@@ -178,9 +165,9 @@ class DshContextRegressionTest {
 
     @Test
     fun `context hash is stable until dynamic content changes`() {
-        val a = plan(emptyList(), memories = listOf(memory("喜欢喝美式")))
-        val b = plan(emptyList(), memories = listOf(memory("喜欢喝美式")))
-        val c = plan(emptyList(), memories = listOf(memory("喜欢喝拿铁")))
+        val a = plan(emptyList(), historySummary = "喜欢喝美式")
+        val b = plan(emptyList(), historySummary = "喜欢喝美式")
+        val c = plan(emptyList(), historySummary = "喜欢喝拿铁")
 
         assertEquals(a.contextHash, b.contextHash)
         assertNotEquals(a.contextHash, c.contextHash)

@@ -19,7 +19,6 @@ import com.google.android.material.chip.ChipGroup
 import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
-import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import android.widget.LinearLayout
 import com.rabbitc.aicompanion.ui.avatar.Gender
@@ -29,8 +28,6 @@ import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.getBool
-import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.databinding.ActivityCompanionEditBinding
 import com.rabbitc.aicompanion.databinding.ItemSliderBinding
@@ -69,10 +66,6 @@ class CompanionEditActivity : AppCompatActivity() {
 
     /** 关系档案：类型 + 好感度 + 扮演资料。保存时写进 personalityJson。 */
     private var relation: RelationProfile = RelationProfile()
-    /** 锁定关系是全局开关（和聊天设置页的关系页同一个键），这里只是另一个入口。 */
-    private var relationLocked: Boolean = false
-    /** 回填开关值时别把读到的值又写一遍。 */
-    private var loadingLock = false
     private var providerId: Long = 0L
     private var longDoc: String = ""
 
@@ -164,7 +157,7 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
         updateSaveState()
 
-        // 长期记忆 / 灵魂画像的入口在聊天设置页（那是「这段关系」的视角）；
+        // 聊天记忆 / 心情的入口在聊天设置页（那是「这段关系」的视角）；
         // 这一页只负责改设定，不放浏览型入口
         lifecycleScope.launch { load() }
     }
@@ -207,14 +200,6 @@ class CompanionEditActivity : AppCompatActivity() {
             binding.customNote.setText(p.customNote)
         }
 
-        // 锁定开关和聊天设置页的关系页共用 app_settings，进来时要读真实值，不能停在默认 false
-        relationLocked = withContext(Dispatchers.IO) {
-            db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-        }
-        loadingLock = true
-        binding.relationLockSwitch.isChecked = relationLocked
-        loadingLock = false
-
         // 芯片已经在 onCreate 里铺好，这里只把读到的选中项同步上去，不再整组重建。
         syncChipSelections()
         fillGenders()
@@ -243,8 +228,8 @@ class CompanionEditActivity : AppCompatActivity() {
      * 关系区按「新建 / 编辑」两种口径显示。
      *
      * 新建角色时关系类型和好感度是起点，必须能设；编辑角色时这两项已经是聊出来的结果，
-     * 手改会和关系页的记录打架，所以整块藏起来，只留「锁定关系」——
-     * 锁不锁是用户随时该能改的开关，和其他设定无关。
+     * 手改会和关系页的记录打架，所以整块藏起来。「锁定关系」不放在本页——
+     * 它是全局开关，入口只在关系页和全局设置页，角色编辑页不该再留第三处。
      */
     private fun configureRelationSection() {
         val editing = companionId > 0L
@@ -260,16 +245,6 @@ class CompanionEditActivity : AppCompatActivity() {
                 if (fromUser) {
                     relation = relation.withAffinity(value.toInt())
                     renderAffinity()
-                }
-            }
-        }
-
-        binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
-            if (loadingLock) return@setOnCheckedChangeListener
-            relationLocked = checked
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
                 }
             }
         }

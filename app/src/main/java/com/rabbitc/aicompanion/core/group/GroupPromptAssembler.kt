@@ -7,8 +7,6 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.GroupMemberEntity
 import com.rabbitc.aicompanion.core.data.db.GroupRole
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
-import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 
@@ -168,8 +166,6 @@ object GroupPromptAssembler {
         profile: GroupProfile,
         forceSpeak: Boolean = false,
         conflictHint: String = "",
-        memories: List<MemoryEntity> = emptyList(),
-        insights: List<SoulInsightEntity> = emptyList(),
         /** 用户昵称：群里叫用户的方式，只进可变区。 */
         userNickname: String = "",
         /** 插件工具短目录：进稳定区，插件开关不变时逐字节稳定。 */
@@ -182,7 +178,7 @@ object GroupPromptAssembler {
         // ① 身份 + 性格 + 规范 + 画图 + 边界（稳定）
         val stable = PromptAssembler.buildGroupStablePrompt(speaker, toolCatalog)
         // ⑤ 称呼 + 好感度（可变）
-        val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, memories, insights, userNickname)
+        val volatile = PromptAssembler.buildGroupVolatilePrompt(speaker, userNickname)
 
         val me = members.firstOrNull { it.companionId == speaker.id }
         // ② 群聊信息（固定文案在 prompts/group_profile.tmpl，模型里只放当次数据）
@@ -356,8 +352,6 @@ object GroupPromptAssembler {
         trigger: String,
         forceSpeak: Boolean = false,
         conflictHint: String = "",
-        memories: List<MemoryEntity> = emptyList(),
-        insights: List<SoulInsightEntity> = emptyList(),
         imageResolver: (String) -> List<String> = { emptyList() },
         userNickname: String = "",
         toolCatalog: String = "",
@@ -369,7 +363,7 @@ object GroupPromptAssembler {
             "system",
             buildSystemPrompt(
                 speaker, members, names, profile, forceSpeak, conflictHint,
-                memories, insights, userNickname, toolCatalog, userLocation, weatherContext,
+                userNickname, toolCatalog, userLocation, weatherContext,
             ),
         )
         messages += buildHistory(speaker.id, history.takeLast(HISTORY_LIMIT), imageResolver)

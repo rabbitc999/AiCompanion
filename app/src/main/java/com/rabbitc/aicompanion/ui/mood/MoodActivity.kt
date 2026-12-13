@@ -104,21 +104,11 @@ class MoodActivity : AppCompatActivity() {
 
         binding.stateWhy.text = state.why.ifBlank { "暂时没有特别的事" }
         binding.stateCause.text = state.cause.ifBlank { "无" }
-        binding.stateSilence.text = silenceText(state)
 
         val curve = MoodCurve.from(data.events, profile, now)
         binding.moodCurve.setData(curve)
         binding.moodCurve.isVisible = !curve.isEmpty
         binding.moodCurveEmpty.isVisible = curve.isEmpty
-    }
-
-    private fun silenceText(state: MoodState): String {
-        val s = state.silence ?: return "沉默状态：正常对话"
-        return when {
-            s.active -> "沉默状态：正在缓一缓（已哄 ${s.sootheCount} 次）"
-            s.recovering -> "沉默状态：刚缓过来"
-            else -> "沉默状态：正常对话"
-        }
     }
 
     private fun gradeColor(grade: MoodGrade): Int = when (grade) {

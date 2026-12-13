@@ -9,9 +9,7 @@ import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.mood.MoodPrompt
 import com.rabbitc.aicompanion.core.mood.MoodState
-import com.rabbitc.aicompanion.core.data.db.MemoryEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
-import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
@@ -20,7 +18,7 @@ import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
  * 本地 Prompt 组装器。
  *
  * 只有被选入上下文的内容才会发送给 AI 服务商：
- * 系统提示（人格设定 + 关系阶段） + 相关长期记忆 + 最近消息 + 当前消息。
+ * 系统提示（人格设定 + 关系阶段） + 聊天记忆 + 最近消息 + 当前消息。
  */
 object PromptAssembler {
 
@@ -41,9 +39,6 @@ object PromptAssembler {
 
     /** 单聊历史消息注入上限。聊到 200 轮还全量带回去，单次输入会到几万 tokens。 */
     const val RECENT_MESSAGE_LIMIT = 40
-
-    /** 记忆注入上限：按「最近确认」排序取前 N 条，防止记忆涨到几百条后失控。 */
-    const val MEMORY_CONTEXT_LIMIT = 30
 
     /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
 
@@ -124,7 +119,7 @@ object PromptAssembler {
     /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
      *
-     * 好感度、长期记忆、画像由 [buildVolatileContext] 单独生成，作为一条
+     * 好感度、画像、聊天记忆由 [buildVolatileContext] 单独生成，作为一条
      * user-role 上下文快照放在历史之后。这样动态内容变化时不会打穿 system 前缀缓存。
      */
     fun buildStableSystemPrompt(
@@ -163,15 +158,14 @@ object PromptAssembler {
     )
 
     /**
-     * DSH 口径的动态上下文：称呼 / 好感度 / 长期记忆 / 画像。
+     * DSH 口径的动态上下文：扮演资料 / 称呼 / 好感度 / 情绪 / 聊天记忆。
      *
      * 由 [com.rabbitc.aicompanion.core.context.DshContext] 放到历史之后、
-     * 当前用户消息之前，不再混进 system prompt。
+     * 当前用户消息之前，不再混进 system prompt。长期记忆功能已删除，
+     * 这里不再收 memories 参数，调用方也别再用空列表占位。
      */
     fun buildVolatileContext(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         relationLocked: Boolean = false,
         userGender: String = "",
         /** 用户给自己起的昵称（设置页「我的信息」）。空 = 没设过，角色就叫「你」。 */
@@ -191,9 +185,6 @@ object PromptAssembler {
     ): String {
         val relation = relationBlock(companion, relationLocked, userGender)
         val personality = parsePersonality(companion.personalityJson)
-        val recentMemories = memories
-            .sortedByDescending { it.createdAt }
-            .take(MEMORY_CONTEXT_LIMIT)
         val model = mapOf(
             "roleplay" to roleplayBlock(relation.roleplay.ifBlank { personality.longDoc }),
             "custom_note" to customNoteBlock(personality.customNote),
@@ -219,12 +210,6 @@ object PromptAssembler {
             } else {
                 ""
             },
-            "memories" to recentMemories.map {
-                mapOf("category" to it.category, "content" to it.content)
-            },
-            "insights" to insights.map {
-                mapOf("dimension" to it.dimension, "description" to it.description)
-            },
             "voice" to voiceEnabled,
         )
         return PromptTemplates.render("volatile_single", model).trim()
@@ -247,7 +232,7 @@ object PromptAssembler {
      * 可变区（排在最后，变了也只影响自己）
      *   7. 称呼（我的昵称）          ← 用户改一次就变
      *   8. 好感度数值 + 档位语气     ← 每轮都可能被 AI 改
-     *   9. 长期记忆 / 画像           ← 用户确认后才会变
+     *   9. 聊天记忆                 ← 归纳更新或用户改写时才变
      * ```
      *
      * 原来的写法把「好感度」放在第 2 段，AI 每改一次分，后面全部重算。
@@ -255,8 +240,6 @@ object PromptAssembler {
      */
     fun buildSystemPrompt(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         /** 用户锁定了关系时，AI 就不该再收到「你可以改关系」的说明。 */
         relationLocked: Boolean = false,
         /** 用户自己的性别（设置页存的），空表示不指定。 */
@@ -276,8 +259,6 @@ object PromptAssembler {
         ).trim()
         val volatile = buildVolatileContext(
             companion = companion,
-            memories = memories,
-            insights = insights,
             relationLocked = relationLocked,
             userGender = userGender,
             userNickname = userNickname,
@@ -331,8 +312,6 @@ object PromptAssembler {
      */
     fun buildGroupVolatilePrompt(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         userNickname: String = "",
     ): String {
         // 扮演资料有两个来源，都要看：
@@ -349,25 +328,17 @@ object PromptAssembler {
                 "custom_note" to customNoteBlock(profile.customNote),
                 "nickname" to nicknameBlock(userNickname),
                 "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
-                "memories" to memories.map {
-                    mapOf("category" to it.category, "content" to it.content)
-                },
-                "insights" to insights.map {
-                    mapOf("dimension" to it.dimension, "description" to it.description)
-                },
             ),
         ).trim()
     }
 
     /**
-     * **只有可变区**：称呼 + 好感度 + 记忆 + 画像。
+     * **只有可变区**：称呼 + 好感度 + 聊天记忆。
      *
      * 必须排在所有稳定内容之后。群聊会把它接在「群聊信息」后面。
      */
     fun buildVolatilePrompt(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         userNickname: String = "",
     ): String {
         val relation = relationBlock(companion, relationLocked = false)
@@ -383,12 +354,6 @@ object PromptAssembler {
                 "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
                 "mood" to "",
                 "summary" to "",
-                "memories" to memories.map {
-                    mapOf("category" to it.category, "content" to it.content)
-                },
-                "insights" to insights.map {
-                    mapOf("dimension" to it.dimension, "description" to it.description)
-                },
                 "voice" to false,
             ),
         ).trim()
@@ -396,8 +361,6 @@ object PromptAssembler {
 
     fun buildMessages(
         companion: CompanionEntity,
-        memories: List<MemoryEntity>,
-        insights: List<SoulInsightEntity>,
         recentMessages: List<MessageEntity>,
         currentInput: String,
         /** 用户性别（设置页存的）。纯函数不读偏好，由调用方传进来。 */
@@ -408,10 +371,10 @@ object PromptAssembler {
         val messages = mutableListOf(
             ChatMessage(
                 "system",
-                buildSystemPrompt(companion, memories, insights, relationLocked, userGender),
+                buildSystemPrompt(companion, relationLocked = relationLocked, userGender = userGender),
             ),
         )
-        // 只带最近 RECENT_MESSAGE_LIMIT 条：更早的内容靠「长期记忆」和「画像」兜，
+        // 只带最近 RECENT_MESSAGE_LIMIT 条：更早的内容靠聊天记忆和「画像」兜，
         // 而不是每次请求都把 200 轮对话重新算一遍钱。
         val recent = recentMessages.takeLast(RECENT_MESSAGE_LIMIT)
         recent.forEach { messages.add(ChatMessage(it.role, it.content)) }

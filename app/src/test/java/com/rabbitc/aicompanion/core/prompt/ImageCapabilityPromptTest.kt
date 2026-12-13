@@ -16,8 +16,6 @@ class ImageCapabilityPromptTest {
 
     private fun prompt(): String = PromptAssembler.buildSystemPrompt(
         CompanionEntity(id = 1, name = "小雪", personalityJson = """{"styles":["温柔"]}"""),
-        memories = emptyList(),
-        insights = emptyList(),
     )
 
     @Test

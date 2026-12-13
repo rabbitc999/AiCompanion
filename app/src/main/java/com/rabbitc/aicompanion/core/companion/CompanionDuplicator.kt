@@ -21,7 +21,7 @@ import com.rabbitc.aicompanion.core.relation.RelationKind
  * 隐藏）属于上一段关系，一律清零。
  *
  * 记忆是否带走由 [DuplicateOptions.copyMemory] 决定：关掉就是「同一个人、从头认识」；
- * 打开则整包带走聊天摘要、长期记忆、灵魂画像、关系变化历史——见 [copyMemoryTo]。
+ * 打开则带走聊天摘要、关系变化历史，并原样搬运旧版长期记忆 / 灵魂画像数据（兼容）——见 [copyMemoryTo]。
  * 聊天消息本身**永远不带**，这是「新会话」和「存档复制」的分界线。
  */
 object CompanionDuplicator {

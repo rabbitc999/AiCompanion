@@ -90,34 +90,6 @@
                     android:text="允许沉默" />
             </LinearLayout>
 
-            <!-- 记忆与灵魂：全局开关，和各自的设置页共用同一份设置 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginBottom="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="记忆与灵魂" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/autoMemorySwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="自动学习记忆" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/soulEnabledSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="启用灵魂画像" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/soulAutoUpdateSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="自动更新灵魂画像" />
-            </LinearLayout>
-
             <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
             <LinearLayout
                 style="@style/QqCard"
