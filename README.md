@@ -51,7 +51,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 python tools/test_lua_stack.py --no-configure   # LUA-HAL native/JNI + 内置插件冒烟，无需模拟器
 ```
 
-单测 600+ 项，0 失败 / 5 跳过（`DeepSeekLiveTest` 无 Key 自动 skip）。
+单测 770+ 项，0 失败 / 0 跳过。
 
 ## 数据与隐私
 
