@@ -96,6 +96,7 @@ function M.build_graph(net)
     dirStations = {}, stationLines = {}, dwell = {}, lineSpecial = {}, lineNames = {},
     dirType = {}, transfers = net.transfers or {}, transferTimes = net.transfer_times or {},
     virtual = {}, headway = net.headway or {}, crowd = net.crowd or {}, stations = net.stations or {},
+    info = net.info or {}, dirs = net.dirs or {},
   }
   for id, info in pairs(net.lines or {}) do
     g.lineNames[id] = info[1]

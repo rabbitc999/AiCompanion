@@ -72,6 +72,18 @@ class PluginHostApiTest {
     }
 
     @Test
+    fun `chat storage key isolates conversations`() {
+        // 同一 key 在不同会话落进不同分区，互不串数据。
+        assertTrue(chatStorageKey(12L, "board") != chatStorageKey(13L, "board"))
+        assertTrue(chatStorageKey(12L, "board") == "chat.12.board")
+        // 不同 key 在同一会话里也分开。
+        assertTrue(chatStorageKey(12L, "board") != chatStorageKey(12L, "score"))
+        // 非会话上下文（-1）统一落到 none 分区，和真实会话隔离。
+        assertTrue(chatStorageKey(-1L, "board") == "chat.none.board")
+        assertTrue(chatStorageKey(-1L, "board") != chatStorageKey(0L, "board"))
+    }
+
+    @Test
     fun `uri scheme whitelist`() {
         assertTrue(pluginUriSchemeAllowed("open_uri:amapuri", "amapuri"))
         assertTrue(pluginUriSchemeAllowed("open_uri:AMAPURI", "amapuri"))

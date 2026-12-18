@@ -7,7 +7,9 @@
    status_api / memory_failures / runtime_depth / runtime_dispatch /
    runtime_fastpaths / compiler_roundtrip / jni_bridge 等回归。
 2. Lua 脚本：tools/lua_util_test.py 断言公共工具库；tools/lua_plugin_smoke.py
-   用 build-jni/lua.exe 加载七个内置插件的 main.lua，验证 spec()/handle()/on_prompt()。
+   用 build-jni/lua.exe 加载全部内置插件的 main.lua，验证 spec()/handle()/on_prompt()；
+   tools/board_games_test.py 跑五子棋 / 象棋对弈；tools/rps_test.lua 跑猜拳纯规则；
+   tools/rps_plugin_test.py 跑猜拳状态机钩子流程。
 3. App 单测（可选 --with-gradle）：跑 Gradle testDebugUnitTest，
    校验 manifest / README / moduleDependencies / 十二城地铁数据。
 
@@ -40,6 +42,12 @@ CMAKE_CACHE = BUILD_DIR / "CMakeCache.txt"
 LOCAL_PROPERTIES = ROOT / "local.properties"
 SMOKE = ROOT / "tools" / "lua_plugin_smoke.py"
 UTIL_TEST = ROOT / "tools" / "lua_util_test.py"
+BOARD_TEST = ROOT / "tools" / "board_games_test.py"
+RPS_TEST = ROOT / "tools" / "rps_plugin_test.py"
+METRO_INFO_TEST = ROOT / "tools" / "metro_info_test.py"
+RPS_RULES_TEST = ROOT / "tools" / "rps_test.lua"
+RPS_RULES_LUA = ROOT / "app/src/main/assets/plugins/rps/rps.lua"
+JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 
 JAVA_EXE = "java.exe" if os.name == "nt" else "java"
 CMAKE_EXE = "cmake.exe" if os.name == "nt" else "cmake"
@@ -167,6 +175,27 @@ def test_plugins(sample: str | None = None) -> None:
         cmd.append(f"--sample={sample}")
     rc = run(cmd, cwd=ROOT)
     require(rc == 0, "插件 Lua 冒烟失败")
+
+    step("运行棋类插件对弈测试（五子棋 + 象棋）")
+    require(BOARD_TEST.is_file(), f"缺少棋类测试：{BOARD_TEST}")
+    rc = run([sys.executable, BOARD_TEST], cwd=ROOT)
+    require(rc == 0, "棋类插件对弈测试失败")
+
+    step("运行石头剪刀布纯规则 Lua 单测")
+    require(RPS_RULES_TEST.is_file(), f"缺少 RPS 规则单测：{RPS_RULES_TEST}")
+    require(RPS_RULES_LUA.is_file(), f"缺少 RPS 规则脚本：{RPS_RULES_LUA}")
+    rc = run([lua_exe, RPS_RULES_TEST, JSON_LIB, RPS_RULES_LUA], cwd=ROOT)
+    require(rc == 0, "石头剪刀布纯规则单测失败")
+
+    step("运行石头剪刀布插件状态机测试")
+    require(RPS_TEST.is_file(), f"缺少 RPS 测试：{RPS_TEST}")
+    rc = run([sys.executable, RPS_TEST], cwd=ROOT)
+    require(rc == 0, "石头剪刀布插件测试失败")
+
+    step("运行地铁信息查询测试（metro_info / 鸦岗端点 / 无链接）")
+    require(METRO_INFO_TEST.is_file(), f"缺少地铁信息测试：{METRO_INFO_TEST}")
+    rc = run([sys.executable, METRO_INFO_TEST], cwd=ROOT)
+    require(rc == 0, "地铁信息查询测试失败")
 
 
 def test_gradle(java_home: Path) -> None:

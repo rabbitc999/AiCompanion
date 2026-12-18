@@ -1,0 +1,88 @@
+# 复制为 config.toml 后填写。也可全部用环境变量覆盖（见 README）。
+
+[api]
+# OpenAI 兼容端点，填到 /v1 为止；DeepSeek / OpenAI / 通义 / 本地 Ollama 都能用。
+base_url = "https://api.deepseek.com/v1"
+api_key = "sk-替换成你自己的"
+model = "deepseek-chat"
+# 0.0..2.0，按服务商支持范围填写。
+temperature = 0.7
+# 0 = 不限制（按模型上限）；建议留 0。
+max_tokens = 0
+# 流式输出：模型边生成边打印，体验更好；报错时会自动回退一次非流式。
+stream = true
+# 单次请求超时（秒）。
+timeout_secs = 120
+
+[app]
+# 兼容旧字段：单聊提示词由角色人格 + prompts/*.tmpl 生成，此字段不再参与单聊。
+system_prompt = "你是一个简洁、友善的命令行助手。用中文回答。"
+# 最多保留多少条历史消息（超出从最早的轮次开始丢）。
+history_limit = 40
+# 旧会话目录（单聊已改用 data_dir 下的角色目录）。
+sessions_dir = ".sessions"
+# 兼容旧字段：只写一个插件目录时用它。
+plugins_dir = "plugins"
+# 实际扫描的插件根目录（相对本配置文件所在的工作目录）。
+# 合并进 ai-companion 后，游戏插件只维护在 App 的 assets 里，这里直接读同一份；
+# 同名插件以先出现的路径为准（assets 优先），本地 plugins/ 只补充独有插件。
+plugin_paths = ["../app/src/main/assets/plugins", "plugins"]
+# 单聊数据目录：角色档案 / 会话 / 情绪 / 关系历史 / 图片都在这里。
+data_dir = ".data"
+
+# 宿主环境：手机端由 Android bridge 提供，PC 用这里的值降级。
+# PC 没有 GPS，位置直接填经纬度；lat/lon 都是 0 表示未配置（插件不注入位置）。
+[host]
+latitude = 39.9042
+longitude = 116.4074
+location_description = "北京市"
+# 可选：预置天气渲染块；为空时 location-weather 不注入天气。
+weather = ""
+# 密钥名 → 环境变量名。插件 host_secret_get("amap_key") 会读 AI_REPLY_SECRET_AMAP_KEY。
+[host.secrets]
+amap_key = "AI_REPLY_SECRET_AMAP_KEY"
+
+# 单个插件的开关与设置。key 为插件 id。
+# 设置项默认值来自各插件的 manifest.settings，这里写的值覆盖默认值。
+[plugins.hello]
+enabled = true
+[plugins.hello.settings]
+style = "自然"          # 自然 / 温柔 / 简洁
+
+# 城市天气：联网插件，域名白名单见 manifest.json（Open-Meteo）。
+[plugins.city-weather]
+enabled = true
+[plugins.city-weather.settings]
+days = "3"
+
+[plugins.table-view]
+enabled = true
+
+# 语言增强：风格文案在插件包 styles/ 下，这里只调开关与强度。
+[plugins.language-boost]
+enabled = true
+[plugins.language-boost.settings]
+enabled = "true"
+style = "温柔"          # 温柔 / 傲娇 / 文艺 / 简洁 / 毒舌
+intensity = "3"         # 1-5，0=关闭
+
+# 位置+天气提示词（读 [host] 的坐标/描述/天气块）。
+[plugins.location-weather]
+enabled = true
+
+# 地铁路线（十二城离线数据 + 可选高德逆地理，依赖 navigation-service 共享模块）。
+[plugins.metro-planner]
+enabled = true
+[plugins.metro-planner.settings]
+city = "北京"
+prefer = "时间最短"
+
+# 高德导航（需配 AI_REPLY_SECRET_AMAP_KEY；没 Key 时工具会返回未配置提示）。
+[plugins.navigation-service]
+enabled = false
+
+# 联网搜索（Bing 公共端点，无需 Key）。
+[plugins.web-search]
+enabled = true
+[plugins.web-search.settings]
+max_results = "5"

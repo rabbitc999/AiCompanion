@@ -40,7 +40,9 @@ import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.CompanionApp
 import com.rabbitc.aicompanion.core.plugin.PluginManager
+import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.tool.ChatToolGate
+import com.rabbitc.aicompanion.core.tool.RichComponentSvg
 import com.rabbitc.aicompanion.core.tool.ToolCall
 import com.rabbitc.aicompanion.core.tool.ToolDirectReply
 import com.rabbitc.aicompanion.core.tool.ToolResult
@@ -81,6 +83,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -554,6 +557,28 @@ class ChatViewModel(
     }
 
     /**
+     * 对局复盘：让 AI 点评一盘下完的棋，但**不在聊天记录里留下那条长棋谱**。
+     *
+     * 完整棋谱作为一次性背景（[extraContext]）只注入本次 prompt，正文用一句自然短句当引子；
+     * 用户消息不落库、不显示（[silentUser]），只有 AI 的点评按正常流程落库出现。这样回看聊天
+     * 时不会看到一大段「第1手…第17手」的坐标流水账。
+     *
+     * 跳过背景学习（关系 / 情绪 / 摘要）：复盘是一次性点评，不该触发关系演化或污染滚动摘要。
+     * input 里保留「复盘」字样，让棋类插件的 on_prompt 短路，不再提示 AI 去新开一局。
+     */
+    fun sendReview(record: String) {
+        if (record.isBlank()) return
+        // record 是画布页从插件 review action 取回的完整文本：棋谱 + 点评要求（含禁念坐标），
+        // 插件侧已把话术写全，这里不再套模板，原样作为一次性背景注入。
+        sendImpl(
+            input = "帮我复盘点评一下刚才这盘棋",
+            extraContext = record.trim(),
+            skipBackgroundLearning = true,
+            silentUser = true,
+        )
+    }
+
+    /**
      * 把另一段会话的**摘要**带进这一轮（文档 §3 的「摘要引入」）。
      *
      * 三条硬约束在这里落地：
@@ -600,6 +625,13 @@ class ChatViewModel(
         extraContext: String,
         skipBackgroundLearning: Boolean,
         quote: QuoteSnapshot? = null,
+        /**
+         * true = 这一轮不落库用户消息、不显示用户气泡（材料只经 [extraContext] 进 prompt）。
+         * 用于棋局结束后的 AI 复盘：完整棋谱很长，落库会刷屏、也显得很人机。
+         * AI 的回复仍按正常流程落库显示。userMsgId 用 0，buildPayload 会走
+         * 「按 id 查不到就以入参构造 current」的兜底，把它当成当前轮正文。
+         */
+        silentUser: Boolean = false,
     ) {
         val companion = activeCompanion.value ?: run {
             _generation.value = GenerationState(error = "请先创建一个角色")
@@ -612,31 +644,38 @@ class ChatViewModel(
             _generation.value = GenerationState(generating = true)
             try {
                 val conversation = ensureConversation(companion)
-                val userMessage = MessageEntity(
-                    conversationId = conversation.id,
-                    role = "user",
-                    content = input.trim(),
-                    attachmentIds = pendingImages.joinToString(",") { it.attachmentId.toString() },
-                    // 转发那一轮的消息不参与记忆抽取（文档 §3.2 防护第二条）
-                    analyzed = skipBackgroundLearning,
-                    // 引用快照只用于气泡展示；被引用的原消息本来就在历史里，不重复注入 prompt
-                    quoteId = quote?.messageId ?: 0,
-                    quoteSender = quote?.sender.orEmpty(),
-                    quoteTime = quote?.time ?: 0,
-                    quoteContent = quote?.content.orEmpty(),
-                )
-                val userMsgId = db.messageDao().upsert(userMessage)
-                pendingImages.forEach { p ->
-                    db.attachmentDao().getById(p.attachmentId)?.let {
-                        db.attachmentDao().upsert(it.copy(messageId = userMsgId))
+                val userMsgId = if (silentUser) {
+                    // 不落库：0 不会命中任何真实消息，buildPayload 用 input 构造 current。
+                    0L
+                } else {
+                    val userMessage = MessageEntity(
+                        conversationId = conversation.id,
+                        role = "user",
+                        content = input.trim(),
+                        attachmentIds = pendingImages.joinToString(",") { it.attachmentId.toString() },
+                        // 转发那一轮的消息不参与记忆抽取（文档 §3.2 防护第二条）
+                        analyzed = skipBackgroundLearning,
+                        // 引用快照只用于气泡展示；被引用的原消息本来就在历史里，不重复注入 prompt
+                        quoteId = quote?.messageId ?: 0,
+                        quoteSender = quote?.sender.orEmpty(),
+                        quoteTime = quote?.time ?: 0,
+                        quoteContent = quote?.content.orEmpty(),
+                    )
+                    val id = db.messageDao().upsert(userMessage)
+                    pendingImages.forEach { p ->
+                        db.attachmentDao().getById(p.attachmentId)?.let {
+                            db.attachmentDao().upsert(it.copy(messageId = id))
+                        }
                     }
+                    _pendingAttachments.value = emptyList()
+                    db.conversationDao().touch(conversation.id)
+                    id
                 }
-                _pendingAttachments.value = emptyList()
-                db.conversationDao().touch(conversation.id)
 
-                // 沉默是本地状态机，不调用 API；沉默期间也不显示「正在输入」
+                // 沉默是本地状态机，不调用 API；沉默期间也不显示「正在输入」。
+                // 静默复盘轮是系统触发的一次性请求，不该被沉默闸门拦掉。
                 refreshMood(companion)
-                if (handleSilenceGate(companion, input.trim(), conversation.id)) return@launch
+                if (!silentUser && handleSilenceGate(companion, input.trim(), conversation.id)) return@launch
 
                 val endpoint = resolver.resolve(companion)
                 val payload = buildPayload(
@@ -644,9 +683,9 @@ class ChatViewModel(
                     conversationId = conversation.id,
                     userMsgId = userMsgId,
                     input = input.trim(),
-                    // 图片和 PDF 页图都走视觉通道：一个附件可能带多张
-                    imageUrls = pendingImages.flatMap { it.dataUrls },
-                    files = pendingImages.mapNotNull { it.doc },
+                    // 静默复盘轮不带聊天页残留的待发附件；正常发送才带。
+                    imageUrls = if (silentUser) emptyList() else pendingImages.flatMap { it.dataUrls },
+                    files = if (silentUser) emptyList() else pendingImages.mapNotNull { it.doc },
                     extraContext = extraContext,
                 )
 
@@ -695,13 +734,19 @@ class ChatViewModel(
         val history = db.messageDao()
             .getLatest(conversationId, DshContext.HISTORY_FETCH_LIMIT)
             .asReversed()
-        val current = db.messageDao().getById(userMsgId)
+        val currentRaw = db.messageDao().getById(userMsgId)
             ?: MessageEntity(
                 id = userMsgId,
                 conversationId = conversationId,
                 role = "user",
                 content = input,
             )
+        // 出站改写：只改发给 AI 的文本，不动落库 / 用户气泡。
+        // 石头剪刀布用它把用户出的拳瞒住 AI（用户自己仍看得见原文）。
+        val outboundText = pluginManager()?.onOutbound(currentRaw.content, conversationId)
+            ?: currentRaw.content
+        val current = if (outboundText == currentRaw.content) currentRaw
+            else currentRaw.copy(content = outboundText)
         // 长期记忆 / 灵魂画像功能已移除：不再读候选表、也不再传空列表占位，
         // 只由滚动摘要（historySummary）给模型补更早对话的背景。
         val userGender = UserPrefs.gender(appContext)
@@ -718,7 +763,7 @@ class ChatViewModel(
                 append('{')
                 append("\"role\":\"").append(companion.name.replace("\"", "\\\"")).append('"')
                 append(",\"conversation_id\":").append(conversationId)
-                append(",\"text\":\"").append(input.take(200).replace("\"", "\\\"").replace("\n", " ")).append('"')
+                append(",\"text\":\"").append(outboundText.take(200).replace("\"", "\\\"").replace("\n", " ")).append('"')
                 append('}')
             }
             manager.onPrompt(ctxJson).joinToString("\n") { frag ->
@@ -936,13 +981,23 @@ class ChatViewModel(
                                 continue
                             }
                             val result = registry.dispatch(
-                                ToolCall(UUID.randomUUID().toString(), intent.name, intent.arguments),
+                                ToolCall(
+                                    id = UUID.randomUUID().toString(),
+                                    name = intent.name,
+                                    arguments = intent.arguments,
+                                    conversationId = conversationId,
+                                ),
                             )
+                            // 流程引导（如游戏中误调开局工具）不是插件故障：不显示失败灰字，
+                            // 把插件给的 guidance 作为下一轮强提示回灌给模型，避免它在工具调用里打转。
+                            val flowGuide = result.flowGuide()
                             if (!result.ok) {
-                                recordToolBubble(
-                                    bubbles, intent.name,
-                                    if (result.systemError) "「$label」插件出错了" else "「$label」插件调用失败",
-                                )
+                                if (flowGuide == null) {
+                                    recordToolBubble(
+                                        bubbles, intent.name,
+                                        if (result.systemError) "「$label」插件出错了" else "「$label」插件调用失败",
+                                    )
+                                }
                             } else {
                                 if (result.content.isNotBlank()) lastGoodToolContent = result.content
                                 if (result.directReply?.hasContent != true) {
@@ -1013,6 +1068,24 @@ class ChatViewModel(
         return PROMISE_PATTERN.matches(text)
     }
 
+    /**
+     * 富组件 SVG 的配色取当前主题语义色，SVG 才能跟着换肤；取不到时用中性灰阶兜底。
+     * 十六进制串直接嵌进 SVG 的 fill/stroke，不写死任何具体色值。
+     */
+    private fun componentPalette(): RichComponentSvg.Palette {
+        val ctx = appContext
+        fun hex(attr: Int, fallback: Int): String = if (ctx == null) "#888888"
+            else String.format("#%06X", 0xFFFFFF and ThemeStyle.color(ctx, attr).let {
+                if (it == 0) fallback else it
+            })
+        return RichComponentSvg.Palette(
+            accent = hex(com.rabbitc.aicompanion.R.attr.mcAccent, 0x3B82F6),
+            soft = hex(com.rabbitc.aicompanion.R.attr.mcAccentSoft, 0xE8EEFF),
+            text = hex(com.rabbitc.aicompanion.R.attr.mcAccentDeep, 0x1F2937),
+            subText = hex(com.rabbitc.aicompanion.R.attr.mcAccentDeep, 0x6B7280),
+        )
+    }
+
     /** 把插件的直接回复拼成 ChatReply 能解析的 JSON，交给 [afterReply] 统一落库。 */
     private fun directReplyJson(parts: List<ToolDirectReply>): String = buildJsonObject {
         put(
@@ -1032,6 +1105,15 @@ class ChatViewModel(
                         put("type", "svg")
                         put("content", part.svg.take(60_000))
                     })
+                }
+                // 富组件画成自包含 SVG，走和图片一样的落库 / 渲染链，不新增气泡类型。
+                if (part.components.isNotEmpty()) {
+                    RichComponentSvg.renderAll(part.components, componentPalette()).forEach { svg ->
+                        add(buildJsonObject {
+                            put("type", "svg")
+                            put("content", svg.take(60_000))
+                        })
+                    }
                 }
             }
         }
@@ -1058,6 +1140,7 @@ class ChatViewModel(
      */
     private fun toolResultNote(name: String, result: ToolResult, brief: String): ChatMessage {
         val target = brief.ifBlank { name }
+        val flowGuide = result.flowGuide()
         val body = when {
             result.ok ->
                 "工具 $name 调用成功，结果如下（客户端注入，不是用户新消息）：\n" +
@@ -1066,6 +1149,10 @@ class ChatViewModel(
                 "工具 $name 运行出错或超时（客户端注入，不是用户新消息）。" +
                     "这是工具故障，请如实告诉用户“工具出错了，因此无法获取$target”，" +
                     "不要解释技术原因，不要复述错误文本，也不要编造结果。"
+            !flowGuide.isNullOrBlank() ->
+                "工具 $name 返回的是流程引导（客户端注入，不是用户新消息）。" +
+                    "这不是故障，不要转述给用户，也不要重新调用 $name。" +
+                    "请严格按下面的指引继续本轮，需要工具时只调用一次：\n$flowGuide"
             else ->
                 "工具 $name 返回了说明性失败，不是崩溃（客户端注入，不是用户新消息）。" +
                     "结果如下，请把其中的 error 说明如实转述给用户，不要说工具出错了，" +
@@ -1727,6 +1814,20 @@ class ChatViewModel(
         }
     }
 }
+
+/**
+ * 读取插件结果里的「流程引导」协议。
+ *
+ * 有状态插件（猜拳 / 成语接龙）在中途误调 start/play 时，返回的不是故障而是
+ * 「下一步该做什么」。这类结果不该在聊天里显示「插件调用失败」，也不该让模型
+ * 把说明转述给用户；宿主把它转成下一轮强提示，直接纠正工具选择。
+ * 普通插件不写 `flow_guide`，行为完全不变。
+ */
+internal fun ToolResult.flowGuide(): String? = runCatching {
+    val obj = Json.parseToJsonElement(content).jsonObject
+    if (obj["flow_guide"]?.jsonPrimitive?.booleanOrNull != true) return@runCatching null
+    obj["guidance"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+}.getOrNull()
 
 /**
  * 记录一条工具调用灰字，按「工具名」去重。

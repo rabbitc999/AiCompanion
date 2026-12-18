@@ -1,0 +1,179 @@
+//! 单聊滚动摘要：移植自手机端 `core/summary/SingleChatSummarizer`。
+//!
+//! 上下文只带最近 20 轮；更早的内容压成 ≤1200 Token 的摘要，作为动态上下文注入。
+//! 每溢出 8 轮更新一次；摘要强制收成一行（当前仍成立 / 过往 / 核心信息点），
+//! 避免动态区被撑开，也避免角色照着重演摘要里的场景。
+
+use crate::ai::{estimate_tokens, Message, Role};
+use crate::context::{complete_turns, MAX_TURNS};
+use crate::template;
+use serde_json::json;
+
+pub const SUMMARY_LIMIT: usize = 1200;
+pub const COMPRESS_TRIGGER: usize = SUMMARY_LIMIT * 80 / 100;
+pub const RECOMMENDED_STEP: usize = 8;
+pub const CORE_LABEL: &str = "核心信息点：";
+const TRANSCRIPT_LIMIT: usize = 6000;
+const PER_MESSAGE_LIMIT: usize = 200;
+
+pub fn token_count(text: &str) -> usize { estimate_tokens(text) }
+
+/// 是否该滚动：只统计已经掉出最近窗口的用户发言（手机端 shouldRoll）。
+pub fn should_roll(user_count: usize, cursor: usize, step: usize) -> bool {
+    let cutoff = user_count.saturating_sub(MAX_TURNS);
+    cutoff > cursor && cutoff - cursor >= step
+}
+
+/// 把原文压成一段摘要（手机端 sanitize）：去换行、去列表、去前缀、按 Token 截断。
+pub fn sanitize(raw: &str) -> String {
+    let mut text = raw.trim().to_string();
+    for prefix in ["摘要：", "摘要:"] {
+        if text.starts_with(prefix) { text = text[prefix.len()..].to_string(); }
+    }
+    text = text.replace(['\r', '\n'], " ");
+    // 行首的列表符号收掉
+    let mut out = String::new();
+    let mut prev_space = true;
+    for ch in text.chars() {
+        if prev_space && matches!(ch, '-' | '*' | '#' | '>' | '=') { continue; }
+        out.push(ch);
+        prev_space = ch.is_whitespace();
+    }
+    text = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    truncate(&text, SUMMARY_LIMIT)
+}
+
+/// 按 Token 预算截断（中文 1 字 ≈ 1 token 的粗估，与 ai::estimate_tokens 同口径）。
+pub fn truncate(text: &str, max_tokens: usize) -> String {
+    let budget = max_tokens.max(1) * 2; // 中文为主时字符数约为 token 的 1~2 倍，保守截断
+    if text.chars().count() <= budget { return text.to_string(); }
+    text.chars().take(budget).collect()
+}
+
+/// 把整轮消息拼成 "Ta：… / 你：…"（手机端 transcript）。
+pub fn transcript(messages: &[Message]) -> String {
+    let mut sb = String::new();
+    for msg in messages {
+        if msg.role != Role::User && msg.role != Role::Assistant { continue; }
+        let text: String = msg.text().split_whitespace().collect::<Vec<_>>().join(" ");
+        let clean: String = text.chars().take(PER_MESSAGE_LIMIT).collect();
+        if clean.is_empty() { continue; }
+        let who = if msg.role == Role::User { "Ta" } else { "你" };
+        let line = format!("{who}：{clean}\n");
+        if sb.chars().count() + line.chars().count() > TRANSCRIPT_LIMIT { continue; }
+        sb.push_str(&line);
+    }
+    sb.trim().to_string()
+}
+
+/// 窗口内最近 N 个完整轮的纯文本（压缩判据）。
+pub fn recent_transcript(messages: &[Message], turns: usize) -> String {
+    let turns_vec = complete_turns(messages);
+    let recent: Vec<Message> = turns_vec.iter().rev().take(turns).flat_map(|t| {
+        let mut v = vec![t.user_msg.clone()];
+        v.extend(t.replies.iter().cloned());
+        v
+    }).collect();
+    transcript(&recent)
+}
+
+/// 取出要摘要的轮次（游标到 cutoff 的整轮，半截轮不算）。
+pub fn slice_turns(messages: &[Message], cursor: usize, cutoff: usize) -> Vec<Message> {
+    if cutoff <= cursor { return Vec::new(); }
+    let mut out = Vec::new();
+    let mut user_index = 0usize;
+    let mut include = false;
+    for msg in messages {
+        match msg.role {
+            Role::User => {
+                include = user_index >= cursor && user_index < cutoff;
+                if include { out.push(msg.clone()); }
+                user_index += 1;
+            }
+            Role::Assistant => if include { out.push(msg.clone()); },
+            _ => {}
+        }
+    }
+    out
+}
+
+/// 构建滚动摘要请求（手机端 buildMessages 的 CLI 等价）。
+pub fn build_roll_messages(existing: &str, transcript: &str, recent: &str) -> Vec<Message> {
+    let compress = needs_compression(existing);
+    let target = compress_target(token_count(existing));
+    let model = json!({
+        "coreLabel": CORE_LABEL,
+        "turns": MAX_TURNS,
+        "hasRecent": !recent.trim().is_empty(),
+        "compress": compress,
+        "target": target,
+        "trigger": COMPRESS_TRIGGER,
+        "limit": SUMMARY_LIMIT,
+    });
+    let system = template::render("summary_roll_system", &model).trim().to_string();
+    let user_model = json!({
+        "coreLabel": CORE_LABEL,
+        "turns": MAX_TURNS,
+        "hasRecent": !recent.trim().is_empty(),
+        "compress": compress,
+        "target": target,
+        "trigger": COMPRESS_TRIGGER,
+        "limit": SUMMARY_LIMIT,
+        "existing": if existing.trim().is_empty() { "（还没有）".into() } else { existing.trim().to_string() },
+        "transcript": transcript,
+        "recent": recent,
+    });
+    let user = template::render("summary_roll_user", &user_model).trim().to_string();
+    vec![Message::system(&system), Message::user(&user)]
+}
+
+pub fn needs_compression(summary: &str) -> bool { token_count(summary) >= COMPRESS_TRIGGER }
+pub fn compress_target(tokens: usize) -> usize { (tokens * 3 / 5).max(1) }
+
+/// 手动改写摘要的请求（手机端 buildRewriteMessages）。
+pub fn build_rewrite_messages(existing: &str, recent: &str) -> Vec<Message> {
+    let target = (token_count(existing) * 3 / 5).clamp(1, 600);
+    let common = json!({"coreLabel": CORE_LABEL, "turns": MAX_TURNS, "hasRecent": !recent.trim().is_empty(), "target": target});
+    let system = template::render("summary_rewrite_system", &common).trim().to_string();
+    let mut user_model = common;
+    user_model["existing"] = json!(existing);
+    user_model["recent"] = json!(recent);
+    let user = template::render("summary_rewrite_user", &user_model).trim().to_string();
+    vec![Message::system(&system), Message::user(&user)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn should_roll_only_after_overflow() {
+        assert!(!should_roll(25, 0, 8)); // 溢出 5 轮 < 8
+        assert!(should_roll(30, 0, 8));  // 溢出 10 轮 >= 8
+        assert!(!should_roll(30, 25, 8)); // 游标已推进
+    }
+
+    #[test]
+    fn sanitize_collapses_to_one_line() {
+        let raw = "摘要：\n- 喜欢猫\n* 怕打雷\n\n核心信息点：猫、雷";
+        let s = sanitize(raw);
+        assert!(!s.contains('\n'));
+        assert!(!s.starts_with("摘要"));
+        assert!(s.contains("核心信息点"));
+    }
+
+    #[test]
+    fn transcript_labels() {
+        let mut messages = vec![Message::user("你好"), Message::assistant("你好呀")];
+        messages.push(Message::user("今天冷"));
+        assert!(transcript(&messages).starts_with("Ta：你好\n你：你好呀"));
+    }
+
+    #[test]
+    fn roll_messages_carry_core_label() {
+        let msgs = build_roll_messages("旧摘要", "Ta：聊了猫", "");
+        assert_eq!(msgs.len(), 2);
+        assert!(msgs[0].text().contains("核心信息点"));
+        assert!(msgs[1].text().contains("聊了猫"));
+    }
+}

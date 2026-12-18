@@ -27,6 +27,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.File
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 插件生命周期总控：扫描 / 加载 / 卸载 / 开关 / 设置 / 事件分发 / 工具注册。
@@ -61,6 +63,10 @@ class PluginManager(
     private val toolOwners = mutableMapOf<String, String>()
     private val readmes = mutableMapOf<String, String>()
     private val lock = Any()
+
+    /** 跨插件事件队列：emit 只入队，drain 在安全点分发。容量与单轮投递数都有上限，防事件风暴 / 循环。 */
+    private val eventQueue = ConcurrentLinkedQueue<PluginEvent>()
+    private val eventQueueSize = AtomicInteger(0)
     private val audit = PluginAudit(File(context.filesDir, "plugin-audit.log"))
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -92,11 +98,19 @@ class PluginManager(
         val HOOK_NAMES = listOf(
             "on_load", "on_before_send", "on_after_receive", "on_prompt",
             "on_command", "on_timer", "on_ui_action", "on_settings_changed",
+            // 出站改写：只改发给 AI 的文本，不动落库 / 用户气泡。用于隐藏用户出拳这类
+            // 「用户自己看得见、AI 不能先知道」的场景。按 id 排序，取第一个非空改写。
+            "on_outbound",
+            // 跨插件事件：由 host_emit 入队，Manager 在安全点投递给订阅者。
+            "on_event",
         )
         val ALLOWED_ACTIONS = setOf(
             "send_message", "inject_prompt", "open_url", "launch_app", "notify", "none", "cancel",
         )
         const val MAX_RESULT_CHARS = 64_000
+        /** 事件队列容量与每轮最多投递条数：超限丢弃新事件，避免插件互相 emit 打爆循环。 */
+        const val MAX_EVENT_QUEUE = 128
+        const val MAX_EVENTS_PER_DRAIN = 32
     }
 
     private val userRoot: File get() = File(context.filesDir, USER_PLUGIN_DIR)
@@ -141,6 +155,20 @@ class PluginManager(
                 newAliases.putIfAbsent(base, canonical)
             }.onFailure { audit.log("manifest invalid in ${dir.name}: ${it.message}") }
         }
+        // 依赖与 API 兼容校验必须在全部 manifest 扫完后做：依赖可能排在后面。
+        // 不满足的依赖方自己被剔除（连同它的目录/别名），被依赖方不受影响。
+        val available = found.mapValues { it.value.version }
+        val rejected = found.filter { (canonicalId, manifest) ->
+            val reason = dependencyFailure(manifest, available, newAliases)
+            if (reason != null) audit.log("[$canonicalId] load rejected: $reason")
+            reason != null
+        }.keys
+        rejected.forEach { canonicalId ->
+            found.remove(canonicalId)
+            resolvedDirs.remove(canonicalId)
+            builtinIdsScanned.remove(canonicalId)
+            newAliases.entries.removeIf { it.value == canonicalId }
+        }
         synchronized(lock) {
             manifests.clear()
             manifests.putAll(found)
@@ -152,6 +180,30 @@ class PluginManager(
             aliases.putAll(newAliases)
         }
         found.values.sortedBy { it.id }
+    }
+
+    /**
+     * 依赖校验纯函数：返回拒绝原因，null 表示通过。
+     * 依次检查 API 兼容区间、依赖插件是否存在、版本是否达标。
+     * [aliases] 用于把依赖里写的裸 id / authorId.pluginId 归一到内部 id。
+     */
+    internal fun dependencyFailure(
+        manifest: PluginManifest,
+        available: Map<String, String>,
+        aliases: Map<String, String>,
+    ): String? {
+        if (!manifest.apiCompatible()) {
+            return "api version ${PluginManifest.HOST_API_VERSION} outside [${manifest.apiVersionMin},${manifest.apiVersionMax}]"
+        }
+        manifest.dependsOn.forEach { dep ->
+            val depId = aliases[dep.id] ?: dep.id
+            val depVersion = available[depId]
+                ?: available[dep.id]
+                ?: return "missing dependency ${dep.id}"
+            if (!versionAtLeast(depVersion, dep.minVersion))
+                return "dependency ${dep.id} needs >= ${dep.minVersion}, found $depVersion"
+        }
+        return null
     }
 
     private fun validate(manifest: PluginManifest) {
@@ -192,6 +244,7 @@ class PluginManager(
                 dir.parentFile ?: context.filesDir,
                 dependencyReader = { providerId, rel -> readEntry(providerId, rel) },
                 isBuiltin = synchronized(lock) { pluginId in builtinIds },
+                eventSink = { event -> enqueueEvent(event) },
             )
             runtime.registerHost { lua ->
                 HostApi(
@@ -199,6 +252,7 @@ class PluginManager(
                     permissions = manifest.permissions.toSet(),
                     settings = shared, vault = vault, bridge = hostBridge,
                     moduleDependencies = manifest.moduleDependencies,
+                    conversationIdProvider = runtime::conversationId,
                 ).register()
             }.getOrThrow()
             val source = readEntry(pluginId, manifest.entry)
@@ -338,21 +392,54 @@ class PluginManager(
      * 没导出 `on_prompt` 时走 [PluginRuntime.callHook] 直接跳过，不记失败。
      */
     suspend fun onPrompt(ctxJson: String): List<PluginPromptFragment> {
+        drainEvents()
         val enabled = synchronized(lock) {
             runtimes.filter { (id, _) ->
                 val manifest = manifests[id]
                 manifest?.isPrompt == true || manifest?.promptText?.isNotBlank() == true
             }.toSortedMap()
         }
+        // 会话 id 从 ctx 里取出来注入 runtime，让 on_prompt 里的 host_chat_* 按会话隔离。
+        // 取不到（如 debug 探针传的 ctx）就保持 -1，不误读别的会话。
+        val convId = runCatching {
+            Json.parseToJsonElement(ctxJson).jsonObject["conversation_id"]?.jsonPrimitive?.contentOrNull
+                ?.toLongOrNull() ?: -1L
+        }.getOrDefault(-1L)
         return enabled.mapNotNull { (id, runtime) ->
             val declared = synchronized(lock) { manifests[id]?.promptText.orEmpty() }
             val skill = synchronized(lock) { skills[id].orEmpty() }
+            runtime.setConversationId(convId)
             runCatching {
                 val result = runtime.callHook("on_prompt", ctxJson)
                 result.exceptionOrNull()?.let { noteFailure(id, it) }
                 mergePromptFragment(id, declared, result.getOrNull() as? String, skill)
             }.onFailure { noteFailure(id, it) }.getOrNull()
         }
+    }
+
+    /**
+     * 出站文本改写：只改发给 AI 的文本，不碰落库内容 / 用户气泡。
+     *
+     * 典型用途：石头剪刀布里用户出的拳对自己可见、但要瞒着 AI。插件在 [on_outbound]
+     * 里识别拳名存入会话隔离存储（host_chat_* 依赖下面的会话 id），再返回脱敏文本。
+     * 按插件 id 排序取第一个非空改写；没有插件接管就返回原文。
+     */
+    suspend fun onOutbound(text: String, conversationId: Long): String {
+        drainEvents()
+        val enabled = synchronized(lock) { runtimes.toSortedMap() }
+        enabled.forEach { (id, runtime) ->
+            if (!runtime.hasHook("on_outbound")) return@forEach
+            val ctxJson = buildJsonObject {
+                put("text", text)
+                put("conversation_id", conversationId)
+            }.toString()
+            runtime.setConversationId(conversationId)
+            val rewritten = runCatching {
+                runtime.call("on_outbound", ctxJson).getOrNull()?.firstOrNull() as? String
+            }.onFailure { noteFailure(id, it) }.getOrNull()
+            if (!rewritten.isNullOrEmpty()) return rewritten
+        }
+        return text
     }
 
     /** 用户点发送前：返回第一个要求改写/取消的结果。 */
@@ -402,6 +489,54 @@ class PluginManager(
             if (action != null) audit.log("[$id] unknown action ${action.name}")
         }
         return null
+    }
+
+    /**
+     * 事件入队：容量上限内返回 true。调用方是插件 Lua 线程，入队是非阻塞的。
+     * 队列计数用 CAS 维护，避免并发 emit 越过上限。
+     */
+    private fun enqueueEvent(event: PluginEvent): Boolean {
+        while (true) {
+            val size = eventQueueSize.get()
+            if (size >= MAX_EVENT_QUEUE) {
+                audit.log("[${event.source}] event queue full, dropped: ${event.topic.take(60)}")
+                return false
+            }
+            if (eventQueueSize.compareAndSet(size, size + 1)) break
+        }
+        eventQueue.add(event)
+        return true
+    }
+
+    /**
+     * 在安全点分发事件：从队列取出最多 [MAX_EVENTS_PER_DRAIN] 条，逐个投递给订阅 `on_event` 的插件。
+     * - 会话隔离：只投给 conversationId 相同（或事件来自 -1 的非会话上下文）的插件；
+     * - 防自环：跳过事件源插件自己；
+     * - 不重入：这里在 Manager 协程里调用各插件 runtime，彼此是独立 LuaState，且 plugin-lua 单线程串行，
+     *   投递期间订阅者若再次 emit 只会入队，留到下一轮 drain，不会递归。
+     */
+    suspend fun drainEvents() {
+        repeat(MAX_EVENTS_PER_DRAIN) {
+            val event = eventQueue.poll() ?: return
+            eventQueueSize.decrementAndGet()
+            val subscribers = synchronized(lock) {
+                runtimes.filter { (id, runtime) ->
+                    id != event.source && runtime.hasHook("on_event")
+                }.toSortedMap()
+            }
+            val ctx = buildJsonObject {
+                put("source", event.source)
+                put("topic", event.topic)
+                put("payload", event.payload)
+                put("conversation_id", event.conversationId)
+            }.toString()
+            subscribers.forEach { (id, runtime) ->
+                runCatching {
+                    runtime.setConversationId(event.conversationId)
+                    runtime.call("on_event", event.topic, ctx)
+                }.onFailure { noteFailure(id, it) }
+            }
+        }
     }
 
     private suspend fun dispatch(hook: String, vararg args: Any?) {
@@ -512,6 +647,11 @@ class PluginManager(
         private val toolName: String,
     ) : ToolHandler {
         override suspend fun handle(call: ToolCall): ToolResult {
+            // 工具调用前投递上一轮攒下的事件（安全点）；再处理本工具。
+            drainEvents()
+            // 先把会话 id 注入 runtime，让 host_chat_get/set 在本次调用里读到正确分区；
+            // 所有访问都在 plugin-lua 单线程上串行，不会和别的会话交错。
+            runtime.setConversationId(call.conversationId)
             val result = runCatching {
                 // 多工具插件用 handle_tool(name,args)；老插件仍只有 handle(args)，自动回退。
                 val multi = runCatching {

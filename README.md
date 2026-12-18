@@ -4,7 +4,7 @@
 
 - 聊天记录、聊天记忆都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.6.8**（`versionCode 78`），个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
+- 当前版本 **1.8.0**，个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
 
 ## 能做什么
 
@@ -42,6 +42,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 - [开发指南](doc/02-开发指南.md)：架构、DSH 上下文、数据模型、构建与发布
 - [插件开发](doc/03-插件开发.md)：插件包格式、宿主 API、工具调用协议
 - [文档索引](doc/00-索引.md) · [归档](doc/archive/)（旧笔记，可能已过时）
+- [CLI 桌面复刻](cli/README.md)：Rust + Lua 的命令行伴侣，与 App 共用 assets 插件（含五子棋 / 象棋 / 猜拳），可在电脑上复刻同一套提示词与工具调用流程。
 
 ## 测试
 

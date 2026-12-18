@@ -1,0 +1,400 @@
+//! OpenAI 兼容的 chat/completions 客户端。
+//!
+//! 只依赖标准协议字段（messages / tools / tool_calls / stream），
+//! 因此 DeepSeek、OpenAI、通义、Ollama 等都能直接对接。
+//! 流式用 SSE 解析 delta，工具调用走标准的 tool_calls 追加一轮。
+
+use anyhow::{anyhow, Context, Result};
+use futures::StreamExt;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+// ---------- 协议数据模型 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role { System, User, Assistant, Tool }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Message {
+    pub role: Role,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// assistant 消息可能没有正文、只有工具调用。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
+    /// tool 消息要带对应的调用 id，服务端才知道对应哪次请求。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl Message {
+    pub fn user(text: impl Into<String>) -> Self {
+        Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+    }
+    pub fn system(text: impl Into<String>) -> Self {
+        Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+    }
+    pub fn assistant(text: impl Into<String>) -> Self {
+        Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+    }
+    pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
+        Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None }
+    }
+    /// 正文（没有正文时为空串），便于展示与历史估算。
+    pub fn text(&self) -> &str { self.content.as_deref().unwrap_or("") }
+    pub fn has_content(&self) -> bool { self.content.as_ref().map(|s| !s.is_empty()).unwrap_or(false) }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "default_tool_type")]
+    pub kind: String,
+    pub function: FunctionCall,
+}
+fn default_tool_type() -> String { "function".into() }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionCall {
+    pub name: String,
+    /// 模型给的参数，JSON 字符串（可能是非法 JSON，交给插件自己兜底）。
+    pub arguments: String,
+}
+
+/// 给服务端的工具定义（function calling 协议）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ToolDef {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub function: FunctionDef,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FunctionDef {
+    pub name: String,
+    pub description: String,
+    /// JSON Schema（parameters 对象）。
+    pub parameters: serde_json::Value,
+}
+
+impl ToolDef {
+    pub fn new(name: impl Into<String>, description: impl Into<String>, parameters: serde_json::Value) -> Self {
+        Self { kind: "function".into(), function: FunctionDef { name: name.into(), description: description.into(), parameters } }
+    }
+}
+
+/// 一次请求的结果：正文 + 工具调用。
+#[derive(Debug, Clone, Default)]
+pub struct Reply {
+    pub text: String,
+    pub tool_calls: Vec<ToolCall>,
+    pub finish_reason: Option<String>,
+}
+
+// ---------- 请求体 ----------
+
+#[derive(Serialize)]
+struct ChatRequest<'a> {
+    model: String,
+    messages: &'a [Message],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tools: Option<&'a [ToolDef]>,
+    temperature: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_tokens: Option<u32>,
+    stream: bool,
+}
+
+#[derive(Deserialize)]
+struct ChatResponse {
+    choices: Vec<Choice>,
+}
+#[derive(Deserialize)]
+struct Choice {
+    message: Option<Message>,
+    finish_reason: Option<String>,
+}
+
+// ---------- 客户端 ----------
+
+pub struct AiClient {
+    http: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    /// 用 RwLock 是为了 /model 命令能在持有 &AiClient（engine 借着它）时切换模型，
+    /// 不必重建整个 engine 和运行中的会话。
+    model: std::sync::RwLock<String>,
+    temperature: f32,
+    max_tokens: u32,
+    stream: bool,
+}
+
+impl AiClient {
+    pub fn new(cfg: &crate::config::ApiConfig) -> Result<Self> {
+        let timeout = Duration::from_secs(cfg.timeout_secs.max(1));
+        Ok(Self {
+            http: reqwest::Client::builder().timeout(timeout).build()?,
+            base_url: cfg.base_url.trim_end_matches('/').trim_end_matches("/chat/completions").to_string(),
+            api_key: cfg.api_key.clone(),
+            model: std::sync::RwLock::new(cfg.model.clone()),
+            temperature: cfg.temperature.clamp(0.0, 2.0),
+            max_tokens: cfg.max_tokens,
+            stream: cfg.stream,
+        })
+    }
+
+    pub fn model(&self) -> String {
+        self.model.read().map(|m| m.clone()).unwrap_or_default()
+    }
+    pub fn set_model(&self, model: impl Into<String>) {
+        if let Ok(mut m) = self.model.write() { *m = model.into(); }
+    }
+
+    /// 发一次 chat 请求。`on_delta` 在流式模式下每收到一段文本就回调一次，
+    /// 让调用方边生成边打印；非流式下一次性回调完整正文。
+    pub async fn chat<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        mut on_delta: F,
+    ) -> Result<Reply>
+    where
+        F: FnMut(&str),
+    {
+        if self.api_key.trim().is_empty() {
+            return Err(anyhow!("未配置 API Key：在 config.toml 里填 api.api_key，或设 AI_REPLY_API_KEY"));
+        }
+        if self.stream {
+            match self.chat_stream(messages, tools, &mut on_delta).await {
+                Ok(reply) => return Ok(reply),
+                // 流式失败（部分服务商 SSE 实现不标准）自动回退一次非流式。
+                Err(e) => {
+                    eprintln!("[warn] 流式请求失败，回退非流式：{e}");
+                    on_delta("");
+                }
+            }
+        }
+        self.chat_once(messages, tools, on_delta).await
+    }
+
+    fn request_body<'a>(&'a self, messages: &'a [Message], tools: &'a [ToolDef], stream: bool) -> ChatRequest<'a> {
+        ChatRequest {
+            model: self.model(),
+            messages,
+            tools: if tools.is_empty() { None } else { Some(tools) },
+            temperature: self.temperature,
+            max_tokens: if self.max_tokens > 0 { Some(self.max_tokens) } else { None },
+            stream,
+        }
+    }
+
+    /// 一次性补全（非流式、无工具），用于滚动摘要等后台任务。
+    /// 摘要属于这段关系，用当前模型即可；max_tokens 由调用方按目标 Token 给。
+    pub async fn complete(&self, messages: &[Message], max_tokens: u32) -> Result<String> {
+        if self.api_key.trim().is_empty() {
+            return Err(anyhow!("未配置 API Key：无法调用摘要"));
+        }
+        let body = serde_json::json!({
+            "model": self.model(),
+            "messages": messages,
+            "temperature": 0.3,
+            "max_tokens": max_tokens,
+            "stream": false,
+        });
+        let resp = self.http.post(self.url()).bearer_auth(&self.api_key).json(&body).send().await
+            .context("摘要请求失败")?;
+        let resp = check_status(resp).await?;
+        let parsed: ChatResponse = resp.json().await.context("解析摘要响应失败")?;
+        let choice = parsed.choices.into_iter().next().ok_or_else(|| anyhow!("摘要响应没有 choices"))?;
+        Ok(choice.message.map(|m| m.content.unwrap_or_default()).unwrap_or_default())
+    }
+
+    fn url(&self) -> String { format!("{}/chat/completions", self.base_url) }
+
+    async fn chat_once<F>(&self, messages: &[Message], tools: &[ToolDef], mut on_delta: F) -> Result<Reply>
+    where F: FnMut(&str) {
+        let resp = self.http.post(self.url())
+            .bearer_auth(&self.api_key)
+            .json(&self.request_body(messages, tools, false))
+            .send().await
+            .context("请求 chat/completions 失败")?;
+        let resp = check_status(resp).await?;
+        let body: ChatResponse = resp.json().await.context("解析响应 JSON 失败")?;
+        let choice = body.choices.into_iter().next().ok_or_else(|| anyhow!("响应里没有 choices"))?;
+        let mut reply = Reply { finish_reason: choice.finish_reason, ..Default::default() };
+        if let Some(msg) = choice.message {
+            reply.text = msg.content.unwrap_or_default();
+            reply.tool_calls = msg.tool_calls.unwrap_or_default();
+        }
+        on_delta(&reply.text);
+        Ok(reply)
+    }
+
+    async fn chat_stream<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        on_delta: &mut F,
+    ) -> Result<Reply>
+    where F: FnMut(&str) {
+        let resp = self.http.post(self.url())
+            .bearer_auth(&self.api_key)
+            .json(&self.request_body(messages, tools, true))
+            .send().await
+            .context("流式请求失败")?;
+        let resp = check_status(resp).await?;
+
+        let mut stream = resp.bytes_stream();
+        let mut buf = String::new();
+        let mut text = String::new();
+        let mut tool_calls: Vec<ToolCall> = Vec::new();
+        let mut finish_reason = None;
+
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("读取流式数据失败")?;
+            buf.push_str(&String::from_utf8_lossy(&chunk));
+            // SSE 以空行分隔事件；逐行处理，残留的半行留在 buf 里。
+            while let Some(pos) = buf.find("\n\n") {
+                let raw = buf[..pos].to_string();
+                buf = buf[pos + 2..].to_string();
+                for line in raw.lines() {
+                    let line = line.trim();
+                    let Some(payload) = line.strip_prefix("data:") else { continue };
+                    let payload = payload.trim();
+                    if payload == "[DONE]" { continue; }
+                    let Ok(ev) = serde_json::from_str::<StreamEvent>(payload) else { continue };
+                    let Some(delta) = ev.choices.into_iter().next() else { continue };
+                    if let Some(reason) = delta.finish_reason { finish_reason = Some(reason); }
+                    let Some(d) = delta.delta else { continue };
+                    if let Some(part) = d.content {
+                        if !part.is_empty() { text.push_str(&part); on_delta(&part); }
+                    }
+                    // 工具调用是分片返回的：按 index 累积 id / name / arguments。
+                    if let Some(calls) = d.tool_calls {
+                        for c in calls {
+                            let idx = c.index.unwrap_or(0) as usize;
+                            while tool_calls.len() <= idx {
+                                tool_calls.push(ToolCall {
+                                    id: String::new(), kind: "function".into(),
+                                    function: FunctionCall { name: String::new(), arguments: String::new() },
+                                });
+                            }
+                            let slot = &mut tool_calls[idx];
+                            if let Some(id) = c.id { slot.id = id; }
+                            if let Some(f) = c.function {
+                                if let Some(name) = f.name { slot.function.name.push_str(&name); }
+                                if let Some(args) = f.arguments { slot.function.arguments.push_str(&args); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Reply { text, tool_calls, finish_reason })
+    }
+}
+
+async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
+    let status = resp.status();
+    if status.is_success() { return Ok(resp); }
+    let body = resp.text().await.unwrap_or_default();
+    let body = if body.len() > 800 { &body[..800] } else { &body };
+    anyhow::bail!("服务端返回 HTTP {status}：{body}")
+}
+
+// ---------- 流式事件（只解析需要的字段，多余字段忽略） ----------
+
+#[derive(Deserialize)]
+struct StreamEvent { choices: Vec<StreamChoice> }
+#[derive(Deserialize)]
+struct StreamChoice {
+    delta: Option<StreamDelta>,
+    finish_reason: Option<String>,
+}
+#[derive(Deserialize)]
+struct StreamDelta {
+    content: Option<String>,
+    tool_calls: Option<Vec<StreamToolCall>>,
+}
+#[derive(Deserialize)]
+struct StreamToolCall {
+    index: Option<u32>,
+    id: Option<String>,
+    function: Option<StreamFunction>,
+}
+#[derive(Deserialize)]
+struct StreamFunction {
+    name: Option<String>,
+    arguments: Option<String>,
+}
+
+/// 粗略 Token 估算：中文约 1 字 1 token，英文约 4 字符 1 token。
+/// CLI 只用来提示上下文长度，不用于计费。
+pub fn estimate_tokens(text: &str) -> usize {
+    let mut n = 0usize;
+    let mut ascii_run = 0usize;
+    for ch in text.chars() {
+        if ch.is_ascii() {
+            ascii_run += 1;
+        } else {
+            n += (ascii_run + 3) / 4 + 1;
+            ascii_run = 0;
+        }
+    }
+    n + (ascii_run + 3) / 4
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_helpers() {
+        assert_eq!(Message::user("hi").role, Role::User);
+        assert_eq!(Message::system("sys").text(), "sys");
+        assert!(Message::tool("id", "out").tool_call_id.is_some());
+        assert!(!Message::assistant("").has_content());
+    }
+
+    #[test]
+    fn tool_def_serializes_to_openai_shape() {
+        let t = ToolDef::new("clock", "现在几点", serde_json::json!({"type":"object"}));
+        let v = serde_json::to_value(&t).unwrap();
+        assert_eq!(v["type"], "function");
+        assert_eq!(v["function"]["name"], "clock");
+        assert_eq!(v["function"]["parameters"]["type"], "object");
+    }
+
+    #[test]
+    fn parse_non_stream_response() {
+        let raw = r#"{"choices":[{"message":{"role":"assistant","content":"你好"},"finish_reason":"stop"}]}"#;
+        let body: ChatResponse = serde_json::from_str(raw).unwrap();
+        assert_eq!(body.choices[0].message.as_ref().unwrap().text(), "你好");
+    }
+
+    #[test]
+    fn parse_tool_call_response() {
+        let raw = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"clock","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+        let body: ChatResponse = serde_json::from_str(raw).unwrap();
+        let calls = body.choices[0].message.as_ref().unwrap().tool_calls.as_ref().unwrap();
+        assert_eq!(calls[0].function.name, "clock");
+        assert_eq!(calls[0].id, "call_1");
+    }
+
+    #[test]
+    fn base_url_normalization() {
+        let cfg = crate::config::ApiConfig { base_url: "https://x.com/v1/chat/completions/".into(), api_key: "k".into(), ..Default::default() };
+        let c = AiClient::new(&cfg).unwrap();
+        assert_eq!(c.url(), "https://x.com/v1/chat/completions");
+    }
+
+    #[test]
+    fn estimate_tokens_basic() {
+        assert!(estimate_tokens("你好世界") > 0);
+        assert!(estimate_tokens("hello world") > 0);
+        assert_eq!(estimate_tokens(""), 0);
+    }
+}

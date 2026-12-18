@@ -1,5 +1,6 @@
--- 地铁路线规划：入口只负责工具契约与参数组装。
+-- 地铁路线规划 + 地铁信息查询：入口负责工具契约与参数组装。
 -- 图构建/时间口径见 modules/common.lua，Dijkstra 与分段见 modules/routing.lua。
+-- 信息查询只读紧凑数据里的 info/open/headway/crowd，输出纯文本，刻意不含任何链接。
 
 local C = require('modules.common')
 local R = require('modules.routing')
@@ -32,42 +33,46 @@ local function resolve_station(g, query, nearest, args)
   return list[1]
 end
 
-function spec()
-  return json.encode({
-    name = 'metro_route',
-    description = '用十二城完整地铁网络规划路线，返回换乘分段、方向、站数、距离和估算时间；支持 GPS 最近站定位。',
-    parameters = { type = 'object', properties = {
-      from = { type = 'string', description = '起点站名；可传 @me/当前位置 表示 GPS 最近站' },
-      to = { type = 'string', description = '终点站名' },
-      city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆，可传拼音或缩写；传「自动」/「auto」时按 GPS 坐标自动识别城市（需开启定位）' },
-      use_my_location = { type = 'boolean', description = '把起点设为 GPS 最近站' },
-      depart_time = { type = 'string', description = '发车时刻 HH:mm，用于发车间隔与拥挤度' },
-      detail = { type = 'boolean', description = '是否返回分段详情' },
-    }, required = { 'from', 'to' } },
-  })
+-- 城市解析：route 与 info 共用；返回 city, error, auto。
+local function resolve_city(args, loc)
+  local city_arg = args.city or host_setting('city')
+  if C.is_auto_city(city_arg) then
+    local city = C.detect_city(loc)
+    if not city then
+      return nil, '无法自动识别城市：请先在设置里开启定位并刷新，或手动指定城市', true
+    end
+    return city, nil, true
+  end
+  return C.city_key(city_arg), nil, false
 end
 
-function handle(args_json)
+-- ---------- 工具 1：路线规划 ----------
+local ROUTE_SPEC = {
+  name = 'metro_route',
+  description = '用十二城完整地铁网络规划路线，返回换乘分段、方向、站数、距离和估算时间；支持 GPS 最近站定位。',
+  parameters = { type = 'object', properties = {
+    from = { type = 'string', description = '起点站名；可传 @me/当前位置 表示 GPS 最近站' },
+    to = { type = 'string', description = '终点站名' },
+    city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆，可传拼音或缩写；传「自动」/「auto」时按 GPS 坐标自动识别城市（需开启定位）' },
+    use_my_location = { type = 'boolean', description = '把起点设为 GPS 最近站' },
+    depart_time = { type = 'string', description = '发车时刻 HH:mm，用于发车间隔与拥挤度' },
+    detail = { type = 'boolean', description = '是否返回分段详情' },
+  }, required = { 'from', 'to' } },
+}
+
+local function route(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
     return json.encode({ ok = false, error = '参数不是合法 JSON' })
   end
-  -- 位置快照先取：城市参数为「自动」时按 GPS 坐标识别城市。
   local loc = location_snapshot()
-  local city_arg = args.city or host_setting('city')
-  local city
-  if C.is_auto_city(city_arg) then
-    city = C.detect_city(loc)
-    if not city then
-      return json.encode({ ok = false, city = '', city_auto = true,
-        error = '无法自动识别城市：请先在设置里开启定位并刷新，或手动指定城市' })
-    end
-  else
-    city = C.city_key(city_arg)
+  local city, city_err, auto = resolve_city(args, loc)
+  if not city then
+    return json.encode({ ok = false, city = '', city_auto = true, error = city_err })
   end
   local net = C.network(city)
   if not net then
-    return json.encode({ ok = false, error = '暂不支持该城市：' .. tostring(city_arg) })
+    return json.encode({ ok = false, error = '暂不支持该城市：' .. tostring(args.city or host_setting('city')) })
   end
   local g = C.build_graph(net)
   local t = C.travel_time(args)
@@ -134,7 +139,7 @@ function handle(args_json)
   return json.encode({
     ok = true,
     city = net.city,
-    city_auto = C.is_auto_city(city_arg),
+    city_auto = auto,
     from = start,
     to = finish,
     nearest_station = nearest,
@@ -156,4 +161,220 @@ function handle(args_json)
     guide = guide,
     data_note = '区间运行时间按 MetroAndroid 功率模型离线预计算；换乘/候车/停站/进站按运营规则估算。',
   })
+end
+
+-- ---------- 工具 2：地铁信息查询（纯文本，无链接） ----------
+local INFO_SPEC = {
+  name = 'metro_info',
+  description = '查询地铁信息：站点经过哪些线路、是否换乘；线路编组/最高时速/开通年份/运营公司/首末班车/站数/发车间隔/拥挤时段；或整张线网概览。只给文字数据，不含网页链接。',
+  parameters = { type = 'object', properties = {
+    city = { type = 'string', description = '城市，可传中文/拼音/缩写；「自动」按 GPS 识别' },
+    kind = { type = 'string', description = 'station=查站点 / line=查线路 / network=线网概览；默认 auto 自动判断', enum = { 'auto', 'station', 'line', 'network' } },
+    query = { type = 'string', description = '站名（如 客村）或线路名（如 13号线 / G13）；kind=network 时可留空' },
+  }, required = {} },
+}
+
+local function day_text(days)
+  if not days or days == '' then return '每天' end
+  local has_weekday = days:find('mon', 1, true) ~= nil
+  local has_weekend = days:find('sat', 1, true) ~= nil
+  if has_weekday and has_weekend then return '每天' end
+  if has_weekend then return '周末' end
+  if has_weekday then return '工作日' end
+  return days
+end
+
+local function interval_text(seconds)
+  local sec = C.number(seconds, 0)
+  if sec <= 0 then return '' end
+  if sec < 60 then return sec .. ' 秒' end
+  return C.round(sec / 60, 1) .. ' 分钟'
+end
+
+local function find_line_id(g, query)
+  local q = tostring(query or '')
+  if q == '' then return nil end
+  if g.info[q] then return q end
+  for id, inf in pairs(g.info) do
+    if inf.name == q then return id end
+  end
+  local digits = q:match('(%d+)')
+  if digits then
+    for id, inf in pairs(g.info) do
+      if tostring(inf.name):find(digits .. '号线', 1, true) then return id end
+    end
+  end
+  for id, inf in pairs(g.info) do
+    if tostring(inf.name):find(q, 1, true) then return id end
+  end
+  return nil
+end
+
+-- 线路详情：结构化 + 自然语言摘要，字段全部来自紧凑数据，无链接。
+local function line_detail(g, line_id)
+  local inf = g.info[line_id] or {}
+  local name = inf.name or line_id
+  local terminals, max_stations = {}, 0
+  for _, d in pairs(g.dirs) do
+    if d.line == line_id then
+      local st = d.stations or {}
+      local first = st[1] and st[1][1] or '?'
+      local last = st[#st] and st[#st][1] or '?'
+      terminals[#terminals + 1] = first .. '—' .. last
+      if #st > max_stations then max_stations = #st end
+    end
+  end
+  table.sort(terminals)
+  local headway, crowd = {}, {}
+  for _, row in ipairs(g.headway) do
+    if row[1] == line_id then
+      headway[#headway + 1] = { from = row[2], to = row[3], days = day_text(row[4]),
+        interval = interval_text(row[5]) }
+    end
+  end
+  for _, row in ipairs(g.crowd) do
+    local lid = tostring(row[1]):match('^([^|]+)')
+    if lid == line_id then
+      crowd[#crowd + 1] = { from = row[2], to = row[3], days = day_text(row[4]),
+        factor = C.number(row[5], 1) }
+    end
+  end
+  local open = inf.open or { '', '' }
+  local parts = {}
+  parts[#parts + 1] = name .. '（' .. line_id .. '）'
+  if inf.formation and inf.formation ~= '' then parts[#parts + 1] = '编组 ' .. inf.formation end
+  if C.number(inf.speed, 0) > 0 then parts[#parts + 1] = '最高时速 ' .. inf.speed .. ' km/h' end
+  if C.number(inf.year, 0) > 0 then parts[#parts + 1] = inf.year .. ' 年开通' end
+  if inf.op and inf.op ~= '' then parts[#parts + 1] = '由' .. inf.op .. '运营' end
+  if open[1] and open[1] ~= '' then
+    parts[#parts + 1] = '运营时间 ' .. open[1] .. '—' .. open[2]
+  end
+  if max_stations > 0 then parts[#parts + 1] = '共 ' .. max_stations .. ' 站' end
+  if #terminals > 0 then parts[#parts + 1] = '交路：' .. table.concat(terminals, '；') end
+  local text = table.concat(parts, '；') .. '。'
+  if #headway > 0 then
+    local seg = {}
+    for _, h in ipairs(headway) do
+      seg[#seg + 1] = h.days .. ' ' .. h.from .. '—' .. h.to .. ' 约 ' .. h.interval
+    end
+    text = text .. ' 发车间隔：' .. table.concat(seg, '；') .. '。'
+  end
+  if #crowd > 0 then
+    local seg = {}
+    for _, c in ipairs(crowd) do
+      seg[#seg + 1] = c.days .. ' ' .. c.from .. '—' .. c.to .. ' 拥挤系数 ' .. C.round(c.factor, 2)
+    end
+    text = text .. ' 拥挤时段：' .. table.concat(seg, '；') .. '。'
+  end
+  return {
+    id = line_id, name = name, formation = inf.formation or '', speed = C.number(inf.speed, 0),
+    year = C.number(inf.year, 0), operator = inf.op or '', open = { open[1] or '', open[2] or '' },
+    station_count = max_stations, terminals = terminals, headway = headway, crowd = crowd,
+    text = text,
+  }
+end
+
+local function station_detail(g, station)
+  local seen, lines = {}, {}
+  for _, key in ipairs(g.stationLines[station] or {}) do
+    local lid = C.dir_parts(key)
+    if lid and not seen[lid] and g.info[lid] then
+      seen[lid] = true
+      lines[#lines + 1] = lid
+    end
+  end
+  table.sort(lines)
+  local brief = {}
+  for _, lid in ipairs(lines) do
+    local inf = g.info[lid]
+    brief[#brief + 1] = inf.name .. '（' .. (inf.formation ~= '' and inf.formation .. ' 编组' or lid) .. '）'
+  end
+  local is_transfer = #lines > 1
+  local text = station .. '：途经 ' .. (#brief > 0 and table.concat(brief, '、') or '未知线路')
+  text = text .. (is_transfer and '，可换乘。' or '。')
+  return {
+    name = station, lines = lines, line_names = brief, transfer = is_transfer, text = text,
+  }
+end
+
+local function info(args_json)
+  local ok, args = pcall(json.decode, args_json or '{}')
+  if not ok or type(args) ~= 'table' then
+    return json.encode({ ok = false, error = '参数不是合法 JSON' })
+  end
+  local loc = location_snapshot()
+  local city, city_err = resolve_city(args, loc)
+  if not city then
+    return json.encode({ ok = false, city = '', city_auto = true, error = city_err })
+  end
+  local net = C.network(city)
+  if not net then
+    return json.encode({ ok = false, error = '暂不支持该城市：' .. tostring(args.city or host_setting('city')) })
+  end
+  local g = C.build_graph(net)
+  local kind = tostring(args.kind or 'auto')
+  local query = tostring(args.query or '')
+
+  if kind == 'auto' then
+    if query == '' then kind = 'network'
+    elseif find_line_id(g, query) then kind = 'line'
+    else kind = 'station' end
+  end
+
+  if kind == 'line' then
+    local line_id = find_line_id(g, query)
+    if not line_id then
+      return json.encode({ ok = false, city = net.city, kind = 'line',
+        error = '未找到线路：' .. query .. '。可说「网络概览」看全部线路。' })
+    end
+    local detail = line_detail(g, line_id)
+    detail.ok = true
+    detail.city = net.city
+    detail.kind = 'line'
+    return json.encode(detail)
+  end
+
+  if kind == 'station' then
+    if query == '' then
+      return json.encode({ ok = false, city = net.city, kind = 'station',
+        error = '请给出站名，例如 客村。' })
+    end
+    local list = C.candidates(g, query)
+    local station = nil
+    for _, name in ipairs(list) do if name == query then station = name break end end
+    station = station or list[1]
+    if not station then
+      return json.encode({ ok = false, city = net.city, kind = 'station',
+        error = '未找到站点：' .. query .. '。可说「网络概览」或换个站名。' })
+    end
+    local detail = station_detail(g, station)
+    detail.ok = true
+    detail.city = net.city
+    detail.kind = 'station'
+    return json.encode(detail)
+  end
+
+  -- network：整张线网概览（线路名 + 编组），不含链接。
+  local ids = {}
+  for id, _ in pairs(g.info) do ids[#ids + 1] = id end
+  table.sort(ids)
+  local brief = {}
+  for _, id in ipairs(ids) do
+    local inf = g.info[id]
+    brief[#brief + 1] = inf.name .. '（' .. (inf.formation ~= '' and inf.formation .. ' 编组' or id) .. '）'
+  end
+  return json.encode({
+    ok = true, city = net.city, kind = 'network', line_count = #ids,
+    lines = brief,
+    text = net.city .. '地铁现有 ' .. #ids .. ' 条线路：' .. table.concat(brief, '、') .. '。',
+  })
+end
+
+-- ---------- 入口：多工具分发，保留老的单工具契约 ----------
+function spec() return json.encode(ROUTE_SPEC) end
+function specs() return json.encode({ ROUTE_SPEC, INFO_SPEC }) end
+function handle(args_json) return route(args_json) end
+function handle_tool(name, args_json)
+  if name == 'metro_info' then return info(args_json) end
+  return route(args_json)
 end

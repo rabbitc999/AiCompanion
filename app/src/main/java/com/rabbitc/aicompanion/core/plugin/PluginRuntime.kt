@@ -36,6 +36,21 @@ class PluginRuntime(
     private val loadedHooks = mutableSetOf<String>()
     private var failedCount = 0
 
+    /**
+     * 当前工具调用所属会话 id，供 host_chat_get/set 读取做隔离存储。
+     * 所有读写都发生在 plugin-lua 单线程上（dispatch 前后与 Lua 调用同线程），
+     * 因此不需要加锁；@Volatile 只是让外部读取可见。
+     */
+    @Volatile
+    private var currentConversationId: Long = -1L
+
+    /** 工具分发前设置会话上下文；host_chat_* 在本次调用内读到同一个值。 */
+    fun setConversationId(id: Long) {
+        currentConversationId = id
+    }
+
+    fun conversationId(): Long = currentConversationId
+
     /** 在插件线程上创建 state、开安全库、设预算。重复调用无副作用。 */
     suspend fun initialize(): Result<Unit> = withContext(dispatcher) {
         runCatching {

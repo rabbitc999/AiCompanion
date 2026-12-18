@@ -1,0 +1,34 @@
+[package]
+name = "ai-reply-cli"
+version = "0.1.0"
+edition = "2021"
+description = "CLI AI chat with Lua plugins — Rust core, OpenAI-compatible API, pluggable hooks and tools"
+license = "MIT"
+
+[dependencies]
+# Lua 运行时：vendored 自带 Lua 5.4 源码，Windows 上不依赖外部 DLL。
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize"] }
+# 异步运行时 + HTTP：chat 流式输出与插件的网络请求共用。
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util", "sync"] }
+reqwest = { version = "0.12", features = ["json", "stream"] }
+futures = "0.3"
+# 配置 / 序列化。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+# CLI 参数与错误处理。
+clap = { version = "4", features = ["derive"] }
+anyhow = "1"
+thiserror = "2"
+chrono = { version = "0.4", features = ["serde"] }
+dirs = "6"
+# 行编辑：历史 + 方向键（纯 Rust，无系统依赖）。
+rustyline = "15"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

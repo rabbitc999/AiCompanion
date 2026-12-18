@@ -1,0 +1,104 @@
+{
+  "id": "language-boost",
+  "name": "语言增强包",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "2.0.0",
+  "kind": [
+    "prompt"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt",
+    "on_settings_changed"
+  ],
+  "permissions": [],
+  "settings": [
+    {
+      "section": "风格",
+      "items": [
+        {
+          "key": "enabled",
+          "type": "bool",
+          "default": "true",
+          "label": "启用语言增强"
+        },
+        {
+          "key": "style",
+          "type": "choice",
+          "default": "温柔",
+          "label": "语气风格",
+          "options": [
+            "温柔",
+            "傲娇",
+            "文艺",
+            "简洁",
+            "毒舌"
+          ]
+        },
+        {
+          "key": "intensity",
+          "type": "number",
+          "default": "3",
+          "label": "强度（1-5，0=关闭）"
+        },
+        {
+          "key": "language",
+          "type": "choice",
+          "default": "中文",
+          "label": "语言",
+          "options": [
+            "中文",
+            "中英双语"
+          ]
+        },
+        {
+          "key": "scope",
+          "type": "choice",
+          "default": "仅助手回复",
+          "label": "适用范围",
+          "options": [
+            "仅助手回复",
+            "全部输出"
+          ]
+        },
+        {
+          "key": "strict",
+          "type": "choice",
+          "default": "软性偏好",
+          "label": "约束级别",
+          "options": [
+            "软性偏好",
+            "硬性要求"
+          ]
+        }
+      ]
+    },
+    {
+      "section": "自定义",
+      "items": [
+        {
+          "key": "extra",
+          "type": "text",
+          "default": "",
+          "label": "额外要求"
+        },
+        {
+          "key": "banned",
+          "type": "text",
+          "default": "",
+          "label": "禁用词（逗号分隔）"
+        },
+        {
+          "key": "show_hint",
+          "type": "bool",
+          "default": "false",
+          "label": "在回复末尾提示当前风格"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

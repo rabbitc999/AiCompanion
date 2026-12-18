@@ -77,7 +77,7 @@ def main():
 
     print("仓库      : %s" % slug)
     print("APK       : %s (%.1f MB)" % (apk, os.path.getsize(apk) / 1048576))
-    print("version   : %s / %s" % (code, name))
+    print("version   : %s" % name)
     print("tag       : %s" % args.tag)
 
     status, me = curl_call(release.API + "/user", tok)

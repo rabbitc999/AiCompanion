@@ -35,6 +35,12 @@ local settings = {
   use_amap = 'true', use_fallback = 'true', inject_source = '自动', inject = 'true',
 }
 local kv = {}
+-- 会话隔离存储桩：按 "会话|业务key" 分区，模拟 App 的 host_chat_get/set。
+local chat_store = {}
+local __session_id = '-1'
+function __set_session(id) __session_id = tostring(id or '-1') end
+function host_chat_get(k) return chat_store[__session_id .. '|' .. k] or '' end
+function host_chat_set(k, v) chat_store[__session_id .. '|' .. k] = v end
 function host_setting(k) return settings[k] or '' end
 function host_today() return '2026-12-08' end
 function host_now() return '2026-12-08T15:00:00Z' end
@@ -152,6 +158,7 @@ local function sample_for(name)
     local f = io.open(sample_file, 'r'); if f then local s = f:read('*a'); f:close(); return s end
   end
   if name == 'metro_route' then return '{"from":"西直门","to":"国贸","city":"北京"}' end
+  if name == 'metro_info' then return '{"city":"广州","kind":"line","query":"13号线"}' end
   if name == 'amap_route' then return '{"origin":"北京","destination":"上海"}' end
   if name == 'current_location' then return '{}' end
   if name == 'table_show' then

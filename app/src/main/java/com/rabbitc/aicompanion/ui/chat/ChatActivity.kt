@@ -110,7 +110,7 @@ class ChatActivity : AppCompatActivity() {
         onLongPress = { msg, anchor -> showMessageActions(msg, anchor) },
         onOpenImage = { path -> ImagePreviewDialog.show(this, path) },
         onOpenFile = { path -> showFileHint(path) },
-        onOpenBlock = { block -> HtmlPreview.showFullScreen(this, block) },
+        onOpenBlock = { block -> openBlock(block) },
         onQuoteClick = { msg -> jumpToQuote(msg) },
         onOpenForward = { content -> openForwardDetail(content) },
     ).apply { onToggleSelect = { msg -> toggleSelect(msg) } }
@@ -489,6 +489,36 @@ class ChatActivity : AppCompatActivity() {
      *
      * 打开播报时不会调用这里；只有 [SpeechBaseline.consumeAll] 判定「这是新到的回复」时才播。
      */
+    /**
+     * 点聊天里的画布（SVG/HTML 代码块）：带 data-board-game 标记的是可交互棋盘，
+     * 进全屏画布页用插件直接走子；其它仍走全屏看图。
+     *
+     * 用标记而不是猜内容：普通 AI 画图也可能长得像棋盘，只有插件明确声明才接管。
+     */
+    private fun openBlock(block: RichContent.Block) {
+        val game = BOARD_ATTR.find(block.code)?.groupValues?.get(1)
+        if (game != null && companionId > 0L) {
+            val entry = when (game) {
+                "gomoku" -> Triple(
+                    "gomoku", "五子棋", "{\"action\":\"new\",\"side\":\"black\",\"difficulty\":\"medium\"}",
+                )
+                "xiangqi" -> Triple(
+                    "xiangqi", "中国象棋", "{\"action\":\"new\",\"side\":\"red\",\"difficulty\":\"medium\"}",
+                )
+                else -> null
+            }
+            if (entry != null) {
+                startActivity(
+                    com.rabbitc.aicompanion.ui.plugincanvas.PluginCanvasActivity.intent(
+                        this, companionId, entry.first, entry.second, entry.third,
+                    ),
+                )
+                return
+            }
+        }
+        HtmlPreview.showFullScreen(this, block)
+    }
+
     private fun speakReply(text: String) {
         if (!VoiceSettings.isTtsEnabled(this)) return
         // 正文里可能混着画图的 svg 源码（image 数组会被还原成 ```svg 围栏存进 content），
@@ -1251,6 +1281,8 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
         private const val EMOJI_PER_ROW = 6
+        /** 匹配插件棋盘 SVG 的 data-board-game 标记，决定点开是否进画布页。 */
+        private val BOARD_ATTR = Regex("""data-board-game\s*=\s*["'](\w+)["']""")
         /** 大于连发气泡的 900ms 间隔，确保最后一条落库后才开始念。 */
         private const val SPEECH_MERGE_DELAY_MS = 1_200L
         /** 合并播报的上限，防止一次超长输出把 TTS 引擎卡住。 */

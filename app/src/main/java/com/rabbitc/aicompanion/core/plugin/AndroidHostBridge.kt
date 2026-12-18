@@ -44,6 +44,8 @@ class AndroidHostBridge(
     private val dependencyReader: (providerPluginId: String, rel: String) -> String? = { _, _ -> null },
     /** 由 Manager 注入：是否来自内置目录。系统能力（如 web_search）只放行内置插件。 */
     private val isBuiltin: Boolean = false,
+    /** 由 Manager 注入：跨插件事件的入队口；返回 false 表示队列满 / 拒绝。 */
+    private val eventSink: (PluginEvent) -> Boolean = { false },
 ) : HostBridge {
 
     private val httpClient = OkHttpClient.Builder()
@@ -62,6 +64,16 @@ class AndroidHostBridge(
         val fullKey = KV_PREFIX + key
         persist(pluginId, fullKey, value, TYPE_KV)
     }
+
+    override fun chatGet(pluginId: String, conversationId: Long, key: String): String =
+        settings[chatStorageKey(conversationId, key)].orEmpty()
+
+    override fun chatSet(pluginId: String, conversationId: Long, key: String, value: String) {
+        persist(pluginId, chatStorageKey(conversationId, key), value, TYPE_CHAT)
+    }
+
+    override fun emit(pluginId: String, topic: String, payload: String, conversationId: Long): Boolean =
+        eventSink(PluginEvent(pluginId, topic, payload, conversationId))
 
     override fun settingChanged(pluginId: String, key: String, value: String) {
         val type = if (value.startsWith("ks:")) "secret" else "string"
@@ -299,6 +311,7 @@ class AndroidHostBridge(
     companion object {
         const val KV_PREFIX = "kv."
         const val TYPE_KV = "kv"
+        const val TYPE_CHAT = "chat"
         const val MAX_HTTP_CALLS = 3
         const val MAX_ASSET_BYTES = 256 * 1024
         const val MAX_RESPONSE_BYTES = 256 * 1024
