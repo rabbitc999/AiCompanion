@@ -1,0 +1,53 @@
+package com.rabbitc.aicompanion.ui.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * 工具调用灰字的去重口径：同一工具只留一条，重试成功覆盖先前的失败。
+ *
+ * 用户诉求来自真实场景：地铁查线工具参数不合法先报「工具调用失败」，
+ * 模型注入用法后重试成功，此时聊天里不该再留着第一次那条失败灰字。
+ */
+class ToolBubbleTest {
+
+    @Test
+    fun `重试成功后覆盖同工具的失败气泡`() {
+        val bubbles = linkedMapOf<String, String>()
+        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
+        recordToolBubble(bubbles, "metro-planner", "调用了「地铁路线规划」插件")
+
+        assertEquals(1, bubbles.size)
+        assertEquals("调用了「地铁路线规划」插件", bubbles["metro-planner"])
+    }
+
+    @Test
+    fun `不同工具各自保留一条`() {
+        val bubbles = linkedMapOf<String, String>()
+        recordToolBubble(bubbles, "metro-planner", "调用了「地铁路线规划」插件")
+        recordToolBubble(bubbles, "city-weather", "调用了「城市天气」插件")
+
+        assertEquals(2, bubbles.size)
+        assertEquals("调用了「地铁路线规划」插件", bubbles["metro-planner"])
+        assertEquals("调用了「城市天气」插件", bubbles["city-weather"])
+    }
+
+    @Test
+    fun `只有失败时保留失败气泡`() {
+        val bubbles = linkedMapOf<String, String>()
+        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
+
+        assertEquals(1, bubbles.size)
+        assertEquals("「地铁路线规划」工具调用失败", bubbles["metro-planner"])
+    }
+
+    @Test
+    fun `连续失败仍只有一条且取最后一次`() {
+        val bubbles = linkedMapOf<String, String>()
+        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
+        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」插件调用失败")
+
+        assertEquals(1, bubbles.size)
+        assertEquals("「地铁路线规划」插件调用失败", bubbles["metro-planner"])
+    }
+}

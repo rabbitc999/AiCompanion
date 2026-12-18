@@ -1,5 +1,6 @@
 package com.rabbitc.aicompanion.core.plugin
 
+import android.content.res.AssetManager
 import com.luamcu.jni.LuaException
 import com.luamcu.jni.LuaState
 import kotlinx.coroutines.CoroutineDispatcher
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class PluginRuntime(
     val pluginId: String,
+    private val assets: AssetManager,
     private val budgetMillis: Long = 30_000L,
 ) : AutoCloseable {
 
@@ -42,11 +44,11 @@ class PluginRuntime(
                 try {
                     s.openSafeLibs()
                     s.setBudgetMillis(budgetMillis)
-                    // JSON 模块必须在插件脚本之前注入：宿主与插件之间只传 JSON 字符串，
-                    // 插件靠它把上下文解成 Lua table。
-                    s.eval(LuaJsonLib.SOURCE, "=plugin_json_lib")
-                    // 覆盖标准 require：插件可以拆成多个 Lua 文件，但仍只能读自身包内文件。
-                    s.eval(LuaModuleLoader.SOURCE, "=plugin_module_loader")
+                    // 公共库必须在插件脚本之前注入：util/json 供解析上下文用，
+                    // require 覆盖后插件才能拆多文件。顺序与源码都在 LuaLibAssets 里统一管。
+                    LuaLibAssets.LIBS.forEach { lib ->
+                        s.eval(LuaLibAssets.source(assets, lib.asset), lib.chunkName)
+                    }
                     state = s
                 } catch (t: Throwable) {
                     s.close()

@@ -11,6 +11,10 @@ import kotlinx.serialization.json.put
  *
  * 默认关闭；开启时才请求权限并刷新。prompt 只读缓存，不在发送消息时等定位，
  * 免得用户点发送后卡 8 秒。缓存超过 24 小时就不再注入，避免「昨天的城市」冒充现在。
+ *
+ * 真正定位只在「活跃时刻」（进聊天页 / 打开位置插件）触发，并受 [LocationCachePolicy] 约束：
+ * 成功定位后 2 小时内不再重走 GPS，失败后 5 分钟才重试。所以更新频率是每 2 小时一次，
+ * 而不是每次组装 prompt 都动。刚打开开关时用 refresh(force = true) 绕过节流立即取一次。
  */
 object LocationRepository {
 
@@ -18,6 +22,8 @@ object LocationRepository {
     private const val KEY_ENABLED = "enabled"
     private const val KEY_DESCRIPTION = "description"
     private const val KEY_UPDATED_AT = "updated_at"
+    /** 上次尝试定位的时刻（含失败），用于 5 分钟退避；和成功时间分开，失败才不会反复空跑。 */
+    private const val KEY_ATTEMPT_AT = "attempt_at"
     private const val KEY_CITY = "city"
     private const val KEY_CITY_LAT = "city_lat"
     private const val KEY_CITY_LON = "city_lon"
@@ -26,7 +32,6 @@ object LocationRepository {
     private const val KEY_LON = "lon"
     private const val KEY_ACCURACY = "accuracy"
     private const val KEY_LOCATION_KIND = "location_kind"
-    private const val MAX_AGE_MS = 24 * 60 * 60 * 1000L
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -41,7 +46,7 @@ object LocationRepository {
         if (!isEnabled(context)) return ""
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > MAX_AGE_MS) return ""
+        if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) return ""
         return prefs.getString(KEY_DESCRIPTION, "").orEmpty()
     }
 
@@ -53,7 +58,7 @@ object LocationRepository {
         if (!isEnabled(context)) return buildJsonObject { put("has_location", false) }.toString()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > MAX_AGE_MS) {
+        if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) {
             return buildJsonObject { put("has_location", false) }.toString()
         }
         val lat = prefs.getString(KEY_LAT, null)?.toDoubleOrNull()
@@ -88,7 +93,7 @@ object LocationRepository {
         if (!isEnabled(context)) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (updatedAt <= 0L || System.currentTimeMillis() - updatedAt > MAX_AGE_MS) return null
+        if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) return null
         val lat = prefs.getString(KEY_CITY_LAT, null)?.toDoubleOrNull() ?: return null
         val lon = prefs.getString(KEY_CITY_LON, null)?.toDoubleOrNull() ?: return null
         val city = prefs.getString(KEY_CITY, "").orEmpty()
@@ -96,8 +101,30 @@ object LocationRepository {
         return CityCenter(city, lat, lon)
     }
 
-    suspend fun refresh(context: Context): Result<UserLocation> {
+    /**
+     * 活跃时刻的定位刷新。
+     *
+     * 默认受 [LocationCachePolicy] 节流：2 小时内成功定位过就直接跳过，失败后 5 分钟才重试。
+     * [force] 只在用户刚打开位置开关 / 刚授予权限时传 true，立即取一次，避免开完还要等 2 小时。
+     *
+     * 返回 `failure("2 小时内已定位")` 不是错误：调用方（进聊天页 / 插件页）都忽略结果，
+     * 这里只是让语义明确——没真正请求不代表失败。
+     */
+    suspend fun refresh(context: Context, force: Boolean = false): Result<UserLocation> {
         if (!isEnabled(context)) return Result.failure(IllegalStateException("位置开关未开启"))
+        val now = System.currentTimeMillis()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!LocationCachePolicy.shouldRefresh(
+                updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L),
+                attemptAt = prefs.getLong(KEY_ATTEMPT_AT, 0L),
+                now = now,
+                force = force,
+            )
+        ) {
+            return Result.failure(IllegalStateException("2 小时内已定位"))
+        }
+        // 先记尝试时刻再请求：失败也要进入 5 分钟退避，不能每次进页面都空跑定位。
+        prefs.edit().putLong(KEY_ATTEMPT_AT, now).apply()
         val provider = LocationProvider(context)
         if (!provider.hasPermission()) {
             return Result.failure(IllegalStateException("没有定位权限"))
@@ -135,6 +162,7 @@ object LocationRepository {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_DESCRIPTION)
             .remove(KEY_UPDATED_AT)
+            .remove(KEY_ATTEMPT_AT)
             .remove(KEY_CITY)
             .remove(KEY_CITY_LAT)
             .remove(KEY_CITY_LON)

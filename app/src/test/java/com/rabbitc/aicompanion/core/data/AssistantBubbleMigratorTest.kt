@@ -6,13 +6,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 历史连发迁移：字段归属、时间递增、群聊不碰、幂等。 */
+/** 历史连发迁移：字段归属、时间递增、幂等。 */
 class AssistantBubbleMigratorTest {
 
     private fun oldReply(
         content: String,
         role: String = "assistant",
-        senderId: Long = 0L,
     ) = MessageEntity(
         id = 42L,
         conversationId = 7L,
@@ -20,9 +19,7 @@ class AssistantBubbleMigratorTest {
         content = content,
         attachmentIds = "11,12",
         createdAt = 1_700_000_000_000L,
-        senderId = senderId,
         senderName = "糖糖",
-        turnIndex = 3,
         relationDelta = 2,
         moodHint = "开心",
         quoteId = 9L,
@@ -67,8 +64,7 @@ class AssistantBubbleMigratorTest {
     }
 
     @Test
-    fun `group messages and plain replies are left alone`() {
-        assertTrue(AssistantBubbleMigrator.plan(oldReply("甲。\n\n乙。", senderId = 3)).isEmpty())
+    fun `single replies and plain replies are left alone`() {
         assertTrue(AssistantBubbleMigrator.plan(oldReply("只有一句。")).isEmpty())
         assertTrue(AssistantBubbleMigrator.plan(oldReply("甲。\n\n乙。", role = "user")).isEmpty())
     }

@@ -5,28 +5,21 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.ChatListRow
-import com.rabbitc.aicompanion.core.data.db.GroupListRow
 import com.rabbitc.aicompanion.ui.DbViewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 消息列表页的一行：单聊、群聊，或「隐藏会话」聚合入口。 */
+/** 消息列表页的一行：单聊，或「隐藏会话」聚合入口。 */
 sealed class ConversationRow {
     abstract val sortTime: Long
     abstract val pinned: Boolean
     abstract val unreadCount: Int
 
     data class Single(val row: ChatListRow) : ConversationRow() {
-        override val sortTime: Long get() = row.updatedAt
-        override val pinned: Boolean get() = row.pinned
-        override val unreadCount: Int get() = row.unreadCount
-    }
-
-    data class Group(val row: GroupListRow) : ConversationRow() {
         override val sortTime: Long get() = row.updatedAt
         override val pinned: Boolean get() = row.pinned
         override val unreadCount: Int get() = row.unreadCount
@@ -41,7 +34,7 @@ sealed class ConversationRow {
 }
 
 /**
- * 消息列表页：单聊 + 群聊混排，按置顶 / 最近更新时间排；隐藏会话收进底部聚合入口。
+ * 消息列表页：单聊按置顶 / 最近更新时间排；隐藏会话收进底部聚合入口。
  */
 class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
 
@@ -53,25 +46,22 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
      * 就开始查（和 Activity 初始化并行），且离开首页后仍保持最新；WhileSubscribed
      * 会先给一个空初值、等订阅后才查，回到首页容易看到旧数据或空列表。
      */
-    val rows: kotlinx.coroutines.flow.StateFlow<List<ConversationRow>?> = combine(
-        db.conversationDao().observeChatList(),
-        db.conversationDao().observeGroupList(),
-    ) { singles, groups ->
-        val all = singles.map { ConversationRow.Single(it) } + groups.map { ConversationRow.Group(it) }
-        val visible = all.filterNot { it.isHidden() }
-        val hidden = all.filter { it.isHidden() }
-        val sorted = visible.sortedWith(
-            compareByDescending<ConversationRow> { it.pinned }.thenByDescending { it.sortTime },
-        )
-        if (hidden.isEmpty()) sorted else sorted + ConversationRow.Hidden(
-            hidden.sortedByDescending { it.sortTime },
-        )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val rows: kotlinx.coroutines.flow.StateFlow<List<ConversationRow>?> =
+        db.conversationDao().observeChatList().map { singles ->
+            val all = singles.map { ConversationRow.Single(it) }
+            val visible = all.filterNot { it.isHidden() }
+            val hidden = all.filter { it.isHidden() }
+            val sorted = visible.sortedWith(
+                compareByDescending<ConversationRow> { it.pinned }.thenByDescending { it.sortTime },
+            )
+            if (hidden.isEmpty()) sorted else sorted + ConversationRow.Hidden(
+                hidden.sortedByDescending { it.sortTime },
+            )
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun togglePin(row: ConversationRow) = viewModelScope.launch {
         when (row) {
             is ConversationRow.Single -> db.companionDao().setPinned(row.row.companionId, !row.pinned)
-            is ConversationRow.Group -> db.conversationDao().setPinned(row.row.conversationId, !row.pinned)
             is ConversationRow.Hidden -> Unit
         }
     }
@@ -91,7 +81,7 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
-    /** 隐藏不是删除：角色/群和聊天记录都保留，只是从主列表收起来。 */
+    /** 隐藏不是删除：角色和聊天记录都保留，只是从主列表收起来。 */
     fun setHidden(row: ConversationRow, hidden: Boolean) = viewModelScope.launch {
         setHiddenNow(row, hidden)
     }
@@ -99,14 +89,12 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
     private suspend fun setHiddenNow(row: ConversationRow, hidden: Boolean) {
         when (row) {
             is ConversationRow.Single -> db.companionDao().setHidden(row.row.companionId, hidden)
-            is ConversationRow.Group -> db.conversationDao().setHidden(row.row.conversationId, hidden)
             is ConversationRow.Hidden -> row.sessions.forEach { setHiddenNow(it, hidden) }
         }
     }
 
     private fun ConversationRow.isHidden(): Boolean = when (this) {
         is ConversationRow.Single -> row.hidden
-        is ConversationRow.Group -> row.hidden
         is ConversationRow.Hidden -> true
     }
 

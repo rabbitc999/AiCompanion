@@ -151,25 +151,20 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 隐藏会话聚合页（QQ「群助手」入口）：从消息页底部的聚合行进入 -->
+        <!-- 隐藏会话聚合页：从消息页底部的聚合行进入 -->
         <activity
             android:name=".ui.chat.HiddenConversationsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 通讯录：底部导航的「角色」根页，角色按拼音 A-Z 分组；群聊单独一页 -->
+        <!-- 通讯录：底部导航的「角色」根页，角色按拼音 A-Z 分组 -->
         <activity
             android:name=".ui.chat.ContactsActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <activity
-            android:name=".ui.chat.GroupContactsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
-        <!-- 聊天设置（背景 / 置顶 / 导出 / 删记录），单聊与群聊共用 -->
+        <!-- 聊天设置（背景 / 置顶 / 导出 / 删记录） -->
         <activity
             android:name=".ui.chat.ChatSettingsActivity"
             android:exported="false"
@@ -188,7 +183,7 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 查找聊天记录（按内容 / 日期 / 图片 / 文件），单聊与群聊共用 -->
+        <!-- 查找聊天记录（按内容 / 日期 / 图片 / 文件） -->
         <activity
             android:name=".ui.chat.ChatHistorySearchActivity"
             android:exported="false"
@@ -201,7 +196,7 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 转发聊天记录：选择聊天（单聊 / 群聊、单选 / 多选）+ 从联系人选择 + 只读详情 -->
+        <!-- 转发聊天记录：选择角色（单选 / 多选）+ 从联系人选择 + 只读详情 -->
         <activity
             android:name=".ui.chat.ForwardPickActivity"
             android:exported="false"
@@ -217,7 +212,7 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 聊天摘要（单聊可开关 / 预览，群聊只预览） -->
+        <!-- 聊天摘要（开关 / 预览 / 手动改写） -->
         <activity
             android:name=".ui.chat.ChatSummaryActivity"
             android:exported="false"
@@ -261,28 +256,8 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 建群 / 群设置 -->
-        <activity
-            android:name=".ui.group.GroupEditActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- 群成员设置（作用内联 / 立位卡入口 / 踢出群）独立页，替代群设置里的居中弹窗 -->
-        <activity
-            android:name=".ui.group.GroupMemberActionActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
         <activity
             android:name=".ui.provider.ProviderEditActivity"
-            android:exported="false"
-            android:screenOrientation="portrait"
-            android:windowSoftInputMode="adjustResize" />
-
-        <!-- 群聊试跑：只有 debug 包的设置页有入口（BuildConfig.DEBUG）；release 里没人能打开它 -->
-        <activity
-            android:name=".ui.group.GroupTrialActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
@@ -317,12 +292,11 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- debug 调试指令（装验收群 + 服务）。Receiver 自己判断 BuildConfig.DEBUG，release 里直接返回 -->
+        <!-- debug 调试指令。Receiver 自己判断 BuildConfig.DEBUG，release 里直接返回 -->
         <receiver
-            android:name=".ui.group.DebugCommandReceiver"
+            android:name=".ui.debug.DebugCommandReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.rabbitc.aicompanion.action.DEBUG_INSTALL" />
                 <action android:name="com.rabbitc.aicompanion.action.DEBUG_CREATE_COMPANIONS" />
                 <action android:name="com.rabbitc.aicompanion.action.DEBUG_OPEN_ACTIVITY" />
                 <action android:name="com.rabbitc.aicompanion.action.DEBUG_PLUGIN_PROBE" />

@@ -29,7 +29,7 @@ import kotlinx.coroutines.withContext
  * 从系统设置主页或聊天设置页「聊天背景」进来；配色样式页也能直接选预设。
  * 预设 + 自定义各占一行，点一下即时生效——
  * 和配色页一样的「选了就走」，不设置「保存」按钮：背景改完退回聊天页就能看到。
- * 单聊和群聊共用同一份背景（[ChatBackgrounds.KEY]），换一次所有会话都生效。
+ * 所有会话共用同一份背景（[ChatBackgrounds.KEY]），换一次全部生效。
  */
 class ChatBackgroundActivity : AppCompatActivity() {
 

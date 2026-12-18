@@ -80,8 +80,8 @@ object WeatherRepository {
     /**
      * 后台刷新。
      *
-     * [force] 用于用户刚打开开关：忽略 30 分钟节流立即取一次。
-     * 请求失败不清旧缓存：30 分钟内的旧数据仍可用；超过 2 小时由 [cachedPrompt] 判过期。
+     * [force] 用于用户刚打开开关：忽略 2 小时节流立即取一次。
+     * 请求失败不清旧缓存：2 小时内的旧数据仍可用；超过 2 小时由 [cachedPrompt] 判过期。
      */
     suspend fun refresh(context: Context, force: Boolean = false) {
         if (!isEnabled(context)) return

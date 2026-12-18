@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 聊天气泡里的转发卡片：标题 + 若干行预览 + 底部「查看N条转发消息」。
-     两个消息布局（单聊 / 群聊）都 include 它，样式只在这里改一次。 -->
+     消息布局 include 它，样式只在这里改一次。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/forwardCard"
     android:layout_width="240dp"

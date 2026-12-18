@@ -30,7 +30,7 @@ object UserPrefs {
     const val NICKNAME_MAX = 12
 
     /**
-     * 后台任务（Worker、群聊编排）没有 Context，走这个全局实例。
+     * 后台任务（Worker）没有 Context，走这个全局实例。
      */
     private var app: Context? = null
 
@@ -39,7 +39,7 @@ object UserPrefs {
     }
 
     /**
-     * 后台组件（Worker / 群聊引擎工厂）读宿主缓存时用的 Application Context。
+     * 后台组件（Worker）读宿主缓存时用的 Application Context。
      * 没初始化时（JVM 单测）返回 null，调用方按「没有位置天气」处理即可。
      */
     fun appContext(): Context? = app

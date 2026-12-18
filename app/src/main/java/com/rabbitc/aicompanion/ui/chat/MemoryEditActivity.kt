@@ -34,10 +34,9 @@ class MemoryEditActivity : AppCompatActivity() {
     private lateinit var db: AppDatabase
 
     private val conversationId: Long by lazy { intent.getLongExtra(EXTRA_CONVERSATION_ID, 0L) }
-    private val isGroup: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_GROUP, false) }
     /** true = 现在没有记忆，用户从零写一条；false = 改写已有记忆。 */
     private val isNew: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_NEW, false) }
-    /** 单聊三段式：三个输入框分别改；群聊和没有标签的旧摘要仍用整段输入框。 */
+    /** 三段式：三个输入框分别改；没有标签的旧摘要仍用整段输入框。 */
     private var sectionsMode = false
     private var saving = false
 
@@ -59,12 +58,7 @@ class MemoryEditActivity : AppCompatActivity() {
             insets
         }
 
-        binding.headTitle.text = when {
-            isNew && isGroup -> "添加群聊记忆"
-            isNew -> "添加聊天记忆"
-            isGroup -> "改写群聊记忆"
-            else -> "改写聊天记忆"
-        }
+        binding.headTitle.text = if (isNew) "添加聊天记忆" else "改写聊天记忆"
         if (isNew) {
             binding.textInput.hint = "写下这段记忆"
         }
@@ -100,8 +94,8 @@ class MemoryEditActivity : AppCompatActivity() {
                 db.conversationDao().getById(conversationId)?.summary.orEmpty()
             }
             val parsed = SummarySections.parse(text)
-            // 单聊三段式（含从零添加）分三个框写；旧摘要没标签时不硬套结构，照原文整段改。
-            sectionsMode = !isGroup && (isNew || parsed.isSegmented)
+            // 三段式（含从零添加）分三个框写；旧摘要没标签时不硬套结构，照原文整段改。
+            sectionsMode = isNew || parsed.isSegmented
             binding.textInput.isVisible = !sectionsMode
             binding.sectionInputs.isVisible = sectionsMode
             if (sectionsMode) {
@@ -141,14 +135,12 @@ class MemoryEditActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_CONVERSATION_ID = "conversationId"
-        private const val EXTRA_IS_GROUP = "isGroup"
         private const val EXTRA_IS_NEW = "isNew"
 
         /** [isNew]=true 表示从零添加一条记忆（当前还没有摘要）。 */
-        fun intent(context: Context, conversationId: Long, isGroup: Boolean, isNew: Boolean = false): Intent =
+        fun intent(context: Context, conversationId: Long, isNew: Boolean = false): Intent =
             Intent(context, MemoryEditActivity::class.java)
                 .putExtra(EXTRA_CONVERSATION_ID, conversationId)
-                .putExtra(EXTRA_IS_GROUP, isGroup)
                 .putExtra(EXTRA_IS_NEW, isNew)
     }
 }

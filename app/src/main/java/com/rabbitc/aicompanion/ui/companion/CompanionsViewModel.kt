@@ -18,6 +18,8 @@ data class PersonalityDraft(
     val expressions: List<String> = emptyList(),
     val sliders: Map<String, Int> = emptyMap(),
     val customNote: String = "",
+    /** MBTI 人格类型：空 = 「无」；标准型存 `INTJ`，自定义存 `CUSTOM:3w5`。 */
+    val mbti: String = "",
     /** 文字扮演资料：用户导入的长文本角色设定（世界观 / 人物小传等）。 */
     val longDoc: String = "",
 )
@@ -106,21 +108,12 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         /** 文字扮演材料存储上限（字符）：可存 10 万字，注入时仍按上下文预算截断。 */
         const val LONG_DOC_LIMIT = 100_000
 
-        /** 互相矛盾的标签组合（说明为何矛盾）。 */
-        private val CONFLICT_PAIRS = listOf(
-            Triple("主动型", "被动型", "一个抢着推进、一个等着对方推进"),
-            Triple("支配型", "服从型", "主导与顺从方向相反"),
-            Triple("高冷", "黏人", "冷淡疏离与时刻粘人难以同时成立"),
-            Triple("高冷", "撒娇", "冷淡疏离与主动撒娇难以同时成立"),
-            Triple("直球", "腹黑", "有话直说与藏话迂回的表达逻辑相反"),
-            Triple("毒舌", "温柔", "挖苦与体贴的基调相反"),
-            Triple("理性", "戏剧化表达", "克制分析与夸张演绎基调相反"),
-            Triple("现实主义", "浪漫", "现实考量与浪漫想象的基调相反"),
-            Triple("情绪稳定", "敏感", "情绪不易波动与容易受伤难以同时成立"),
-            Triple("短句", "长篇陪伴", "表达长度习惯相反"),
-            Triple("正式克制", "贫嘴", "克制正式与插科打诨的语域相反"),
-            Triple("慢热", "主动型", "慢热需要时间熟悉，主动型一开始就推进"),
-        )
+        /**
+         * 内置矛盾规则直接从 [SystemTraits.BUILTIN_CONFIGS] 派生，和详情页展示的是同一份。
+         * 原来这里硬编码一份，配置里改了矛盾却不在选标签时报警，两处早晚不一致。
+         */
+        private val CONFLICT_PAIRS =
+            com.rabbitc.aicompanion.core.companion.CustomTraits.builtinConflictRules()
 
         /**
          * 检测所选性格标签 / 滑块中的矛盾组合。

@@ -1,6 +1,6 @@
-import re, pathlib, tempfile, subprocess
+import pathlib, tempfile, subprocess
 root = pathlib.Path("D:/Desktop/Workspace/ai-companion")
-lib = re.search(r'SOURCE:\s*String\s*=\s*"""(.*?)"""', (root / "app/src/main/java/com/rabbitc/aicompanion/core/plugin/LuaJsonLib.kt").read_text(encoding="utf-8"), re.S).group(1)
+lib = (root / "app/src/main/assets/lua/plugin_json_lib.lua").read_text(encoding="utf-8")
 tmp = pathlib.Path(tempfile.gettempdir()) / "metro_debug2"
 tmp.mkdir(exist_ok=True)
 (tmp / "json_lib.lua").write_text(lib, encoding="utf-8")

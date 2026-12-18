@@ -87,7 +87,7 @@ object DsmlToolCall {
 
     /**
      * 这条 assistant 消息是否只是工具意图（没有给人看的正文）。
-     * 单聊历史展示、群聊历史与模型上下文都要把这类消息剔除，否则模型会照着复述。
+     * 历史展示与模型上下文都要把这类消息剔除，否则模型会照着复述。
      */
     fun isToolIntentOnly(raw: String): Boolean {
         val text = raw.trim()

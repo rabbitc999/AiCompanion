@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * **最近 20 轮原文 + 更早摘要**一起构成会话的前述内容。
  *
  * 硬约束：
- * - 只处理单聊（群聊有自己的 200 字群摘要）；
+ * - 只处理单聊；
  * - 摘要只进动态区，不进稳定 system，避免打穿缓存前缀；
  * - 压缩 / 改写以窗口内最近 [DshContext.MAX_TURNS] 轮原文为主要判据：相关信息多处出现时简单压缩合并，
  *   只有零星一两条且近期没再提时改写成抽象画像（性格 / 整体印象），而不是继续堆事件细节；
@@ -274,7 +274,7 @@ object SingleChatSummarizer {
     }
 
     /**
-     * 手动压缩一次；返回压缩后的摘要，失败 / 没有摘要 / 群聊返回 null。
+     * 手动压缩一次；返回压缩后的摘要，失败 / 没有摘要返回 null。
      *
      * 和自动滚动分开：这里不并入新消息、不推进游标，只读最近 20 轮作为压缩判据。
      */
@@ -286,7 +286,6 @@ object SingleChatSummarizer {
         thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
-        if (conversation.isGroup) return null
         val existing = conversation.summary.trim()
         if (existing.isBlank()) return null
         // 没到压缩阈值不需要压缩；入口在页面上也会先提示
@@ -318,7 +317,7 @@ object SingleChatSummarizer {
     }
 
     /**
-     * 手动改写一次；返回改写后的摘要，失败 / 没有摘要 / 群聊返回 null。
+     * 手动改写一次；返回改写后的摘要，失败或没有摘要时返回 null。
      *
      * 和「压缩」分开：改写不受压缩门槛限制，不并入新消息、不推进游标；
      * 和压缩一样带最近 20 轮原文作判据，只把已有摘要换一种更短的说法。
@@ -331,7 +330,6 @@ object SingleChatSummarizer {
         thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
-        if (conversation.isGroup) return null
         val existing = conversation.summary.trim()
         if (existing.length < 2) return null
 
@@ -372,7 +370,6 @@ object SingleChatSummarizer {
         thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
     ): Boolean {
         val conversation = db.conversationDao().getById(conversationId) ?: return false
-        if (conversation.isGroup) return false
         val userCount = db.messageDao().countUserMessages(conversationId)
         if (!shouldRoll(userCount, conversation.summaryCursor)) return false
 

@@ -15,7 +15,7 @@ import com.rabbitc.aicompanion.core.reply.BubbleSplitter
  * 这比「每次启动扫一遍 + 标记」更干净，也不会因为标记丢失而重复拆。
  *
  * 口径：
- * - 只动单聊的 assistant（群聊发言 senderId != 0，气泡本来就按人分，不碰）；
+ * - 只动 assistant 消息（user / system 不拆）；
  * - 第一条保留原 id / 附件 / 关系变化 / 情绪提示 / 引用（否则历史指向会断）；
  * - 后续条只带正文，时间按连发节奏每条 +900ms，附件与协议字段一律清空；
  * - 整个逻辑在 Room 的事务里跑（Migration.migrate 本来就在事务中）；
@@ -32,8 +32,6 @@ object AssistantBubbleMigrator {
      */
     fun plan(message: MessageEntity): List<MessageEntity> {
         if (message.role != "assistant") return emptyList()
-        // 群聊消息按成员分气泡，拆开会让「谁说的」失真
-        if (message.senderId != 0L) return emptyList()
         val parts = BubbleSplitter.split(message.content)
         if (parts.size <= 1) return emptyList()
 
@@ -48,9 +46,7 @@ object AssistantBubbleMigrator {
                 // 原文已经被分析过一次，拆出来的片段不再重复提取记忆
                 analyzed = true,
                 createdAt = message.createdAt + GAP_MS * (index + 1),
-                senderId = message.senderId,
                 senderName = message.senderName,
-                turnIndex = message.turnIndex,
             )
         }
         return listOf(first) + rest
@@ -64,7 +60,7 @@ object AssistantBubbleMigrator {
      */
     fun migrate(db: SupportSQLiteDatabase) {
         val cursor = db.query(
-            "SELECT * FROM messages WHERE role = 'assistant' AND senderId = 0 ORDER BY id ASC",
+            "SELECT * FROM messages WHERE role = 'assistant' ORDER BY id ASC",
         )
         val rows = ArrayList<MessageEntity>()
         cursor.use { c ->
@@ -78,10 +74,7 @@ object AssistantBubbleMigrator {
                     analyzed = c.getInt(c.getColumnIndexOrThrow("analyzed")) != 0,
                     favorite = c.getInt(c.getColumnIndexOrThrow("favorite")) != 0,
                     createdAt = c.getLong(c.getColumnIndexOrThrow("createdAt")),
-                    senderId = c.getLong(c.getColumnIndexOrThrow("senderId")),
                     senderName = c.getString(c.getColumnIndexOrThrow("senderName")),
-                    mentions = c.getString(c.getColumnIndexOrThrow("mentions")),
-                    turnIndex = c.getInt(c.getColumnIndexOrThrow("turnIndex")),
                     relationDelta = c.getInt(c.getColumnIndexOrThrow("relationDelta")),
                     moodHint = c.getString(c.getColumnIndexOrThrow("moodHint")),
                     quoteId = c.getLong(c.getColumnIndexOrThrow("quoteId")),
@@ -109,13 +102,12 @@ object AssistantBubbleMigrator {
                         "conversationId, role, content, attachmentIds, analyzed, favorite, " +
                         "createdAt, senderId, senderName, mentions, turnIndex, relationDelta, " +
                         "moodHint, quoteId, quoteSender, quoteTime, quoteContent" +
-                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, '', 0, ?, ?, ?, ?, ?, ?)",
                     arrayOf(
                         part.conversationId, part.role, part.content, part.attachmentIds,
                         if (part.analyzed) 1 else 0, if (part.favorite) 1 else 0,
-                        part.createdAt, part.senderId, part.senderName, part.mentions,
-                        part.turnIndex, part.relationDelta, part.moodHint, part.quoteId,
-                        part.quoteSender, part.quoteTime, part.quoteContent,
+                        part.createdAt, part.senderName, part.relationDelta, part.moodHint,
+                        part.quoteId, part.quoteSender, part.quoteTime, part.quoteContent,
                     ),
                 )
             }

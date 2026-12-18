@@ -11,7 +11,6 @@ import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.plugin.PluginManager
 import com.rabbitc.aicompanion.core.security.AndroidApiKeyVault
 import com.rabbitc.aicompanion.core.user.UserPrefs
-import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.platform.ProactiveWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +24,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * 应用入口。
  *
- * 几件事：把「我的信息」交给 [UserPrefs]；起后台 Worker（主动消息 / 群聊离线推进）；
+ * 几件事：把「我的信息」交给 [UserPrefs]；起主动消息后台 Worker；
  * 冷启动清掉老版本遗留的本机模型（服务行 + 模型文件），见 [LegacyLocalModelCleanup]。
  *
- * 「我的信息」里的称呼要在后台（主动消息、群聊离线推进）读到，所以交给 [UserPrefs]。
+ * 「我的信息」里的称呼要在后台主动消息里读到，所以交给 [UserPrefs]。
  *
  * 另外在后台跑一次 [ConversationConsolidator]：单聊规定「一个角色一段会话」，
  * 老版本 / 旧备份带进来的多段会话在这里并成一段，界面永远只看得到最新那段。
@@ -48,7 +47,7 @@ class CompanionApp : Application() {
      *
      * 这样「正在接收的 AI 回复」跟着应用活，退出对话页、切到首页、按 Home 都不会
      * 取消 viewModelScope 里的流式请求；回到聊天页也还是同一个 VM，临时气泡能接着长。
-     * 每个角色 / 群聊用不同的 key，互不串状态。进程被系统回收时仍会中断——这属于
+     * 每个角色用不同的 key，互不串状态。进程被系统回收时仍会中断——这属于
      * Android 进程生命周期，不是页面主动停止。
      */
     private val chatViewModelStore = ViewModelStore()
@@ -128,9 +127,6 @@ class CompanionApp : Application() {
         // 下面三件事以前挂在 MainActivity 上。首页改成独立 Activity 后，谁先被打开不确定
         // （通知点进来会直接落在聊天页），所以挪到这里，冷启动就一定执行到。
         ProactiveWorker.schedule(this, enabled = true)
-        appScope.launch {
-            GroupProactiveWorker.schedule(this@CompanionApp, GroupProactiveWorker.isEnabled(this@CompanionApp))
-        }
         // 更新检查不放在这里：弹窗需要 Activity 上下文，改由主界面 MainActivity 触发
     }
 }

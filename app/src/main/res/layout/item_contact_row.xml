@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 通讯录的群聊入口 / 角色行：左侧头像（群聊用主色圆形图标，角色用真实圆形头像）+ 名称。 -->
+<!-- 通讯录角色行：左侧圆形头像 + 名称。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/root"
@@ -27,19 +27,7 @@
             android:layout_height="match_parent"
             android:contentDescription="@null"
             android:scaleType="centerCrop"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar"
-            android:visibility="gone" />
-
-        <ImageView
-            android:id="@+id/groupIcon"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:padding="8dp"
-            android:src="@drawable/ic_group"
-            android:tint="@color/white"
-            android:background="@drawable/bg_group_circle"
-            android:visibility="gone" />
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar" />
     </FrameLayout>
 
     <TextView
@@ -52,9 +40,4 @@
         android:maxLines="1"
         android:textColor="@color/qq_text"
         android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/subCount"
-        style="@style/QqMuted"
-        android:layout_width="wrap_content" />
 </LinearLayout>

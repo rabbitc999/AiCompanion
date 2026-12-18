@@ -30,7 +30,7 @@ class AiServiceResolver(private val db: AppDatabase) {
     ): AiEndpointConfig {
         val key = if (provider.apiKeyRef.isNotBlank()) vault.decrypt(provider.apiKeyRef).orEmpty() else ""
         if (key.isBlank()) throw AiException.Auth("API Key 未配置或解密失败，请在「AI 服务」页重新填写")
-        // 角色级覆盖（群聊成员也走这里，单聊 / 群聊同样生效）
+        // 角色级覆盖
         val t = AiPropertyOverride.resolve(
             enabled = companion?.aiOverrideEnabled == true,
             temperature = companion?.aiTemperature ?: -1.0,

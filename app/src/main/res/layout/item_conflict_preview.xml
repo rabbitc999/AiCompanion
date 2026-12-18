@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 矛盾声明的可点击预览行：一行对方标签 + 一行原因 + 右侧箭头，点进去编辑这一条。 -->
+<!-- 矛盾声明的预览行：一行对方标签 + 一行原因 + 右侧箭头；只读详情页由代码收起箭头和点击态。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     style="@style/QqInnerCard"
     android:clickable="true"
@@ -30,6 +30,7 @@
     </LinearLayout>
 
     <ImageView
+        android:id="@+id/conflictChevron"
         android:layout_width="18dp"
         android:layout_height="18dp"
         android:layout_marginStart="@dimen/gap_8"

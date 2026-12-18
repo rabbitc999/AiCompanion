@@ -11,7 +11,7 @@ import kotlinx.serialization.json.Json
  */
 @Serializable
 data class ForwardItem(
-    /** 发送者显示名（昵称快照；群聊里是被 @ 的成员名）。 */
+    /** 发送者显示名（昵称快照）。 */
     val sender: String,
     /** 是否「我」说的：详情页靠它决定气泡左右。 */
     val mine: Boolean,
@@ -66,10 +66,8 @@ data class ForwardItem(
  */
 @Serializable
 data class ForwardSnapshot(
-    /** 「与XXX的聊天记录」/「群聊的聊天记录」。 */
+    /** 「与XXX的聊天记录」。 */
     val title: String,
-    /** 来源是否群聊：详情页的气泡排布略有区别。 */
-    val sourceGroup: Boolean,
     val items: List<ForwardItem>,
 ) {
     /** 卡片里前几行的摘要：标题下面最多 4 行，多了由详情页看全文。 */
@@ -120,9 +118,7 @@ data class ForwardSnapshot(
             }.getOrNull()
         }
 
-        /** 单聊标题只写对方名字，不写「我和XXX」——两个名字并排太冗余。 */
+        /** 标题只写对方名字，不写「我和XXX」——两个名字并排太冗余。 */
         fun singleTitle(otherName: String): String = "与${otherName}的聊天记录"
-
-        const val GROUP_TITLE = "群聊的聊天记录"
     }
 }

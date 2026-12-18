@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonPrimitive
  * AI 对自己关系的一次「表态」。
  *
  * 模型在回复末尾用哨兵行声明（见 [RelationDirective.SENTINEL]），客户端解析后决定要不要落库。
- * 这和群聊的 `next` 字段是同一套思路：**AI 不许在正文里写「我决定跟你做情侣」**，
+ * 核心思路：**AI 不许在正文里写「我决定跟你做情侣」**，
  * 否则会被当成普通台词存进历史，变成自我强化的胡话。
  */
 data class RelationDirective(
@@ -26,7 +26,7 @@ data class RelationDirective(
 
     companion object {
         /**
-         * 哨兵格式，和群聊 `<<NEXT:名字>>` 同一风格：
+         * 哨兵格式：
          * ```
          * <<REL:kind=BRO,delta=3,reason=你刚才那句话挺够意思>>
          * ```

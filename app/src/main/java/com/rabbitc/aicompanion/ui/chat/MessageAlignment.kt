@@ -7,7 +7,7 @@ import android.view.Gravity
  *
  * **不要直接用 `Gravity.END` / `Gravity.START`**：`END` 是 `0x800005`，`LinearLayout` 取
  * `gravity and HORIZONTAL_GRAVITY_MASK` 得到 `0x05`（`FILL_HORIZONTAL`，不是 LEFT 也不是 RIGHT），
- * 行宽又是 `match_parent`，结果用户消息一直贴左边——群里「自己的消息总在左边」就是这么来的。
+ * 行宽又是 `match_parent`，结果用户消息一直贴左边——「自己的消息总在左边」就是这么来的。
  *
  * 这里用的是普通布局常量 `LEFT` / `RIGHT`（`0x03` / `0x05`），`LinearLayout` 认这个；
  * 全应用是中文竖屏布局，不做镜像，所以 LEFT/RIGHT 就够了。

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 转发用「选择聊天」：取消 / 标题 / 多选切换。
-     只列最近聊天（单聊 + 群聊），不显示「最近转发」；「从联系人选择」替代「创建聊天」。 -->
+     只列最近单聊，不显示「最近转发」；「从联系人选择」替代「创建聊天」。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"

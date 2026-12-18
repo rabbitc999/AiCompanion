@@ -44,6 +44,8 @@ keystore/
 u*.xml
 ui*.xml
 logcat*.txt
+# Git Bash / MSYS 崩溃转储
+*.stackdump
 # 直接丢在仓库根目录的数据库副本
 *.db
 *.db-wal

@@ -207,45 +207,6 @@
                         android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
-
-                <LinearLayout style="@style/QqRow">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="你不在的时候让群慢慢继续聊" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/groupProactiveSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:id="@+id/groupProactiveBox"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:visibility="gone">
-
-                    <TextView
-                        android:id="@+id/groupIdleLabel"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="@dimen/gap_8"
-                        android:text="群安静 2 小时后继续聊" />
-
-                    <com.google.android.material.slider.Slider
-                        android:id="@+id/groupIdleSlider"
-                        style="@style/QqSlider"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:stepSize="30"
-                        android:value="120"
-                        android:valueFrom="30"
-                        android:valueTo="1440" />
-                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

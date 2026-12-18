@@ -108,6 +108,18 @@
                 <TextView
                     style="@style/QqFormLabel"
                     android:layout_marginTop="@dimen/gap_2"
+                    android:text="MBTI 人格类型" />
+
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/mbtiGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/gap_6"
+                    app:chipSpacingVertical="@dimen/gap_6"
+                    app:singleSelection="true" />
+
+                <TextView
+                    style="@style/QqFormLabel"
                     android:text="互动风格" />
 
                 <com.google.android.material.chip.ChipGroup

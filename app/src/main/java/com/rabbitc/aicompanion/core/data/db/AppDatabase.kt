@@ -18,14 +18,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttachmentEntity::class,
         AiProviderEntity::class,
         AppSettingsEntity::class,
-        GroupMemberEntity::class,
         RelationPointEntity::class,
         MoodEventEntity::class,
         FavoriteEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginSettingEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginStateEntity::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -36,7 +35,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun conversationDao(): ConversationDao
     abstract fun messageDao(): MessageDao
     abstract fun favoriteDao(): FavoriteDao
-    abstract fun groupMemberDao(): GroupMemberDao
     abstract fun memoryDao(): MemoryDao
     abstract fun soulInsightDao(): SoulInsightDao
     abstract fun insightHistoryDao(): InsightHistoryDao
@@ -382,6 +380,89 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v18 -> v19：彻底删除群聊。
+         *
+         * 直接 DROP `group_members`，再把 conversations / messages 两张共享表重建为
+         * 只含单聊字段的新表：旧的群聊会话（type='group'）和它们的消息一并丢弃，
+         * 单聊数据按列一一搬过来，companionId / id 都不变，角色与聊天记录不丢。
+         *
+         * SQLite 的 DROP COLUMN 在低版本不可用，所以用「建新表 -> 拷数据 -> 删旧表 -> 改名」
+         * 这一套；索引名必须和 Room 生成的一致，否则启动时的 schema 校验会失败。
+         */
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS `group_members`")
+
+                // 群聊会话及其消息：群已删除，这些数据没有单聊语义，整体丢弃
+                db.execSQL("DELETE FROM `messages` WHERE `conversationId` IN (SELECT `id` FROM `conversations` WHERE `type` = 'group' OR `companionId` = 0)")
+                db.execSQL("DELETE FROM `conversations` WHERE `type` = 'group' OR `companionId` = 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `conversations_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `companionId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `summary` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `summaryCursor` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "INSERT INTO `conversations_new` (`id`, `companionId`, `title`, `summary`, " +
+                        "`createdAt`, `updatedAt`, `summaryCursor`) " +
+                        "SELECT `id`, `companionId`, `title`, `summary`, " +
+                        "`createdAt`, `updatedAt`, `summaryCursor` FROM `conversations`",
+                )
+                db.execSQL("DROP TABLE `conversations`")
+                db.execSQL("ALTER TABLE `conversations_new` RENAME TO `conversations`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_conversations_companionId` " +
+                        "ON `conversations` (`companionId`)",
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `messages_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `conversationId` INTEGER NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `attachmentIds` TEXT NOT NULL,
+                        `analyzed` INTEGER NOT NULL,
+                        `favorite` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `senderName` TEXT NOT NULL,
+                        `relationDelta` INTEGER NOT NULL,
+                        `moodHint` TEXT NOT NULL,
+                        `quoteId` INTEGER NOT NULL,
+                        `quoteSender` TEXT NOT NULL,
+                        `quoteTime` INTEGER NOT NULL,
+                        `quoteContent` TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "INSERT INTO `messages_new` (`id`, `conversationId`, `role`, `content`, " +
+                        "`attachmentIds`, `analyzed`, `favorite`, `createdAt`, `senderName`, " +
+                        "`relationDelta`, `moodHint`, `quoteId`, `quoteSender`, `quoteTime`, `quoteContent`) " +
+                        "SELECT `id`, `conversationId`, `role`, `content`, `attachmentIds`, `analyzed`, " +
+                        "`favorite`, `createdAt`, `senderName`, `relationDelta`, `moodHint`, " +
+                        "`quoteId`, `quoteSender`, `quoteTime`, `quoteContent` FROM `messages`",
+                )
+                db.execSQL("DROP TABLE `messages`")
+                db.execSQL("ALTER TABLE `messages_new` RENAME TO `messages`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId` ON `messages` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_createdAt` ON `messages` (`createdAt`)")
+
+                // 群聊自动推进的开关与遗留设置：功能已删除，配置一并清掉
+                db.execSQL("DELETE FROM `app_settings` WHERE `key` LIKE 'group\\_proactive\\_%' ESCAPE '\\'")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -394,7 +475,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                         MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-                        MIGRATION_16_17, MIGRATION_17_18,
+                        MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

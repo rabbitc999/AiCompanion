@@ -29,7 +29,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
     // ---------- 导出 ----------
 
     /**
-     * 全量收集：角色、会话、消息、群成员、好感度/心情历史、收藏、附件、设置、
+     * 全量收集：角色、会话、消息、好感度/心情历史、收藏、附件、设置、
      * 自定义性格标签全部导出；只有 AI 服务配置（含 Key 引用）刻意排除。
      * [customTraits] 由 UI 层从 SharedPreferences 读出后传入——备份层不依赖 Context。
      */
@@ -57,7 +57,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             insightHistory = insights.flatMap { db.insightHistoryDao().getByInsight(it.id) },
             attachments = db.attachmentDao().getAll(),
             providers = emptyList(),
-            groupMembers = convIds.flatMap { db.groupMemberDao().getByConversation(it) },
             relationPoints = companionIds.flatMap { db.relationPointDao().getByCompanion(it) },
             moodEvents = companionIds.flatMap { db.moodEventDao().getByCompanion(it) },
             favorites = db.favoriteDao().getAll(),
@@ -135,7 +134,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             formatVersion = envelope.formatVersion,
             appVersion = envelope.appVersion,
             exportedAt = envelope.exportedAt,
-            groupMembers = envelope.groupMembers.size,
             relationPoints = envelope.relationPoints.size,
             moodEvents = envelope.moodEvents.size,
             favorites = envelope.favorites.size,
@@ -180,17 +178,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
                 ),
             )
             messageIdMap[m.id] = newId
-        }
-
-        // 群成员：会话 / 角色 id 都要换成导入后的新 id，否则群聊里没人说话。
-        envelope.groupMembers.forEach { member ->
-            db.groupMemberDao().upsert(
-                member.copy(
-                    id = 0,
-                    conversationId = convIdMap[member.conversationId] ?: member.conversationId,
-                    companionId = companionIdMap[member.companionId] ?: member.companionId,
-                ),
-            )
         }
 
         // 附件：挂在消息上，消息 id 换过就跟着换；文件本身仍在原路径。
@@ -290,10 +277,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             db.memoryDao().deleteByCompanion(c.id)
             db.relationPointDao().clearFor(c.id)
             db.moodEventDao().clearFor(c.id)
-            db.groupMemberDao().removeByCompanion(c.id)
             db.conversationDao().getByCompanion(c.id).forEach { conv ->
                 db.messageDao().deleteByConversation(conv.id)
-                db.groupMemberDao().removeByConversation(conv.id)
                 db.conversationDao().delete(conv.id)
             }
             db.soulInsightDao().getByCompanion(c.id).forEach { insight ->
@@ -301,12 +286,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
                 db.soulInsightDao().delete(insight.id)
             }
             db.companionDao().delete(c.id)
-        }
-        // 群聊会话的 companionId=0，上面按角色清不到，单独清一次。
-        db.conversationDao().getAllForPreload().filter { it.isGroup }.forEach { conv ->
-            db.messageDao().deleteByConversation(conv.id)
-            db.groupMemberDao().removeByConversation(conv.id)
-            db.conversationDao().delete(conv.id)
         }
         // AI 服务配置不进备份（Key 永不落盘），覆盖导入也不删本机配置，
         // 否则导进一份新备份后用户所有服务都没了、还得重新填 Key。

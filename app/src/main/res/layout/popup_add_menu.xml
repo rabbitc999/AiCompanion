@@ -56,34 +56,6 @@
                 android:textSize="15sp" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/rowNewGroup"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="@drawable/bg_icon_ripple"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/gap_16"
-            android:paddingEnd="@dimen/gap_16">
-
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_group"
-                android:tint="@android:color/white" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/gap_12"
-                android:text="发起群聊"
-                android:textColor="@android:color/white"
-                android:textSize="15sp" />
-        </LinearLayout>
-
         <!-- 不用自己想人设的懒人路：一次铺好 6 个自带角色（空态里也有同一个入口） -->
         <LinearLayout
             android:id="@+id/rowAddSamples"

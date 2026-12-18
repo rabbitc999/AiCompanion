@@ -99,11 +99,16 @@ class PluginListActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** 后台刷新位置与天气；进聊天页时也会刷一次，这里先补一次让插件开启后立刻有数据。 */
+    /**
+     * 刚打开位置插件 / 授予权限时补一次数据，让插件立刻可用。
+     *
+     * 位置和天气都传 [force] 绕过 2 小时节流：这是用户主动开启，不能让他再等一个刷新周期。
+     * 平时进聊天页的刷新不带 force，由 Repository 按 2 小时节奏自己把门。
+     */
     private fun refreshLocationAndWeather() {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
-                LocationRepository.refresh(this@PluginListActivity)
+                LocationRepository.refresh(this@PluginListActivity, force = true)
                 WeatherRepository.refresh(this@PluginListActivity, force = true)
             }
         }

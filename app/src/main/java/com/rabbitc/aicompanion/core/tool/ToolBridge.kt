@@ -78,7 +78,7 @@ data class ToolDirectReply(
     val hasContent: Boolean
         get() = text.isNotBlank() || html.isNotBlank() || svg.isNotBlank() || files.isNotEmpty()
 
-    /** 群聊等只认正文的地方用：HTML/SVG 还原成 fences，文件给一个可见占位。 */
+    /** 只认正文的地方用：HTML/SVG 还原成 fences，文件给一个可见占位。 */
     fun asMessageText(): String {
         val parts = mutableListOf<String>()
         if (text.isNotBlank()) parts += text.trim()

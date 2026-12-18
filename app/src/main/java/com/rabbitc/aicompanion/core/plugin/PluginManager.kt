@@ -179,7 +179,7 @@ class PluginManager(
         if (synchronized(lock) { runtimes.size } >= MAX_PLUGINS)
             return Result.failure(IllegalStateException("too many plugins enabled"))
 
-        val runtime = PluginRuntime(pluginId)
+        val runtime = PluginRuntime(pluginId, context.assets)
         return runtime.initialize().mapCatching {
             val dir = synchronized(lock) { sourceDirs[pluginId] }
                 ?: error("plugin dir missing: $pluginId")

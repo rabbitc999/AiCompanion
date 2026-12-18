@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.core.prompt
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.companion.PersonalitySliders
+import com.rabbitc.aicompanion.core.companion.Mbti
 import com.rabbitc.aicompanion.core.companion.CustomTraits
 import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -33,6 +34,8 @@ object PromptAssembler {
         /** 滑块 0-100：主动程度 / 黏人程度 / 占有强度 / 毒舌程度 / 服从倾向。 */
         val sliders: Map<String, Int> = emptyMap(),
         val customNote: String = "",
+        /** MBTI 人格类型：空 = 「无」不注入；标准型 / `CUSTOM:xxx` 进稳定区。 */
+        val mbti: String = "",
         /** 文字扮演资料：用户导入的长文本角色设定（小传 / 世界观 / 说话范例等）。 */
         val longDoc: String = "",
     )
@@ -155,6 +158,8 @@ object PromptAssembler {
         "expressions" to personality.expressions.joinToString("、"),
         "sliders" to personality.sliders.entries
             .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
+        // 人格类型是角色的稳定设定：「无」时为空串，模板整行略过，不多花 token。
+        "mbti" to Mbti.promptValue(personality.mbti),
         // 自定义标签的解释 / 示例：只对当前角色真正选中的词生效，没选就整块略过。
         "trait_guide" to traitGuideOf(personality),
         "json" to json,
@@ -287,73 +292,9 @@ object PromptAssembler {
     }
 
     /**
-     * **只有稳定区**：身份 + 关系称谓 + 性格 + 规范 + 画图 + 边界。
-     *
-     * 单独暴露出来是给群聊用的——群聊要在稳定区后面插「群聊信息」，
-     * 然后才接可变区（好感度）。如果直接调 [buildSystemPrompt]，好感度就跑到前面去了，
-     * 群聊信息反而排在它后面，缓存前缀会被好感度打穿。
-     *
-     * 和私聊的两个刻意差别（群聊场景用不上，纯占 token）：
-     * - **不注入「怎么表现这段关系」的温度段**——群里亲疏由立场决定，
-     *   不是「今天愿不愿意多说两句」；温度由末尾的【你此刻对对方的感觉】负责；
-     * - **不注入「关系标记」段**——群聊不推进关系（AGENTS §11.13），
-     *   让每个成员每轮都学一遍 `<<REL:>>` 是浪费。
-     */
-    fun buildGroupStablePrompt(companion: CompanionEntity, toolCatalog: String = ""): String {
-        val p = parsePersonality(companion.personalityJson)
-        val relation = relationBlock(companion, relationLocked = false)
-        return PromptTemplates.render(
-            "system_group_stable",
-            mapOf(
-                "companion" to mapOf("name" to companion.name),
-                "relation_stable" to RelationCodec.groupStablePartOfPrompt(relation),
-                "styles" to p.styles.joinToString("、"),
-                "dynamics" to p.dynamics.joinToString("、"),
-                "emotions" to p.emotions.joinToString("、"),
-                "expressions" to p.expressions.joinToString("、"),
-                "sliders" to p.sliders.entries
-                    .joinToString("，") { "${it.key}${sliderLabel(it.value)}(${it.value}/100)" },
-                "trait_guide" to traitGuideOf(p),
-                "tool_catalog" to toolCatalog,
-            ),
-        ).trim()
-    }
-
-    /**
-     * 群聊的**可变区**：自己的扮演资料 + 好感度。
-     *
-     * 扮演资料放在这里而不是稳定区，是因为它是一大段文字（可达上千字），
-     * 夹在「性格标签」和「表达规范」之间会把短小精悍的规范顶远，读起来断层。
-     * 挪到可变区开头，离消息更近，模型也更容易把它当「这一轮我该怎么说话」来用。
-     *
-     * 注意：它仍然**只给当前发言者自己**，别人的资料在群成员列表里只以标签形式出现。
-     */
-    fun buildGroupVolatilePrompt(
-        companion: CompanionEntity,
-        userNickname: String = "",
-    ): String {
-        // 扮演资料有两个来源，都要看：
-        // - `relation.roleplay`：关系档案里的扮演资料（编辑器「文字扮演资料」写进去的，主来源）
-        // - `p.longDoc`：早期版本的 personalityJson 字段（老数据兼容）
-        val profile = parsePersonality(companion.personalityJson)
-        val relation = relationBlock(companion, relationLocked = false)
-        val roleplay = relation.roleplay.ifBlank { profile.longDoc }
-        return PromptTemplates.render(
-            "volatile_group",
-            mapOf(
-                "companion" to mapOf("name" to companion.name),
-                "roleplay" to roleplay,
-                "custom_note" to customNoteBlock(profile.customNote),
-                "nickname" to nicknameBlock(userNickname),
-                "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
-            ),
-        ).trim()
-    }
-
-    /**
      * **只有可变区**：称呼 + 好感度 + 聊天记忆。
      *
-     * 必须排在所有稳定内容之后。群聊会把它接在「群聊信息」后面。
+     * 必须排在所有稳定内容之后。
      */
     fun buildVolatilePrompt(
         companion: CompanionEntity,

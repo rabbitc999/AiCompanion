@@ -36,8 +36,7 @@ object LowBalanceAlert {
     }
 
     /**
-     * 每个在用服务被哪些机器人占用：绑定了具体服务就用它，没绑定（id=0）就走默认服务。
-     * 群成员本质也是机器人，所以这里覆盖全部机器人即可，不用单独查群表。
+     * 每个在用服务被哪些角色占用：绑定了具体服务就用它，没绑定（id=0）就走默认服务。
      */
     fun inUseProviders(bots: List<BoundBot>, defaultProviderId: Long): Map<Long, List<Long>> {
         val result = LinkedHashMap<Long, MutableList<Long>>()

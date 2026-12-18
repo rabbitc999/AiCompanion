@@ -39,7 +39,7 @@ function spec()
       headers = { type = 'array', description = '表头文字数组，2~8 列' },
       rows = { type = 'array', description = '行数据二维数组，每项和 headers 一一对应' },
       theme = { type = 'string', description = '可选：浅色/深色/清新/糖果' },
-      sortable = { type = 'bool', description = '可选：表头是否可点击排序，默认 true' }
+      sortable = { type = 'boolean', description = '可选：表头是否可点击排序，默认 true' }
     }, required = { 'headers', 'rows' } }
   })
 end

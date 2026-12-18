@@ -17,6 +17,7 @@ import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
 import com.rabbitc.aicompanion.core.companion.CustomTraitCategory
 import com.rabbitc.aicompanion.core.companion.CustomTraits
 import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
+import com.rabbitc.aicompanion.core.companion.ForeignConflict
 import com.rabbitc.aicompanion.core.companion.SystemTraits
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityCustomTraitEditBinding
@@ -32,8 +33,9 @@ import java.util.UUID
  * - 只读（点开内置标签）：和编辑页共用同一套输入框，仅把输入框设为不可编辑，保存、删除、矛盾编辑全部隐藏。
  *
  * 矛盾声明不在本页编辑——它是一条一条的关系，独立页才放得下「选一个对方标签 + 原因」。
- * 本页把矛盾渲染成可点击列表，点某条只编辑那一条；返回后整份列表换掉再重铺。
- * 新增标签还没落库，所以列表以状态字段保存在本页，保存标签时才一起写进仓库。
+ * 本条自己声明的行带箭头、点进去改这一条；写在别的标签上的行——自定义来源也带箭头，
+ * 点进去跳到原作者标签按原方向改、目标锁定；内置来源只读，点进去看内置详情。
+ * 新增标签还没落库，所以自己的列表以状态字段保存在本页，保存标签时才一起写进仓库。
  */
 class CustomTraitEditActivity : AppCompatActivity() {
 
@@ -47,13 +49,38 @@ class CustomTraitEditActivity : AppCompatActivity() {
 
     private var category: CustomTraitCategory = CustomTraitCategory.STYLE
     private var catalog: CustomTraitCatalog = CustomTraitCatalog()
+    /** 当前展示的标签配置；编辑页改名后仍按原名字查「别人指向我」的声明。 */
+    private var shownTrait: CustomTrait? = null
+    /** 本条自己声明的矛盾，保存时写回仓库。 */
     private var conflicts: List<CustomConflict> = emptyList()
+    /** 写在别的标签上、指向本标签的矛盾，不参与本页保存；可跳到原作者标签按原方向编辑。 */
+    private var externalConflicts: List<ForeignConflict> = emptyList()
+    /** 从别的标签跳来编辑某一条时，记下索引，编辑完直接落库，不在别人页里空等一次保存。 */
+    private var focusConflictIndex: Int = -1
+    /** 跳来编辑时要锁定的目标（来源标签名），保证方向不被改错。 */
+    private var focusLockTarget: String? = null
 
     private val conflictEditor = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             conflicts = TraitConflictsActivity.readResult(result.data)
+            // 别人页里改完这一条就直接落库返回，避免还要再按一次保存。
+            if (focusConflictIndex >= 0) {
+                save()
+            } else {
+                renderConflictPreview()
+            }
+        }
+    }
+
+    /** 进对方标签页看声明；对方改完回来要重算「别人指向我」的列表。 */
+    private val otherTraitLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            catalog = CustomTraitsStore.load(this)
+            refreshConflictData()
             renderConflictPreview()
         }
     }
@@ -68,15 +95,18 @@ class CustomTraitEditActivity : AppCompatActivity() {
         catalog = CustomTraitsStore.load(this)
         editingId = intent.getStringExtra(EXTRA_TRAIT_ID)
         builtinLabel = intent.getStringExtra(EXTRA_BUILTIN_LABEL)
+        focusConflictIndex = intent.getIntExtra(EXTRA_FOCUS_CONFLICT_INDEX, -1)
+        focusLockTarget = intent.getStringExtra(EXTRA_FOCUS_LOCK_TARGET)
         // 只读模式预填内置配置；找不到就用空详情（仍能看清这是个只读页）。
         val shown: CustomTrait? = builtinLabel?.let { SystemTraits.builtinConfigOf(it) }
             ?: editingId?.let { id -> catalog.traits.firstOrNull { it.id == id } }
+        shownTrait = shown
 
         if (shown != null) category = shown.category
         else intent.getStringExtra(EXTRA_CATEGORY)?.let { key ->
             CustomTraitCategory.entries.firstOrNull { it.key == key }?.let { category = it }
         }
-        conflicts = shown?.conflicts.orEmpty()
+        refreshConflictData()
 
         binding.title.text = when {
             readOnly -> "内置标签详情"
@@ -100,6 +130,21 @@ class CustomTraitEditActivity : AppCompatActivity() {
 
         buildCategories()
         renderConflictPreview()
+        // 从被指向的标签跳来改某一条：直接打开那条编辑器，方向锁定为来源标签。
+        if (focusConflictIndex in conflicts.indices && focusLockTarget != null) {
+            openConflictEditor(focusConflictIndex, focusLockTarget)
+        }
+    }
+
+    /** 自己的声明归本页保存；别人指向来的单独列出来，供跳到原作者标签按原方向编辑。 */
+    private fun refreshConflictData() {
+        val ownLabel = shownTrait?.label.orEmpty()
+        conflicts = shownTrait?.conflicts.orEmpty()
+        externalConflicts = if (ownLabel.isNotBlank()) {
+            CustomTraits.foreignConflictsAbout(ownLabel, catalog)
+        } else {
+            emptyList()
+        }
     }
 
     /** 只读页：和编辑页共用同一套输入框，只把三个输入框设为不可编辑；删除 / 保存 / 矛盾编辑入口全部收起。 */
@@ -139,33 +184,77 @@ class CustomTraitEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 矛盾列表：每行显示「和谁矛盾 + 原因」，点进去只编辑这一条。
-     * 只读页保留列表给人看，但不挂点击事件。
+     * 矛盾列表：自己声明的行带箭头、点进去改本条；别人指向来的行——
+     * 自定义标签写的带箭头，点进去跳到原作者标签按原方向改、目标锁定；
+     * 内置标签写的是代码只读配置，不带箭头，点进去看内置详情。完全无关时收起整张卡。
      */
     private fun renderConflictPreview() {
+        binding.cardConflicts.visibility =
+            if (conflicts.isEmpty() && externalConflicts.isEmpty()) View.GONE else View.VISIBLE
         binding.conflictPreview.removeAllViews()
         conflicts.forEachIndexed { index, conflict ->
-            val row = layoutInflater.inflate(
-                R.layout.item_conflict_preview, binding.conflictPreview, false,
-            )
-            row.findViewById<TextView>(R.id.conflictTargetText).text = "和「${conflict.other}」矛盾"
-            row.findViewById<TextView>(R.id.conflictReasonText).apply {
-                text = conflict.reason.ifBlank { "原因未填写" }
-                visibility = if (conflict.reason.isBlank()) View.GONE else View.VISIBLE
+            appendConflictRow(conflict, showChevron = !readOnly) {
+                openConflictEditor(index)
             }
-            if (!readOnly) row.setOnClickListener { openConflictEditor(index) }
-            binding.conflictPreview.addView(row)
         }
+        externalConflicts.forEach { foreign ->
+            val display = CustomConflict(foreign.ownerLabel, foreign.conflict.reason)
+            appendConflictRow(display, showChevron = foreign.ownerId != null) {
+                openAuthorTrait(foreign)
+            }
+        }
+    }
+
+    /** 渲染一行矛盾：[showChevron] 决定是否画可编辑箭头，点击动作由调用方给。 */
+    private fun appendConflictRow(
+        conflict: CustomConflict,
+        showChevron: Boolean,
+        onClick: () -> Unit,
+    ) {
+        val row = layoutInflater.inflate(
+            R.layout.item_conflict_preview, binding.conflictPreview, false,
+        )
+        row.findViewById<TextView>(R.id.conflictTargetText).text = "和「${conflict.other}」矛盾"
+        row.findViewById<TextView>(R.id.conflictReasonText).apply {
+            text = conflict.reason.ifBlank { "原因未填写" }
+            visibility = if (conflict.reason.isBlank()) View.GONE else View.VISIBLE
+        }
+        row.findViewById<View>(R.id.conflictChevron).visibility =
+            if (showChevron) View.VISIBLE else View.GONE
+        row.isClickable = true
+        row.isFocusable = true
+        row.setOnClickListener { onClick() }
+        binding.conflictPreview.addView(row)
+    }
+
+    /**
+     * 跳到声明这条矛盾的标签：[ForeignConflict.ownerId] 为空说明是内置只读配置，开只读详情；
+     * 自定义项则带着索引和锁定目标进编辑页，打开后直接定位到那一条按原方向改。
+     */
+    private fun openAuthorTrait(foreign: ForeignConflict) {
+        val intent = if (foreign.ownerId == null) {
+            CustomTraitEditActivity.builtinIntent(this, foreign.ownerLabel)
+        } else {
+            CustomTraitEditActivity.intent(
+                this,
+                traitId = foreign.ownerId,
+                focusConflictIndex = foreign.index,
+                focusLockTarget = shownTrait?.label ?: builtinLabel.orEmpty(),
+            )
+        }
+        otherTraitLauncher.launch(intent)
     }
 
     /**
      * 打开单条矛盾编辑页：[editIndex] 为 -1 时新增，否则替换该条。
-     * 标签名还没落库也能配矛盾——以当前输入框里的名字作为「自己」传过去排除。
+     * [lockedTarget] 非空时目标锁定，只改原因——从被指向的标签反向跳来时用。
      */
-    private fun openConflictEditor(editIndex: Int) {
+    private fun openConflictEditor(editIndex: Int, lockedTarget: String? = null) {
         if (readOnly) return
-        val ownLabel = binding.labelInput.text.toString().trim()
-        val intent = TraitConflictsActivity.intent(this, conflicts, ownLabel, editIndex)
+        val ownLabel = shownTrait?.label.orEmpty()
+        val intent = TraitConflictsActivity.intent(
+            this, conflicts, ownLabel, editIndex, lockedTarget,
+        )
         conflictEditor.launch(intent)
     }
 
@@ -207,13 +296,25 @@ class CustomTraitEditActivity : AppCompatActivity() {
         private const val EXTRA_TRAIT_ID = "trait_id"
         private const val EXTRA_CATEGORY = "category"
         private const val EXTRA_BUILTIN_LABEL = "builtin_label"
+        private const val EXTRA_FOCUS_CONFLICT_INDEX = "focus_conflict_index"
+        private const val EXTRA_FOCUS_LOCK_TARGET = "focus_lock_target"
 
-        /** 新增 / 编辑自定义项。 */
-        fun intent(context: Context, traitId: String? = null, category: CustomTraitCategory? = null): Intent =
-            Intent(context, CustomTraitEditActivity::class.java).apply {
-                if (traitId != null) putExtra(EXTRA_TRAIT_ID, traitId)
-                if (category != null) putExtra(EXTRA_CATEGORY, category.key)
-            }
+        /**
+         * 新增 / 编辑自定义项。
+         * [focusConflictIndex] / [focusLockTarget] 用于从被指向的标签跳来直接改某条矛盾。
+         */
+        fun intent(
+            context: Context,
+            traitId: String? = null,
+            category: CustomTraitCategory? = null,
+            focusConflictIndex: Int = -1,
+            focusLockTarget: String? = null,
+        ): Intent = Intent(context, CustomTraitEditActivity::class.java).apply {
+            if (traitId != null) putExtra(EXTRA_TRAIT_ID, traitId)
+            if (category != null) putExtra(EXTRA_CATEGORY, category.key)
+            if (focusConflictIndex >= 0) putExtra(EXTRA_FOCUS_CONFLICT_INDEX, focusConflictIndex)
+            if (focusLockTarget != null) putExtra(EXTRA_FOCUS_LOCK_TARGET, focusLockTarget)
+        }
 
         /** 只读查看内置标签的系统配置。 */
         fun builtinIntent(context: Context, label: String): Intent =

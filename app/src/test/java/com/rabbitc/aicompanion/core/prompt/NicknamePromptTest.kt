@@ -49,14 +49,6 @@ class NicknamePromptTest {
     }
 
     @Test
-    fun `群聊可变区也带称呼`() {
-        val volatile = PromptAssembler.buildGroupVolatilePrompt(
-            companion(), "老王",
-        )
-        assertTrue(volatile.contains("「老王」"))
-    }
-
-    @Test
     fun `DshContext 把称呼放进动态快照而不是 system`() {
         val current = MessageEntity(id = 1, conversationId = 1, role = "user", content = "在吗")
         val plan = DshContext.assemble(

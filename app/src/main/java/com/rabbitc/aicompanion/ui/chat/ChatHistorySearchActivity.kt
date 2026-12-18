@@ -19,7 +19,6 @@ import com.rabbitc.aicompanion.core.data.RecentMessageCache
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -124,18 +123,10 @@ class ChatHistorySearchActivity : AppCompatActivity() {
                 render()
             }
             val snapshot = withContext(Dispatchers.IO) {
-                val conversation = db.conversationDao().getById(conversationId)
-                val isGroup = conversation?.type == ConversationEntity.TYPE_GROUP
-                val memberAvatars = if (isGroup) {
-                    db.groupMemberDao().getByConversation(conversationId).mapNotNull { member ->
-                        db.companionDao().getById(member.companionId)?.let { it.id to it.avatarUri }
-                    }.toMap()
-                } else emptyMap()
                 Snapshot(
                     messages = db.messageDao().getByConversation(conversationId),
                     attachments = db.attachmentDao().getAll(),
                     companion = if (companionId > 0L) db.companionDao().getById(companionId) else null,
-                    memberAvatars = memberAvatars,
                 )
             }
             messages = snapshot.messages
@@ -143,7 +134,6 @@ class ChatHistorySearchActivity : AppCompatActivity() {
             companion = snapshot.companion
             messageAdapter.companionId = companionId
             messageAdapter.companionAvatarRef = companion?.avatarUri
-            messageAdapter.senderAvatarRefs = snapshot.memberAvatars
             messageAdapter.attachmentPaths = attachmentMap.mapValues { it.value.localPath }
             render()
         }
@@ -309,8 +299,6 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         val messages: List<MessageEntity>,
         val attachments: List<AttachmentEntity>,
         val companion: CompanionEntity?,
-        /** 群聊成员 id → 头像引用；单聊为空，让适配器走原来的单头像逻辑。 */
-        val memberAvatars: Map<Long, String?>,
     )
 
     companion object {

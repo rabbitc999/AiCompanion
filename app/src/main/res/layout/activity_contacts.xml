@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    通讯录（角色页）：固定「群聊」入口 + 按拼音 A-Z 分组的角色列表，
+    通讯录（角色页）：按拼音 A-Z 分组的角色列表，
     右侧字母索引条一跳到底。和消息页 / 收藏 / 设置同为底部导航的四个根页。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"

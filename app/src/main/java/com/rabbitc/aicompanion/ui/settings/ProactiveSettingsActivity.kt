@@ -23,12 +23,11 @@ import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityProactiveSettingsBinding
-import com.rabbitc.aicompanion.platform.GroupProactiveWorker
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
 /**
- * 聊天设置页（系统设置入口）：聊天显示 + 主动消息 + 群聊离线推进。
+ * 聊天设置页（系统设置入口）：聊天显示 + 主动消息。
  *
  * 类名沿用 ProactiveSettingsActivity 不改（清单、跳转都认它），只是页面职能扩到「聊天设置」。
  * 这里和关系页的「聊天设置」卡片读写同一份全局 key，改哪边另一边都跟着变。
@@ -90,30 +89,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             if (fromUser) vm.setIdleMinutes(minutes)
         }
 
-        binding.groupProactiveSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked == vm.groupProactiveEnabled.value) return@setOnCheckedChangeListener
-            if (checked) {
-                warnTokenUsage(
-                    title = "开启群聊自动聊天前请确认",
-                    message = "开启后，群会在你不在的时候于后台慢慢继续聊：每 15 分钟最多检查一次，" +
-                        "群安静超过设定时长才让群里再说 1～2 句，然后发通知。\n\n" +
-                        "这意味着即使你不看手机，也可能持续调用模型、默默消耗 Token。" +
-                        "请确认你接受这笔费用，再谨慎开启。",
-                    onConfirm = {
-                        vm.setGroupProactive(true)
-                        GroupProactiveWorker.schedule(this, enabled = true)
-                    },
-                    onCancel = { binding.groupProactiveSwitch.isChecked = false },
-                )
-            } else {
-                vm.setGroupProactive(false)
-                GroupProactiveWorker.schedule(this, enabled = false)
-            }
-        }
-        binding.groupIdleSlider.addOnChangeListener { _, value, fromUser ->
-            binding.groupIdleLabel.text = groupIdleText(value.toInt())
-            if (fromUser) vm.setGroupIdleMinutes(value.toInt())
-        }
         binding.quietStartSlider.addOnChangeListener { _, value, fromUser ->
             binding.quietStartLabel.text = "开始 ${value.toInt()}:00"
             binding.quietLabel.text = "免打扰时段：${value.toInt()}:00 - $quietEnd:00"
@@ -261,12 +236,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    vm.groupProactiveEnabled.collect {
-                        binding.groupProactiveSwitch.isChecked = it
-                        binding.groupProactiveBox.isVisible = it
-                    }
-                }
-                launch {
                     vm.idleMinutes.collect {
                         binding.idleSlider.value = it.toFloat().coerceIn(15f, 2880f)
                         binding.idleLabel.text = idleText(it)
@@ -299,12 +268,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             .setPositiveButton("仍要开启") { _, _ -> onConfirm() }
             .setNegativeButton("取消") { _, _ -> onCancel() }
             .show()
-    }
-
-    private fun groupIdleText(minutes: Int): String = when {
-        minutes < 60 -> "群安静 $minutes 分钟后继续聊"
-        minutes % 60 == 0 -> "群安静 ${minutes / 60} 小时后继续聊"
-        else -> "群安静 ${minutes / 60} 小时 ${minutes % 60} 分钟后继续聊"
     }
 
     private fun idleText(minutes: Int): String = when {

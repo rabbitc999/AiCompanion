@@ -11,7 +11,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.R
-import com.rabbitc.aicompanion.core.data.db.GroupListRow
 import com.rabbitc.aicompanion.databinding.ItemChatListBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import java.text.SimpleDateFormat
@@ -21,7 +20,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * 消息列表适配器：单聊 / 群聊 / 隐藏会话聚合入口。
+ * 消息列表适配器：单聊 / 隐藏会话聚合入口。
  *
  * - 侧滑露出「置顶 / 隐藏会话」；
  * - 长按弹同一组菜单；
@@ -29,7 +28,6 @@ import kotlin.math.abs
  */
 class ConversationListAdapter(
     private val onOpenSingle: (com.rabbitc.aicompanion.core.data.db.ChatListRow) -> Unit,
-    private val onOpenGroup: (GroupListRow) -> Unit,
     private val onOpenHidden: (ConversationRow.Hidden) -> Unit,
     private val onPin: (ConversationRow) -> Unit,
     private val onHide: (ConversationRow) -> Unit,
@@ -140,29 +138,6 @@ class ConversationListAdapter(
                     b.time.text = formatTime(row.updatedAt)
                     b.front.setOnClickListener { onOpenSingle(row) }
                 }
-                is ConversationRow.Group -> {
-                    val row = item.row
-                    val cached = ImageMessages.load(row.avatarPath, 100)
-                    if (cached != null) {
-                        b.avatar.setImageBitmap(cached)
-                    } else {
-                        b.avatar.setImageResource(
-                            com.rabbitc.aicompanion.ui.avatar.AvatarPresets.at(row.conversationId.toInt()),
-                        )
-                    }
-                    b.name.text = "${row.title}（${row.memberCount + 1}）"
-                    val who = row.lastSenderName?.takeIf { it.isNotBlank() }
-                    bindPreview(
-                        draftKey = com.rabbitc.aicompanion.core.chat.ChatDrafts.groupKey(row.conversationId),
-                        fallback = row.lastMessage
-                            ?.let { RichContent.preview(it, if (who != null) 54 else 60) }
-                            ?.let { if (who != null && it.isNotBlank()) "$who：$it" else it }
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "群里还没人说话，进去起个头",
-                    )
-                    b.time.text = formatTime(row.updatedAt)
-                    b.front.setOnClickListener { onOpenGroup(row) }
-                }
                 is ConversationRow.Hidden -> {
                     b.avatar.setImageResource(R.drawable.ic_hidden_session)
                     b.name.text = "隐藏会话"
@@ -237,7 +212,7 @@ class ConversationListAdapter(
         private fun showMenu(item: ConversationRow) {
             val pinLabel = if (item.pinned) "取消置顶" else "置顶"
             val menuItems = when (item) {
-                is ConversationRow.Single, is ConversationRow.Group -> listOf(
+                is ConversationRow.Single -> listOf(
                     ConversationActionPopup.Item(pinLabel) { onPin(item) },
                     ConversationActionPopup.Item("隐藏会话") { onHide(item) },
                 )
@@ -270,8 +245,6 @@ class ConversationListAdapter(
                 when {
                     oldItem is ConversationRow.Single && newItem is ConversationRow.Single ->
                         oldItem.row.companionId == newItem.row.companionId
-                    oldItem is ConversationRow.Group && newItem is ConversationRow.Group ->
-                        oldItem.row.conversationId == newItem.row.conversationId
                     oldItem is ConversationRow.Hidden && newItem is ConversationRow.Hidden -> true
                     else -> false
                 }

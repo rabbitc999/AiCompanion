@@ -24,12 +24,17 @@ import com.rabbitc.aicompanion.ui.MetroInsets
  * 矛盾声明是有方向的——「我」和「某标签」冲突，选一个就够，多选会分不清是哪一对。
  * 列表整体仍由调用方持有并以 JSON 往返，本页只替换/新增/删除一条后把整份交回去，
  * 这样新增标签还没落库、没有 id 时也能先把矛盾配好。
+ *
+ * 从「被指向的标签」反向跳来编辑时传 [EXTRA_LOCKED_TARGET]，目标 chip 锁定不可改，
+ * 只让改原因——保住原声明的方向，避免从 A 进来却把 B→A 改成 A→C。
  */
 class TraitConflictsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityTraitConflictsBinding
     private lateinit var conflicts: MutableList<CustomConflict>
     private var index: Int = -1
+    /** 非空表示这次只改原因，目标标签锁死为它，方向不能动。 */
+    private var lockedTarget: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
@@ -41,10 +46,16 @@ class TraitConflictsActivity : AppCompatActivity() {
         conflicts = CustomTraits.decodeConflicts(intent.getStringExtra(EXTRA_CONFLICTS)).toMutableList()
         index = intent.getIntExtra(EXTRA_INDEX, -1)
         val ownLabel = intent.getStringExtra(EXTRA_OWN_LABEL).orEmpty()
+        // 从别的标签跳过来编辑「B→A」这类声明时锁定目标，只能改原因，避免方向被改错。
+        lockedTarget = intent.getStringExtra(EXTRA_LOCKED_TARGET)
         val editing = index in conflicts.indices
         val current = if (editing) conflicts[index] else null
 
-        binding.title.text = if (editing) "编辑矛盾标签" else "添加矛盾标签"
+        binding.title.text = when {
+            lockedTarget != null -> "编辑矛盾原因"
+            editing -> "编辑矛盾标签"
+            else -> "添加矛盾标签"
+        }
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save(ownLabel) }
         binding.btnDelete.visibility = if (editing) View.VISIBLE else View.GONE
@@ -59,28 +70,37 @@ class TraitConflictsActivity : AppCompatActivity() {
      * 已被占用的不该再选一次——同一对标签重复声明只会让警告刷两遍。
      */
     private fun buildTargets(ownLabel: String, currentTarget: String?) {
-        val taken = conflicts.filterIndexed { i, _ -> i != index }.map { it.other }.toSet()
-        val candidates = CustomTraits.allLabels(CustomTraitsStore.load(this))
-            .filter { it != ownLabel && it !in taken }
-            .ifEmpty { listOfNotNull(currentTarget) }
+        val locked = lockedTarget
+        val candidates = if (locked != null) {
+            // 锁定目标：只放这一片、选中且不可改，方向不会被改成别的标签。
+            listOf(locked)
+        } else {
+            val taken = conflicts.filterIndexed { i, _ -> i != index }.map { it.other }.toSet()
+            CustomTraits.allLabels(CustomTraitsStore.load(this))
+                .filter { it != ownLabel && it !in taken }
+                .ifEmpty { listOfNotNull(currentTarget) }
+        }
 
         candidates.forEach { label ->
             val chip = (layoutInflater.inflate(R.layout.chip_qq, binding.targetGroup, false) as Chip).apply {
                 id = View.generateViewId()
                 text = label
-                isChecked = label == currentTarget
+                isChecked = label == (locked ?: currentTarget)
+                isEnabled = locked == null
             }
             binding.targetGroup.addView(chip)
         }
     }
 
     private fun save(ownLabel: String) {
-        val checkedId = binding.targetGroup.checkedChipId
-        if (checkedId == View.NO_ID) {
-            Toast.makeText(this, "选一个和它矛盾的标签", Toast.LENGTH_SHORT).show()
-            return
+        val target = lockedTarget ?: run {
+            val checkedId = binding.targetGroup.checkedChipId
+            if (checkedId == View.NO_ID) {
+                Toast.makeText(this, "选一个和它矛盾的标签", Toast.LENGTH_SHORT).show()
+                return
+            }
+            binding.targetGroup.findViewById<Chip>(checkedId).text.toString()
         }
-        val target = binding.targetGroup.findViewById<Chip>(checkedId).text.toString()
         if (target == ownLabel) {
             Toast.makeText(this, "标签不能和自己矛盾", Toast.LENGTH_SHORT).show()
             return
@@ -106,17 +126,24 @@ class TraitConflictsActivity : AppCompatActivity() {
         private const val EXTRA_CONFLICTS = "conflicts"
         private const val EXTRA_OWN_LABEL = "own_label"
         private const val EXTRA_INDEX = "index"
+        private const val EXTRA_LOCKED_TARGET = "locked_target"
 
-        /** [editIndex] 为 -1 表示新增一条，否则替换列表里这一条。 */
+        /**
+         * [editIndex] 为 -1 表示新增一条，否则替换列表里这一条。
+         * [lockedTarget] 非空时目标标签锁定、只改原因，用于从被指向的标签反向跳来编辑。
+         */
         fun intent(
             context: Context,
             conflicts: List<CustomConflict>,
             ownLabel: String,
             editIndex: Int = -1,
-        ): Intent = Intent(context, TraitConflictsActivity::class.java)
-            .putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(conflicts))
-            .putExtra(EXTRA_OWN_LABEL, ownLabel)
-            .putExtra(EXTRA_INDEX, editIndex)
+            lockedTarget: String? = null,
+        ): Intent = Intent(context, TraitConflictsActivity::class.java).apply {
+            putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(conflicts))
+            putExtra(EXTRA_OWN_LABEL, ownLabel)
+            putExtra(EXTRA_INDEX, editIndex)
+            if (lockedTarget != null) putExtra(EXTRA_LOCKED_TARGET, lockedTarget)
+        }
 
         fun readResult(data: Intent?): List<CustomConflict> =
             CustomTraits.decodeConflicts(data?.getStringExtra(EXTRA_CONFLICTS))
