@@ -15,9 +15,7 @@ import java.io.FileOutputStream
 /**
  * 聊天背景（AGENTS.md §7.10）：5 档预设 + 1 张自定义图。
  *
- * 单聊和群聊**共用同一份**背景设置：全局一个键，换一次所有会话都生效。
- * 老版本曾把单聊/群聊分开存（`group_chat_bg`），读取时回落兼容，老用户升级后
- * 不会突然丢掉群聊背景；一旦重新设置就统一写进新键。
+ * 全局一个键，换一次所有会话都生效。
  *
  * 入口在系统设置主页「聊天背景」（见 SettingsActivity）、会话内的聊天设置页，
  * 以及配色样式页（ThemeStyleActivity，可直接在这页选）。
@@ -76,19 +74,9 @@ object ChatBackgrounds {
     /** 全局唯一的背景键；`backgroundKey` 在 SQLite 里就是主键。 */
     const val KEY = "chat_bg"
 
-    /** 老版本的群聊背景键，仅用于读取回落兼容，不再写入。 */
-    private const val LEGACY_GROUP_KEY = "group_chat_bg"
-
-    /**
-     * 读取背景下标：优先新键，没有再回落老群聊键，最后默认 0。
-     *
-     * 读取方传一个按键取值的 lambda（通常是 DAO 的挂起查询），这样 [ChatBackgrounds]
-     * 依旧不依赖数据库，纯逻辑可在 JVM 单测里钉住回落顺序。
-     */
-    suspend fun readIndex(get: suspend (String) -> String?): Int {
-        val raw = get(KEY) ?: get(LEGACY_GROUP_KEY)
-        return raw?.toIntOrNull() ?: 0
-    }
+    /** 读取背景下标：读不到或脏值一律默认 0。 */
+    suspend fun readIndex(get: suspend (String) -> String?): Int =
+        get(KEY)?.toIntOrNull() ?: 0
 
     /**
      * 把背景刷到某个 View 上。

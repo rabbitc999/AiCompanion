@@ -578,7 +578,6 @@ class ChatViewModel(
                     endpoint = endpoint,
                     sourceLabel = source.title,
                     messages = messages,
-                    isGroup = source.type == ConversationEntity.TYPE_GROUP,
                     focus = focus,
                 )
                 val input = focus.ifBlank { "看一下这段背景，然后我们接着聊。" }
@@ -914,7 +913,7 @@ class ChatViewModel(
                         val label = manager.displayNameForTool(intent.name)
                         val error = registry.validateArgs(intent.name, intent.arguments)
                         if (error != null) {
-                            bubbles["${intent.name}|fail"] = "「$label」工具调用失败"
+                            recordToolBubble(bubbles, intent.name, "「$label」工具调用失败")
                             val skill = manager.skillFor(intent.name)
                             working = working + injectedNote(
                                 "上次工具参数不合法：$error。下面是该工具的完整用法，请重新给出 tool_call。" +
@@ -929,7 +928,7 @@ class ChatViewModel(
                             if (ctx != null && needed != null &&
                                 !SystemPermissionRequester.request(ctx, needed)
                             ) {
-                                bubbles["${intent.name}|fail"] = "「$label」需要系统权限"
+                                recordToolBubble(bubbles, intent.name, "「$label」需要系统权限")
                                 working = working + injectedNote(
                                     "插件工具「${intent.name}」需要的系统权限未授予，本次未能执行；" +
                                         "请根据这句话告诉用户需要到系统设置里开启相应权限，不要编造工具结果。",
@@ -940,15 +939,14 @@ class ChatViewModel(
                                 ToolCall(UUID.randomUUID().toString(), intent.name, intent.arguments),
                             )
                             if (!result.ok) {
-                                bubbles["${intent.name}|fail"] = if (result.systemError) {
-                                    "「$label」插件出错了"
-                                } else {
-                                    "「$label」插件调用失败"
-                                }
+                                recordToolBubble(
+                                    bubbles, intent.name,
+                                    if (result.systemError) "「$label」插件出错了" else "「$label」插件调用失败",
+                                )
                             } else {
                                 if (result.content.isNotBlank()) lastGoodToolContent = result.content
                                 if (result.directReply?.hasContent != true) {
-                                    bubbles["${intent.name}|ok"] = "调用了「$label」插件"
+                                    recordToolBubble(bubbles, intent.name, "调用了「$label」插件")
                                 }
                             }
                             if (result.directReply?.hasContent == true) {
@@ -1728,4 +1726,16 @@ class ChatViewModel(
             }
         }
     }
+}
+
+/**
+ * 记录一条工具调用灰字，按「工具名」去重。
+ *
+ * 同一工具在一轮里可能先失败、注入用法后重试成功；若用 `工具名|fail` / `工具名|ok`
+ * 当 key，两条会并存，聊天里就同时冒出「工具调用失败」和「调用了插件」。
+ * 这里统一用工具名当 key，后写入的（成功）覆盖先写入的（失败），
+ * 于是重试成功后只显示成功那条——不会出现「成功了还留着第一次失败」。
+ */
+internal fun recordToolBubble(bubbles: MutableMap<String, String>, toolName: String, text: String) {
+    bubbles[toolName] = text
 }

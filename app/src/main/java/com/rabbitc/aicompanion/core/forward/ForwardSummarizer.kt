@@ -30,8 +30,6 @@ class ForwardSummarizer(
         val people: String,
         val relationship: String,
         val events: String,
-        /** 群聊来源才有：谁在场、群里什么气氛。 */
-        val groupContext: String = "",
     ) {
         /**
          * 注入文本。
@@ -46,7 +44,6 @@ class ForwardSummarizer(
                 "people" to people,
                 "relationship" to relationship,
                 "events" to events,
-                "groupContext" to groupContext,
             ),
         )
     }
@@ -67,7 +64,7 @@ class ForwardSummarizer(
          * 关系哨兵必须剥掉（那是客户端协议，喂给模型它会学着输出）；
          * 每条消息截到 400 字，总长 8000 字，避免摘要调用本身比聊天还贵。
          */
-        fun transcript(messages: List<MessageEntity>, isGroup: Boolean): String {
+        fun transcript(messages: List<MessageEntity>): String {
             val sb = StringBuilder()
             var used = 0
             messages.takeLast(SOURCE_MESSAGES).forEach { m ->
@@ -78,13 +75,7 @@ class ForwardSummarizer(
                 }
                 val clean = raw.trim().take(PER_MESSAGE_LIMIT)
                 if (clean.isEmpty()) return@forEach
-                val speaker = if (isGroup && m.role == "user") {
-                    m.senderName.ifBlank { "用户" }
-                } else if (m.role == "user") {
-                    "用户"
-                } else {
-                    "对方"
-                }
+                val speaker = if (m.role == "user") "用户" else "对方"
                 val line = "$speaker：$clean\n"
                 if (used + line.length > TRANSCRIPT_LIMIT) return@forEach
                 sb.append(line)
@@ -94,11 +85,10 @@ class ForwardSummarizer(
         }
 
         /** 摘要 prompt。规则写成固定清单，比让模型自己发挥稳定得多。 */
-        fun prompt(transcript: String, isGroup: Boolean, focus: String): String = PromptTemplates.render(
+        fun prompt(transcript: String, focus: String): String = PromptTemplates.render(
             "forward_prompt",
             mapOf(
                 "marker" to TASK_MARKER,
-                "isGroup" to isGroup,
                 "focus" to focus.isNotBlank(),
                 "focusText" to focus.take(200),
                 "transcript" to transcript,
@@ -126,7 +116,6 @@ class ForwardSummarizer(
                 people = field("people"),
                 relationship = field("relationship"),
                 events = field("events"),
-                groupContext = field("groupContext"),
             )
             return if (digest.people.isEmpty() && digest.events.isEmpty()) null else digest
         }
@@ -142,17 +131,16 @@ class ForwardSummarizer(
         endpoint: AiEndpointConfig,
         sourceLabel: String,
         messages: List<MessageEntity>,
-        isGroup: Boolean,
         focus: String = "",
     ): Digest {
-        val t = transcript(messages, isGroup)
+        val t = transcript(messages)
         if (t.isBlank()) return Digest(people = "", relationship = "", events = "（那段会话没有可读内容）")
         val cheap = endpoint.copy(
             streaming = false,
             maxOutputTokens = MAX_OUTPUT_TOKENS,
             thinkingMode = 1, // 关思考：摘要不需要思维链
         )
-        val raw = completer(cheap, listOf(ChatMessage("user", prompt(t, isGroup, focus))))
+        val raw = completer(cheap, listOf(ChatMessage("user", prompt(t, focus))))
         return parse(raw) ?: Digest(
             people = "",
             relationship = "",

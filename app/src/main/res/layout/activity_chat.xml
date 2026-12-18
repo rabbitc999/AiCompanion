@@ -21,16 +21,6 @@
             android:contentDescription="返回"
             android:src="@drawable/ic_back" />
 
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/avatar"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:layout_marginStart="@dimen/gap_2"
-            android:layout_marginEnd="@dimen/gap_8"
-            android:contentDescription="@null"
-            android:scaleType="centerCrop"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.Metro.Avatar.Small" />
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -67,8 +57,7 @@
             android:src="@drawable/ic_volume_off"
             android:visibility="gone" />
 
-        <!-- 聊天设置：背景、置顶、导出、删记录都在这一页（原来这里是调色板按钮）。
-             群聊里换成 ⋮ 菜单，同样能找到「聊天设置」，标题栏就不会挤两个图标。 -->
+        <!-- 聊天设置：背景、置顶、导出、删记录都在这一页（原来这里是调色板按钮）。 -->
         <ImageButton
             android:id="@+id/btnChatSettings"
             style="@style/QqHeadIconButton"

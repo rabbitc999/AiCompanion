@@ -37,7 +37,6 @@ class ForwardSummarizerTest {
                 msg(2, "assistant", "<<REL:kind=FRIEND,delta=1,reason=心疼>>早点睡吧"),
                 msg(3, "user", "好", sender = "小雪"),
             ),
-            isGroup = false,
         )
         assertTrue(t.contains("用户：我今天很累"))
         assertTrue(t.contains("对方：早点睡吧"))
@@ -46,28 +45,18 @@ class ForwardSummarizerTest {
     }
 
     @Test
-    fun `群聊转写用真实发送者名字`() {
-        val t = ForwardSummarizer.transcript(
-            listOf(msg(1, "user", "我来了", sender = "小雪"), msg(2, "assistant", "欢迎")),
-            isGroup = true,
-        )
-        assertTrue(t.contains("小雪：我来了"))
-    }
-
-    @Test
     fun `转写有总长度上限`() {
         val many = (1..100).map { msg(it.toLong(), "user", "内容".repeat(100)) }
-        val t = ForwardSummarizer.transcript(many, false)
+        val t = ForwardSummarizer.transcript(many)
         assertTrue(t.length <= 8000)
     }
 
     @Test
     fun `摘要 prompt 带齐硬规则`() {
-        val p = ForwardSummarizer.prompt("用户：我今天很累", isGroup = true, focus = "她为什么累")
+        val p = ForwardSummarizer.prompt("用户：我今天很累", focus = "她为什么累")
         assertTrue(p.startsWith(ForwardSummarizer.TASK_MARKER))
         assertTrue(p.contains("第三人称"))
         assertTrue(p.contains("禁止复述原话"))
-        assertTrue(p.contains("群体背景"))
         assertTrue(p.contains("她为什么累"))
     }
 
@@ -96,7 +85,6 @@ class ForwardSummarizerTest {
                 maxOutputTokens = 100, streaming = false, apiKey = ""),
             sourceLabel = "和甲的会话",
             messages = listOf(msg(1, "user", original)),
-            isGroup = false,
         )
         assertFalse(digest.render("和甲的会话").contains(original))
         assertTrue(digest.events.contains("摘要没能完成"))
@@ -104,13 +92,12 @@ class ForwardSummarizerTest {
 
     @Test
     fun `注入块明确你不在场与不模仿`() {
-        val digest = ForwardSummarizer.Digest("用户和甲", "朋友", "聊了旅行", "群里有三个人")
+        val digest = ForwardSummarizer.Digest("用户和甲", "朋友", "聊了旅行")
         val text = digest.render("和甲的会话")
         assertTrue(text.contains("你不在场"))
         assertTrue(text.contains("只作背景"))
         assertTrue(text.contains("不要模仿"))
         assertTrue(text.contains("这不是你的经历"))
-        assertTrue(text.contains("群体背景"))
     }
 
     @Test
@@ -127,7 +114,6 @@ class ForwardSummarizerTest {
                 maxOutputTokens = 8000, streaming = true, apiKey = "", thinkingMode = 2),
             sourceLabel = "和甲的会话",
             messages = listOf(msg(1, "user", "周末去哪")),
-            isGroup = false,
         )
         assertNotNull(seen)
         assertFalse(seen!!.streaming)

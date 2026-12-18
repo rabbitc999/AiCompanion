@@ -242,7 +242,7 @@ end
 }
 ```
 
-- `text` / `html` / `svg` / `files` 至少有一个非空才生效；群聊等只认正文的地方会把 html/svg 转成代码块、文件转成占位。
+- `text` / `html` / `svg` / `files` 至少有一个非空才生效；只认正文的场合会把 html/svg 转成代码块、文件转成占位。
 - 总长度上限 64,000 字符。
 
 **`handle(args_json)`** — 老协议单工具入口，`handle_tool` 不存在时回退到它。新插件建议两个都写（如内置 navigation-service：`handle` 内部转调 `handle_tool`）。

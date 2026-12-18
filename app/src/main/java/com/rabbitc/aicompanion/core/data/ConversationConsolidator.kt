@@ -23,10 +23,10 @@ object ConversationConsolidator {
     fun keeperOf(conversations: List<ConversationEntity>): ConversationEntity? =
         conversations.maxWithOrNull(compareBy({ it.updatedAt }, { it.id }))
 
-    /** 把同一角色的多段单聊并成一段；群聊完全不碰。 */
+    /** 把同一角色的多段会话并成一段。 */
     suspend fun merge(db: AppDatabase) {
         db.withTransaction {
-            val singles = db.conversationDao().getByType(ConversationEntity.TYPE_SINGLE)
+            val singles = db.conversationDao().getAllForPreload()
             singles.groupBy { it.companionId }.forEach { (_, group) ->
                 if (group.size <= 1) return@forEach
                 val keep = keeperOf(group) ?: return@forEach

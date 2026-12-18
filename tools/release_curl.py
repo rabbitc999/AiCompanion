@@ -24,7 +24,7 @@ import release  # noqa: E402
 def curl_call(url, tok, method="GET", body=None, ctype="application/json", raw_file=None):
     """返回 (status, json)。raw_file 时用 --data-binary @file 上传字节。"""
     cmd = [
-        "curl", "-sS", "--fail-with-body", "--max-time", "600",
+        "curl", "-sS", "--fail-with-body", "--ssl-no-revoke", "--max-time", "600",
         "-X", method,
         "-H", "Accept: application/vnd.github+json",
         "-H", "User-Agent: AiCompanion-release/1.0",

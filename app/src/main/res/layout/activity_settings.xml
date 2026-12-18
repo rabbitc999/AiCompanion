@@ -289,7 +289,7 @@
             <View
                 style="@style/QqRowDivider"
                 android:layout_marginTop="@dimen/gap_8" />
-            <!-- 聊天设置：入口卡，聊天显示 / 主动消息 / 群聊自动聊天在 ProactiveSettingsActivity -->
+            <!-- 聊天设置：入口卡，聊天显示 / 主动消息在 ProactiveSettingsActivity -->
             <LinearLayout
                 android:id="@+id/rowProactive"
                 android:layout_width="match_parent"
@@ -325,7 +325,7 @@
                         style="@style/QqMuted"
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
-                        android:text="聊天显示、主动消息、群聊自动聊天与免打扰"
+                        android:text="聊天显示、主动消息与免打扰"
                         android:textSize="12sp" />
                 </LinearLayout>
 

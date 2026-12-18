@@ -39,22 +39,6 @@ object ConversationNotifier {
         intent = ChatActivity.intent(context, companionId),
     )
 
-    fun notifyGroup(
-        context: Context,
-        conversationId: Long,
-        groupTitle: String,
-        speaker: String,
-        content: String,
-        unread: Int = 1,
-    ) = notify(
-        context = context,
-        notificationId = (2000L + conversationId).toInt(),
-        title = if (speaker.isBlank()) groupTitle else "$groupTitle · $speaker",
-        content = content,
-        unread = unread,
-        intent = ChatActivity.intentGroup(context, conversationId),
-    )
-
     private fun notify(
         context: Context,
         notificationId: Int,
@@ -73,7 +57,7 @@ object ConversationNotifier {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "新消息", NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "角色或群聊的新消息"
+                    description = "角色的新消息"
                     enableVibration(true)
                     setShowBadge(true)
                 },

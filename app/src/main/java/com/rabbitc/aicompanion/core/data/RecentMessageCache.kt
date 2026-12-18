@@ -33,7 +33,7 @@ object RecentMessageCache {
 
     /**
      * 后台预加载所有会话的最近 [PRELOAD_LIMIT] 条。
-     * 单聊一段会话、群聊一段会话，都按 conversationId 存，天然覆盖两类。
+     * 每段会话都按 conversationId 存。
      */
     suspend fun preload(db: AppDatabase) = withContext(Dispatchers.IO) {
         val conversations = db.conversationDao().getAllForPreload()

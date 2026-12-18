@@ -16,7 +16,7 @@ import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
 /**
- * 隐藏会话聚合页（QQ「群助手」那种入口）。
+ * 隐藏会话聚合页。
  *
  * 原来点消息页底部「隐藏会话」是居中 Dialog 列选项：会话一多就挤成一屏小字，
  * 也看不到头像和未读。现在独立成页：一屏列全被收起的会话，带头像、摘要和未读数。
@@ -109,7 +109,6 @@ class HiddenConversationsActivity : AppCompatActivity() {
     private fun open(row: ConversationRow, finishSelf: Boolean = false) {
         when (row) {
             is ConversationRow.Single -> startActivity(ChatActivity.intent(this, row.row.companionId))
-            is ConversationRow.Group -> startActivity(ChatActivity.intentGroup(this, row.row.conversationId))
             is ConversationRow.Hidden -> Unit
         }
         if (finishSelf) finish()

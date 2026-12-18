@@ -33,7 +33,7 @@ sealed class AiException(message: String, cause: Throwable? = null) : Exception(
 /**
  * HTTP 错误 → 用户能照着做的中文提示。
  *
- * 所有 AI 请求（单聊 / 群聊 / 记忆 / 画像 / 文件解析 / 转发摘要）都走这一个入口，
+ * 所有 AI 请求（单聊 / 记忆 / 画像 / 文件解析 / 转发摘要）都走这一个入口，
  * 所以 DeepSeek 文档里的错误码只需要在这里维护一份。
  */
 fun classifyHttpError(code: Int, body: String): AiException {

@@ -14,7 +14,7 @@ object ChatDisplayPolicy {
     const val KEY_HIDE_AFFINITY_HINTS = "chat_hide_affinity_hints"
     /** 隐藏气泡下方的心情变化提示。 */
     const val KEY_HIDE_MOOD_HINTS = "chat_hide_mood_hints"
-    /** 单聊标题栏是否显示关系类型（称谓）。群聊的「N 人」副标题不受此项影响。 */
+    /** 标题栏是否显示关系类型（称谓）。 */
     const val KEY_SHOW_RELATION_KIND = "chat_show_relation_kind"
     /** 显示气泡时抹掉正文末尾的句读标点；消息原文不变。 */
     const val KEY_STRIP_TRAILING_PUNCTUATION = "chat_strip_trailing_punctuation"

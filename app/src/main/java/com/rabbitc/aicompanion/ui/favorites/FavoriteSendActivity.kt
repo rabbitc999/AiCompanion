@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
  * 「发送收藏」选择页：聊天页底部工具条的收藏按钮进来。
  *
  * 挑一条收藏 → 回传收藏 id → 聊天页把它发进当前会话。
- * 这里只做选择，发送由聊天页完成（单聊 / 群聊的发送链路不一样）。
+ * 这里只做选择，发送由聊天页完成。
  *
  * 与收藏夹页（[FavoritesActivity]）的区别：那页是管理（复制 / 删除 / 批量管理），
  * 这页是挑选发送，所以不带时间筛选芯片和分页，只留搜索。
@@ -115,7 +115,7 @@ class FavoriteSendActivity : AppCompatActivity() {
         }
     }
 
-    /** 回传收藏 id：真正的发送在聊天页做（单聊 / 群聊链路不同）。 */
+    /** 回传收藏 id：真正的发送在聊天页做。 */
     private fun sendSelected() {
         val selected = all.firstOrNull { it.id == adapter.selectedId }
         if (selected == null) {

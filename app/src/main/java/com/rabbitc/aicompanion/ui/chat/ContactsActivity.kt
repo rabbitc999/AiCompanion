@@ -25,15 +25,13 @@ import com.rabbitc.aicompanion.core.companion.SampleCompanions
 import com.rabbitc.aicompanion.ui.BottomNav
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
-import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import kotlinx.coroutines.launch
 
 /**
  * 通讯录（底部导航的「角色」tab）：微信通讯录那种结构。
  *
- * - 顶部固定一个「群聊」入口（圆形头像），点进独立 Activity 看全部群聊；群聊不参与角色的 A-Z 排序；
  * - 角色按名字拼音首字母分 A-Z / # 段；
- * - 和消息页 / 收藏 / 设置同为根页面，切页走 [BottomNav]，不是「一个 Activity + 多 Screen」。
+ * - 和消息页 / 设置同为根页面，切页走 [BottomNav]，不是「一个 Activity + 多 Screen」。
  */
 class ContactsActivity : AppCompatActivity() {
 
@@ -41,11 +39,9 @@ class ContactsActivity : AppCompatActivity() {
     private lateinit var db: AppDatabase
 
     private var companions: List<CompanionEntity> = emptyList()
-    private var groupCount = 0
     private var query = ""
 
     private val adapter = ContactsAdapter(
-        onOpenGroups = { startActivity(GroupContactsActivity.intent(this)) },
         onOpenPerson = { startActivity(ChatActivity.intent(this, it.id)) },
     )
 
@@ -95,20 +91,11 @@ class ContactsActivity : AppCompatActivity() {
                 }
             }
         }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                db.conversationDao().observeGroupList().collect { groups ->
-                    groupCount = groups.size
-                    render()
-                }
-            }
-        }
     }
 
-    /** 群聊入口恒在第一行；其余角色按拼音分组，搜索只过滤角色。 */
+    /** 角色按拼音分组，搜索只过滤角色。 */
     private fun render() {
         val rows = mutableListOf<ContactRow>()
-        rows += ContactRow.Groups(groupCount)
         val sorted = companions
             .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
             .sortedWith(compareBy(PinyinIndex.comparator()) { it.name })
@@ -126,7 +113,7 @@ class ContactsActivity : AppCompatActivity() {
         binding.emptyHint.isVisible = sorted.isEmpty() && query.isNotEmpty()
     }
 
-    /** 右上角「＋」：和消息页同一套气泡菜单（新建角色 / 发起群聊 / 添加示例）。 */
+    /** 右上角「＋」：和消息页同一套气泡菜单（新建角色 / 添加示例）。 */
     private fun showAddMenu() {
         val content = PopupAddMenuBinding.inflate(layoutInflater)
         val widthPx = resources.getDimensionPixelSize(R.dimen.popup_menu_width)
@@ -141,10 +128,6 @@ class ContactsActivity : AppCompatActivity() {
         content.rowNewCompanion.setOnClickListener {
             popup.dismiss()
             startActivity(CompanionEditActivity.intent(this, 0L))
-        }
-        content.rowNewGroup.setOnClickListener {
-            popup.dismiss()
-            startActivity(GroupEditActivity.intentCreate(this))
         }
         content.rowAddSamples.setOnClickListener {
             popup.dismiss()

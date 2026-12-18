@@ -31,8 +31,6 @@ import com.rabbitc.aicompanion.ui.avatar.AvatarCropActivity
 import com.rabbitc.aicompanion.ui.avatar.GenderPicker
 import com.rabbitc.aicompanion.ui.avatar.UserAvatarStore
 import com.rabbitc.aicompanion.ui.data.DataCenterActivity
-import com.rabbitc.aicompanion.ui.group.DebugGroupFixture
-import com.rabbitc.aicompanion.ui.group.GroupTrialActivity
 import com.rabbitc.aicompanion.ui.provider.ProvidersActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

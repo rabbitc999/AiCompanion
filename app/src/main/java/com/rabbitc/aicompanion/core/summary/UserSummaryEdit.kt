@@ -11,7 +11,7 @@ import com.rabbitc.aicompanion.core.data.db.AppDatabase
  * **游标必须原样保留**：`summaryCursor` 记的是「已经摘要到第几条用户发言」。
  * 删除摘要时如果把游标清零，下一次滚动会把窗口外的旧对话重新摘要一遍，
  * 刚「忘掉」的事立刻又回来了，就不是失去记忆。改写的文本同理——它是用户写的当前记忆，
- * 不该让旧对话再进来盖掉它。群聊游标是「当前发言数」，保留它同样能避免立刻自动重生成。
+ * 不该让旧对话再进来盖掉它。
  */
 object UserSummaryEdit {
 
@@ -31,7 +31,7 @@ object UserSummaryEdit {
     /** 删除：文本清空，游标原样带回（这是「真失忆」的关键，别顺手清零）。 */
     fun clear(cursor: Int): Write = Write("", cursor)
 
-    /** 把用户改写的摘要写回单聊 / 群聊会话，游标不动。 */
+    /** 把用户改写的摘要写回会话，游标不动。 */
     suspend fun save(db: AppDatabase, conversationId: Long, raw: String) {
         val conv = db.conversationDao().getById(conversationId) ?: return
         val write = edit(raw, conv.summaryCursor)

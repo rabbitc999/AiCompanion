@@ -121,7 +121,9 @@
 
             </LinearLayout>
 
-            <LinearLayout style="@style/QqCard">
+            <LinearLayout
+                android:id="@+id/cardConflicts"
+                style="@style/QqCard">
 
                 <TextView
                     style="@style/QqSectionTitle"

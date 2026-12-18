@@ -91,21 +91,6 @@ class MessageAdapter(
         }
 
     /**
-     * 群聊专用：发送者 id → 头像引用。非空时**优先按每条消息的 senderId 取头像**，
-     * 不再统一套用 [companionId] / [companionAvatarRef]。
-     *
-     * 查找聊天记录页复用这个单聊适配器显示群消息，没有这张表就会把所有 AI 消息
-     * 画成同一个头像（companionId=0）。表里查不到的发送者（已退群）按 senderId
-     * 自动分配头像，和 GroupChatAdapter 的口径一致。
-     */
-    var senderAvatarRefs: Map<Long, String?> = emptyMap()
-        set(value) {
-            if (field == value) return
-            field = value
-            notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
-        }
-
-    /**
      * 「已读」落在哪一条用户消息上（消息 id）；-1 表示不显示。
      *
      * 只存布尔不够：连发多条时 DiffUtil 只重绑新增项，旧消息会停留在「它曾是最新一条」
@@ -201,12 +186,7 @@ class MessageAdapter(
     inner class VH(val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root) {
 
         fun bindAvatar(msg: MessageEntity) {
-            val (id, ref) = if (senderAvatarRefs.isEmpty()) {
-                companionId to companionAvatarRef
-            } else {
-                msg.senderId to senderAvatarRefs[msg.senderId]
-            }
-            AvatarLoader.bind(b.avatarAi, id, ref)
+            AvatarLoader.bind(b.avatarAi, companionId, companionAvatarRef)
             // 「我」的头像支持用户在设置页自定义，没有自定义时回落默认矢量人像
             UserAvatarStore.bind(b.avatarUser, b.root.context)
         }

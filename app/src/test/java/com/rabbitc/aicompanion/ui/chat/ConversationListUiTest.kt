@@ -1,7 +1,6 @@
 package com.rabbitc.aicompanion.ui.chat
 
 import com.rabbitc.aicompanion.core.data.db.ChatListRow
-import com.rabbitc.aicompanion.core.data.db.GroupListRow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,43 +23,23 @@ class ConversationListUiTest {
                 hidden = true,
             ),
         )
-        val group = ConversationRow.Group(
-            GroupListRow(
-                conversationId = 20L,
-                title = "群聊",
-                avatarPath = "",
-                updatedAt = 90L,
-                memberCount = 2,
-                lastMessage = "哈哈",
-                lastSenderName = "小兔",
-                unreadCount = 3,
-                hidden = true,
-            ),
-        )
-        val hidden = ConversationRow.Hidden(listOf(single, group))
+        val hidden = ConversationRow.Hidden(listOf(single))
 
-        assertEquals(5, hidden.unreadCount)
+        assertEquals(2, hidden.unreadCount)
         assertFalse(hidden.pinned)
         assertTrue(hidden.sortTime < single.sortTime)
-        assertTrue(hidden.sortTime < group.sortTime)
     }
 
     @Test
     fun `当前会话跟踪只在对应聊天页返回真`() {
         ConversationPresence.clear()
         assertFalse(ConversationPresence.isShowingSingle(1L))
-        assertFalse(ConversationPresence.isShowingGroup(2L))
 
         ConversationPresence.enterSingle(1L)
         assertTrue(ConversationPresence.isShowingSingle(1L))
         assertFalse(ConversationPresence.isShowingSingle(2L))
-        assertFalse(ConversationPresence.isShowingGroup(2L))
-
-        ConversationPresence.enterGroup(2L)
-        assertFalse(ConversationPresence.isShowingSingle(1L))
-        assertTrue(ConversationPresence.isShowingGroup(2L))
 
         ConversationPresence.clear()
-        assertFalse(ConversationPresence.isShowingGroup(2L))
+        assertFalse(ConversationPresence.isShowingSingle(1L))
     }
 }

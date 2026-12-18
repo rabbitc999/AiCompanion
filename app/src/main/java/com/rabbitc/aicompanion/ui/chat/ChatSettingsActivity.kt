@@ -24,7 +24,6 @@ import com.rabbitc.aicompanion.core.mood.MoodBadge
 import com.rabbitc.aicompanion.core.mood.MoodCurve
 import com.rabbitc.aicompanion.core.mood.MoodDynamics
 import com.rabbitc.aicompanion.core.mood.MoodProfile
-import com.rabbitc.aicompanion.core.group.GroupSummarizer
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.export.ConversationExporter
 import com.rabbitc.aicompanion.databinding.ActivityChatSettingsBinding
@@ -32,7 +31,6 @@ import com.rabbitc.aicompanion.databinding.ItemSettingsRowBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
-import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import com.rabbitc.aicompanion.ui.mood.MoodActivity
 import com.rabbitc.aicompanion.ui.relation.RelationActivity
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +45,7 @@ import kotlinx.coroutines.withContext
  * 2. **聊天背景**——原来是标题栏上的调色板，作为「设置」挪进来才不占地方；
  * 3. **导出会话**——把消息渲染成 md / txt 交给系统文件选择器保存。
  *
- * 单聊和群聊共用这一页：单聊的状态挂在 `companions` 上，群聊挂在 `conversations` 上，
- * 两边只是 DAO 调用不同，界面完全一致。
+ * 状态挂在 `companions` 上（列表一行是一个角色，不是一个会话），一个角色只有一段会话。
  */
 class ChatSettingsActivity : AppCompatActivity() {
 
@@ -56,18 +53,11 @@ class ChatSettingsActivity : AppCompatActivity() {
     private lateinit var db: AppDatabase
 
     private val companionId: Long by lazy { intent.getLongExtra(EXTRA_COMPANION_ID, 0L) }
-    private val conversationId: Long by lazy { intent.getLongExtra(EXTRA_CONVERSATION_ID, 0L) }
-
-    /** 群聊（AGENTS.md §11）：状态挂会话上，导出时发言人取消息快照。 */
-    private val isGroup: Boolean get() = conversationId > 0
 
     private var companion: CompanionEntity? = null
     private var conversation: ConversationEntity? = null
 
-    /** 群成员数，只用来在「群设置」这一行显示「N 人」。 */
-    private var memberCount: Int = 0
-
-    /** 单聊角色的心情事件，只在渲染心情卡时用；群聊为空。 */
+    /** 单聊角色的心情事件，只在渲染心情卡时用。 */
     private var moodEvents: List<MoodEventEntity> = emptyList()
 
     /** 待写入的导出内容：等系统文件选择器回来才真正落盘。 */
@@ -99,7 +89,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.headTitle.text = if (isGroup) "群聊设置" else "聊天设置"
+        binding.headTitle.text = "聊天设置"
         binding.rowCompanionEdit.root.setOnClickListener {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
@@ -111,10 +101,6 @@ class ChatSettingsActivity : AppCompatActivity() {
             startActivity(CompanionDuplicateActivity.intent(this, companionId))
         }
         binding.btnDeleteCompanion.setOnClickListener { confirmDeleteCompanion() }
-        binding.btnDissolveGroup.setOnClickListener { confirmDissolveGroup() }
-        binding.rowGroupEdit.root.setOnClickListener {
-            startActivity(GroupEditActivity.intent(this, conversationId))
-        }
         binding.rowSearch.root.setOnClickListener { openHistorySearch() }
         binding.rowSummary.root.setOnClickListener { openChatSummary() }
         binding.rowBackground.root.setOnClickListener {
@@ -138,30 +124,14 @@ class ChatSettingsActivity : AppCompatActivity() {
     private fun load() {
         lifecycleScope.launch {
             val snap = withContext(Dispatchers.IO) {
-                val comp = if (isGroup) null else db.companionDao().getById(companionId)
-                val conv = if (isGroup) {
-                    db.conversationDao().getById(conversationId)
-                } else {
-                    db.conversationDao().getLatest(companionId)
-                }
-                val members = if (isGroup) db.groupMemberDao().getByConversation(conversationId).size else 0
-                val moodEvents: List<MoodEventEntity> = if (isGroup || comp == null) {
-                    emptyList()
-                } else {
-                    db.moodEventDao().getByCompanion(companionId)
-                }
-                Snapshot(comp, conv, members, moodEvents)
+                val comp = db.companionDao().getById(companionId)
+                val conv = db.conversationDao().getLatest(companionId)
+                val events = if (comp == null) emptyList() else db.moodEventDao().getByCompanion(companionId)
+                Snapshot(comp, conv, events)
             }
             companion = snap.companion
             conversation = snap.conversation
-            memberCount = snap.memberCount
             moodEvents = snap.moodEvents
-            if (isGroup && conversation == null) {
-                // 会话已经不在了（比如另一端解散了群）：没有可设置的东西，直接退出去
-                Toast.makeText(this@ChatSettingsActivity, "这段会话已经不在了", Toast.LENGTH_SHORT).show()
-                finish()
-                return@launch
-            }
             render()
         }
     }
@@ -170,89 +140,28 @@ class ChatSettingsActivity : AppCompatActivity() {
     private class Snapshot(
         val companion: CompanionEntity?,
         val conversation: ConversationEntity?,
-        val memberCount: Int,
         val moodEvents: List<MoodEventEntity>,
     )
 
     private fun render() {
-        // 「关于 Ta」里的角色/关系/记忆只对单聊存在；聊天摘要和背景群聊也要用，
-        // 所以不再整张卡隐藏，而是逐行 + 分割线地显隐。
-        val single = !isGroup
-        binding.rowCompanionEdit.root.isVisible = single
-        binding.rowRelation.root.isVisible = single
-        binding.rowMood.root.isVisible = single
-        binding.dividerRelation.isVisible = single
-        binding.cardMood.root.isVisible = single
-        binding.dividerMood.isVisible = single
-        // 「复制这个角色」只对单聊有意义；群聊把这一行和它后面的分割线一起藏掉
-        binding.rowCopy.root.isVisible = single
-        binding.dividerCopy.isVisible = single
-        // 删角色 / 解散群聊只在各自的模式下出现
-        binding.btnDeleteCompanion.isVisible = single
-        binding.btnDissolveGroup.isVisible = isGroup
-        if (single) {
-            bindRow(
-                row = binding.rowCompanionEdit,
-                icon = R.drawable.ic_settings,
-                title = "编辑角色",
-            )
-            bindRow(
-                row = binding.rowRelation,
-                icon = R.drawable.ic_heart,
-                title = "关系与好感度",
-            )
-            bindRow(
-                row = binding.rowMood,
-                icon = R.drawable.ic_emoji,
-                title = "状态与心情",
-            )
-            renderMoodCard()
-            bindRow(
-                row = binding.rowCopy,
-                icon = R.drawable.ic_copy,
-                title = "复制这个角色",
-            )
+        binding.rowCompanionEdit.root.isVisible = true
+        binding.rowRelation.root.isVisible = true
+        binding.rowMood.root.isVisible = true
+        binding.dividerRelation.isVisible = true
+        binding.cardMood.root.isVisible = true
+        binding.dividerMood.isVisible = true
+        binding.rowCopy.root.isVisible = true
+        binding.dividerCopy.isVisible = true
+        binding.btnDeleteCompanion.isVisible = true
 
-            bindRow(
-                row = binding.rowSummary,
-                icon = R.drawable.ic_chat,
-                title = "聊天记忆",
-            )
-
-            bindRow(
-                row = binding.rowBackground,
-                icon = R.drawable.ic_palette,
-                title = "聊天背景",
-            )
-        }
-
-        binding.rowGroupEdit.root.isVisible = isGroup
-        if (isGroup) {
-            bindRow(
-                row = binding.rowGroupEdit,
-                icon = R.drawable.ic_edit,
-                title = "群设置",
-            )
-
-            bindRow(
-                row = binding.rowSummary,
-                icon = R.drawable.ic_chat,
-                title = "聊天记忆",
-            )
-
-            bindRow(
-                row = binding.rowBackground,
-                icon = R.drawable.ic_palette,
-                title = "聊天背景",
-            )
-        }
-
-        bindRow(
-            row = binding.rowSearch,
-            icon = R.drawable.ic_search,
-            title = "查找聊天记录",
-        )
-
+        bindRow(binding.rowCompanionEdit, R.drawable.ic_settings, "编辑角色")
+        bindRow(binding.rowRelation, R.drawable.ic_heart, "关系与好感度")
+        bindRow(binding.rowMood, R.drawable.ic_emoji, "状态与心情")
+        renderMoodCard()
+        bindRow(binding.rowCopy, R.drawable.ic_copy, "复制这个角色")
+        bindRow(binding.rowSummary, R.drawable.ic_chat, "聊天记忆")
+        bindRow(binding.rowBackground, R.drawable.ic_palette, "聊天背景")
+        bindRow(binding.rowSearch, R.drawable.ic_search, "查找聊天记录")
         bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")
         bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本")
     }
@@ -301,14 +210,11 @@ class ChatSettingsActivity : AppCompatActivity() {
      * 聊天时想回看曲线的频率也最高。
      */
     private fun openRelation() {
-        if (isGroup || companionId <= 0L) {
-            Toast.makeText(this, "群聊没有关系档案", Toast.LENGTH_SHORT).show()
-            return
-        }
+        if (companionId <= 0L) return
         startActivity(RelationActivity.intent(this, companionId))
     }
 
-    /** 查找聊天记录：单聊 / 群聊都进同一页；还没有会话行时直接提示，不打开空白页。 */
+    /** 查找聊天记录：还没有会话行时直接提示，不打开空白页。 */
     private fun openHistorySearch() {
         val target = conversation ?: run {
             Toast.makeText(this, "这段聊天还没有记录", Toast.LENGTH_SHORT).show()
@@ -317,14 +223,13 @@ class ChatSettingsActivity : AppCompatActivity() {
         startActivity(ChatHistorySearchActivity.intent(this, target.id, companionId))
     }
 
-    /** 聊天摘要单独一页：单聊可开关，群聊只预览。 */
+    /** 聊天摘要单独一页：可开关自动更新、可看全文记忆。 */
     private fun openChatSummary() {
         startActivity(
             ChatSummaryActivity.intent(
                 context = this,
                 companionId = companionId,
                 conversationId = conversation?.id ?: 0L,
-                isGroup = isGroup,
             ),
         )
     }
@@ -352,29 +257,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 解散群聊 ----------
-
-    /**
-     * 解散群：消息 / 成员 / 会话 / 群头像一起删（见 [GroupDissolve]）。
-     *
-     * 不可恢复所以必须二次确认；入口只在这里，群设置页里那个按钮已经撤掉。
-     */
-    private fun confirmDissolveGroup() {
-        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
-            .setTitle("解散这个群？")
-            .setMessage("群成员、群消息以及拼合的群头像都会被删除，且无法恢复。\n\n和这个群里的角色本身不受影响。")
-            .setPositiveButton("解散") { _, _ ->
-                lifecycleScope.launch {
-                    GroupDissolve.dissolve(this@ChatSettingsActivity, db, conversationId)
-                    Toast.makeText(this@ChatSettingsActivity, "群已解散", Toast.LENGTH_SHORT).show()
-                    // 同删角色：直接回主界面，不留一页指向已消失的群
-                    backToHome()
-                }
-            }
-            .setNegativeButton("取消", null)
-            .show()
-    }
-
     /**
      * 回主界面（消息列表），并把聊天页 / 设置页一起从栈里收掉。
      *
@@ -388,11 +270,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         )
         finish()
     }
-
-    // ---------- 群管理 ----------
-
-    // 世界观 / 角色扮演的编辑框不在这里：群设置页（GroupEditActivity）已经有一份，
-    // 两处都能改只会让人怀疑「是不是两个不同的东西」，所以设置页只做跳转。
 
     // 背景选择已拆到独立页 ChatBackgroundActivity：点「聊天背景」行直接跳过去，这里不承载 picker。
 
@@ -419,38 +296,20 @@ class ChatSettingsActivity : AppCompatActivity() {
     private class Export(val text: String, val fileName: String)
 
     private suspend fun buildExport(asMarkdown: Boolean): Export? {
-        val target = if (isGroup) conversationId else conversation?.id ?: 0L
+        val target = conversation?.id ?: 0L
         if (target <= 0L) return null
         val messages: List<MessageEntity> = db.messageDao().getByConversation(target)
         if (messages.isEmpty()) return null
 
-        val title: String
-        val baseName: String
-        val lines: List<ConversationExporter.Line>
-        if (isGroup) {
-            title = conversation?.title?.ifBlank { "群聊" } ?: "群聊"
-            baseName = title
-            lines = ConversationExporter.lines(messages) { m ->
-                when {
-                    m.role == "user" -> "我"
-                    m.role == "system" -> "系统"
-                    // 名字是消息上的快照：改名 / 踢人都不回填历史，导出的就是当时的叫法
-                    else -> m.senderName.ifBlank { "群友" }
-                }
-            }
-        } else {
-            val name = companion?.name ?: "Ta"
-            title = "和${name}的会话"
-            baseName = name
-            lines = ConversationExporter.lines(messages, companionName = name)
-        }
-
+        val name = companion?.name ?: "Ta"
+        val title = "和${name}的会话"
+        val lines = ConversationExporter.lines(messages, companionName = name)
         val text = if (asMarkdown) {
             ConversationExporter.toMarkdown(lines, title)
         } else {
             ConversationExporter.toText(lines, title)
         }
-        return Export(text, ConversationExporter.fileName(baseName, ext = if (asMarkdown) "md" else "txt"))
+        return Export(text, ConversationExporter.fileName(name, ext = if (asMarkdown) "md" else "txt"))
     }
 
     private fun writePending(uri: Uri?) {
@@ -482,7 +341,7 @@ class ChatSettingsActivity : AppCompatActivity() {
      * 不可恢复，所以必须二次确认；按钮用危险色，和上面几行的良性操作区分开。
      */
     private fun confirmClear() {
-        val target = if (isGroup) conversationId else conversation?.id ?: 0L
+        val target = conversation?.id ?: 0L
         if (target <= 0L) {
             Toast.makeText(this, "还没有聊天记录", Toast.LENGTH_SHORT).show()
             return
@@ -511,16 +370,10 @@ class ChatSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
-        private const val EXTRA_CONVERSATION_ID = "conversationId"
 
         /** 打开单聊的设置页：只传角色，会话由角色反查（一个角色只有一段会话）。 */
         fun intentSingle(context: Context, companionId: Long): Intent =
             Intent(context, ChatSettingsActivity::class.java)
                 .putExtra(EXTRA_COMPANION_ID, companionId)
-
-        /** 打开群聊的设置页：群聊的身份是会话 id。 */
-        fun intentGroup(context: Context, conversationId: Long): Intent =
-            Intent(context, ChatSettingsActivity::class.java)
-                .putExtra(EXTRA_CONVERSATION_ID, conversationId)
     }
 }

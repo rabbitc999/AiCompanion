@@ -93,37 +93,4 @@ class ConversationExporterTest {
         assertEquals("[附件]", lines[0].text)
     }
 
-    @Test
-    fun `群聊按发言人快照分出多个名字`() {
-        val messages = listOf(
-            msg(1, "user", "今天谁做饭"),
-            MessageEntity(
-                id = 2,
-                conversationId = 1,
-                role = "assistant",
-                content = "我来吧",
-                senderId = 7,
-                senderName = "阿杰",
-            ),
-            MessageEntity(
-                id = 3,
-                conversationId = 1,
-                role = "assistant",
-                content = "<<REL:kind=FRIEND,delta=1,reason=接话>>那我洗碗",
-                senderId = 8,
-                senderName = "小雨",
-            ),
-            msg(4, "system", "小雨加入了群聊"),
-        )
-        val lines = ConversationExporter.lines(messages) { m ->
-            when (m.role) {
-                "user" -> "我"
-                "system" -> "系统"
-                else -> m.senderName
-            }
-        }
-        assertEquals(listOf("我", "阿杰", "小雨", "系统"), lines.map { it.speaker })
-        // 群聊导出同样要剥掉关系哨兵：那是客户端协议，不是人话
-        assertEquals("那我洗碗", lines[2].text)
-    }
 }

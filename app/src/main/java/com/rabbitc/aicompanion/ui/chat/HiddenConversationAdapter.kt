@@ -8,7 +8,6 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.rabbitc.aicompanion.databinding.ItemChatListBinding
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
-import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -42,24 +41,7 @@ class HiddenConversationAdapter(
                         ?: "还没有聊天，去打个招呼吧"
                     b.time.text = formatTime(row.updatedAt)
                 }
-                is ConversationRow.Group -> {
-                    val row = item.row
-                    val cached = ImageMessages.load(row.avatarPath, 100)
-                    if (cached != null) {
-                        b.avatar.setImageBitmap(cached)
-                    } else {
-                        b.avatar.setImageResource(AvatarPresets.at(row.conversationId.toInt()))
-                    }
-                    b.name.text = "${row.title}（${row.memberCount + 1}）"
-                    val who = row.lastSenderName?.takeIf { it.isNotBlank() }
-                    b.preview.text = row.lastMessage
-                        ?.let { RichContent.preview(it, if (who != null) 54 else 60) }
-                        ?.let { if (who != null && it.isNotBlank()) "$who：$it" else it }
-                        ?.takeIf { it.isNotBlank() }
-                        ?: "群里还没人说话，进去起个头"
-                    b.time.text = formatTime(row.updatedAt)
-                }
-                is ConversationRow.Hidden -> Unit // 这一页只放单聊 / 群聊，不再套一层聚合行
+                is ConversationRow.Hidden -> Unit // 这一页只放单聊，不再套一层聚合行
             }
             b.unreadBadge.isVisible = item.unreadCount > 0
             if (item.unreadCount > 0) {
@@ -92,13 +74,8 @@ class HiddenConversationAdapter(
 
         private val DIFF = object : DiffUtil.ItemCallback<ConversationRow>() {
             override fun areItemsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
-                when {
-                    oldItem is ConversationRow.Single && newItem is ConversationRow.Single ->
-                        oldItem.row.companionId == newItem.row.companionId
-                    oldItem is ConversationRow.Group && newItem is ConversationRow.Group ->
-                        oldItem.row.conversationId == newItem.row.conversationId
-                    else -> false
-                }
+                oldItem is ConversationRow.Single && newItem is ConversationRow.Single &&
+                    oldItem.row.companionId == newItem.row.companionId
 
             override fun areContentsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
                 oldItem == newItem

@@ -76,7 +76,6 @@ class ForwardMockServerTest {
                 MessageEntity(id = 1, conversationId = 1, role = "user", content = "这周末去爬山吗"),
                 MessageEntity(id = 2, conversationId = 1, role = "assistant", content = "好啊，我最近有点累"),
             ),
-            isGroup = false,
         )
 
         val block = digest.render("和小林的会话")

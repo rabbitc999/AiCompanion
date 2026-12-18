@@ -36,14 +36,13 @@ import com.rabbitc.aicompanion.databinding.PopupAddMenuBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.favorites.FavoritesActivity
-import com.rabbitc.aicompanion.ui.group.GroupEditActivity
 import com.rabbitc.aicompanion.ui.settings.SettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 消息页（首页，也是启动页）：像 QQ 消息列表那样，一屏看到一个角色 / 一个群 + 最近一条消息 + 时间。
+ * 消息页（首页，也是启动页）：像 QQ 消息列表那样，一屏看到一个角色 + 最近一条消息 + 时间。
  * 侧滑可置顶 / 隐藏会话；隐藏的会话收进底部聚合入口。
  *
  * 原来是一个 Fragment（挂在导航图的空壳 Activity 里）。改成独立 Activity 的原因：
@@ -60,7 +59,6 @@ class MainActivity : AppCompatActivity() {
 
     private val adapter = ConversationListAdapter(
         onOpenSingle = { row -> openSingle(row) },
-        onOpenGroup = { row -> openGroup(row) },
         onOpenHidden = { row -> showHidden(row) },
         onPin = {
             if (it is ConversationRow.Hidden) vm.setHidden(it, false) else vm.togglePin(it)
@@ -214,10 +212,6 @@ class MainActivity : AppCompatActivity() {
             popup.dismiss()
             startActivity(CompanionEditActivity.intent(this, 0L))
         }
-        content.rowNewGroup.setOnClickListener {
-            popup.dismiss()
-            startActivity(GroupEditActivity.intentCreate(this))
-        }
         // 和空态里那个按钮走同一段逻辑（同一份确认文案、同一份示例人设）
         content.rowAddSamples.setOnClickListener {
             popup.dismiss()
@@ -236,7 +230,6 @@ class MainActivity : AppCompatActivity() {
             allRows.filter { row ->
                 val name = when (row) {
                     is ConversationRow.Single -> row.row.companionName
-                    is ConversationRow.Group -> row.row.title
                     is ConversationRow.Hidden -> "隐藏会话"
                 }
                 name.contains(query, ignoreCase = true)
@@ -323,12 +316,8 @@ class MainActivity : AppCompatActivity() {
         startActivity(ChatActivity.intent(this, row.companionId))
     }
 
-    private fun openGroup(row: com.rabbitc.aicompanion.core.data.db.GroupListRow) {
-        startActivity(ChatActivity.intentGroup(this, row.conversationId))
-    }
-
     /**
-     * 点底部的「隐藏会话」：进独立聚合页（QQ「群助手」那种），一屏看全被收起的会话。
+     * 点底部的「隐藏会话」：进独立聚合页，一屏看全被收起的会话。
      * 原来这里是居中 Dialog 列一串名字，会话一多就挤成小字；列表页自身负责恢复 / 全部恢复。
      */
     private fun showHidden(@Suppress("UNUSED_PARAMETER") row: ConversationRow.Hidden) {

@@ -51,13 +51,6 @@
                     style="@style/QqSectionTitle"
                     android:text="和谁矛盾" />
 
-                <TextView
-                    style="@style/QqMuted"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="从下面的标签里选一个（只能选一个方向）。角色同时勾上两个标签时，编辑页会给出提醒。"
-                    android:textSize="12sp" />
-
                 <com.google.android.material.chip.ChipGroup
                     android:id="@+id/targetGroup"
                     android:layout_width="match_parent"

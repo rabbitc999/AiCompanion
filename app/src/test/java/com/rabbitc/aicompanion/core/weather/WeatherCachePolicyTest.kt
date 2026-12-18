@@ -1,13 +1,19 @@
 package com.rabbitc.aicompanion.core.weather
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 天气缓存的时间规则：30 分钟刷新、失败 5 分钟重试、2 小时过期。 */
+/** 天气缓存的时间规则：2 小时刷新、失败 5 分钟重试、2 小时过期。 */
 class WeatherCachePolicyTest {
 
     private val now = 1_796_636_700_000L
+
+    @Test
+    fun `refresh interval is two hours`() {
+        assertEquals(2L * 60 * 60 * 1000, WeatherCachePolicy.REFRESH_MS)
+    }
 
     @Test
     fun `data within two hours is usable`() {
@@ -18,7 +24,7 @@ class WeatherCachePolicyTest {
     }
 
     @Test
-    fun `does not refresh within thirty minutes`() {
+    fun `does not refresh within two hours`() {
         assertFalse(
             WeatherCachePolicy.shouldRefresh(
                 fetchedAt = now - WeatherCachePolicy.REFRESH_MS + 1,
@@ -29,7 +35,7 @@ class WeatherCachePolicyTest {
     }
 
     @Test
-    fun `refreshes after thirty minutes`() {
+    fun `refreshes after two hours`() {
         assertTrue(
             WeatherCachePolicy.shouldRefresh(
                 fetchedAt = now - WeatherCachePolicy.REFRESH_MS,

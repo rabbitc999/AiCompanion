@@ -11,8 +11,7 @@ import org.junit.Test
  * 这几条一旦错位，用户存的 `2` 会被刷成别的图，或者点「从相册选」等于选了一个渐变，
  * 但界面不会报错——所以只能靠测试盯住。
  *
- * 背景现在是全局共用（一个键），读取要能从老群聊键回落——钉住这个顺序，
- * 免得老用户升级后群聊背景突然没了。
+ * 背景全局共用一个键，读取不到或脏值一律回落默认。
  */
 class ChatBackgroundsTest {
 
@@ -44,18 +43,8 @@ class ChatBackgroundsTest {
     }
 
     @Test
-    fun `读取优先新键，回落老群聊键，最后默认`() = runTest {
-        // 新键在 → 直接用新键，即使老键也有值
-        assertEquals(
-            3,
-            ChatBackgrounds.readIndex { key -> if (key == ChatBackgrounds.KEY) "3" else "1" },
-        )
-        // 只有老群聊键 → 回落它（老用户升级不丢背景）
-        assertEquals(
-            2,
-            ChatBackgrounds.readIndex { key -> if (key == "group_chat_bg") "2" else null },
-        )
-        // 都没有 → 默认 0
+    fun `读取背景键，缺失或脏值回落默认`() = runTest {
+        assertEquals(3, ChatBackgrounds.readIndex { "3" })
         assertEquals(0, ChatBackgrounds.readIndex { null })
         // 脏值（非数字）→ 默认 0
         assertEquals(0, ChatBackgrounds.readIndex { "not-a-number" })

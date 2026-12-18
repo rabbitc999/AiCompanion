@@ -2,10 +2,9 @@
 <!--
     聊天设置页（对齐 QQ「聊天设置」的版式：分组白卡片 + 图标行 + 末端危险行）。
 
-    单聊从标题栏右上角「≡」进来，群聊从 ⋮ 进来——**同一个页面**，不再弹列表菜单。
-    单聊顶部先放一张「心情卡」（圆脸 + 档位 + 24h 曲线，群聊没有心情整张隐藏），
-    下面才是设置分组。群聊比单聊多一张「群管理」卡片（群设置 / 世界观），
-    卡片顺序按用得多少排：群管理 → 会话状态 → 背景 → 导出；
+    从标题栏右上角「≡」进来，不再弹列表菜单。
+    顶部先放一张「心情卡」（圆脸 + 档位 + 24h 曲线），下面才是设置分组。
+    卡片顺序按用得多少排：关于 Ta → 查找 → 导出；
     最后一张单独放红字，删记录不和良性操作混在一起。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -45,23 +44,18 @@
             android:orientation="vertical"
             android:padding="@dimen/page_margin">
 
-            <!-- ===== 此刻心情（单聊才有；群没有角色性格，也就不算心情） =====
+            <!-- ===== 此刻心情 =====
                  上方卡片只展示状态；下方单独一行是进心情页的入口。 -->
             <include
                 android:id="@+id/cardMood"
                 layout="@layout/card_mood" />
 
-            <!-- ===== 关于 Ta =====
-                 群聊：保留群设置 / 聊天记忆 / 聊天背景；单聊：关系 / 记忆 / 复制。 -->
+            <!-- ===== 关于 Ta ===== -->
             <LinearLayout
                 android:id="@+id/cardAbout"
                 style="@style/QqCard"
                 android:paddingTop="@dimen/gap_4"
                 android:paddingBottom="@dimen/gap_4">
-                <include
-                    android:id="@+id/rowGroupEdit"
-                    layout="@layout/item_settings_row" />
-
                 <include
                     android:id="@+id/rowCompanionEdit"
                     layout="@layout/item_settings_row" />
@@ -166,18 +160,6 @@
                     android:textSize="15sp"
                     android:visibility="gone" />
 
-                <!-- 解散群聊：只对群聊出现（群设置页里那个已经撤掉，统一收到这里） -->
-                <TextView
-                    android:id="@+id/btnDissolveGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="50dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:text="解散群聊"
-                    android:textColor="@color/qq_danger"
-                    android:textSize="15sp"
-                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

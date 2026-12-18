@@ -133,21 +133,6 @@ object RelationCodec {
      *
      * 现在的口径：**会变的放最后，不变的放前面。**
      */
-    /**
-     * 群聊版的稳定片段：**只留「分寸」，不要「温度」**。
-     *
-     * 私聊里「好感度决定当下的温度（今天愿不愿意多说两句）」是核心口径，
-     * 但群聊里各成员之间的亲疏由各自的立场决定，跟「今天愿不愿意说」无关。
-     * 群里的温度由 prompt 末尾的【你此刻对对方的感觉】单独负责。
-     *
-     * 另外**不含扮演资料**：群聊复用 `GroupProfile.setting`（这个群的世界观），
-     * 每个成员的角色扮演资料已经在群档案之外，重复注入会挤爆上下文。
-     */
-    fun groupStablePartOfPrompt(profile: RelationProfile): String = PromptTemplates.render(
-        "relation_group_stable",
-        relationCommonModel(profile),
-    )
-
     fun stablePartOfPrompt(profile: RelationProfile): String = PromptTemplates.render(
         "relation_stable",
         relationCommonModel(profile),

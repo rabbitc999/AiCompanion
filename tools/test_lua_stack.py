@@ -6,8 +6,8 @@
 1. native / JNI：配置并构建 third_party/LUA-HAL/build-jni，然后 ctest 跑
    status_api / memory_failures / runtime_depth / runtime_dispatch /
    runtime_fastpaths / compiler_roundtrip / jni_bridge 等回归。
-2. 插件脚本：调用 tools/lua_plugin_smoke.py，用 build-jni/lua.exe
-   加载七个内置插件的 main.lua，验证 spec()/handle()/on_prompt()。
+2. Lua 脚本：tools/lua_util_test.py 断言公共工具库；tools/lua_plugin_smoke.py
+   用 build-jni/lua.exe 加载七个内置插件的 main.lua，验证 spec()/handle()/on_prompt()。
 3. App 单测（可选 --with-gradle）：跑 Gradle testDebugUnitTest，
    校验 manifest / README / moduleDependencies / 十二城地铁数据。
 
@@ -39,6 +39,7 @@ BUILD_DIR = LUA_DIR / "build-jni"
 CMAKE_CACHE = BUILD_DIR / "CMakeCache.txt"
 LOCAL_PROPERTIES = ROOT / "local.properties"
 SMOKE = ROOT / "tools" / "lua_plugin_smoke.py"
+UTIL_TEST = ROOT / "tools" / "lua_util_test.py"
 
 JAVA_EXE = "java.exe" if os.name == "nt" else "java"
 CMAKE_EXE = "cmake.exe" if os.name == "nt" else "cmake"
@@ -152,8 +153,13 @@ def test_native(java_home: Path, *, no_configure: bool = False) -> None:
 
 def test_plugins(sample: str | None = None) -> None:
     require(SMOKE.is_file(), f"缺少插件冒烟脚本：{SMOKE}")
+    require(UTIL_TEST.is_file(), f"缺少工具库单测：{UTIL_TEST}")
     lua_exe = BUILD_DIR / ("lua.exe" if os.name == "nt" else "lua")
     require(lua_exe.is_file(), f"缺少 {lua_exe}，请先跑 native 构建")
+
+    step("运行公共工具库 Lua 单测")
+    rc = run([sys.executable, UTIL_TEST], cwd=ROOT)
+    require(rc == 0, "公共工具库 Lua 单测失败")
 
     step("运行内置插件 Lua 冒烟")
     cmd = [sys.executable, SMOKE]

@@ -28,24 +28,15 @@ object ConversationExporter {
         messages: List<MessageEntity>,
         companionName: String,
         userName: String = "我",
-    ): List<Line> = lines(messages) { m -> if (m.role == "user") userName else companionName }
-
-    /**
-     * 群聊版本：发言人由调用方逐条决定。
-     *
-     * 群里有 N 个人，一个 `companionName` 装不下，名字从消息自带的快照
-     * `senderName` 取（踢人、改名都不回填历史，导出的就是当时的叫法）。
-     */
-    fun lines(messages: List<MessageEntity>, speakerOf: (MessageEntity) -> String): List<Line> =
-        messages.mapNotNull { m ->
-            val text = bodyOf(m)
-            if (text.isEmpty() && m.attachmentIds.isBlank()) return@mapNotNull null
-            Line(
-                time = m.createdAt,
-                speaker = speakerOf(m),
-                text = if (text.isEmpty()) "[附件]" else text,
-            )
-        }
+    ): List<Line> = messages.mapNotNull { m ->
+        val text = bodyOf(m)
+        if (text.isEmpty() && m.attachmentIds.isBlank()) return@mapNotNull null
+        Line(
+            time = m.createdAt,
+            speaker = if (m.role == "user") userName else companionName,
+            text = if (text.isEmpty()) "[附件]" else text,
+        )
+    }
 
     /** 正文：AI 消息要剥掉关系哨兵，其余原样。 */
     private fun bodyOf(message: MessageEntity): String = when (message.role) {

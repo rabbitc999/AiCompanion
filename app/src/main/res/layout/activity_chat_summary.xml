@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 聊天记忆独立页：单聊可开关自动更新，单聊 / 群聊都能看全文记忆。 -->
+<!-- 聊天记忆独立页：可开关自动更新，也能看全文记忆。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -134,7 +134,7 @@
                         android:textSize="14sp" />
                 </LinearLayout>
 
-                <!-- 群聊摘要 / 旧版本没有三段标签的摘要：整段照原样显示 -->
+                <!-- 旧版本没有三段标签的摘要：整段照原样显示 -->
                 <TextView
                     android:id="@+id/summaryText"
                     style="@style/QqBody"

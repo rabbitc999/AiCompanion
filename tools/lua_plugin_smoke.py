@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """在桌面 Lua 解释器里冒烟测试内置插件脚本。
 
-不需要模拟器：抽出 App 里注入的 LuaJsonLib，给插件提供 host_* 桩函数，
-逐个加载 main.lua 并调用 spec()/handle()/on_prompt()，确认脚本能跑通。
-用途：改插件脚本后先跑这个，再跑 Gradle 单测。
+不需要模拟器：用 App 注入的同一份 LuaJsonLib（assets 里的 .lua），
+给插件提供 host_* 桩函数，逐个加载 main.lua 并调用 spec()/handle()/on_prompt()，
+确认脚本能跑通。用途：改插件脚本后先跑这个，再跑 Gradle 单测。
 """
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import sys
 import tempfile
@@ -16,13 +15,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ROOT / "app/src/main/assets/plugins"
-JSON_LIB_KT = ROOT / "app/src/main/java/com/rabbitc/aicompanion/core/plugin/LuaJsonLib.kt"
+JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
+UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
 
 HARNESS = r"""
-local plugin_dir, json_lib = ...
+local plugin_dir, json_lib, util_lib = ...
 ROOT_DIR = plugin_dir:match('^(.*)/[^/]+$') or '.'
 dofile(json_lib)
+-- 与 App 注入一致：公共工具库在插件脚本之前加载，插件可直接用 util.*。
+if util_lib then dofile(util_lib) end
 
 local settings = {
   amap_key = '', greeting = '你好', enabled = 'true', intensity = '3',
@@ -202,11 +204,8 @@ end
 
 
 def extract_json_lib() -> str:
-    text = JSON_LIB_KT.read_text(encoding="utf-8")
-    match = re.search(r'SOURCE:\s*String\s*=\s*"""(.*?)"""', text, re.S)
-    if not match:
-        raise RuntimeError("未能从 LuaJsonLib.kt 提取 SOURCE")
-    return match.group(1)
+    # 源码就在 assets 里，App 注入的也是这一份，不再从 Kotlin 字符串里抠。
+    return JSON_LIB_LUA.read_text(encoding="utf-8")
 
 
 def main() -> int:
@@ -232,7 +231,7 @@ def main() -> int:
             if not (plugin_dir / "main.lua").is_file():
                 continue
             result = subprocess.run(
-                [str(LUA_EXE), str(harness), str(plugin_dir), str(json_lib)],
+                [str(LUA_EXE), str(harness), str(plugin_dir), str(json_lib), str(UTIL_LUA)],
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
             )
             ok = result.returncode == 0 and ("SPEC_OK" in result.stdout or "PROMPT_OK" in result.stdout)

@@ -65,6 +65,9 @@ class CompanionEditActivity : AppCompatActivity() {
     private val expressions = mutableSetOf<String>()
     private val sliders = mutableMapOf<String, Int>()
 
+    /** MBTI 人格类型的存储值：空 = 「无」（默认）。 */
+    private var mbti: String = com.rabbitc.aicompanion.core.companion.Mbti.NONE
+
     /** 全局自定义标签目录：编辑页只用它扩充选项和冲突规则，不在这里写库。 */
     private var customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitCatalog()
 
@@ -217,6 +220,7 @@ class CompanionEditActivity : AppCompatActivity() {
             p.sliders.forEach { (k, v) ->
                 sliders[if (k == "占有欲") "占有强度" else k] = v
             }
+            mbti = p.mbti
             longDoc = p.longDoc
             // 角色加载完回填预览行（下面的 renderDoc 统一刷新），正文在独立页里看 / 改。
             binding.customNote.setText(p.customNote)
@@ -260,6 +264,7 @@ class CompanionEditActivity : AppCompatActivity() {
             customOptions(com.rabbitc.aicompanion.core.companion.CustomTraitCategory.EXPRESSION),
             expressions,
         )
+        fillMbti()
         configureRelationSection()
         // 性别芯片放进这里而不是只在 onCreate 铺一次：onCreate 时角色还没读出来，
         // 芯片会按默认值选中「秘密」，等档案加载完却没人重铺——老角色一进来性别就显示错了。
@@ -310,6 +315,20 @@ class CompanionEditActivity : AppCompatActivity() {
             val chip = group.getChildAt(i) as? Chip ?: continue
             chip.isChecked = chip.text.toString() in checked
         }
+    }
+
+    /**
+     * MBTI 芯片：无 + 16 型 + 自定义。「自定义」那颗点下去先弹输入框（见 [MbtiPicker]），
+     * 填完芯片上直接显示填的字；状态只有 [mbti] 一份，填了自定义会同步取消 16 型的勾选。
+     */
+    private fun fillMbti() {
+        MbtiPicker.bind(
+            activity = this,
+            group = binding.mbtiGroup,
+            current = mbti,
+            makeChip = { label -> newChip(binding.mbtiGroup, label) },
+            onPicked = { value -> mbti = value },
+        )
     }
 
     private fun fillMulti(group: ChipGroup, options: List<String>, checked: MutableSet<String>) {
@@ -411,7 +430,7 @@ class CompanionEditActivity : AppCompatActivity() {
      * 「单独设置 AI 属性」的三项控件。
      *
      * 总开关只控制这一块显隐：打开后这个角色的温度 / 深度思考 / 文件解析覆盖所绑定的
-     * AI 服务配置，单聊和群聊都生效（都在 AiServiceResolver.resolve 里应用）。
+     * AI 服务配置，在 AiServiceResolver.resolve 里应用。
      * 深度思考用两档（关 / 开），对应服务层的 0 / 2。
      */
     private fun buildAiOverrideControls() {
@@ -753,6 +772,7 @@ class CompanionEditActivity : AppCompatActivity() {
             // 内置 + 自定义滑块一起落库；旧「支配倾向 / 掌控感」等键不再写回
             sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
             customNote = binding.customNote.text.toString().trim(),
+            mbti = mbti,
             longDoc = longDoc,
         )
         val payload = json.encodeToString(PersonalityDraft.serializer(), draft)
@@ -813,7 +833,7 @@ class CompanionEditActivity : AppCompatActivity() {
                     )
                 }
             }
-            // 新建角色时把 id 交给调用方（AI 群聊的「邀请成员」要靠它先把角色建出来才能拉进群）
+            // 新建角色时把 id 交给调用方
             setResult(
                 if (existing == null) RESULT_CREATED else RESULT_UPDATED,
                 Intent().putExtra(EXTRA_COMPANION_ID, entity.id),
@@ -830,9 +850,6 @@ class CompanionEditActivity : AppCompatActivity() {
 
         /** 编辑完成。 */
         const val RESULT_UPDATED = RESULT_FIRST_USER + 2
-
-        /** 从返回的 Intent 里取角色 id（建群邀请成员页用）。 */
-        fun companionIdFrom(data: Intent?): Long = data?.getLongExtra(EXTRA_COMPANION_ID, 0L) ?: 0L
 
         fun intent(context: Context, companionId: Long): Intent =
             Intent(context, CompanionEditActivity::class.java).putExtra(EXTRA_COMPANION_ID, companionId)

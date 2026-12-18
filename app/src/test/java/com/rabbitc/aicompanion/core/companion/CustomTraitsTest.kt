@@ -136,21 +136,6 @@ class CustomTraitsTest {
     }
 
     @Test
-    fun `guide works for group stable prompt too`() {
-        val catalog = CustomTraitCatalog(
-            listOf(trait(explanation = "遇事不争不抢")),
-        )
-        CustomTraitsStore.install(catalog)
-        val companion = CompanionEntity(
-            name = "小咸",
-            personalityJson = """{"styles":["佛系咸鱼"]}""",
-        )
-        val prompt = PromptAssembler.buildGroupStablePrompt(companion)
-        assertTrue(prompt.contains("自定义性格标签的具体含义"))
-        assertTrue(prompt.contains("遇事不争不抢"))
-    }
-
-    @Test
     fun `multiple conflicts with different reasons are all kept`() {
         val conflicts = listOf(
             CustomConflict("高冷", "一个冷淡疏离，一个时刻粘人"),
@@ -175,8 +160,40 @@ class CustomTraitsTest {
         assertTrue(system.id == "傲娇") // 内置项 id 就是标签名，不带 sys- 前缀
         // 内置标签不能进自定义目录
         assertTrue(CustomTraits.validateLabel("傲娇", CustomTraitCatalog()) != null)
-        // 没有额外说明的内置标签返回 null，不会凭空造一条
-        assertTrue(SystemTraits.builtinConfigOf("恋人式陪伴") == null)
+        // 每个内置标签都要有说明——详情页点开不能是空的
+        assertTrue(SystemTraits.builtinConfigOf("恋人式陪伴") != null)
+    }
+
+    @Test
+    fun `every builtin label has a detailed config`() {
+        // 配置补全后，五个分类的每一个内置标签都能点开看到解释和示例
+        for (label in SystemTraits.ALL_LABELS) {
+            val config = SystemTraits.builtinConfigOf(label)
+            assertTrue("缺少内置配置：$label", config != null)
+            assertTrue("缺少解释：$label", config!!.explanation.isNotBlank())
+            assertTrue("缺少示例：$label", config.examples.isNotBlank())
+            // id 就用标签名，内置项不进自定义目录
+            assertEquals(label, config.id)
+        }
+    }
+
+    @Test
+    fun `builtin conflicts drive the detection rules`() {
+        val rules = CustomTraits.builtinConflictRules()
+        // 详情页展示的矛盾，选标签时也必须报警——两边读同一份配置
+        assertTrue(rules.any { it.first == "高冷" && it.second == "黏人" })
+        assertTrue(rules.any { it.first == "毒舌" && it.second == "温柔" })
+        assertTrue(rules.any { it.first == "情绪稳定" && it.second == "敏感" })
+
+        val conflicts = CompanionsViewModel.personalityConflicts(
+            styles = listOf("毒舌", "温柔"),
+            dynamics = emptyList(),
+            emotions = listOf("情绪稳定", "敏感"),
+            expressions = emptyList(),
+        )
+        assertEquals(2, conflicts.size)
+        assertTrue(conflicts.any { it.contains("毒舌 × 温柔") })
+        assertTrue(conflicts.any { it.contains("情绪稳定 × 敏感") })
     }
 
     @Test
@@ -204,5 +221,88 @@ class CustomTraitsTest {
         val guide = CustomTraits.guide(traits.map { it.label }, CustomTraitCatalog(traits))
         assertTrue(guide.length <= CustomTraits.GUIDE_LIMIT + 80) // 允许标题那一行
         assertTrue(guide.contains("标签1"))
+    }
+
+    @Test
+    fun `conflicts about a label include declarations written on the other side`() {
+        val catalog = CustomTraitCatalog(
+            listOf(
+                trait(
+                    "t1",
+                    "佛系咸鱼",
+                    conflicts = listOf(CustomConflict("直球", "一个随缘一个太直白")),
+                ),
+            ),
+        )
+
+        // 「黏人」自己没写矛盾，但内置配置里「高冷」「独立感强」都点名了它——详情里也要看得到
+        val aboutClingy = CustomTraits.conflictsAbout("黏人", catalog)
+        val fromGaoLeng = aboutClingy.first { it.other == "高冷" }
+        assertTrue(fromGaoLeng.reason.contains("冷淡疏离"))
+        assertTrue(aboutClingy.any { it.other == "独立感强" })
+
+        // 用户写在自定义标签上的指向，内置标签详情也要看到，且方向要翻过来
+        val aboutDirect = CustomTraits.conflictsAbout("直球", catalog)
+        val fromCustom = aboutDirect.first { it.other == "佛系咸鱼" }
+        assertEquals("一个随缘一个太直白", fromCustom.reason)
+        // 内置配置里「直球」也点名了「腹黑」，一并列出来
+        assertTrue(aboutDirect.any { it.other == "腹黑" })
+
+        // 自己声明的那一侧照常显示
+        assertTrue(CustomTraits.conflictsAbout("高冷", catalog).any { it.other == "黏人" })
+
+        // 和谁都无关的标签不该凭空冒出矛盾
+        assertTrue(CustomTraits.conflictsAbout("傲娇", catalog).isEmpty())
+    }
+
+    @Test
+    fun `identical conflict declarations are not repeated`() {
+        val duplicate = CustomConflict("直球", "同样的原因")
+        val catalog = CustomTraitCatalog(
+            listOf(trait(conflicts = listOf(duplicate, duplicate.copy()))),
+        )
+        assertEquals(1, CustomTraits.conflictsAbout("佛系咸鱼", catalog).size)
+    }
+
+    @Test
+    fun `conflicts from other labels exclude own declarations`() {
+        val catalog = CustomTraitCatalog(
+            listOf(
+                trait("t1", "佛系咸鱼", conflicts = listOf(CustomConflict("直球", "一个随缘一个太直白"))),
+            ),
+        )
+        // 用户写在自定义标签上的指向，方向要翻过来
+        assertEquals(
+            listOf(CustomConflict("佛系咸鱼", "一个随缘一个太直白")),
+            CustomTraits.conflictsFromOthers("直球", catalog),
+        )
+        // 内置标签之间同样算「写在别处」
+        assertTrue(CustomTraits.conflictsFromOthers("黏人", catalog).any { it.other == "高冷" })
+        // 本标签自己声明的不混进来
+        assertTrue(CustomTraits.conflictsFromOthers("佛系咸鱼", catalog).isEmpty())
+    }
+
+    @Test
+    fun `foreign conflicts carry author id and index for editing in original direction`() {
+        val catalog = CustomTraitCatalog(
+            listOf(
+                trait("b-id", "B", conflicts = listOf(CustomConflict("A", "理由一"))),
+                trait("c-id", "C", conflicts = listOf(CustomConflict("A", "理由二"))),
+            ),
+        )
+        // B 写了 B→A，从 A 看要能拿到「作者=B、第 0 条、原方向 B→A」，跳过去锁定目标 A
+        val aboutA = CustomTraits.foreignConflictsAbout("A", catalog)
+        assertEquals(2, aboutA.size)
+        val fromB = aboutA.first { it.ownerLabel == "B" }
+        assertEquals("b-id", fromB.ownerId)
+        assertEquals(0, fromB.index)
+        assertEquals("A", fromB.conflict.other)
+        assertEquals("理由一", fromB.conflict.reason)
+
+        // 内置标签写的声明没有 id（只读），界面据此不给箭头
+        val fromBuiltin = CustomTraits.foreignConflictsAbout("黏人", catalog)
+            .first { it.ownerLabel == "高冷" }
+        assertEquals(null, fromBuiltin.ownerId)
+        assertEquals("黏人", fromBuiltin.conflict.other)
     }
 }

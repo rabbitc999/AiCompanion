@@ -8,7 +8,7 @@ import com.rabbitc.aicompanion.databinding.ForwardChatCardBinding
 /**
  * 把转发快照画进聊天气泡里的卡片。
  *
- * 单聊 / 群聊两个适配器共用：只负责卡片的文字和点击，气泡左右 / 多选勾选由各自的 adapter 管。
+ * 只负责转发卡片的文字和点击；气泡左右 / 多选勾选由 adapter 管。
  */
 object ForwardCardBinder {
     fun bind(

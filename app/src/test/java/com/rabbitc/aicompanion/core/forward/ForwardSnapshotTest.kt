@@ -22,7 +22,7 @@ class ForwardSnapshotTest {
 
     @Test
     fun `encode decode roundtrip`() {
-        val snapshot = ForwardSnapshot(ForwardSnapshot.GROUP_TITLE, true, items)
+        val snapshot = ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), items)
         val encoded = ForwardSnapshot.encode(snapshot)
         assertTrue(encoded.startsWith("[[FORWARD]]"))
         assertEquals(snapshot, ForwardSnapshot.decode(encoded))
@@ -47,12 +47,11 @@ class ForwardSnapshotTest {
     @Test
     fun `single title only includes other name`() {
         assertEquals("与憨憨的聊天记录", ForwardSnapshot.singleTitle("憨憨"))
-        assertEquals("群聊的聊天记录", ForwardSnapshot.GROUP_TITLE)
     }
 
     @Test
     fun `chat list preview shows title not raw json`() {
-        val snapshot = ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), false, items)
+        val snapshot = ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), items)
         val preview = SpeechText.preview(ForwardSnapshot.encode(snapshot))
         assertTrue(preview.startsWith("[记录]"))
         assertTrue(preview.contains("与憨憨的聊天记录"))
@@ -61,8 +60,8 @@ class ForwardSnapshotTest {
 
     @Test
     fun `promptText carries title sender body and attachment placeholders`() {
-        val text = ForwardSnapshot(ForwardSnapshot.GROUP_TITLE, true, items).promptText()
-        assertTrue(text.startsWith("【聊天记录：群聊的聊天记录】"))
+        val text = ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), items).promptText()
+        assertTrue(text.startsWith("【聊天记录：与憨憨的聊天记录】"))
         assertTrue(text.contains("然后你可以参考一下这个方案"))
         assertTrue(text.contains("小圆"))
         assertTrue(text.contains("[图片]"))
@@ -75,7 +74,7 @@ class ForwardSnapshotTest {
     @Test
     fun `promptText caps item count and total chars`() {
         val many = (1..50).map { ForwardItem("我", true, 1000L + it, "第${it}条") }
-        val snapshot = ForwardSnapshot(ForwardSnapshot.GROUP_TITLE, true, many)
+        val snapshot = ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), many)
         val capped = snapshot.promptText(limit = 5, maxChars = 10_000)
         assertTrue(capped.contains("后面还有 45 条，这里省略了"))
         assertFalse("超出条数的正文不能出现", capped.contains("第6条"))
@@ -93,7 +92,7 @@ class ForwardSnapshotTest {
             id = 3,
             conversationId = 1,
             role = ForwardSnapshot.ROLE,
-            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.GROUP_TITLE, true, items)),
+            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), items)),
             createdAt = 2000L,
         )
         val reply = MessageEntity(id = 2, conversationId = 1, role = "assistant", content = "你好呀", createdAt = 3000L)
@@ -104,7 +103,7 @@ class ForwardSnapshotTest {
             current = null,
         )
         val prompt = plan.messages.joinToString("\n") { it.content }
-        assertTrue(prompt.contains("【聊天记录：群聊的聊天记录】"))
+        assertTrue(prompt.contains("【聊天记录：与憨憨的聊天记录】"))
         assertTrue(prompt.contains("然后你可以参考一下这个方案"))
         assertTrue(prompt.contains("[图片]"))
         assertFalse("裸 JSON 绝不能进 prompt", prompt.contains("[[FORWARD]]"))
@@ -118,7 +117,7 @@ class ForwardSnapshotTest {
             id = 1,
             conversationId = 1,
             role = ForwardSnapshot.ROLE,
-            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.singleTitle("小圆"), false, items)),
+            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.singleTitle("小圆"), items)),
             createdAt = 10_000L,
         )
         val current = MessageEntity(id = 2, conversationId = 1, role = "user", content = "帮我看看这段", createdAt = 20_000L)
@@ -143,7 +142,7 @@ class ForwardSnapshotTest {
             id = 1,
             conversationId = 1,
             role = ForwardSnapshot.ROLE,
-            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.GROUP_TITLE, true, items)),
+            content = ForwardSnapshot.encode(ForwardSnapshot(ForwardSnapshot.singleTitle("憨憨"), items)),
             createdAt = 1_000L,
         )
         val current = MessageEntity(id = 2, conversationId = 1, role = "user", content = "你好", createdAt = 200_000L)
