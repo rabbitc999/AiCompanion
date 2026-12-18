@@ -3,14 +3,15 @@
   "name": "地铁路线规划",
   "author": "小兔糖糖_OvO",
   "authorId": "rabbitc",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "kind": [
     "tool"
   ],
   "apiVersion": 1,
   "hooks": [],
   "tools": [
-    "metro_route"
+    "metro_route",
+    "metro_info"
   ],
   "moduleDependencies": [
     {

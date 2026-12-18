@@ -1,0 +1,16 @@
+{
+  "id": "rps",
+  "name": "石头剪刀布",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "2.1.0",
+  "kind": ["prompt", "tool"],
+  "apiVersion": 1,
+  "hooks": ["on_prompt", "on_outbound"],
+  "tools": ["rps_start", "rps_play", "rps_stop"],
+  "permissions": ["storage"],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

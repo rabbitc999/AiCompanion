@@ -247,9 +247,27 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         "board": int(num(op.get("avg_board_time"), 3)),
     }
 
+    # 运营公司：Company.Lines 反查 line_id -> 公司简称（给信息查询工具用，不进路径规划）。
+    operator_of: dict[str, str] = {}
+    for company in raw.get("operator_companies") or []:
+        if not isinstance(company, dict):
+            continue
+        op_name = company.get("ShortName") or company.get("Name") or ""
+        for lid in company.get("Lines") or []:
+            if lid and op_name:
+                operator_of[lid] = op_name
+    # 运营时间：line_id -> [首班, 末班]（各线路全天口径，细节由 headway 给）。
+    open_of: dict[str, list[str]] = {}
+    for row in raw.get("open_times") or []:
+        if isinstance(row, dict) and row.get("line_id"):
+            open_of[row["line_id"]] = [
+                row.get("start_time") or "", row.get("end_time") or "",
+            ]
+
     # direction id -> direction key（拥挤规则用 id 引用方向）
     dir_ids: dict[str, str] = {}
     lines: dict[str, list] = {}
+    line_info: dict[str, dict] = {}
     dirs: dict[str, dict] = {}
     speed_limits: dict[tuple[str, str, str], float] = {}
     for sl in raw.get("speed_limits") or []:
@@ -271,6 +289,17 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
             round(brake, 3),
             1 if line.get("special") else 0,
         ]
+        # 线路详情供 metro_info 查询：编组 / 最高速度 / 开通年份 / 运营公司 / 运营时间。
+        # 刻意不含 link / image / resource_links —— 纯文本，不给 AI 塞外链。
+        line_info[line_id] = {
+            "name": line.get("name") or line_id,
+            "formation": formation,
+            "speed": speed,
+            "year": int(num(line.get("open_year"), 0)),
+            "op": operator_of.get(line_id, ""),
+            "open": open_of.get(line_id, ["", ""]),
+            "color": line.get("color") or "",
+        }
         for direction in line.get("direction") or []:
             if direction.get("is_fast"):
                 continue
@@ -350,6 +379,7 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         # 一条线若只剩被删掉的未来方向，就别在插件里留这条空线。
         if not any(key.startswith(line_id + "|") for key in dirs):
             lines.pop(line_id, None)
+            line_info.pop(line_id, None)
 
     stations: dict[str, list] = {}
     for st in raw.get("stations") or []:
@@ -435,6 +465,7 @@ def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
         "city": city,
         "op": operation,
         "lines": lines,
+        "info": line_info,
         "dirs": dirs,
         "stations": stations,
         "transfers": transfers,

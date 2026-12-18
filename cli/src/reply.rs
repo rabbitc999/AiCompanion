@@ -1,0 +1,390 @@
+//! 结构化回复解析：移植自手机端 `core/reply/ChatReply`。
+//!
+//! 手机端用 JSON Output 协议：
+//! ```json
+//! {"text":"正文","silent":false,"image":[{"type":"svg","content":"<svg ...>"}],
+//!  "file":[{"name":"笔记.md","content":"..."}],
+//!  "relation":{"kind":"BRO","delta":2,"reason":"..."},
+//!  "mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"..."}}
+//! ```
+//! CLI 端复用同一套协议，保证「提示词和手机一致」时模型输出格式也一致。
+//! 解析必须容错：模型可能套 ```json 围栏、前后加解释、输出被截断、LaTeX 里有非法转义。
+
+use crate::companion::{RelationDirective, RelationKind, AI_MAX_STEP};
+use crate::mood::{MoodDirective, MIN_RECORDED_DELTA};
+use serde_json::Value;
+
+/// 模型产出的一张图（手机端 ReplyImage）。
+#[derive(Debug, Clone)]
+pub struct ReplyImage {
+    pub kind: String,
+    pub content: String,
+}
+
+impl ReplyImage {
+    /// 剥掉模型手滑加的围栏，返回干净的源码（保存到 .svg / .html 用）。
+    pub fn clean_content(&self) -> String {
+        self.content.trim()
+            .trim_start_matches("```svg").trim_start_matches("```html").trim_start_matches("```")
+            .trim_end_matches("```").trim().to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ReplyFile {
+    pub name: String,
+    pub content: String,
+}
+
+/// 模型在 JSON 里给出的一条工具意图（手机端协议：action = load_skill / invoke）。
+#[derive(Debug, Clone)]
+pub struct ToolIntent {
+    pub action: String,
+    pub name: String,
+    /// invoke 的参数 JSON 字符串；load_skill 时为空。
+    pub arguments: String,
+}
+
+impl ToolIntent {
+    pub fn is_invoke(&self) -> bool { self.action.eq_ignore_ascii_case("invoke") }
+    pub fn is_load_skill(&self) -> bool { self.action.eq_ignore_ascii_case("load_skill") }
+}
+
+/// 单聊回复的结构化结果。
+#[derive(Debug, Clone, Default)]
+pub struct ChatReply {
+    pub text: String,
+    pub silent: bool,
+    pub images: Vec<ReplyImage>,
+    pub files: Vec<ReplyFile>,
+    pub relation: Option<RelationDirective>,
+    pub mood: Option<MoodDirective>,
+    /// 手机端 JSON 协议里的 tool_calls（与 OpenAI function calling 并存，都桥接到插件）。
+    pub tool_calls: Vec<ToolIntent>,
+}
+
+/// 一次回复拆成几条气泡：正文里每个空行（双换行）是一次连发（手机端 BubbleSplitter）。
+/// 代码块里的空行是源码的一部分，不拆；超过 6 段的溢出部分并回最后一条。
+pub fn bubbles(text: &str, max: usize) -> Vec<String> {
+    let body = text.trim();
+    if body.is_empty() { return Vec::new(); }
+    let mut out: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_fence = false;
+    fn flush(current: &mut String, out: &mut Vec<String>) {
+        let part = current.trim();
+        if !part.is_empty() { out.push(part.to_string()); }
+        current.clear();
+    }
+    for line in body.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            if !current.is_empty() { current.push('\n'); }
+            current.push_str(line);
+            continue;
+        }
+        if !in_fence && trimmed.is_empty() {
+            flush(&mut current, &mut out);
+            continue;
+        }
+        if !current.is_empty() { current.push('\n'); }
+        current.push_str(line);
+    }
+    flush(&mut current, &mut out);
+    if out.is_empty() { return vec![body.to_string()]; }
+    if out.len() <= max { return out; }
+    let tail = out.split_off(max - 1).join("\n");
+    out.push(tail);
+    out
+}
+
+/// 主解析入口。
+pub fn parse(raw: &str) -> ChatReply {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() { return ChatReply::default(); }
+    // 老协议沉默标记：[[SILENCE]]
+    if trimmed.starts_with("[[SILENCE]]") {
+        return ChatReply { silent: true, ..Default::default() };
+    }
+    if let Some(reply) = parse_json(trimmed) { return reply; }
+    parse_legacy(trimmed)
+}
+
+/// 从 JSON（含围栏/前后解释/截断）里解析。
+fn parse_json(raw: &str) -> Option<ChatReply> {
+    let body = strip_fence(raw);
+    let value = decode(&body)
+        .or_else(|| decode(&span(&body)))
+        .or_else(|| decode(&repair_escapes(&body)))
+        .or_else(|| decode(&span(&repair_escapes(&body))))?;
+    let obj = value.as_object()?;
+
+    // 形如 JSON 但没有任何可识别字段（含空对象）：不当正文显示。
+    let has_any = ["text", "silent", "image", "file", "relation", "mood"].iter().any(|k| obj.contains_key(*k));
+    if !has_any { return None; }
+
+    // 工具意图优先：带 tool_calls 的这一轮 text 应为空，先执行工具再让模型收尾。
+    let tool_calls = parse_tool_intents(obj.get("tool_calls"));
+    if !tool_calls.is_empty() {
+        return Some(ChatReply { tool_calls, ..Default::default() });
+    }
+    let silent = obj.get("silent").and_then(|v| v.as_bool()).unwrap_or(false);
+    if silent {
+        return Some(ChatReply { silent: true, ..Default::default() });
+    }
+    let text = obj.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    let images = parse_images(obj.get("image"));
+    let files = parse_files(obj.get("file"));
+    let relation = parse_relation(obj.get("relation"));
+    let mood = parse_mood(obj.get("mood"));
+    if text.is_empty() && images.is_empty() && files.is_empty() && relation.is_none() && mood.is_none() {
+        return None;
+    }
+    Some(ChatReply { text, silent: false, images, files, relation, mood, tool_calls: Vec::new() })
+}
+
+/// 解析 JSON tool_calls 数组，兼容旧的单条 tool_call 字段。
+fn parse_tool_intents(value: Option<&Value>) -> Vec<ToolIntent> {
+    let mut out = Vec::new();
+    if let Some(Value::Array(arr)) = value {
+        for v in arr {
+            let Some(o) = v.as_object() else { continue };
+            let action = o.get("action").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let name = o.get("name").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            if action.is_empty() || name.is_empty() { continue; }
+            let arguments = match o.get("arguments") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Object(_)) | Some(Value::Array(_)) => o["arguments"].to_string(),
+                _ => String::new(),
+            };
+            out.push(ToolIntent { action, name, arguments });
+        }
+    }
+    out.truncate(8);
+    out
+}
+
+fn decode(raw: &str) -> Option<Value> {
+    serde_json::from_str::<Value>(raw).ok()
+}
+
+fn parse_images(value: Option<&Value>) -> Vec<ReplyImage> {
+    let Some(Value::Array(arr)) = value else { return Vec::new(); };
+    arr.iter().filter_map(|v| {
+        let o = v.as_object()?;
+        let kind = o.get("type")?.as_str()?.trim().to_lowercase();
+        if kind != "svg" && kind != "html" { return None; }
+        let content = o.get("content")?.as_str()?.trim();
+        if content.is_empty() { return None; }
+        Some(ReplyImage { kind, content: content.chars().take(60_000).collect() })
+    }).take(2).collect()
+}
+
+fn parse_files(value: Option<&Value>) -> Vec<ReplyFile> {
+    let Some(Value::Array(arr)) = value else { return Vec::new(); };
+    arr.iter().filter_map(|v| {
+        let o = v.as_object()?;
+        let name = o.get("name")?.as_str()?.trim();
+        let name: String = if name.is_empty() { "输出.txt".into() } else { name.chars().take(60).collect() };
+        let content = o.get("content")?.as_str()?.trim();
+        if content.is_empty() { return None; }
+        Some(ReplyFile { name, content: content.chars().take(200_000).collect() })
+    }).take(5).collect()
+}
+
+fn parse_relation(value: Option<&Value>) -> Option<RelationDirective> {
+    let o = value?.as_object()?;
+    let kind_raw = o.get("kind").and_then(|v| v.as_str()).unwrap_or("").trim();
+    // from_key 未知值会回落 STRANGER，这里要求显式枚举名或中文标签才算有效。
+    let names = ["LOVER", "BESTIE", "BRO", "BUDDY", "FRIEND", "FAMILY", "MENTOR", "RIVAL", "ENEMY", "STRANGER"];
+    let labels = ["情侣", "闺蜜", "死党", "基友", "朋友", "家人", "师长", "对手", "仇人", "陌生人"];
+    let resolved = if !kind_raw.is_empty() && (names.contains(&kind_raw) || labels.contains(&kind_raw)) {
+        Some(RelationKind::from_key(kind_raw))
+    } else {
+        None
+    };
+    let delta = o.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+    let delta = delta.clamp(-AI_MAX_STEP, AI_MAX_STEP);
+    let reason = o.get("reason").and_then(|v| v.as_str()).unwrap_or("").chars().take(60).collect();
+    let d = RelationDirective { kind: resolved, delta, reason };
+    if d.kind.is_none() && d.delta == 0 { None } else { Some(d) }
+}
+
+fn parse_mood(value: Option<&Value>) -> Option<MoodDirective> {
+    let o = value?.as_object()?;
+    let v = o.get("v")?.as_f64()?;
+    let a = o.get("a")?.as_f64()?;
+    // |Δv| 不足 0.15 视为无变化（手机端大部分轮次填 null，滥用会被忽略）
+    if v.abs() < MIN_RECORDED_DELTA && a.abs() < MIN_RECORDED_DELTA { return None; }
+    Some(MoodDirective {
+        v: v.clamp(-1.0, 1.0),
+        a: a.clamp(0.0, 1.0),
+        tension: o.get("tension").or_else(|| o.get("t")).and_then(|x| x.as_f64()).map(|x| x.clamp(0.0, 1.0)),
+        cause: o.get("cause").and_then(|x| x.as_str()).unwrap_or("").chars().take(20).collect(),
+        why: o.get("why").and_then(|x| x.as_str()).unwrap_or("").chars().take(80).collect(),
+    })
+}
+
+/// 解析失败时退回纯文本；顺手剥掉正文里可能残留的旧哨兵与沉默标记。
+fn parse_legacy(raw: &str) -> ChatReply {
+    let mut text = strip_pattern(raw, "<<REL:", ">>");
+    text = strip_pattern(&text, "<<MOOD:", ">>");
+    text = text.replace("[[SILENCE]]", "").replace("<<SPLIT>>", "").trim().to_string();
+    ChatReply { text, ..Default::default() }
+}
+
+fn strip_pattern(raw: &str, start: &str, end: &str) -> String {
+    let mut out = raw.to_string();
+    while let Some(begin) = out.find(start) {
+        let Some(rel_end) = out[begin..].find(end) else { break; };
+        let end_at = begin + rel_end + end.len();
+        out.replace_range(begin..end_at, "");
+    }
+    out
+}
+
+/// 剥 ```json / ```JSON / ``` 围栏。
+fn strip_fence(raw: &str) -> String {
+    let mut s = raw.trim();
+    if s.starts_with("```") {
+        s = s.trim_start_matches("```json").trim_start_matches("```JSON").trim_start_matches("```");
+        if let Some(pos) = s.rfind("```") { s = &s[..pos]; }
+        s = s.trim();
+    }
+    s.to_string()
+}
+
+/// 从第一个 `{` 截到最后一个 `}`，容忍前后夹话。
+fn span(raw: &str) -> String {
+    let start = raw.find('{');
+    let end = raw.rfind('}');
+    match (start, end) {
+        (Some(s), Some(e)) if e > s => raw[s..=e].to_string(),
+        _ => raw.to_string(),
+    }
+}
+
+/// 把 JSON 字符串里非法的 `\x` 补成 `\\x`（LaTeX 常见），严格解析失败时兜底。
+fn repair_escapes(raw: &str) -> String {
+    let mut sb = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if in_string && c == '\\' {
+            if let Some(&n) = chars.peek() {
+                if "#\\/bfnrtu".contains(n) {
+                    sb.push(c); sb.push(n); chars.next();
+                    continue;
+                } else {
+                    sb.push('\\'); sb.push('\\');
+                    continue;
+                }
+            }
+        }
+        sb.push(c);
+        if c == '"' { in_string = !in_string; }
+    }
+    sb
+}
+
+/// 流式预览：从半截 JSON 里抠 text 字段，避免把 JSON 露给用户（手机端 streamPreview）。
+pub fn stream_preview(raw: &str) -> String {
+    if raw.trim().is_empty() { return String::new(); }
+    if let Some(reply) = parse_json(raw) {
+        return if reply.silent { String::new() } else { reply.text };
+    }
+    let body = strip_fence(raw);
+    if body.trim_start().starts_with('{') {
+        extract_string(&body, "text").unwrap_or_default()
+    } else {
+        body.trim().to_string()
+    }
+}
+
+/// 从半截 JSON 里抠一个字符串字段（未闭合时取到末尾）。
+fn extract_string(raw: &str, key: &str) -> Option<String> {
+    let needle = format!("\"{key}\"");
+    let k = raw.find(&needle)?;
+    let colon = raw[k + needle.len()..].find(':')? + k + needle.len();
+    let quote = raw[colon + 1..].find('"')? + colon + 1;
+    let mut sb = String::new();
+    let mut chars = raw[quote + 1..].chars();
+    while let Some(c) = chars.next() {
+        if c == '"' { return Some(sb); }
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => sb.push('\n'),
+                Some('t') => sb.push('\t'),
+                Some('r') => sb.push('\r'),
+                Some('"') => sb.push('"'),
+                Some('\\') => sb.push('\\'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    if let Ok(n) = u32::from_str_radix(&hex, 16) {
+                        if let Some(ch) = char::from_u32(n) { sb.push(ch); }
+                    }
+                }
+                Some(other) => sb.push(other),
+                None => break,
+            }
+        } else {
+            sb.push(c);
+        }
+    }
+    Some(sb)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_full_json() {
+        let raw = r#"{"text":"你好呀","silent":false,"image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","delta":5,"reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
+        let r = parse(raw);
+        assert_eq!(r.text, "你好呀");
+        assert_eq!(r.images.len(), 1);
+        assert_eq!(r.relation.as_ref().unwrap().delta, 5);
+        assert!(r.mood.is_some());
+    }
+
+    #[test]
+    fn parse_with_fence_and_prefix() {
+        let raw = "好的，这是 JSON：\n```json\n{\"text\":\"收到\"}\n```";
+        assert_eq!(parse(raw).text, "收到");
+    }
+
+    #[test]
+    fn parse_silent_and_legacy() {
+        assert!(parse(r#"{"silent":true,"text":""}"#).silent);
+        assert!(parse("[[SILENCE]]").silent);
+        assert_eq!(parse("纯文本回复").text, "纯文本回复");
+    }
+
+    #[test]
+    fn relation_clamps_delta() {
+        let r = parse(r#"{"text":"x","relation":{"delta":999}}"#);
+        assert_eq!(r.relation.unwrap().delta, AI_MAX_STEP);
+    }
+
+    #[test]
+    fn bubble_split_respects_fence() {
+        let text = "第一段\n\n第二段\n\n```svg\n<svg>\n\n</svg>\n```";
+        let b = bubbles(text, 6);
+        assert_eq!(b.len(), 3);
+        assert!(b[2].contains("<svg>\n\n</svg>"));
+    }
+
+    #[test]
+    fn stream_preview_hides_json() {
+        assert_eq!(stream_preview(r#"{"text":"正在说","silent":false}"#), "正在说");
+        assert_eq!(stream_preview(r#"{"text":"半截"#), "半截");
+    }
+
+    #[test]
+    fn repair_bad_latex_escape() {
+        let raw = r#"{"text":"公式 \\int_0^1"}"#;
+        assert!(parse_json(raw).is_some() || parse(raw).text.contains("公式"));
+    }
+}

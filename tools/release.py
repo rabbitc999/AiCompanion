@@ -110,7 +110,7 @@ def main():
     tag_version = args.tag.lstrip("v")
     print("仓库      : %s" % slug)
     print("APK       : %s (%.1f MB)" % (apk, os.path.getsize(apk) / 1048576))
-    print("versionCode/versionName : %s / %s" % (code, name))
+    print("version     : %s" % name)
     print("tag       : %s" % args.tag)
     if tag_version != name:
         raise SystemExit("tag 与 versionName 不一致：%s vs %s（先改 app/build.gradle.kts）" % (tag_version, name))

@@ -19,6 +19,7 @@ class BuiltinPluginsTest {
     private val expectedIds = setOf(
         "city-weather", "language-boost", "location-weather", "metro-planner",
         "navigation-service", "table-view", "web-search",
+        "gomoku", "xiangqi", "rps", "dice", "daily-fortune", "idiom-chain",
     )
 
     @Test
@@ -135,11 +136,19 @@ class BuiltinPluginsTest {
             assertEquals(city, obj.getValue("city").toString().trim('"'))
 
             val lines = obj.getValue("lines").jsonObject
+            val info = obj.getValue("info").jsonObject
             val dirs = obj.getValue("dirs").jsonObject
             val stations = obj.getValue("stations").jsonObject
             val transfers = obj.getValue("transfers").jsonObject
             val virtual = obj.getValue("virtual").jsonArray
             assertTrue("$city needs several lines", lines.isNotEmpty())
+            // 每条线都要有可查询的元信息（metro_info 用），且刻意不含 link/image 外链字段。
+            assertEquals("$city needs line info for every line", lines.size, info.size)
+            info.values.forEach { node ->
+                val meta = node.jsonObject
+                assertTrue("$city line info needs formation", meta.containsKey("formation"))
+                assertTrue("$city line info must not carry links", !meta.containsKey("link"))
+            }
             assertTrue("$city needs direction keys", dirs.size >= 8)
             assertTrue("$city needs station coordinates", stations.size > 20)
             assertTrue("$city needs transfer stations", transfers.isNotEmpty() || virtual.isNotEmpty())
@@ -161,6 +170,22 @@ class BuiltinPluginsTest {
                 assertTrue("$city hull lat out of range", lat in 18.0..54.0)
             }
         }
+    }
+
+    @Test
+    fun `guangzhou line 13 uses the real Yagang terminus`() {
+        val data = File(root, "metro-planner/data/guangzhou.json").readText(Charsets.UTF_8)
+        assertTrue("city data must not contain the obsolete 朝阳 terminus", !data.contains("朝阳"))
+        assertTrue("guangzhou line 13 terminus must be 鸦岗", data.contains("鸦岗"))
+        val obj = Json.parseToJsonElement(data).jsonObject
+        val g13 = obj.getValue("dirs").jsonObject.keys.filter { it.startsWith("G13|") }
+        assertTrue("G13 directions must exist", g13.isNotEmpty())
+        g13.forEach { key ->
+            assertTrue("G13 direction must end at 鸦岗: $key", key.contains("鸦岗"))
+        }
+        val info = obj.getValue("info").jsonObject.getValue("G13").jsonObject
+        assertEquals("13号线", info.getValue("name").toString().trim('"'))
+        assertEquals("8A", info.getValue("formation").toString().trim('"'))
     }
 
     @Test
@@ -200,6 +225,82 @@ class BuiltinPluginsTest {
 
         val metro = PluginManifest.parse(File(root, "metro-planner/manifest.json").readText(Charsets.UTF_8))
         assertTrue(metro.moduleDependencies.any { it.plugin == "navigation-service" })
+        assertTrue("metro_route must stay", "metro_route" in metro.tools)
+        assertTrue("metro_info must be declared for information queries", "metro_info" in metro.tools)
+        val metroLua = File(root, "metro-planner/main.lua").readText(Charsets.UTF_8)
+        assertTrue("multi-tool plugin needs specs()", metroLua.contains("function specs()"))
+        assertTrue("multi-tool plugin needs handle_tool()", metroLua.contains("function handle_tool("))
+        assertTrue("info query must not emit links", !metroLua.contains("http"))
+    }
+
+    @Test
+    fun `board plugins stay idle until a game is opened and can be stopped`() {
+        listOf("gomoku" to "gomoku", "xiangqi" to "xiangqi").forEach { (id, tool) ->
+            val dir = File(root, id)
+            val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+            assertEquals(id, manifest.id)
+            assertTrue("$id must declare its tool", tool in manifest.tools)
+            assertTrue("$id needs prompt hooks while a game is active", manifest.isPrompt)
+            assertTrue("$id must declare on_prompt", manifest.hasHook("on_prompt"))
+            assertTrue("$id must declare on_outbound", manifest.hasHook("on_outbound"))
+            assertTrue("$id needs session-isolated board storage", "storage" in manifest.permissions)
+
+            val skill = File(dir, manifest.skill).readText(Charsets.UTF_8)
+            assertTrue("$id SKILL must explain the silent idle state", skill.contains("默认静默"))
+            assertTrue("$id SKILL must document how to stop", skill.contains("不玩了") && skill.contains("stop"))
+            assertTrue("$id SKILL must state the board is visible to the model", skill.contains("对你可见"))
+
+            val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+            assertTrue("$id must implement on_outbound", lua.contains("function on_outbound"))
+            assertTrue("$id must implement on_prompt", lua.contains("function on_prompt"))
+            assertTrue("$id must stay silent without a board", lua.contains("if not load_state() then return '' end"))
+            assertTrue("$id must let text end the game", lua.contains("wants_stop(ctx.text)"))
+            assertTrue("$id must nudge the model to open a game on explicit intent",
+                lua.contains("function wants_start(text)") && lua.contains("inject_skill = true"))
+            assertTrue("$id must clear the board on stop", lua.contains("action == 'stop'")
+                && lua.contains("host_chat_set(STATE_KEY, '')"))
+        }
+    }
+
+    @Test
+    fun `rps plugin stays idle until the model explicitly starts a game`() {
+        val dir = File(root, "rps")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("rps", manifest.id)
+        assertTrue("rps must export rps_start to open a game", "rps_start" in manifest.tools)
+        assertTrue("rps must export rps_play to settle a round", "rps_play" in manifest.tools)
+        assertTrue("rps must export rps_stop to leave a game", "rps_stop" in manifest.tools)
+        assertTrue("on_prompt is needed for state-aware hints", manifest.hasHook("on_prompt"))
+        assertTrue("on_outbound is needed to hide the user move", manifest.hasHook("on_outbound"))
+        assertTrue("session-isolated move needs storage", "storage" in manifest.permissions)
+
+        val skill = File(dir, manifest.skill).readText(Charsets.UTF_8)
+        assertTrue("SKILL must say the plugin is silent by default",
+            skill.contains("默认") && skill.contains("静默"))
+        assertTrue("SKILL must gate start on an explicit user request",
+            skill.contains("rps_start") && skill.contains("用户明确"))
+
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("must implement on_outbound", lua.contains("function on_outbound"))
+        assertTrue("outbound rewrite must be gated by await_user",
+            lua.contains("state() ~= R.AWAIT_USER"))
+        assertTrue("must expose start / play / stop tools", lua.contains("function specs()")
+            && lua.contains("name = 'rps_start'") && lua.contains("name = 'rps_play'")
+            && lua.contains("name = 'rps_stop'"))
+        assertTrue("must let the user end a game in text", lua.contains("wants_stop(text)"))
+        assertTrue("explicit intent must load SKILL and ask for rps_start",
+            lua.contains("function wants_start(text)") && lua.contains("inject_skill = true")
+                && lua.contains("请立即调用 rps_start"))
+        assertTrue("models often write choice instead of ai; accept both",
+            lua.contains("args.ai or args.choice") && skill.contains("choice"))
+        assertTrue("game outcome must be a direct_reply so no blank second generation is needed",
+            lua.contains("direct_reply = { text = resultText, svg = R.svg_result"))
+        val rules = File(dir, "rps.lua").readText(Charsets.UTF_8)
+        assertTrue("rps must render SVG gestures for choices and result",
+            rules.contains("function M.svg_choices()") && rules.contains("function M.svg_result(")
+                && rules.contains("<svg"))
+        assertTrue("move must live in session-isolated storage",
+            lua.contains("host_chat_get") && lua.contains("host_chat_set"))
     }
 
     @Test
@@ -218,6 +319,65 @@ class BuiltinPluginsTest {
         assertTrue("must call host_web_search", lua.contains("host_web_search"))
         assertTrue("must not do HTTP itself", !lua.contains("host_http"))
         assertTrue("must not claim direct reply", !lua.contains("direct_reply"))
+    }
+
+    @Test
+    fun `dice plugin rolls with session-isolated history`() {
+        val dir = File(root, "dice")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("dice", manifest.id)
+        assertTrue("dice must export roll_dice", "roll_dice" in manifest.tools)
+        assertTrue("dice needs storage for session-isolated history", "storage" in manifest.permissions)
+        assertTrue(File(dir, manifest.skill).isFile)
+        assertTrue(File(dir, manifest.readme).isFile)
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("must use specs()", lua.contains("function specs()"))
+        assertTrue("must keep history per session",
+            lua.contains("host_chat_set(k, v)") && lua.contains("chat_set(K_HISTORY"))
+        assertTrue("must render dice svg via direct_reply", lua.contains("direct_reply = { text = text, svg = svg }"))
+        assertTrue("must reject invalid notation", lua.contains("看不懂这个骰式"))
+    }
+
+    @Test
+    fun `daily fortune plugin is one draw per day keyed by date`() {
+        val dir = File(root, "daily-fortune")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("daily-fortune", manifest.id)
+        assertTrue("daily-fortune must export daily_fortune", "daily_fortune" in manifest.tools)
+        assertTrue("needs storage for daily cache", "storage" in manifest.permissions)
+        assertTrue("ships tarot deck", File(dir, "data/tarot.json").isFile)
+        assertTrue(File(dir, manifest.skill).isFile)
+        assertTrue(File(dir, manifest.readme).isFile)
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("must seed by date", lua.contains("seed_for(date, theme)") && lua.contains("host_today"))
+        assertTrue("must cache per session",
+            lua.contains("host_chat_set(k, v)") && lua.contains("chat_set(K_CACHE"))
+        assertTrue("must mark cached draws", lua.contains("cached = cached"))
+        assertTrue("must render svg", lua.contains("direct_reply = { text = text, svg = render_svg(res) }"))
+    }
+
+    @Test
+    fun `idiom chain plugin reuses the guessing-game state machine`() {
+        val dir = File(root, "idiom-chain")
+        val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        assertEquals("idiom-chain", manifest.id)
+        assertTrue("idiom must export start/play/stop",
+            listOf("idiom_start", "idiom_play", "idiom_stop").all { it in manifest.tools })
+        assertTrue("needs prompt hooks for state-aware hints", manifest.hasHook("on_prompt"))
+        assertTrue("needs outbound to capture the user idiom", manifest.hasHook("on_outbound"))
+        assertTrue("needs session-isolated chain storage", "storage" in manifest.permissions)
+        assertTrue("ships idiom deck", File(dir, "data/idioms.json").isFile)
+        assertTrue(File(dir, manifest.skill).isFile)
+        assertTrue(File(dir, manifest.readme).isFile)
+        val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+        assertTrue("must use the shared rules module", lua.contains("require('chain')"))
+        assertTrue("must expose state-aware hooks", lua.contains("function on_outbound") && lua.contains("function on_prompt"))
+        assertTrue("must gate start on explicit intent", lua.contains("function wants_start(text)") && lua.contains("idiom_start"))
+        assertTrue("must let text end the game", lua.contains("wants_stop(text)"))
+        assertTrue("answers must be a direct_reply", lua.contains("direct_reply = { text = text, svg = svg }"))
+        val deck = File(dir, "data/idioms.json").readText(Charsets.UTF_8)
+        assertTrue("deck must be non-trivial", deck.length > 1000)
+        assertTrue("deck must not contain the typo", !deck.contains("生龙虎\""))
     }
 
     companion object {

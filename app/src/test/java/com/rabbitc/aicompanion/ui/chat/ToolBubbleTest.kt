@@ -1,6 +1,8 @@
 package com.rabbitc.aicompanion.ui.chat
 
+import com.rabbitc.aicompanion.core.tool.ToolResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -49,5 +51,23 @@ class ToolBubbleTest {
 
         assertEquals(1, bubbles.size)
         assertEquals("「地铁路线规划」插件调用失败", bubbles["metro-planner"])
+    }
+
+    @Test
+    fun `流程引导结果能读出下一步指引`() {
+        val result = ToolResult(
+            callId = "1", name = "rps_start", ok = false,
+            content = """{"ok":false,"flow_guide":true,"guidance":"请调用 rps_play"}""",
+        )
+        assertEquals("请调用 rps_play", result.flowGuide())
+    }
+
+    @Test
+    fun `普通失败不带流程引导`() {
+        val result = ToolResult(
+            callId = "2", name = "rps_play", ok = false,
+            content = """{"ok":false,"error":"参数不对"}""",
+        )
+        assertNull(result.flowGuide())
     }
 }

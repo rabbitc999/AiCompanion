@@ -1,0 +1,12 @@
+# 冒烟测试专用配置：指向本地 mock server，不联网、不需要真实 Key。
+[api]
+base_url = "http://127.0.0.1:18080/v1"
+api_key = "test"
+model = "mock"
+stream = true
+
+[app]
+system_prompt = "你是一个测试助手。"
+history_limit = 40
+sessions_dir = ".sessions"
+plugins_dir = "plugins"

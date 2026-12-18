@@ -1,0 +1,14 @@
+# 单聊完整链路冒烟配置：指向本地 mock_companion.py，不联网、不需要真实 Key。
+[api]
+base_url = "http://127.0.0.1:18081/v1"
+api_key = "test"
+model = "mock-companion"
+stream = false
+temperature = 0.8
+
+[app]
+system_prompt = "占位（单聊提示词由角色人格生成，此字段不再使用）"
+history_limit = 40
+sessions_dir = ".sessions"
+plugins_dir = "plugins"
+data_dir = ".smoke-data"

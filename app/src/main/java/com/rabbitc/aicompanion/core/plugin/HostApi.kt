@@ -11,6 +11,17 @@ import java.time.LocalDate
 import java.time.LocalTime
 
 /**
+ * 一条跨插件事件。事件总线采用异步队列：[source] 插件 emit 后只入队，
+ * 由 Manager 在安全点 drain 并逐个投递给订阅 `on_event` 的插件，绝不在 Lua 调用栈内同步回调。
+ */
+data class PluginEvent(
+    val source: String,
+    val topic: String,
+    val payload: String,
+    val conversationId: Long,
+)
+
+/**
  * 宿主能力的同步桥接面。
  *
  * 全部方法在插件专用线程上被调用，实现方不得做阻塞 UI 的操作；
@@ -20,6 +31,15 @@ interface HostBridge {
     /** 插件私有 KV（非敏感），key 在框架里加 `kv.` 前缀后落在 plugin_settings。 */
     fun kvGet(pluginId: String, key: String): String
     fun kvSet(pluginId: String, key: String, value: String)
+
+    /**
+     * 会话隔离的私有存储：同一插件在不同会话里读写互不影响。
+     * key 在框架里加 `chat.<conversationId>.` 前缀后落在 plugin_settings。
+     * [conversationId] 为 -1（非会话上下文，如 on_timer / 桌面测试）时退化为固定分区，
+     * 保证调用不崩、又能和真实会话分开。
+     */
+    fun chatGet(pluginId: String, conversationId: Long, key: String): String
+    fun chatSet(pluginId: String, conversationId: Long, key: String, value: String)
 
     /** 设置项变更（含 secret 密文引用），写库并同步内存缓存。 */
     fun settingChanged(pluginId: String, key: String, value: String)
@@ -64,6 +84,13 @@ interface HostBridge {
 
     /** 审计一行；实现方负责截断与落盘。 */
     fun audit(line: String)
+
+    /**
+     * 发布一条跨插件事件（异步入队，不在此处回调任何插件）。
+     * 实现方把事件放进 Manager 级共享队列，[conversationId] 用于会话隔离分发。
+     * 返回是否成功入队（队列满 / 参数非法时 false）。
+     */
+    fun emit(pluginId: String, topic: String, payload: String, conversationId: Long): Boolean
 }
 
 /**
@@ -84,6 +111,11 @@ class HostApi(
     private val vault: ApiKeyVault,
     private val bridge: HostBridge,
     private val moduleDependencies: List<PluginModuleDependency> = emptyList(),
+    /**
+     * 当前工具调用所属会话 id 的提供者。工具分发前由 PluginManager 更新，
+     * Lua 侧调 host_chat_* 时读取；非会话上下文返回 -1。默认 -1 便于纯 JVM 测试。
+     */
+    private val conversationIdProvider: () -> Long = { -1L },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -162,6 +194,18 @@ class HostApi(
                 bridge.kvSet(pluginId, stringArg(args, 0), stringArg(args, 1).take(MAX_KV_CHARS))
                 emptyArray()
             })
+            // 会话隔离存储：key 由框架按 pluginId + 当前 conversationId 分区，
+            // 插件只需给业务 key（如棋局状态），不同角色 / 会话互不串数据。
+            lua.register("host_chat_get", LuaFunction { args ->
+                arrayOf(bridge.chatGet(pluginId, conversationIdProvider(), stringArg(args, 0)))
+            })
+            lua.register("host_chat_set", LuaFunction { args ->
+                bridge.chatSet(
+                    pluginId, conversationIdProvider(),
+                    stringArg(args, 0), stringArg(args, 1).take(MAX_KV_CHARS),
+                )
+                emptyArray()
+            })
         }
 
         if ("secret" in permissions) {
@@ -227,6 +271,20 @@ class HostApi(
                 arrayOf(bridge.openUri(stringArg(args, 0)))
             })
         }
+
+        // 跨插件事件总线：只入队、不在此回调任何插件（单线程 LuaState 重入会死锁）。
+        // 需要 manifest 声明 events 权限；payload 限长，防止一条事件撑爆队列。
+        if ("events" in permissions) {
+            lua.register("host_emit", LuaFunction { args ->
+                val topic = stringArg(args, 0).take(64)
+                val payload = stringArg(args, 1).take(MAX_EVENT_PAYLOAD_CHARS)
+                arrayOf(
+                    topic.isNotBlank() && bridge.emit(
+                        pluginId, topic, payload, conversationIdProvider(),
+                    ),
+                )
+            })
+        }
     }
 
     /** manifest 里的 `network:域名` 只要有一条就开放 host_http，具体域名由 bridge 校验。 */
@@ -237,6 +295,7 @@ class HostApi(
 
     companion object {
         const val MAX_KV_CHARS = 8_000
+        const val MAX_EVENT_PAYLOAD_CHARS = 4_000
     }
 }
 
@@ -249,6 +308,18 @@ fun pluginHttpRequestUrl(reqJson: String): String? = runCatching {
     val el = Json.parseToJsonElement(reqJson).jsonObject
     el["url"]?.jsonPrimitive?.content?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 }.getOrNull()
+
+/**
+ * 会话隔离存储的落库 key：`chat.<conversationId>.<key>`。
+ *
+ * 为什么要拼 conversationId：插件全局 KV 会让不同角色 / 会话共用同一份数据，
+ * 棋局进度这类"一会话一局"的状态必须隔离。抽成纯函数便于单测分区不串。
+ * [conversationId] 为 -1 时用 `none` 分区，与非会话上下文隔离。
+ */
+fun chatStorageKey(conversationId: Long, key: String): String {
+    val scope = if (conversationId < 0) "none" else conversationId.toString()
+    return "chat.$scope.$key"
+}
 
 /**
  * 允许插件设置少量安全请求头，目前只放行 User-Agent / Accept-Language / Accept。

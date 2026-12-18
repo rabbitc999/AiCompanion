@@ -21,6 +21,14 @@ data class PluginManifest(
     val version: String = "1.0.0",
     @SerialName("minAppVersion") val minAppVersion: String = "",
     @SerialName("apiVersion") val apiVersion: Int = 1,
+    /**
+     * 宿主 API 兼容区间。缺省 0 表示不限（兼容老插件）；填写后加载时校验当前宿主 API 版本
+     * （[HOST_API_VERSION]）落在 [apiVersionMin, apiVersionMax] 内，否则拒绝加载并记审计。
+     */
+    @SerialName("apiVersionMin") val apiVersionMin: Int = 0,
+    @SerialName("apiVersionMax") val apiVersionMax: Int = 0,
+    /** 依赖的插件（id + 版本下限）。加载时要求依赖已扫描到且版本满足，否则拒绝加载。 */
+    @SerialName("dependsOn") val dependsOn: List<PluginDependency> = emptyList(),
     val kind: List<String> = listOf("tool"),
     val hooks: List<String> = emptyList(),
     val commands: List<String> = emptyList(),
@@ -49,7 +57,15 @@ data class PluginManifest(
     val isTool: Boolean get() = "tool" in kind
     fun hasHook(name: String): Boolean = name in hooks
 
+    /** API 兼容区间是否覆盖当前宿主版本；min/max 为 0 表示该侧不限。 */
+    fun apiCompatible(hostVersion: Int = HOST_API_VERSION): Boolean =
+        (apiVersionMin <= 0 || hostVersion >= apiVersionMin) &&
+            (apiVersionMax <= 0 || hostVersion <= apiVersionMax)
+
     companion object {
+        /** 当前宿主实现的插件 API 版本。manifest 的 apiVersionMin/Max 与之比对。 */
+        const val HOST_API_VERSION = 1
+
         /** 宽松解析：插件作者多写字段、少写可选字段都不该让整个插件加载失败。 */
         val json = Json {
             ignoreUnknownKeys = true
@@ -58,6 +74,36 @@ data class PluginManifest(
 
         fun parse(text: String): PluginManifest = json.decodeFromString(serializer(), text)
     }
+}
+
+/** 插件依赖声明：按 id 依赖另一插件，[minVersion] 为最低版本（含），空表示不限制版本。 */
+@Serializable
+data class PluginDependency(
+    val id: String,
+    @SerialName("minVersion") val minVersion: String = "",
+)
+
+/**
+ * 语义化版本比较（只比数字段，忽略 `v` 前缀与预发布后缀），纯函数便于单测。
+ * 例如 1.10.0 > 1.9.0；无法解析时返回 false（保守：不认为满足，避免误放行）。
+ */
+fun versionAtLeast(actual: String, required: String): Boolean {
+    if (required.isBlank()) return true
+    fun parse(v: String): List<Int>? {
+        val core = v.trim().lowercase().removePrefix("v").split('-', '+').first()
+        if (core.isEmpty()) return null
+        val parts = core.split('.')
+        return parts.map { it.toIntOrNull() ?: return null }
+    }
+    val a = parse(actual) ?: return false
+    val b = parse(required) ?: return false
+    for (i in 0 until maxOf(a.size, b.size)) {
+        val ai = a.getOrElse(i) { 0 }
+        val bi = b.getOrElse(i) { 0 }
+        if (ai > bi) return true
+        if (ai < bi) return false
+    }
+    return true
 }
 
 @Serializable

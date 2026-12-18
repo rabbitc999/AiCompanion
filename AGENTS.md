@@ -4,11 +4,12 @@
 
 ## 0. 基本盘
 
-- 当前版本 **1.7.0 / versionCode 79**；单测 724 项，0 失败 / 0 跳过。
+- 当前版本 **1.8.0**；单测 741 项，0 失败 / 0 跳过。
 - Kotlin + XML / ViewBinding，无 Compose / Fragment / 导航图；Room + 本机文件，API Key 用 Keystore 加密。
 - 不上架任何商店，只通过 GitHub Releases 发 APK；release 无正式 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录；`adb` 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...` 正斜杠（`tools/install.sh` 已封装）。
+- `cli/` 是 Rust + mlua 的桌面复刻（自 `ai-reply-cli` 合并），默认从 `app/src/main/assets/plugins` 读插件，游戏插件只维护这一份；`[app].plugin_paths` 控制扫描目录，环境变量 `AI_REPLY_PLUGIN_PATHS` 可覆盖。CLI 实现 `host_chat_*` / `on_outbound` / `direct_reply`，与手机端插件同协议。Windows 沙箱里 vendored Lua 编译若因临时目录不可写失败，给 `cargo` 设 `TMP`/`TEMP` 到工作区内目录。
 
 ```bash
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleDebug --offline --console=plain
@@ -101,6 +102,8 @@ current = 当前 user + 当前图片
 - 电脑备份走 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议是 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 原始加密字节；改任一端必须同步另一端和 `PcBackupClientTest`。手机与电脑两端都只认 `.bak` 后缀（不兼容旧 `.aibackup`），内部临时文件、上传命名、重名编号、下载筛选一律 `.bak`。
 - 聊天页相机走 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选落盘文件名带 UUID。
 - 插件引擎 vendored LUA-HAL（`third_party/LUA-HAL/`，别改上游），JNI 包名必须保持 `com.luamcu.jni`。一插件一 LuaState，串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调 LuaState**；异常只禁用自己，连续 5 次失败自动停用。系统插件不可卸载，插件上限 512。
+- 游戏插件（gomoku / xiangqi / rps）统一状态机：未开局 `idle` 时 `on_outbound` 返回空串、`on_prompt` 返回空 fragment，原文照发（「我今天被石头绊倒了」不脱敏）；AI 显式调开局工具后才生效；用户说「不玩了 / 停 / 结束」或调 stop 工具回 idle。会话状态走 `host_chat_*`。**猜拳隐藏用户拳名，棋类棋面 / 坐标对 AI 可见**，别把两者混淆。
+- 地铁插件 `metro-planner` 两个工具：`metro_route` 规划路线，`metro_info` 查站点 / 线路 / 线网信息（编组 / 开通年份 / 运营公司 / 首末班 / 发车间隔 / 拥挤时段），**只输出文字、不含网页链接**。数据源是 `tools/convert_metro_assets.py` 从 MetroAndroid 十二城地图生成的紧凑 JSON（app 与 cli 各一份，改地图后重跑脚本并两边同步）；广州 13 号线终点站为真实的**鸦岗**，MetroAndroid 源地图也已同步更正。
 - 消息列表：会话行侧滑置顶 / 隐藏，「隐藏会话」聚合页点开不恢复（微信行为），长按恢复；菜单走 `ConversationActionPopup`。消息长按复制 / 引用 / 收藏 / 多选 / 重新生成 / 删除，菜单 `MessageActionPopup`。查找页三页签。
 
 ## 7. 构建、发布、已知坑

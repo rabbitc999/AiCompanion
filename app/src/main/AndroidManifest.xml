@@ -283,6 +283,11 @@
 
         <!-- 关于（作者 / 相关链接）与「作者的故事」长文阅读页，从设置页进入 -->
         <activity
+            android:name=".ui.plugincanvas.PluginCanvasActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".ui.about.AboutActivity"
             android:exported="false"
             android:screenOrientation="portrait" />

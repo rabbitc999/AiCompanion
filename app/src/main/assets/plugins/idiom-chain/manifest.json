@@ -1,0 +1,16 @@
+{
+  "id": "idiom-chain",
+  "name": "成语接龙",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": ["prompt", "tool"],
+  "apiVersion": 1,
+  "hooks": ["on_prompt", "on_outbound"],
+  "tools": ["idiom_start", "idiom_play", "idiom_stop"],
+  "permissions": ["storage"],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md"
+}

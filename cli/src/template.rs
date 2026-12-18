@@ -1,0 +1,335 @@
+//! 提示词模板引擎：移植自手机端 `core/prompt/template/TemplateEngine.kt`。
+//!
+//! 只实现提示词够用的一小套语法，行为与 Kotlin 版逐字对齐：
+//! - `{{ path.to.value }}` 变量替换；缺失输出空串，不抛错；
+//! - `{% if cond %}…{% else %}…{% endif %}` 真值判断；
+//! - `{% for item in list %}…{% endfor %}`，循环内可用 loop_index/loop_first/loop_last/loop_count；
+//! - `{% include "名字" %}` 插入另一段模板（可继续 include）；
+//! - `{# 注释 #}` 解析时丢掉。
+//!
+//! 模板原文在编译期由 `include_str!` 嵌进二进制（见 TEMPLATES），
+//! 和手机端把 .tmpl 随 APK 打进包的口径一致：运行时不依赖外部文件，
+//! 也保证 CLI 与手机的提示词是同一份文件、不会各自漂移。
+
+use serde_json::Value;
+
+/// 全部模板在编译期嵌入。新增模板时在这里加一行即可。
+static TEMPLATES: &[(&str, &str)] = &[
+    ("custom_note", include_str!("../prompts/custom_note.tmpl")),
+    ("custom_traits", include_str!("../prompts/custom_traits.tmpl")),
+    ("mood_volatile", include_str!("../prompts/mood_volatile.tmpl")),
+    ("nickname", include_str!("../prompts/nickname.tmpl")),
+    ("relation_directive", include_str!("../prompts/relation_directive.tmpl")),
+    ("relation_roleplay", include_str!("../prompts/relation_roleplay.tmpl")),
+    ("relation_stable", include_str!("../prompts/relation_stable.tmpl")),
+    ("relation_volatile", include_str!("../prompts/relation_volatile.tmpl")),
+    ("roleplay_block", include_str!("../prompts/roleplay_block.tmpl")),
+    ("rules_boundary", include_str!("../prompts/rules_boundary.tmpl")),
+    ("rules_deai", include_str!("../prompts/rules_deai.tmpl")),
+    ("rules_drawing", include_str!("../prompts/rules_drawing.tmpl")),
+    ("rules_expression", include_str!("../prompts/rules_expression.tmpl")),
+    ("rules_image", include_str!("../prompts/rules_image.tmpl")),
+    ("rules_json", include_str!("../prompts/rules_json.tmpl")),
+    ("rules_tool_catalog", include_str!("../prompts/rules_tool_catalog.tmpl")),
+    ("rules_tool_failure", include_str!("../prompts/rules_tool_failure.tmpl")),
+    ("runtime_time", include_str!("../prompts/runtime_time.tmpl")),
+    ("summary_abstraction", include_str!("../prompts/summary_abstraction.tmpl")),
+    ("summary_compress_system", include_str!("../prompts/summary_compress_system.tmpl")),
+    ("summary_compress_user", include_str!("../prompts/summary_compress_user.tmpl")),
+    ("summary_rewrite_system", include_str!("../prompts/summary_rewrite_system.tmpl")),
+    ("summary_rewrite_user", include_str!("../prompts/summary_rewrite_user.tmpl")),
+    ("summary_roll_system", include_str!("../prompts/summary_roll_system.tmpl")),
+    ("summary_roll_user", include_str!("../prompts/summary_roll_user.tmpl")),
+    ("summary_shape", include_str!("../prompts/summary_shape.tmpl")),
+    ("system_single", include_str!("../prompts/system_single.tmpl")),
+    ("volatile_single", include_str!("../prompts/volatile_single.tmpl")),
+    ("weather_block", include_str!("../prompts/weather_block.tmpl")),
+    ("weather_unknown", include_str!("../prompts/weather_unknown.tmpl")),
+    ("placeholder_retry", include_str!("../prompts/placeholder_retry.tmpl")),
+];
+
+fn source(name: &str) -> &'static str {
+    TEMPLATES.iter().find(|(n, _)| *n == name).map(|(_, s)| *s).unwrap_or("")
+}
+
+#[derive(Debug, Clone)]
+enum Token {
+    Text(String),
+    Var(String),
+    Tag(String, String),
+}
+
+#[derive(Debug, Clone)]
+enum Node {
+    Text(String),
+    Var(String),
+    If { cond: String, then: Vec<Node>, otherwise: Vec<Node> },
+    For { item: String, list: String, body: Vec<Node> },
+    Include(String),
+}
+
+fn tokenize(input: &str) -> Result<Vec<Token>, String> {
+    let mut out = Vec::new();
+    let mut text = String::new();
+    let mut i = 0usize;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        let var_at = input[i..].find("{{").map(|p| i + p);
+        let tag_at = input[i..].find("{%").map(|p| i + p);
+        let comment_at = input[i..].find("{#").map(|p| i + p);
+        let next = [var_at, tag_at, comment_at].into_iter().flatten().min();
+        let Some(next) = next else {
+            text.push_str(&input[i..]);
+            break;
+        };
+        if next > i { text.push_str(&input[i..next]); }
+        if !text.is_empty() {
+            out.push(Token::Text(std::mem::take(&mut text)));
+        }
+        if next == var_at.unwrap_or(usize::MAX) {
+            let end = input[next + 2..].find("}}").map(|p| next + 2 + p)
+                .ok_or("模板里有没闭合的 {{")?;
+            out.push(Token::Var(input[next + 2..end].trim().to_string()));
+            i = end + 2;
+        } else if next == tag_at.unwrap_or(usize::MAX) {
+            let end = input[next + 2..].find("%}").map(|p| next + 2 + p)
+                .ok_or("模板里有没闭合的 {%")?;
+            let body = input[next + 2..end].trim();
+            let space = body.find(char::is_whitespace);
+            let tag = match space {
+                Some(p) => Token::Tag(body[..p].to_string(), body[p..].trim().to_string()),
+                None => Token::Tag(body.to_string(), String::new()),
+            };
+            out.push(tag);
+            i = end + 2;
+        } else {
+            let end = input[next + 2..].find("#}").map(|p| next + 2 + p)
+                .ok_or("模板里有没闭合的 {#")?;
+            i = end + 2;
+        }
+    }
+    if !text.is_empty() {
+        out.push(Token::Text(text));
+    }
+    Ok(out)
+}
+
+struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+}
+
+impl Parser {
+    fn parse_until(&mut self, stops: &[&str]) -> Result<(Vec<Node>, Option<String>), String> {
+        let mut out = Vec::new();
+        while self.pos < self.tokens.len() {
+            let token = self.tokens[self.pos].clone();
+            match token {
+                Token::Text(t) => { out.push(Node::Text(t)); self.pos += 1; }
+                Token::Var(p) => { out.push(Node::Var(p)); self.pos += 1; }
+                Token::Tag(name, arg) => {
+                    if stops.contains(&name.as_str()) {
+                        return Ok((out, Some(name)));
+                    }
+                    match name.as_str() {
+                        "if" => { self.pos += 1; out.push(self.parse_if(&arg)?); }
+                        "for" => { self.pos += 1; out.push(self.parse_for(&arg)?); }
+                        "include" => {
+                            self.pos += 1;
+                            out.push(Node::Include(unquote(&arg)));
+                        }
+                        other => return Err(format!("未知模板标签：{other}")),
+                    }
+                }
+            }
+        }
+        Ok((out, None))
+    }
+
+    fn parse_all(&mut self) -> Result<Vec<Node>, String> {
+        self.parse_until(&[]).map(|(nodes, _)| nodes)
+    }
+
+    fn parse_if(&mut self, cond: &str) -> Result<Node, String> {
+        let (then_nodes, stop) = self.parse_until(&["else", "endif"])?;
+        let mut otherwise = Vec::new();
+        let mut terminator = stop;
+        if terminator.as_deref() == Some("else") {
+            self.pos += 1;
+            let (else_nodes, stop2) = self.parse_until(&["endif"])?;
+            otherwise = else_nodes;
+            terminator = stop2;
+        }
+        if terminator.as_deref() != Some("endif") {
+            return Err("if 没有对应的 endif".into());
+        }
+        self.pos += 1;
+        Ok(Node::If { cond: cond.to_string(), then: then_nodes, otherwise })
+    }
+
+    fn parse_for(&mut self, arg: &str) -> Result<Node, String> {
+        let parts: Vec<&str> = arg.splitn(2, " in ").collect();
+        if parts.len() != 2 {
+            return Err(format!("for 语法应为：for item in list（当前：{arg}）"));
+        }
+        let item = parts[0].trim().to_string();
+        let list = parts[1].trim().to_string();
+        let (body, stop) = self.parse_until(&["endfor"])?;
+        if stop.as_deref() != Some("endfor") {
+            return Err("for 没有对应的 endfor".into());
+        }
+        self.pos += 1;
+        Ok(Node::For { item, list, body })
+    }
+}
+
+fn unquote(value: &str) -> String {
+    value.trim().trim_start_matches(['"', '\'']).trim_end_matches(['"', '\'']).to_string()
+}
+
+/// 在 model 与 locals（循环变量作用域）里按点路径查值。
+/// 第一级先查 locals（循环变量），再查 model；后续级在当前值上继续下钻。
+fn lookup_scoped<'a>(model: &'a Value, locals: &'a serde_json::Map<String, Value>, path: &str) -> Option<&'a Value> {
+    let mut parts = path.split('.');
+    let first = parts.next()?;
+    let mut current = locals.get(first).or_else(|| model.get(first))?;
+    for part in parts {
+        current = current.get(part)?;
+    }
+    Some(current)
+}
+
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        Some(Value::Number(n)) => n.as_f64().map(|v| v != 0.0).unwrap_or(false),
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+    }
+}
+
+fn as_text(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        // 数组/对象不该直接出现在 {{ }} 里，防御性输出空串，避免把 JSON 结构吐给模型。
+        Some(Value::Array(_)) | Some(Value::Object(_)) => String::new(),
+    }
+}
+
+fn render_nodes(
+    nodes: &[Node],
+    model: &Value,
+    locals: &serde_json::Map<String, Value>,
+    out: &mut String,
+    depth: usize,
+) -> Result<(), String> {
+    if depth > 8 {
+        return Err("模板 include 层数过深".into());
+    }
+    for node in nodes {
+        match node {
+            Node::Text(t) => out.push_str(t),
+            Node::Var(path) => {
+                let value = lookup_scoped(model, locals, path);
+                out.push_str(&as_text(value));
+            }
+            Node::If { cond, then, otherwise } => {
+                let value = lookup_scoped(model, locals, cond);
+                let branch = if truthy(value) { then } else { otherwise };
+                render_nodes(branch, model, locals, out, depth)?;
+            }
+            Node::For { item, list: list_path, body } => {
+                let value = lookup_scoped(model, locals, list_path);
+                let list = match value { Some(Value::Array(a)) => a.as_slice(), _ => &[] };
+                for (index, entry) in list.iter().enumerate() {
+                    let mut scope = locals.clone();
+                    scope.insert(item.clone(), entry.clone());
+                    scope.insert("loop_index".into(), Value::from(index as u64));
+                    scope.insert("loop_first".into(), Value::Bool(index == 0));
+                    scope.insert("loop_last".into(), Value::Bool(index + 1 == list.len()));
+                    scope.insert("loop_count".into(), Value::from(list.len() as u64));
+                    render_nodes(body, model, &scope, out, depth)?;
+                }
+            }
+            Node::Include(name) => {
+                let nodes = parse(name)?;
+                render_nodes(&nodes, model, locals, out, depth + 1)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 解析一个模板（含其 include 链）为节点。include 的内容在渲染阶段按名字解析。
+fn parse(name: &str) -> Result<Vec<Node>, String> {
+    let tokens = tokenize(source(name))?;
+    Parser { tokens, pos: 0 }.parse_all()
+}
+
+/// 渲染一个模板；model 用 serde_json::Value 对象承载（等价于 Kotlin 的 Map<String, Any?>）。
+pub fn render(name: &str, model: &Value) -> String {
+    let mut out = String::new();
+    match parse(name).and_then(|nodes| render_nodes(&nodes, model, &serde_json::Map::new(), &mut out, 0)) {
+        Ok(()) => out,
+        Err(e) => {
+            eprintln!("[template] 渲染 {name} 失败：{e}");
+            String::new()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn variable_and_if() {
+        let out = render("custom_note", &json!({"note": "喜欢猫"}));
+        assert!(out.contains("补充设定：喜欢猫"));
+        // 模板本身无 if，判空在调用方（assembler::volatile_context）完成，与手机端一致。
+        assert!(render("custom_note", &json!({})).contains("补充设定："));
+    }
+
+    #[test]
+    fn include_chain_matches_phone() {
+        // system_single 里 include 了 custom_traits / rules_expression / rules_json 等，
+        // 保证 include 链能完整展开、不漏段。
+        let out = render("system_single", &json!({
+            "companion": {"name": "小雪"},
+            "relation_stable": "【关系档案】",
+            "styles": "温柔",
+            "json": true,
+            "tool_catalog": "",
+        }));
+        assert!(out.starts_with("你是「小雪」"));
+        assert!(out.contains("表达规范"));
+        assert!(out.contains("输出格式（必须是合法 json）"));
+        assert!(!out.contains("{{"));
+    }
+
+    #[test]
+    fn volatile_relation_directive() {
+        let out = render("relation_directive", &json!({
+            "locked": false, "maxStep": 25, "allowKind": true,
+            "affinityMaxed": false, "kinds": "LOVER、FRIEND",
+        }));
+        assert!(out.contains("-25~+25"));
+        assert!(out.contains("LOVER"));
+    }
+
+    #[test]
+    fn for_loop_weather_days() {
+        let out = render("weather_block", &json!({
+            "city": "北京", "fetchedAt": "10:00", "source": "测试", "nowLine": "晴 20 度",
+            "days": [{"label": "明天", "parts": "多云"}, {"label": "后天", "parts": "小雨"}],
+        }));
+        assert!(out.contains("明天：多云"));
+        assert!(out.contains("后天：小雨"));
+    }
+}

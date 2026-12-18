@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.tool
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,6 +50,11 @@ data class ToolCall(
     val name: String,
     /** 参数 JSON 字符串（模型给的 arguments）。 */
     val arguments: String,
+    /**
+     * 发起调用的单聊会话 id；插件用它做会话隔离存储（如棋局进度）。
+     * 默认 -1：非会话上下文（解析模型 tool_calls、后台任务）不归属任何会话。
+     */
+    val conversationId: Long = -1L,
 )
 
 /**
@@ -62,11 +68,13 @@ data class ToolCall(
  *     "text": "查到的结果",
  *     "html": "<section>...</section>",
  *     "svg": "<svg ...>...</svg>",
- *     "files": [{"name":"结果.txt","content":"..."}]
+ *     "files": [{"name":"结果.txt","content":"..."}],
+ *     "components": [{"type":"progress","label":"进度","value":7,"max":10}]
  *   }
  * }
  * ```
- * text / html / svg / files 可以任意组合；`ok=false` 时不生效，仍按失败口径处理。
+ * text / html / svg / files / components 可以任意组合；`ok=false` 时不生效，仍按失败口径处理。
+ * components 是富组件（进度条 / 倒计时 / 表单），解析口径见 [RichComponent]。
  */
 @Serializable
 data class ToolDirectReply(
@@ -74,9 +82,12 @@ data class ToolDirectReply(
     val html: String = "",
     val svg: String = "",
     val files: List<ToolDirectFile> = emptyList(),
+    /** 富组件只在 parse() 里手工取，不参与 kotlinx 序列化（sealed 无 serializer），故标 Transient。 */
+    @Transient val components: List<RichComponent> = emptyList(),
 ) {
     val hasContent: Boolean
-        get() = text.isNotBlank() || html.isNotBlank() || svg.isNotBlank() || files.isNotEmpty()
+        get() = text.isNotBlank() || html.isNotBlank() || svg.isNotBlank() ||
+            files.isNotEmpty() || components.isNotEmpty()
 
     /** 只认正文的地方用：HTML/SVG 还原成 fences，文件给一个可见占位。 */
     fun asMessageText(): String {
@@ -85,6 +96,8 @@ data class ToolDirectReply(
         if (html.isNotBlank()) parts += fence("html", html)
         if (svg.isNotBlank()) parts += fence("svg", svg)
         files.forEach { parts += "[文件：${it.name}]\n${it.content}" }
+        // 富组件在只有文字的场合（列表预览 / 导出）给一个可读摘要，不摊字段名。
+        components.forEach { parts += componentSummary(it) }
         return parts.joinToString("\n\n")
     }
 
@@ -103,8 +116,18 @@ data class ToolDirectReply(
                     val content = f["content"]?.jsonPrimitive?.content.orEmpty()
                     if (name.isBlank() || content.isBlank()) null else ToolDirectFile(name, content)
                 },
+                // 组件既可能在 direct_reply.components，也可能和旧协议一样挂在顶层；两种都收。
+                components = RichComponent.parseAll(el.toString()).ifEmpty {
+                    RichComponent.parseAll(obj.toString())
+                },
             ).takeIf { it.hasContent }
         }.getOrNull()
+
+        private fun componentSummary(c: RichComponent): String = when (c) {
+            is RichComponent.Progress -> "[进度] ${c.label} ${c.text.ifBlank { "${c.value}/${c.max}" }}"
+            is RichComponent.Countdown -> "[倒计时] ${c.label} ${c.text.ifBlank { c.deadline }}"
+            is RichComponent.Form -> "[表单] ${c.title.ifBlank { c.id }}（${c.fields.size} 项）"
+        }
 
         private fun fence(type: String, content: String): String {
             val body = content.trim()
