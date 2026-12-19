@@ -84,3 +84,10 @@ prefer = "时间最短"
 enabled = true
 [plugins.web-search.settings]
 max_results = "5"
+
+# 手机备份同步服务（reply-cli --sync）：给手机 App「备份到电脑 / 从电脑加载」用的局域网 TCP 端。
+# 只经手已加密的 .bak；无登录、无 TLS，仅用于可信局域网。
+[sync]
+bind = "0.0.0.0"
+port = 28302
+dir = "backups"         # 相对路径按启动时的工作目录解析，写绝对路径更稳妥

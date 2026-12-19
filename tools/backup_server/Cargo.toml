@@ -1,7 +1,0 @@
-[package]
-name = "aicompanion-backup-server"
-version = "0.1.0"
-edition = "2021"
-description = "LAN backup receiver for the AiCompanion Android app"
-
-[dependencies]

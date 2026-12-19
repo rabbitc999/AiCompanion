@@ -13,7 +13,7 @@ import java.net.UnknownHostException
 /**
  * 「备份到电脑 / 从电脑加载」的局域网客户端。
  *
- * 电脑端是 `tools/backup_server` 的 Rust 服务；协议刻意做成一行文本头 + 原始字节，
+ * 电脑端是 CLI 的 `reply-cli --sync` 服务（cli/src/backup.rs）；协议刻意做成一行文本头 + 原始字节，
  * 而不是 JSON 帧——备份文件可能有几百 MB，不能整个塞进一帧。
  *
  * 手机上只发/收已经由 [BackupManager] 加密好的 `.bak`：

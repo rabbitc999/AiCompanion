@@ -91,7 +91,7 @@ current = 当前 user + 当前图片
 - 语音播报默认关、只读之后新回复、用系统 TTS；`SpeechBaseline` 判基线，`SpeechText.clean()` 剥源码；`tts_default_synth` 为空要重绑服务。
 - 位置天气插件化：内置 `location-weather`（kind=prompt）、`city-weather`（kind=tool）；含 location 权限的插件启用走权限申请 + `LocationRepository.setEnabled(true)`；详细地址已撤销。**每 2 小时刷新一次**（两处 `REFRESH_MS` 相等，改动同步），失败退避 5 分钟，位置数据 24h / 天气 2h；只在活跃时刻刷新，prompt 只同步读缓存。
 - 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量——全部角色 / 会话 / 消息 + 好感度 / 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 做 id 重映射，MERGE 不覆盖本机同名；「覆盖全部」需二次确认（硬规则 10、`ImportStrategy.requiresConfirm`）；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。
-- 电脑备份 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。
+- 电脑备份 `PcBackupClient` + CLI 的 `reply-cli --sync`（`cli/src/backup.rs`，Rust TCP 28302），协议 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。
 - 相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选文件名带 UUID。
 - 插件引擎 `android-lua/`（Rust + mlua vendored Lua 5.4）→ `liblua_hal_jni.so` 放 `jniLibs/<abi>/`；JNI 包名 `com.luamcu.jni`，11 个 native 方法契约见 `android-lua/src/lib.rs`。一插件一 LuaState 串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调**；异常只禁用自己，连续 5 次失败自动停用；Java 回调不得重入同一 LuaState（`Mutex` 不可重入）；事件总线只入队不回调。系统插件不可卸载，上限 512。
 - 游戏插件（gomoku / xiangqi / rps）状态机：idle 时 `on_outbound` 返空、`on_prompt` 返空、原文照发；AI 显式调开局工具才生效；说「不玩了 / 停 / 结束」或 stop 工具回 idle；会话状态走 `host_chat_*`。猜拳隐藏用户拳名，棋类棋面对 AI 可见。

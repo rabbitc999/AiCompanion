@@ -95,7 +95,7 @@
                     android:text="从本地加载备份" />
             </LinearLayout>
 
-            <!-- 电脑备份：手机和电脑同一局域网，电脑端跑 tools/backup_server -->
+            <!-- 电脑备份：手机和电脑同一局域网，电脑端跑 CLI 同步服务（见文档） -->
             <LinearLayout style="@style/QqCard">
 
                 <TextView
