@@ -1,9 +1,8 @@
-//! LUA-HAL JNI 桥的 mlua 实现。
+//! `com.luamcu.jni.LuaState` 的 mlua JNI 实现。
 //!
-//! Java 侧 `com.luamcu.jni.LuaState` 的 native 方法签名与值转换契约保持不变，
-//! 底层引擎从魔改 Lua 5.5（C）换成 mlua + vendored Lua 5.4（Rust），
-//! 使 Android 与 CLI 共用同一套 Lua 运行时和字节码格式。
-//! Kotlin 侧零改动：`System.loadLibrary("lua_hal_jni")` 仍加载本 crate 产物。
+//! native 方法签名与值转换契约固定，底层用 mlua + vendored Lua 5.4（Rust），
+//! 使 Android 与 CLI 的 Lua 版本与字节码格式一致。`System.loadLibrary("lua_hal_jni")`
+//! 加载本 crate 产物；库名沿用历史命名，与已删的 C 引擎无关。
 
 use jni::objects::{GlobalRef, JByteArray, JClass, JObject, JObjectArray, JString, JValue, JValueOwned};
 use jni::sys::{jboolean, jbyteArray, jlong, jobject, jobjectArray};

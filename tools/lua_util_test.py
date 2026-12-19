@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
 TEST_LUA = ROOT / "tools/lua_util_test.lua"
-LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
+LUA_EXE = ROOT / "android-lua/target/release/lua54.exe"
 
 
 def main() -> int:

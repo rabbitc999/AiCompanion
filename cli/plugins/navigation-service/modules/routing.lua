@@ -6,7 +6,7 @@ local M = {}
 local function dijkstra(g, start, finish, w, t, exclude_special)
   local starts = g.stationLines[start] or {}
   local dist, prev, heap = {}, {}, {}
-  -- 数值 for 替代 ipairs：ipairs 每次迭代要调用迭代器闭包，LUA-HAL 上开销显著
+  -- 数值 for 替代 ipairs：ipairs 每次迭代要调用迭代器闭包，热路径上有开销
   -- （微基准 3.6x）。这两处是最内层热循环，优先去掉闭包调用。
   for i = 1, #starts do
     local dir_key = starts[i]

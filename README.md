@@ -4,7 +4,7 @@
 
 - 聊天记录、聊天记忆都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.8.2**，个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
+- 当前版本 **1.8.3**，个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
 
 ## 能做什么
 
@@ -48,7 +48,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ```bash
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebugUnitTest --offline
-python tools/test_lua_stack.py --no-configure   # LUA-HAL native/JNI + 内置插件冒烟，无需模拟器
+python tools/test_lua_stack.py plugins          # Lua 插件冒烟（lua54 解释器），无需模拟器
 ```
 
 单测 770+ 项，0 失败 / 0 跳过。
@@ -63,7 +63,4 @@ python tools/test_lua_stack.py --no-configure   # LUA-HAL native/JNI + 内置插
 
 本项目以 [MIT License](LICENSE) 发布，可自由使用、修改与再分发，但请保留版权与许可声明。
 
-App 本体与内置的 `third_party/LUA-HAL/` 为同一作者（小兔糖糖_OvO / rabbitc contributors），统一使用上述 MIT 许可。其中 Lua 解析器 / 虚拟机等代码来自 Lua.org、PUC-Rio，上游版权声明按原样保留：
-
-- `third_party/LUA-HAL/`：[LICENSE](third_party/LUA-HAL/LICENSE)
-- `third_party/LUA-HAL/Tests/upstream/`：[LICENSE](third_party/LUA-HAL/Tests/upstream/LICENSE)
+Lua 引擎由 [mlua](https://github.com/mlua-rs/mlua)（vendored Lua 5.4）提供，作为 Rust 依赖引入，遵循其自身许可；Lua 解析器 / 虚拟机原始代码版权归 Lua.org、PUC-Rio 所有。

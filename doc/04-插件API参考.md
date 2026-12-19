@@ -452,8 +452,8 @@ local ok, env = pcall(json.decode, raw)
 ## 8. 调试
 
 ```bash
-# native/JNI 回归 + 全部内置插件冒烟（无需模拟器）
-python tools/test_lua_stack.py --no-configure
+# lua54 解释器 + 全部内置插件冒烟（无需模拟器，缺解释器自动 cargo build）
+python tools/test_lua_stack.py plugins
 # 单插件冒烟：用 host_* 桩跑 spec / handle / on_prompt
 tools/lua_plugin_smoke.py --sample='{"query":"天气"}'
 # 真机探测：debug 包专属，跑一次 on_prompt 把片段打到 logcat

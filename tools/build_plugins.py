@@ -13,10 +13,9 @@
     字节码是二进制，经 UTF-8 字符串传递会损坏，所以模块必须保持 .lua 源码；
   - 入口是各插件主逻辑所在，编译它已达到「编译后运行」的目的。
 
-字节码与引擎版本严格绑定：Android 引擎已换成 android-lua/（Rust + mlua vendored Lua 5.4），
+字节码与引擎版本严格绑定：Android 引擎是 android-lua/（Rust + mlua vendored Lua 5.4），
 CLI 也是同一套 Lua 5.4，两端字节码格式统一。必须用 android-lua/target/release/luac54
-（由 `cargo build --release --bin luac54` 构建，和 JNI 引擎共用 crate）。不要再使用
-third_party/LUA-HAL/build-jni/luac.exe（Lua 5.5.1），它的字节码会被 5.4 引擎拒绝。
+（由 `cargo build --release --bin luac54` 构建，和 JNI 引擎共用 crate），字节码版本字节 0x54。
 
 用法：
     python tools/build_plugins.py            # 默认 debug
@@ -47,7 +46,7 @@ LUAC_CANDIDATES = [
 ]
 
 # Lua 5.4 字节码签名：ESC 'L' 'u' 'a' + 版本字节 0x54。
-# 同时校验版本字节，防止误用 LUA-HAL 的 5.5 luac（0x55）产出无法装载的字节码。
+# 校验版本字节，防止误用别的 Lua 版本编出无法装载的字节码。
 BYTECODE_MAGIC = b"\x1bLuaT"
 
 
@@ -118,7 +117,6 @@ def compile_entry(luac: Path, lua_file: Path, out_file: Path, staging: Path) -> 
         raise SystemExit(
             f"编译产物不是 Lua 5.4 字节码: {lua_file}（前 5 字节 {blob[:5]!r}，"
             f"期望 {BYTECODE_MAGIC!r}）。当前引擎是 mlua vendored Lua 5.4，"
-            f"若版本字节是 b'\\x55' 说明误用了 LUA-HAL 的 Lua 5.5 luac；"
             f"请用 android-lua/target/release/luac54（cargo build --release --bin luac54）。"
         )
     shutil.copyfile(staged, out_file)
@@ -133,8 +131,7 @@ def build(mode: str, luac_explicit: str | None) -> None:
             raise SystemExit(
                 "release 构建需要 luac54（Lua 5.4），未找到。\n"
                 "  1) 先构建：cd android-lua && cargo build --release --bin luac54\n"
-                "  2) 或用 --luac 指定路径 / 设置环境变量 LUAC\n"
-                "  注意：不能用 LUA-HAL 的 Lua 5.5 luac，字节码格式不兼容。"
+                "  2) 或用 --luac 指定路径 / 设置环境变量 LUAC"
             )
         print(f"[build_plugins] luac = {luac}")
 

@@ -4,10 +4,10 @@
 
 ## 0. 基本盘
 
-- 版本 **1.8.2**；单测 753 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
+- 版本 **1.8.3**；单测 753 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...` 正斜杠（`tools/install.sh` 已封装）。
-- 插件真相源是根 `plugins/`（入库）；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54`（Lua 5.4）把入口 `main.lua` 编成 `main.luac` 并改写 manifest.entry。**只编入口**：require 模块走文本通道，字节码过 UTF-8 字符串会损坏；模块 / SKILL / README / icon / data 保持源码。绝不能用 `third_party/LUA-HAL/build-jni/luac.exe`（Lua 5.5，字节码版本不符会被 5.4 引擎拒绝）；脚本校验版本字节 `0x54`。
+- 插件真相源是根 `plugins/`（入库）；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54`（Lua 5.4）把入口 `main.lua` 编成 `main.luac` 并改写 manifest.entry。**只编入口**：require 模块走文本通道，字节码过 UTF-8 字符串会损坏；模块 / SKILL / README / icon / data 保持源码。脚本校验字节码版本字节 `0x54`，与引擎同为 mlua 5.4。
 - 即时编译：`LuaState.compile()`（JNI `nativeCompile`）编源码，`LuaBytecodeCache` 按源码 + chunk 名 SHA-256 进程级缓存，与 luac54 产物同格式、都走 `evalBytes()`；zip 导入时 `PluginInstaller` 也编入口，失败降级保留源码。改 `android-lua/src/lib.rs` 须重编 `.so`（`bash android-lua/build.sh`，两个 ABI）；JNI 验收 `bash android-lua/host-test/run.sh`（61 项）。只有一份 `LuaState.java`（app 内）。
 - `cli/` 是 Rust + mlua（Lua 5.4）桌面复刻，读根 `plugins/` 不读 assets 字节码；`[app].plugin_paths` / `AI_REPLY_PLUGIN_PATHS` 控制扫描目录。**只对齐引擎版本、不共享运行时**：`android-lua/` 与 `cli/` 是两个无关联 Cargo 工程，别抽公共 crate。Windows 临时目录不可写时给 cargo 设 `TMP` / `TEMP` 到工作区。
 
@@ -93,7 +93,7 @@ current = 当前 user + 当前图片
 - 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量——全部角色 / 会话 / 消息 + 好感度 / 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 做 id 重映射，MERGE 不覆盖本机同名；「覆盖全部」需二次确认（硬规则 10、`ImportStrategy.requiresConfirm`）；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。
 - 电脑备份 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。
 - 相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选文件名带 UUID。
-- 插件引擎 `android-lua/`（Rust + mlua vendored Lua 5.4）→ `liblua_hal_jni.so` 放 `jniLibs/<abi>/`；JNI 包名 `com.luamcu.jni`，11 个 native 方法契约见 `android-lua/src/lib.rs`；`third_party/LUA-HAL/` 只留数据兼容。一插件一 LuaState 串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调**；异常只禁用自己，连续 5 次失败自动停用；Java 回调不得重入同一 LuaState（`Mutex` 不可重入）；事件总线只入队不回调。系统插件不可卸载，上限 512。
+- 插件引擎 `android-lua/`（Rust + mlua vendored Lua 5.4）→ `liblua_hal_jni.so` 放 `jniLibs/<abi>/`；JNI 包名 `com.luamcu.jni`，11 个 native 方法契约见 `android-lua/src/lib.rs`。一插件一 LuaState 串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调**；异常只禁用自己，连续 5 次失败自动停用；Java 回调不得重入同一 LuaState（`Mutex` 不可重入）；事件总线只入队不回调。系统插件不可卸载，上限 512。
 - 游戏插件（gomoku / xiangqi / rps）状态机：idle 时 `on_outbound` 返空、`on_prompt` 返空、原文照发；AI 显式调开局工具才生效；说「不玩了 / 停 / 结束」或 stop 工具回 idle；会话状态走 `host_chat_*`。猜拳隐藏用户拳名，棋类棋面对 AI 可见。
 - 画布落库由插件 `panel.record` 声明（缺省 false），宿主不硬编码：棋类棋盘 / 战况不进对话（画布终局不写、聊天 `ToolDirectReply.parse` 见 panel 且 `record!=true` 丢 `direct_reply`、中途退出不落），只有 AI 复盘 `sendReview` 进会话；要留结果显式 `record=true`。
 - 地铁并入 `navigation-service`（`metro-planner` 已删）：导出 `amap_route` / `metro_route` / `metro_info`，`metro_info` 只输出文字不带链接；数据源 `plugins/navigation-service/data/`（由 `tools/convert_metro_assets.py` 生成），改地图重跑脚本。
@@ -102,12 +102,12 @@ current = 当前 user + 当前图片
 ## 7. 构建、发布、已知坑
 
 ```bash
-python tools/test_lua_stack.py --no-configure       # native/JNI + Lua 冒烟
+python tools/test_lua_stack.py plugins              # lua54 解释器 + 插件脚本冒烟（缺解释器自动 cargo build）
 python tools/test_lua_stack.py all --with-gradle    # 上面 + Gradle 单测
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleRelease --offline --console=plain
 python tools/release.py --tag vX.Y.Z --notes-file ... --dry-run   # 先 dry-run
 ```
 
-- 改 native / JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板跑 `PromptAssemblerTest` / `TemplateEngineTest`；改上下文跑 `DshContextRegressionTest` / `DshPromptAssemblyTest` / `RuntimeTimeContextTest` / `UserSummaryEditTest`。
+- 改 JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板跑 `PromptAssemblerTest` / `TemplateEngineTest`；改上下文跑 `DshContextRegressionTest` / `DshPromptAssemblyTest` / `RuntimeTimeContextTest` / `UserSummaryEditTest`。
 - 已知坑：上下文 UI 没变查是否真走 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`。
 - 文档只留当前用法；历史看 `git log`，旧笔记在 `doc/archive/`。

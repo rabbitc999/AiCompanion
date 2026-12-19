@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """地铁信息查询工具 metro_info 的桌面回归测试。
 
-用 build-jni/lua.exe 直接加载 navigation-service/main.lua，挂上 host_* 桩与真实紧凑数据，
+用 android-lua 的 lua54 直接加载 navigation-service/main.lua，挂上 host_* 桩与真实紧凑数据，
 验证 specs 声明、线路/站点/线网三种查询、鸦岗端点、以及输出不含 http 链接。
 
 用法：python tools/metro_info_test.py
@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-LUA = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
+LUA = ROOT / "android-lua/target/release/lua54.exe"
 JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LIB = ROOT / "app/src/main/assets/lua/plugin_util.lua"
 PLUGIN = ROOT / "plugins/navigation-service"

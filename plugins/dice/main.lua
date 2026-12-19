@@ -100,7 +100,7 @@ local PIPS = {
 local function esc(s)
   s = tostring(s or '')
   -- 绝大多数文本不含 XML 特殊字符：先一次 find 判断，命中才走四次 gsub。
-  -- LUA-HAL 的模式匹配开销高，省掉无谓的四轮扫描（微基准约 1.9x）。
+  -- 省掉无谓的重复扫描，避免多次模式匹配（微基准约 1.9x）。
   if not s:find('[&<>"\']') then return s end
   return s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;'):gsub('"', '&quot;')
 end

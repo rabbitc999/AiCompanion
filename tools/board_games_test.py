@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ROOT / "plugins"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
-LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
+LUA_EXE = ROOT / "android-lua/target/release/lua54.exe"
 
 # 给插件提供的 host_* 桩 + 驱动：按脚本里传进来的动作序列调用 handle_tool，
 # 每一步打印关键字段，断言由 Python 侧做。

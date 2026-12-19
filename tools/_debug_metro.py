@@ -81,7 +81,7 @@ for i, step in ipairs(steps) do
 end
 """
 (tmp / "debug.lua").write_text(lua, encoding="utf-8")
-exe = root / "third_party/LUA-HAL/build-jni/lua.exe"
+exe = root / "android-lua/target/release/lua54.exe"
 r = subprocess.run([str(exe), str(tmp / "debug.lua"), str(root / "plugins/navigation-service"), str(tmp / "json_lib.lua")], capture_output=True, text=True, encoding="utf-8", errors="replace")
 print(r.stdout)
 print("STDERR", r.stderr)

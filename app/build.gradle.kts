@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 81
-        versionName = "1.8.2"
+        versionName = "1.8.3"
 
         // Lua 插件引擎：由 android-lua/（Rust + mlua）交叉编译成 .so，
         // 放在 src/main/jniLibs/<abi>/，Java 侧 LuaState.java 接口不变。

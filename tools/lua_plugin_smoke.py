@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = ROOT / "plugins"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
-LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
+LUA_EXE = ROOT / "android-lua/target/release/lua54.exe"
 
 HARNESS = r"""
 local plugin_dir, json_lib, util_lib = ...

@@ -1,5 +1,5 @@
 -- 公共工具库单测：直接 dofile App 注入的同一份 plugin_util.lua，用断言验证行为。
--- 由 tools/lua_util_test.py 调用 build-jni/lua.exe 执行，不需要模拟器。
+-- 由 tools/lua_util_test.py 调用 android-lua 的 lua54 执行，不需要模拟器。
 local util_path = ...
 assert(type(util_path) == 'string', 'usage: lua lua_util_test.lua <plugin_util.lua>')
 dofile(util_path)

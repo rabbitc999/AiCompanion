@@ -2,7 +2,7 @@
 name = "lua-hal-jni"
 version = "0.1.0"
 edition = "2021"
-description = "mlua-backed JNI replacement for LUA-HAL's LuaState bridge"
+description = "mlua-backed JNI LuaState bridge for the Android app"
 
 [lib]
 name = "lua_hal_jni"

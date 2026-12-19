@@ -1,8 +1,7 @@
 //! Lua 5.4 字节码编译器，供 `tools/build_plugins.py release` 使用。
 //!
 //! 与 JNI 引擎共用同一个 mlua + vendored Lua 5.4 crate，产出的字节码版本字节
-//! 必然是 0x54，能被 `LuaState.evalBytes()` 装载。不要再使用 LUA-HAL 的
-//! luac.exe（Lua 5.5.1），它的 0x55 字节码会被 native 层拒绝。
+//! 必然是 0x54，能被 `LuaState.evalBytes()` 装载。
 //!
 //! 用法（与 luac 兼容的最小子集）：
 //!     luac54 -o out.luac in.lua
