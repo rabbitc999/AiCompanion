@@ -80,4 +80,14 @@ data class ImportPreview(
     val customTraits: Int = 0,
 )
 
-enum class ImportStrategy { MERGE, COPY, OVERWRITE }
+enum class ImportStrategy {
+    MERGE, COPY, OVERWRITE;
+
+    companion object {
+        /**
+         * 是否需要执行前的二次确认：覆盖全部会先清空本机数据再写入，破坏性最大；
+         * 合并 / 新建副本都不动现有数据，不必再叠一道弹窗打扰。
+         */
+        fun requiresConfirm(strategy: ImportStrategy): Boolean = strategy == OVERWRITE
+    }
+}

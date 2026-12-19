@@ -9,6 +9,7 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.chip.Chip
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.companion.CustomConflict
 import com.rabbitc.aicompanion.core.companion.CustomTraits
@@ -59,7 +60,7 @@ class TraitConflictsActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.btnSave.setOnClickListener { save(ownLabel) }
         binding.btnDelete.visibility = if (editing) View.VISIBLE else View.GONE
-        binding.btnDelete.setOnClickListener { delete() }
+        binding.btnDelete.setOnClickListener { confirmDelete() }
         binding.reasonInput.setText(current?.reason.orEmpty())
 
         buildTargets(ownLabel, current?.other)
@@ -109,6 +110,16 @@ class TraitConflictsActivity : AppCompatActivity() {
         val conflict = CustomConflict(target, reason)
         if (index in conflicts.indices) conflicts[index] = conflict else conflicts += conflict
         finishWith(conflicts)
+    }
+
+    /** 删除这条矛盾声明前二次确认：删掉后这两个标签间不再提示冲突。 */
+    private fun confirmDelete() {
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("删除这条矛盾声明？")
+            .setMessage("删除后这两个标签之间不再提示冲突。")
+            .setPositiveButton("删除") { _, _ -> delete() }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun delete() {

@@ -10,6 +10,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.chip.Chip
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.companion.CustomConflict
 import com.rabbitc.aicompanion.core.companion.CustomTrait
@@ -117,7 +118,7 @@ class CustomTraitEditActivity : AppCompatActivity() {
         binding.btnSave.setOnClickListener { save() }
         binding.btnBack.setOnClickListener { finish() }
         binding.btnDelete.visibility = if (readOnly || editingId == null) View.GONE else View.VISIBLE
-        binding.btnDelete.setOnClickListener { delete() }
+        binding.btnDelete.setOnClickListener { confirmDelete() }
         binding.btnEditConflicts.setOnClickListener { openConflictEditor(-1) }
 
         if (shown != null) {
@@ -283,6 +284,17 @@ class CustomTraitEditActivity : AppCompatActivity() {
         CustomTraitsStore.save(this, next)
         setResult(Activity.RESULT_OK)
         finish()
+    }
+
+    /** 删除前二次确认：标签一旦删除，勾选过它的角色会静默失去该项。 */
+    private fun confirmDelete() {
+        val label = binding.labelInput.text?.toString().orEmpty().ifBlank { "这个标签" }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("删除标签「$label」？")
+            .setMessage("已选这个标签的角色会一并失去它，无法恢复。")
+            .setPositiveButton("删除") { _, _ -> delete() }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun delete() {

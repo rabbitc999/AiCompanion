@@ -9,6 +9,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.backup.ImportPreview
 import com.rabbitc.aicompanion.core.backup.ImportStrategy
@@ -101,6 +102,21 @@ class BackupPreviewActivity : AppCompatActivity() {
             R.id.optionOverwrite -> ImportStrategy.OVERWRITE
             else -> ImportStrategy.MERGE
         }
+        // 「覆盖全部」会先清空本机数据再写入，破坏性最大，选它也还要再确认一次。
+        // 合并 / 新建副本本身不动现有数据，选了就直接执行，不叠加弹窗打扰。
+        if (ImportStrategy.requiresConfirm(strategy)) {
+            MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+                .setTitle("覆盖全部本机数据？")
+                .setMessage("当前的角色、会话与消息会先被全部清空，再写入这份备份，无法撤销。建议先导出一份现有数据。")
+                .setPositiveButton("仍然覆盖") { _, _ -> finishWithStrategy(strategy) }
+                .setNegativeButton("重新选择", null)
+                .show()
+        } else {
+            finishWithStrategy(strategy)
+        }
+    }
+
+    private fun finishWithStrategy(strategy: ImportStrategy) {
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_STRATEGY, strategy.name))
         finish()
     }
