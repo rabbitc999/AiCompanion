@@ -139,7 +139,7 @@ fn module_whitelist(
 
 /// 注入受限 require：只认白名单 key。支持两种写法——
 /// - `modules.common` → 本插件模块（自动补 `<id>:` 前缀）
-/// - `navigation-service:modules.amap` → 显式跨插件模块
+/// - `other-plugin:modules.geo` → 显式跨插件模块
 fn install_require(
     lua: &Lua,
     allowed: Vec<String>,
@@ -151,7 +151,7 @@ fn install_require(
     let sources = sources.clone();
     let pid = plugin_id.to_string();
     lua.globals().set("require", lua.create_function(move |lua, name: String| {
-        // modules.common → <pid>:modules.common；navigation-service:modules.amap 保持原样
+        // modules.common → <pid>:modules.common；显式跨插件名保持原样
         let key = if name.contains(':') {
             name.clone()
         } else {
@@ -296,8 +296,8 @@ impl PluginManager {
         }
         dirs.sort();
 
-        // 预扫描所有插件的共享模块，供跨插件 require（如地铁规划用高德逆地理）。
-        // key 形如 "navigation-service:modules.amap" / "rps:rps"。
+        // 预扫描所有插件的共享模块，供跨插件 require（内置插件如今都在包内 require，
+        // 这里仍为用户自定义插件保留该能力）。key 形如 "other-plugin:modules.geo"。
         let mut module_sources: HashMap<String, String> = HashMap::new();
         let mut manifests: HashMap<PathBuf, Manifest> = HashMap::new();
         let mut seen_ids: HashSet<String> = HashSet::new();
@@ -722,16 +722,17 @@ mod tests {
         Ok(())
     }
 
-    /// 游戏插件只维护在 App 的 assets 里；CLI 直接读同一份，这里验证同目录 require 可用。
-    fn assets_manager(data_root: &Path) -> Result<PluginManager> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/src/main/assets/plugins");
+    /// 插件源码真相源是项目根 plugins/；CLI 用 Lua 5.4 读不了 release 的 5.5 字节码，
+    /// 所以测试和运行时一样读源码，这里验证同目录 require 可用。
+    fn source_manager(data_root: &Path) -> Result<PluginManager> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugins");
         PluginManager::discover_many(&[root], &HashMap::new(), &HashMap::new(), None, Some(data_root))
     }
 
     #[test]
     fn game_plugins_load_from_app_assets() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mgr = assets_manager(tmp.path())?;
+        let mgr = source_manager(tmp.path())?;
         let ids: Vec<String> = mgr.list().into_iter().map(|x| x.0).collect();
         for id in ["rps", "gomoku", "xiangqi"] {
             assert!(ids.iter().any(|x| x == id), "缺少游戏插件 {id}：{ids:?}");
@@ -751,7 +752,7 @@ mod tests {
     #[test]
     fn metro_info_answers_line_details_without_links() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mgr = assets_manager(tmp.path())?;
+        let mgr = source_manager(tmp.path())?;
         let tools: Vec<String> = mgr.tool_defs().into_iter().map(|t| t.function.name).collect();
         assert!(tools.iter().any(|x| x == "metro_info"), "缺少 metro_info 工具：{tools:?}");
 
@@ -777,7 +778,7 @@ mod tests {
     #[test]
     fn rps_masks_move_and_isolates_conversation() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mgr = assets_manager(tmp.path())?;
+        let mgr = source_manager(tmp.path())?;
         mgr.set_conversation_id("alice");
         let start = mgr.call_tool("rps_start", "{}");
         assert!(start.ok && direct_reply(&start.content).is_some(), "{:?}", start);
@@ -803,7 +804,7 @@ mod tests {
     #[test]
     fn board_games_return_svg_direct_reply_and_stop() -> Result<()> {
         let tmp = tempfile::tempdir()?;
-        let mgr = assets_manager(tmp.path())?;
+        let mgr = source_manager(tmp.path())?;
         mgr.set_conversation_id("alice");
         for tool in ["gomoku", "xiangqi"] {
             let new = mgr.call_tool(tool, r#"{"action":"new"}"#);

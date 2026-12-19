@@ -65,15 +65,6 @@ class PluginDetailActivity : AppCompatActivity() {
             val readme = manager.readmeOf(pluginId)
             binding.readmeCard.isVisible = readme.isNotBlank()
             if (readme.isNotBlank()) binding.detailReadme.text = PluginMarkdown.render(readme)
-            // 声明了 UI 扩展点才显示入口；面板内容由 render_ui 现算，不写死在布局里
-            val extPoint = manifest.ui.firstOrNull()
-            binding.uiCard.isVisible = extPoint != null
-            if (extPoint != null) {
-                binding.btnOpenUi.text = extPoint.label.ifBlank { "打开面板" }
-                binding.btnOpenUi.setOnClickListener {
-                    startActivity(PluginUiActivity.intent(this@PluginDetailActivity, pluginId, extPoint.point))
-                }
-            }
             binding.detailPermissions.text = if (manifest.permissions.isEmpty()) {
                 "无（只读自身包内文件）"
             } else {

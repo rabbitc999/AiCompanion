@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGINS = ROOT / "app/src/main/assets/plugins"
+PLUGINS = ROOT / "plugins"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
@@ -96,6 +96,14 @@ for _, step in ipairs(seq) do
       text = type(res.direct_reply) == 'table' and res.direct_reply.text or '',
       review = res.review or '',
       has_panel = type(res.panel) == 'table' and type(res.panel.buttons) == 'table',
+      buttons = (function()
+        local ids = {}
+        if type(res.panel) == 'table' and type(res.panel.buttons) == 'table' then
+          for _, b in ipairs(res.panel.buttons) do ids[#ids + 1] = b.id or '' end
+        end
+        return table.concat(ids, ',')
+      end)(),
+      record = (type(res.panel) == 'table' and res.panel.record) or false,
     }
   end
   print('STEP', json.encode(summary))
@@ -211,6 +219,8 @@ def main() -> int:
         check(not g_tap[2]["ok"] and "已经有子" in g_tap[2]["error"],
               "五子棋 tap 重复落同一格应失败", failures)
         check(g_tap[0]["has_panel"], "五子棋 new 应带 panel.buttons 供画布页渲染", failures)
+        check(g_tap[0]["record"] is False,
+              f"五子棋必须声明 panel.record=false，禁止棋盘落库到对话：{g_tap[0]['record']}", failures)
 
         # 棋谱 review：对局结束后取完整棋谱供 AI 评价，含「棋谱」关键词（不触发开局提示）
         g_review = run("gomoku", [
@@ -307,6 +317,8 @@ def main() -> int:
                   f"象棋 tap 点己方子应选中：{x_tap[2]}", failures)
             check(x_tap[3]["ok"], f"象棋 tap 点目标应走子：{x_tap[3]}", failures)
             check(x_tap[0]["has_panel"], "象棋 new 应带 panel.buttons 供画布页渲染", failures)
+            check(x_tap[0]["record"] is False,
+                  f"象棋必须声明 panel.record=false，禁止棋盘落库到对话：{x_tap[0]['record']}", failures)
 
         x_review = run("xiangqi", [
             {"name": "xiangqi", "args": {"action": "new", "side": "red"}},
@@ -340,6 +352,59 @@ def main() -> int:
                   "象棋文本结束后应静默", failures)
             check(x_stop_text[3]["out"] == "我今天被棋盘绊倒了",
                   f"回到 idle 后应原文照发：{x_stop_text[3]['out']}", failures)
+
+        # 求和 / 认输：画布按钮声明了两个入口，对局中回传 draw / resign 结束棋局。
+        x_buttons = run("xiangqi", [
+            {"name": "xiangqi", "args": {"action": "new", "side": "red"}},
+        ], tmp)
+        check(x_buttons and "draw" in x_buttons[0]["buttons"]
+              and "resign" in x_buttons[0]["buttons"],
+              f"象棋对局中应有求和 / 认输按钮：{x_buttons[0]['buttons'] if x_buttons else ''}", failures)
+
+        x_draw = run("xiangqi", [
+            {"name": "xiangqi", "args": {"action": "new", "side": "red"}},
+            {"name": "xiangqi", "args": {"action": "move", "from": "h7", "to": "h4"}},
+            {"name": "xiangqi", "args": {"action": "draw"}},
+            {"name": "xiangqi", "args": {"action": "review"}},
+        ], tmp)
+        check(len(x_draw) == 4, f"象棋求和步数应为 4，实际 {len(x_draw)}", failures)
+        if len(x_draw) == 4:
+            check(x_draw[2]["ok"] and x_draw[2]["winner"] == "draw"
+                  and "和棋" in x_draw[2]["text"],
+                  f"象棋求和应判和棋：{x_draw[2]}", failures)
+            check(x_draw[2]["has_panel"] and "draw" not in x_draw[2]["buttons"]
+                  and "resign" not in x_draw[2]["buttons"],
+                  f"求和终局应撤下求和 / 认输按钮：{x_draw[2]['buttons']}", failures)
+            check("玩家主动求和" in x_draw[3]["review"],
+                  f"复盘材料应写明玩家求和：{x_draw[3]['review'][:120]}", failures)
+            # 终局后再求和不应改变结果
+            x_draw_again = run("xiangqi", [
+                {"name": "xiangqi", "args": {"action": "new", "side": "red"}},
+                {"name": "xiangqi", "args": {"action": "draw"}},
+                {"name": "xiangqi", "args": {"action": "resign"}},
+            ], tmp)
+            check(x_draw_again[2]["ok"] and x_draw_again[2]["winner"] == "draw",
+                  "终局后认输不应覆盖已有和棋结果", failures)
+
+        x_resign = run("xiangqi", [
+            {"name": "xiangqi", "args": {"action": "new", "side": "red"}},
+            {"name": "xiangqi", "args": {"action": "move", "from": "h7", "to": "h4"}},
+            {"name": "xiangqi", "args": {"action": "resign"}},
+            {"name": "xiangqi", "args": {"action": "review"}},
+            {"name": "xiangqi", "args": {"action": "undo"}},
+        ], tmp)
+        check(len(x_resign) == 5, f"象棋认输步数应为 5，实际 {len(x_resign)}", failures)
+        if len(x_resign) == 5:
+            # 玩家执红、AI 执黑：认输后 AI 执黑获胜。
+            check(x_resign[2]["ok"] and x_resign[2]["winner"] == "black"
+                  and "认输" in x_resign[2]["text"],
+                  f"象棋认输应判 AI 执黑获胜：{x_resign[2]}", failures)
+            check("玩家主动认输" in x_resign[3]["review"]
+                  and "AI（你自己）" in x_resign[3]["review"],
+                  f"复盘材料应写明玩家认输、AI 获胜：{x_resign[3]['review'][:120]}", failures)
+            check(x_resign[4]["ok"] and "draw" in x_resign[4]["buttons"]
+                  and "resign" in x_resign[4]["buttons"],
+                  f"悔棋应撤销认终局、恢复求和 / 认输按钮：{x_resign[4]}", failures)
 
     if failures:
         for f in failures:

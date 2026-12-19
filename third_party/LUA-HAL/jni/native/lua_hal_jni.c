@@ -923,6 +923,43 @@ static void end_budget(JniState *state)
   state->budget_hit = 0;
 }
 
+/* 编译字节码输出缓冲区：writer 回调把 LUA_Dump 的分段输出收进一块可增长内存。 */
+typedef struct {
+  unsigned char *data;
+  size_t size;
+  size_t cap;
+  int failed;
+} CompileBuf;
+
+static LUA_StatusTypeDef compile_writer(int *pResult, LUA_StateTypeDef *L,
+                                        const void *p, size_t sz, void *ud)
+{
+  CompileBuf *buf = (CompileBuf *)ud;
+  (void)L;
+  if (sz == 0) {
+    *pResult = 0;
+    return 0;
+  }
+  if (buf->size + sz > buf->cap) {
+    size_t cap = buf->cap ? buf->cap * 2 : 1024;
+    unsigned char *next;
+    while (cap < buf->size + sz)
+      cap *= 2;
+    next = (unsigned char *)realloc(buf->data, cap);
+    if (next == NULL) {
+      buf->failed = 1;
+      *pResult = 1;
+      return 0;
+    }
+    buf->data = next;
+    buf->cap = cap;
+  }
+  memcpy(buf->data + buf->size, p, sz);
+  buf->size += sz;
+  *pResult = 0;
+  return 0;
+}
+
 JNIEXPORT jobjectArray JNICALL Java_com_luamcu_jni_LuaState_nativeExec(
     JNIEnv *env, jclass cls, jlong handle, jbyteArray source, jbyteArray chunk_name)
 {
@@ -975,6 +1012,73 @@ JNIEXPORT jobjectArray JNICALL Java_com_luamcu_jni_LuaState_nativeExec(
   free(source_bytes);
   free(name_bytes);
   return results;
+}
+
+/**
+ * 把源码即时编译成字节码（不执行）。
+ * mode="t" 只接受源码文本：传入字节码会被拒绝，避免二次编译破坏语义。
+ * 预算不挂在编译上——编译是纯解析，死循环只可能发生在运行期（nativeExec/call 已覆盖）。
+ */
+JNIEXPORT jbyteArray JNICALL Java_com_luamcu_jni_LuaState_nativeCompile(
+    JNIEnv *env, jclass cls, jlong handle, jbyteArray source, jbyteArray chunk_name)
+{
+  JniState *state = find_state(handle);
+  size_t source_length = 0;
+  size_t name_length = 0;
+  char *source_bytes;
+  char *name_bytes;
+  int base = 0;
+  int loaded = -1;
+  int dumped = -1;
+  jbyteArray result = NULL;
+  LUA_StatusTypeDef status;
+  CompileBuf out;
+
+  (void)cls;
+  if (state == NULL) {
+    throw_java(env, "Lua state is closed");
+    return NULL;
+  }
+  source_bytes = jbytes_to_c(env, source, &source_length);
+  name_bytes = jbytes_to_c(env, chunk_name, &name_length);
+  if (source_bytes == NULL || name_bytes == NULL) {
+    free(source_bytes);
+    free(name_bytes);
+    throw_java(env, "out of memory reading Lua source");
+    return NULL;
+  }
+
+  out.data = NULL;
+  out.size = 0;
+  out.cap = 0;
+  out.failed = 0;
+
+  (void)LUA_GetTop(&base, state->L);
+  /* "t" = 只接受文本源码；"b" 字节码在此应报错，防止对已编译块重复 dump。 */
+  status = LUA_AUX_LoadBufferX(&loaded, state->L, source_bytes, source_length,
+                               name_bytes, "t");
+  if (status == LUA_STATUS_OK && loaded == LUA_OK) {
+    /* 编译产物留在栈顶，LUA_Dump 直接序列化栈顶函数；strip=1 去掉调试行名减小体积。 */
+    status = LUA_Dump(&dumped, state->L, compile_writer, &out, 1);
+  }
+
+  if (status == LUA_STATUS_OK && loaded == LUA_OK && dumped == 0 &&
+      !out.failed && out.data != NULL) {
+    result = (*env)->NewByteArray(env, (jsize)out.size);
+    if (result != NULL)
+      (*env)->SetByteArrayRegion(env, result, 0, (jsize)out.size, (const jbyte *)out.data);
+  } else if (status == LUA_STATUS_OK && loaded != LUA_OK) {
+    /* 源码语法错误：栈顶是错误消息，复用 nativeExec 的转译逻辑。 */
+    throw_result(env, state, base, status, loaded);
+  } else {
+    throw_java(env, "Lua compile failed");
+  }
+
+  free(out.data);
+  free(source_bytes);
+  free(name_bytes);
+  (void)LUA_SetTop(state->L, base);
+  return result;
 }
 
 JNIEXPORT jobject JNICALL Java_com_luamcu_jni_LuaState_nativeGetGlobal(

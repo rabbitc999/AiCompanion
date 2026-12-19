@@ -61,8 +61,12 @@ class PluginRuntime(
                     s.setBudgetMillis(budgetMillis)
                     // 公共库必须在插件脚本之前注入：util/json 供解析上下文用，
                     // require 覆盖后插件才能拆多文件。顺序与源码都在 LuaLibAssets 里统一管。
+                    // 即时编译缓存：公共库源码在首个 state 编译成字节码后全进程复用，
+                    // 后续插件 state 直接装字节码，跳过重复的解析/编译开销。
                     LuaLibAssets.LIBS.forEach { lib ->
-                        s.eval(LuaLibAssets.source(assets, lib.asset), lib.chunkName)
+                        val source = LuaLibAssets.source(assets, lib.asset)
+                        val bytecode = LuaBytecodeCache.compileCached(s, source, lib.chunkName)
+                        s.evalBytes(bytecode, lib.chunkName)
                     }
                     state = s
                 } catch (t: Throwable) {
@@ -89,6 +93,20 @@ class PluginRuntime(
         withContext(dispatcher) {
             runCatching {
                 requireState().evalBytes(bytes, chunkName)
+                Unit
+            }
+        }
+
+    /**
+     * 即时编译源码为字节码并装载；编译结果与全进程共享，重复开启插件时跳过解析。
+     * 编译与装载都在插件线程内完成，避免跨线程嵌套调度同一 LuaState。
+     */
+    suspend fun loadCached(source: String, chunkName: String = "=$pluginId"): Result<Unit> =
+        withContext(dispatcher) {
+            runCatching {
+                val s = requireState()
+                val bytecode = LuaBytecodeCache.compileCached(s, source, chunkName)
+                s.evalBytes(bytecode, chunkName)
                 Unit
             }
         }

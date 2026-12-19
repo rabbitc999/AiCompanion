@@ -73,11 +73,14 @@ class PluginCanvasActivity : AppCompatActivity() {
 
     private fun render(state: PluginCanvasViewModel.CanvasState) {
         binding.boardView.setSvg(state.svg)
-        binding.statusText.text = when {
-            state.loading -> "正在准备画布…"
-            else -> state.text.ifBlank { "点击画布继续" }
+        // 会话记录逐条铺成列表：空记录在加载中显示一条占位，否则整卡隐藏。
+        binding.recordsContainer.removeAllViews()
+        binding.recordCard.isVisible = state.loading || state.records.isNotEmpty()
+        if (state.loading) {
+            addRecordRow("正在准备画布…", accent = true)
+        } else {
+            state.records.forEach { addRecordRow(it) }
         }
-        binding.statusText.isVisible = state.text.isNotBlank() || state.loading
 
         // 表单由插件声明，动态铺进表单卡；无表单时整卡隐藏，不占位置。
         binding.formContainer.removeAllViews()
@@ -99,9 +102,17 @@ class PluginCanvasActivity : AppCompatActivity() {
         // 按钮由插件声明，动态铺进操作卡；终局时禁用非退出按钮，保留退出收尾。
         binding.buttonContainer.removeAllViews()
         state.buttons.forEach { button ->
+            // 图标由插件的 path 数据渲染成位图，放文字上方；坏 path 返回 null 就当纯文字按钮。
+            val iconDp = dp(22)
+            val iconBitmap = button.icon.takeIf { it.isNotBlank() }?.let { d ->
+                com.rabbitc.aicompanion.ui.chat.PluginIconSvg.renderPath(
+                    d, iconDp, buttonTextColor(button),
+                )
+            }
             val row = TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(50),
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (iconBitmap != null) dp(64) else dp(50),
                 )
                 gravity = Gravity.CENTER
                 text = button.label
@@ -109,11 +120,13 @@ class PluginCanvasActivity : AppCompatActivity() {
                 isClickable = true
                 isFocusable = true
                 isEnabled = !state.loading && (!state.done || button.exit)
-                // 危险色 / 灰阶不参与换肤（AGENTS.md 硬规则），直接引用固定色。
-                setTextColor(
-                    if (button.exit) getColor(R.color.qq_danger)
-                    else ThemeStyle.color(this@PluginCanvasActivity, R.attr.mcAccentDeep),
-                )
+                setTextColor(buttonTextColor(button))
+                if (iconBitmap != null) {
+                    setCompoundDrawablesWithIntrinsicBounds(
+                        null, android.graphics.drawable.BitmapDrawable(resources, iconBitmap), null, null,
+                    )
+                    compoundDrawablePadding = dp(4)
+                }
                 setOnClickListener { vm.clickButton(button, ::requestReview, ::finish) }
             }
             binding.buttonContainer.addView(row)
@@ -130,7 +143,35 @@ class PluginCanvasActivity : AppCompatActivity() {
         }
     }
 
-    /** 返回键 / 顶部返回 / 退出按钮都走收尾：落一条 + 取棋谱 + 清插件状态。 */
+    /** 会话记录的一行：左对齐正文，加载占位用强调色，行间细线分隔，和按钮卡视觉一致。 */
+    private fun addRecordRow(content: String, accent: Boolean = false) {
+        val container = binding.recordsContainer
+        if (container.childCount > 0) {
+            container.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1),
+                )
+                setBackgroundColor(getColor(R.color.qq_line))
+            })
+        }
+        container.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(8)
+            }
+            textSize = 14f
+            setTextColor(
+                if (accent) ThemeStyle.color(this@PluginCanvasActivity, R.attr.mcAccentDeep)
+                else getColor(R.color.qq_text)
+            )
+            text = content
+        })
+    }
+
+    /** 返回键 / 顶部返回 / 退出按钮都走收尾：取棋谱 + 清插件状态，不往会话落棋盘消息。 */
     private fun exit() {
         vm.exit(::requestReview, ::finish)
     }
@@ -154,8 +195,19 @@ class PluginCanvasActivity : AppCompatActivity() {
         }.onFailure { android.util.Log.w("PluginCanvas", "send review failed", it) }
     }
 
+    @Suppress("OVERRIDE_DEPRECATED", "DEPRECATION") // 页面返回走统一收尾；用 dispatcher 会绕过 exit() 的取棋谱 + 清理
     override fun onBackPressed() {
         exit()
+    }
+
+    /**
+     * 按钮文字 / 图标颜色：exit 或 danger 走危险色，primary 走强调色，其余用次级强调色。
+     * 危险色 / 灰阶不参与换肤（AGENTS.md 硬规则），直接引用固定色。
+     */
+    private fun buttonTextColor(button: PluginCanvasViewModel.Button): Int = when {
+        button.exit || button.style == "danger" -> getColor(R.color.qq_danger)
+        button.style == "primary" -> ThemeStyle.color(this, R.attr.mcAccent)
+        else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

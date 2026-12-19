@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">陪伴Ta</string>
+    <!-- AI 正在生成回复时，标题栏用这个临时名字代替角色备注，像真人聊天时的「正在输入」 -->
+    <string name="typing_title">对方正在输入中...</string>
 
     <!-- 首次使用引导页 -->
     <string name="onboard_skip">跳过</string>

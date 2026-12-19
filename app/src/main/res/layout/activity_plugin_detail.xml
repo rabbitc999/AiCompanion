@@ -68,29 +68,6 @@
                 android:layout_width="match_parent" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/uiCard"
-            style="@style/QqCard"
-            android:visibility="gone"
-            android:layout_marginTop="12dp"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp">
-
-            <TextView
-                style="@style/QqSectionTitle"
-                android:text="插件面板" />
-
-            <TextView
-                android:id="@+id/btnOpenUi"
-                style="@style/QqBody"
-                android:layout_width="match_parent"
-                android:gravity="center"
-                android:padding="@dimen/gap_12"
-                android:textSize="18sp"
-                android:text="打开面板"
-                android:textColor="?attr/mcAccentDeep" />
-        </LinearLayout>
-
         <LinearLayout style="@style/QqCard"
             android:layout_marginTop="12dp"
             android:layout_marginStart="12dp"

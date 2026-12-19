@@ -579,6 +579,73 @@ class ChatViewModel(
     }
 
     /**
+     * 聊天更多面板「直接执行」入口：dispatch 一次插件工具，把 `direct_reply` 作为一条
+     * 助手消息落库上屏，不请求模型、不写用户消息、不跑关系 / 情绪 / 摘要演化。
+     *
+     * 为什么不经 [send]：这是确定性的工具结果（如每日运势），没有自然语言理解需求；
+     * 也没有用户发言，记关系演化会把「工具结果」误当角色互动。格式与
+     * [com.rabbitc.aicompanion.ui.plugincanvas.PluginCanvasViewModel] 的落库一致——
+     * 正文 + ```svg 围栏，走同一套气泡渲染。
+     *
+     * @return true 表示确实落了一条消息；false 表示插件未启用 / 工具无内容 / 无角色。
+     */
+    fun runDirectTool(tool: String, args: String, onError: (String) -> Unit = {}) {
+        if (tool.isBlank()) return
+        val companion = activeCompanion.value ?: run {
+            onError("请先创建一个角色")
+            return
+        }
+        val manager = pluginManager() ?: run {
+            onError("插件系统未就绪")
+            return
+        }
+        if (_generation.value.generating) return
+        viewModelScope.launch {
+            _generation.value = GenerationState(generating = true)
+            try {
+                val conversation = ensureConversation(companion)
+                val result = withContext(Dispatchers.IO) {
+                    manager.registry.dispatch(
+                        ToolCall(
+                            id = UUID.randomUUID().toString(),
+                            name = tool,
+                            arguments = args,
+                            conversationId = conversation.id,
+                        ),
+                    )
+                }
+                val direct = result.directReply
+                if (!result.ok || direct?.hasContent != true) {
+                    onError(if (result.ok) "插件没有返回可显示的内容" else "插件执行失败")
+                    return@launch
+                }
+                val content = buildString {
+                    if (direct.text.isNotBlank()) append(direct.text.trim())
+                    if (direct.svg.isNotBlank()) {
+                        if (isNotBlank()) append("\n\n")
+                        append("```svg\n").append(direct.svg.trim()).append("\n```")
+                    }
+                    if (direct.html.isNotBlank()) {
+                        if (isNotBlank()) append("\n\n")
+                        append("```html\n").append(direct.html.trim()).append("\n```")
+                    }
+                }
+                withContext(Dispatchers.IO) {
+                    db.messageDao().upsert(
+                        MessageEntity(conversationId = conversation.id, role = "assistant", content = content),
+                    )
+                    db.conversationDao().touch(conversation.id)
+                }
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "直接执行插件工具失败", e)
+                onError("插件执行失败")
+            } finally {
+                _generation.value = GenerationState()
+            }
+        }
+    }
+
+    /**
      * 把另一段会话的**摘要**带进这一轮（文档 §3 的「摘要引入」）。
      *
      * 三条硬约束在这里落地：

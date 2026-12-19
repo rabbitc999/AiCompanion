@@ -1,0 +1,38 @@
+{
+  "id": "gomoku",
+  "name": "五子棋对弈",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.2.0",
+  "kind": [
+    "prompt",
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt",
+    "on_outbound"
+  ],
+  "tools": [
+    "gomoku"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md",
+  "ui": [
+    {
+      "point": "chat_more",
+      "label": "五子棋",
+      "icon": "icon.svg",
+      "launch": {
+        "tool": "gomoku",
+        "args": "{\"action\":\"new\",\"side\":\"black\",\"difficulty\":\"medium\"}",
+        "title": "五子棋"
+      }
+    }
+  ]
+}

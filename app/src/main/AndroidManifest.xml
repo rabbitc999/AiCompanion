@@ -104,11 +104,6 @@
             android:name=".ui.plugin.PluginAuditActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
-        <activity
-            android:name=".ui.plugin.PluginUiActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
         <!-- 设置里的两块独立二级页：主动消息 / 更新 -->
         <activity
             android:name=".ui.settings.ProactiveSettingsActivity"

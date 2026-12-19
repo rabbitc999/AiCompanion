@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 「更多」面板里的单个图标格子：图标 + 名称，整格可点。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/entryRoot"
+    android:layout_width="0dp"
+    android:layout_height="wrap_content"
+    android:layout_columnWeight="1"
+    android:layout_gravity="fill"
+    android:layout_rowWeight="1"
+    android:background="@drawable/bg_icon_ripple"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingTop="@dimen/gap_6"
+    android:paddingBottom="@dimen/gap_6">
+
+    <!-- 不写死 tint：插件自带彩色图标保持原色，系统单色图标在 adapter 里按主题染色。 -->
+    <ImageView
+        android:id="@+id/entryIcon"
+        android:layout_width="26dp"
+        android:layout_height="26dp"
+        android:contentDescription="@null" />
+
+    <TextView
+        android:id="@+id/entryLabel"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/gap_8"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/qq_text"
+        android:textSize="12sp" />
+</LinearLayout>

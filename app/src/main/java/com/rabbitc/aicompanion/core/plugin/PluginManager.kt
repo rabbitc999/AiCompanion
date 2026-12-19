@@ -87,6 +87,19 @@ class PluginManager(
         const val MAX_FAILURES = 5
         const val MAX_SKILL_CHARS = 2_000
         const val MAX_README_CHARS = 12_000
+        /** 单个面板 SVG 图标上限：图标是简单矢量，超过 16KB 一律视为异常。 */
+        const val MAX_ICON_BYTES = 16_384
+
+        /**
+         * 面板图标路径校验，纯函数便于单测：相对路径、无 ..、仅 svg、长度受限。
+         * 防止恶意 manifest 借图标路径读到插件包外的文件。
+         */
+        fun iconPathAllowed(relativePath: String): Boolean {
+            if (relativePath.isBlank() || relativePath.length > 120) return false
+            if (relativePath.startsWith("/") || relativePath.contains("\\")) return false
+            if (relativePath.split("/").any { it == ".." || it == "." || it.isEmpty() }) return false
+            return relativePath.endsWith(".svg", ignoreCase = true)
+        }
 
         /**
          * 卸载守卫，纯函数便于 JVM 单测。内置 id 一律拒绝，用户插件放行。
@@ -97,7 +110,7 @@ class PluginManager(
         private const val BUILTIN_PLUGIN_DIR = "builtin_plugins"
         val HOOK_NAMES = listOf(
             "on_load", "on_before_send", "on_after_receive", "on_prompt",
-            "on_command", "on_timer", "on_ui_action", "on_settings_changed",
+            "on_command", "on_timer", "on_settings_changed",
             // 出站改写：只改发给 AI 的文本，不动落库 / 用户气泡。用于隐藏用户出拳这类
             // 「用户自己看得见、AI 不能先知道」的场景。按 id 排序，取第一个非空改写。
             "on_outbound",
@@ -255,12 +268,15 @@ class PluginManager(
                     conversationIdProvider = runtime::conversationId,
                 ).register()
             }.getOrThrow()
-            val source = readEntry(pluginId, manifest.entry)
-                ?: error("plugin entry not found: ${manifest.entry}")
             if (manifest.entry.endsWith(".luac")) {
+                // 构建期/导入期已编译的字节码：直接装载，不重复编译。
                 runtime.loadBytes(File(dir, manifest.entry).readBytes(), "=$pluginId").getOrThrow()
             } else {
-                runtime.load(source, "=$pluginId").getOrThrow()
+                // 源码入口（debug 构建 / 用户导入的源码插件）：即时编译成字节码并缓存，
+                // 同一插件反复开关时直接复用，省掉每次的解析/编译。
+                val source = readEntry(pluginId, manifest.entry)
+                    ?: error("plugin entry not found: ${manifest.entry}")
+                runtime.loadCached(source, "=$pluginId").getOrThrow()
             }
             runtime.detectHooks(HOOK_NAMES)
             manifest.skill.takeIf { it.isNotBlank() }?.let { name ->
@@ -455,26 +471,8 @@ class PluginManager(
     suspend fun onCommand(command: String, argsJson: String): PluginAction? =
         firstAction("on_command", command, argsJson)
 
-    /** 定时器 / UI 按钮事件。 */
+    /** 定时器事件。 */
     suspend fun onTimer(id: String): PluginAction? = firstAction("on_timer", id)
-    suspend fun onUiAction(id: String, payload: String): PluginAction? =
-        firstAction("on_ui_action", id, payload)
-
-    /**
-     * 取插件渲染的 UI 节点树（受限 JSON）。
-     *
-     * 只支持 card / row / button / label 四类节点，解析成 [PluginUiNode] 后由
-     * Kotlin 侧构建原生 View，绝不注入 WebView JS。格式非法时返回 null，
-     * 一律不让插件的 UI 声明影响宿主页面。
-     */
-    suspend fun renderUi(requestedId: String, ctxJson: String): PluginUiNode? {
-        val pluginId = canonical(requestedId)
-        val runtime = synchronized(lock) { runtimes[pluginId] } ?: return null
-        if (!runtime.hasHook("render_ui")) return null
-        val raw = runCatching { runtime.call("render_ui", ctxJson).getOrNull()?.firstOrNull() as? String }
-            .onFailure { noteFailure(pluginId, it) }.getOrNull() ?: return null
-        return PluginUiNode.parse(raw)
-    }
 
     private suspend fun firstAction(hook: String, vararg args: Any?): PluginAction? {
         val enabled = synchronized(lock) { runtimes.toSortedMap() }
@@ -634,7 +632,7 @@ class PluginManager(
 
     /**
      * 工具所属插件声明的权限；用于调用前判断要不要弹 Android 系统权限框。
-     * 合并插件的权限是并集：导航服务的 amap_route 不需要定位，别连带弹定位框。
+     * 合并插件的权限是并集：导航服务含地铁定位权限，但 amap_route 不需要定位，别连带弹定位框。
      */
     fun permissionsForTool(toolName: String): Set<String> = synchronized(lock) {
         val all = toolOwners[toolName]?.let { manifests[it]?.permissions?.toSet() }.orEmpty()
@@ -690,6 +688,23 @@ class PluginManager(
     fun isEnabled(pluginId: String): Boolean =
         synchronized(lock) { canonical(pluginId) in runtimes }
     fun allManifests(): List<PluginManifest> = synchronized(lock) { manifests.values.sortedBy { it.id } }
+
+    /**
+     * 读取插件包内自带的 SVG 图标文本（供聊天页「+」面板渲染）。
+     *
+     * 图标是插件自己打包的资源（manifest 的 ui.icon 写包内相对路径），不是 App 的系统 drawable：
+     * 这样用户插件也能自带图标，卸载/升级时图标跟着包走。路径做白名单校验（相对路径、无 ..、
+     * 仅 svg 后缀、大小上限），避免恶意 manifest 借面板读取宿主文件或塞超大图片。
+     */
+    fun iconSvg(requestedId: String, relativePath: String): String? {
+        if (!iconPathAllowed(relativePath)) return null
+
+        val id = canonical(requestedId)
+        val dir = synchronized(lock) { sourceDirs[id] } ?: return null
+        val file = File(dir, relativePath)
+        if (!file.isFile || file.length() > MAX_ICON_BYTES) return null
+        return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
+    }
 
     private fun readEntry(pluginId: String, entry: String): String? {
         val dir = synchronized(lock) { sourceDirs[pluginId] } ?: return null

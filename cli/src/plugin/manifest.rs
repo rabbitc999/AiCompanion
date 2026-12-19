@@ -46,7 +46,7 @@ pub struct Manifest {
     pub prompt_text: String,
     /// 插件自定义设置项，支持 section/items 嵌套（对齐原项目）。
     pub settings: Vec<SettingDef>,
-    /// 声明可 require 的跨插件共享模块，如 navigation-service 的 amap/fallback。
+    /// 声明可 require 的跨插件共享模块，如 other-plugin 的 modules/geo.lua。
     #[serde(rename = "moduleDependencies", default)]
     pub module_dependencies: Vec<ModuleDependency>,
 }

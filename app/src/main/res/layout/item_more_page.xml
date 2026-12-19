@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    「更多」面板的一页：4 列 × 2 行网格。
+    每页固定 8 格，不足的用占位补齐，保证左右滑动时每页高度一致。
+-->
+<GridLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:columnCount="4"
+    android:rowCount="2"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/gap_6"
+    android:paddingTop="@dimen/gap_12"
+    android:paddingEnd="@dimen/gap_6"
+    android:paddingBottom="@dimen/gap_8" />

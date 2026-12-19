@@ -21,12 +21,13 @@ system_prompt = "你是一个简洁、友善的命令行助手。用中文回答
 history_limit = 40
 # 旧会话目录（单聊已改用 data_dir 下的角色目录）。
 sessions_dir = ".sessions"
-# 兼容旧字段：只写一个插件目录时用它。
+# 兼容旧字段：只写一个插件目录时用它。源码真相源就是项目根 plugins/。
 plugins_dir = "plugins"
 # 实际扫描的插件根目录（相对本配置文件所在的工作目录）。
-# 合并进 ai-companion 后，游戏插件只维护在 App 的 assets 里，这里直接读同一份；
-# 同名插件以先出现的路径为准（assets 优先），本地 plugins/ 只补充独有插件。
-plugin_paths = ["../app/src/main/assets/plugins", "plugins"]
+# 插件源码真相源是项目根 plugins/；app/src/main/assets/plugins/ 是构建产物，
+# CLI 一律读源码，不依赖构建产物，所以不要加 assets 路径。
+# 同名插件以先出现的路径为准；这里只挂本地自定义插件目录。
+plugin_paths = ["plugins"]
 # 单聊数据目录：角色档案 / 会话 / 情绪 / 关系历史 / 图片都在这里。
 data_dir = ".data"
 
@@ -70,16 +71,13 @@ intensity = "3"         # 1-5，0=关闭
 [plugins.location-weather]
 enabled = true
 
-# 地铁路线（十二城离线数据 + 可选高德逆地理，依赖 navigation-service 共享模块）。
-[plugins.metro-planner]
+# 导航服务：amap_route（高德驾车/步行/骑行/公交）+ metro_route / metro_info（十二城地铁）。
+# 高德路线需配 AI_REPLY_SECRET_AMAP_KEY；没 Key 时该工具返回未配置提示，地铁工具不受影响。
+[plugins.navigation-service]
 enabled = true
-[plugins.metro-planner.settings]
+[plugins.navigation-service.settings]
 city = "北京"
 prefer = "时间最短"
-
-# 高德导航（需配 AI_REPLY_SECRET_AMAP_KEY；没 Key 时工具会返回未配置提示）。
-[plugins.navigation-service]
-enabled = false
 
 # 联网搜索（Bing 公共端点，无需 Key）。
 [plugins.web-search]

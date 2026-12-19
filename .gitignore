@@ -52,6 +52,12 @@ logcat*.txt
 *.db-shm
 ac_copy.db
 
+# ================= 插件构建产物 =================
+# 插件源码真相源在项目根 plugins/（入库）；app/src/main/assets/plugins/ 由
+# tools/build_plugins.py 生成（debug 复制源码 / release 编译 .luac 字节码），
+# 属于构建产物，不入库。详见 doc/03-插件开发.md。
+/app/src/main/assets/plugins/
+
 # ================= Python 工具 =================
 __pycache__/
 *.py[cod]
@@ -66,6 +72,8 @@ desktop.ini
 *.log
 *.tmp
 *.bak
+# 构建脚本的临时 staging（luac 字节码落地中转）
+.tmp-build/
 
 # 会话/工具本地状态
 .workbuddy/
@@ -75,4 +83,10 @@ desktop.ini
 third_party/LUA-HAL/build-jni/
 third_party/LUA-HAL/CMakeFiles/
 third_party/LUA-HAL/*.a
+
+# ================= Rust Lua 引擎（android-lua/）=================
+# Cargo 构建产物与 host-test 的 javac 输出不入库；
+# .so 是跨编译产物，装进 app/src/main/jniLibs/ 后由 Gradle 打包。
+android-lua/target/
+android-lua/host-test/classes/
 

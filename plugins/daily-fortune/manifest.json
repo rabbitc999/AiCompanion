@@ -1,0 +1,34 @@
+{
+  "id": "daily-fortune",
+  "name": "每日运势",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [],
+  "tools": [
+    "daily_fortune"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md",
+  "ui": [
+    {
+      "point": "chat_more",
+      "label": "运势",
+      "icon": "icon.svg",
+      "launch": {
+        "tool": "daily_fortune",
+        "args": "{\"theme\":\"general\"}",
+        "direct": true
+      }
+    }
+  ]
+}

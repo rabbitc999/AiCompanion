@@ -4,12 +4,14 @@
 
 ## 0. 基本盘
 
-- 当前版本 **1.8.0**；单测 741 项，0 失败 / 0 跳过。
+- 当前版本 **1.8.1**；单测 751 项，0 失败 / 0 跳过。
 - Kotlin + XML / ViewBinding，无 Compose / Fragment / 导航图；Room + 本机文件，API Key 用 Keystore 加密。
 - 不上架任何商店，只通过 GitHub Releases 发 APK；release 无正式 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录；`adb` 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...` 正斜杠（`tools/install.sh` 已封装）。
-- `cli/` 是 Rust + mlua 的桌面复刻（自 `ai-reply-cli` 合并），默认从 `app/src/main/assets/plugins` 读插件，游戏插件只维护这一份；`[app].plugin_paths` 控制扫描目录，环境变量 `AI_REPLY_PLUGIN_PATHS` 可覆盖。CLI 实现 `host_chat_*` / `on_outbound` / `direct_reply`，与手机端插件同协议。Windows 沙箱里 vendored Lua 编译若因临时目录不可写失败，给 `cargo` 设 `TMP`/`TEMP` 到工作区内目录。
+- 插件源码真相源是项目根 `plugins/`（入库）；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 生成的构建产物（已 git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54`（Lua 5.4，与 native 引擎同一 crate）把入口 `main.lua` 编译成 `main.luac` 并改写 manifest.entry。**只编译入口**：require 模块走文本通道，字节码经 UTF-8 字符串传递会损坏；模块与 SKILL/README/icon/data 保持源码。**绝不能用 `third_party/LUA-HAL/build-jni/luac.exe`（Lua 5.5.1）**，其字节码会被 5.4 引擎以 `bad binary format (version mismatch)` 拒绝；`build_plugins.py` 已校验版本字节 `0x54`。
+- 即时编译：`LuaState.compile(source)`（JNI `nativeCompile`）把源码编成 Lua 5.4 字节码，`LuaBytecodeCache` 按源码+chunk 名的 SHA-256 进程级缓存。公共库与 debug/用户源码入口首次编译后复用，省去每个 state 的重复解析。native 编译的字节码与 release 的 luac54 产物同格式，都由 `evalBytes()` 装载；模块仍不编译（文本通道会损坏二进制）。用户 zip 导入时 `PluginInstaller` 用临时 state 把入口编成 `.luac` 并改写 manifest.entry，失败则降级保留源码。改了 `android-lua/src/lib.rs` 须重编并重装 `.so`（`bash android-lua/build.sh`，两个 ABI）；JNI 桥验收跑 `bash android-lua/host-test/run.sh`（宿主 JVM + DLL，61 项）。只有一份 `LuaState.java`（app 内），不用再同步 LUA-HAL 副本。
+- `cli/` 是 Rust + mlua（Lua 5.4）的桌面复刻（自 `ai-reply-cli` 合并），读源码真相源 `plugins/`，不读 assets 字节码；`[app].plugin_paths` 控制扫描目录，环境变量 `AI_REPLY_PLUGIN_PATHS` 可覆盖。CLI 实现 `host_chat_*` / `on_outbound` / `direct_reply`，与手机端插件同协议。**只对齐引擎版本，不共享运行时**：Android 与 CLI 各自独立编译一份 mlua vendored Lua 5.4（`android-lua/` 与 `cli/` 是两个无关联的 Cargo 工程，宿主 API、插件管理、事件总线各写各的），版本一致只是让字节码格式互通；不要把插件运行时抽成两端共用的 crate。Gradle 直接打包 `app/src/main/jniLibs/<abi>/liblua_hal_jni.so`，不再走 CMake 编 LUA-HAL C 源。Windows 沙箱里 vendored Lua 编译若因临时目录不可写失败，给 `cargo` 设 `TMP`/`TEMP` 到工作区内目录。
 
 ```bash
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleDebug --offline --console=plain
@@ -101,9 +103,10 @@ current = 当前 user + 当前图片
 - 备份 `.bak`（手机与电脑两端统一后缀，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 固定全量——全部角色 + 全部会话/消息，外加好感度记录、心情事件、收藏、附件、设置、自定义性格标签；**AI 服务配置不导出**（Key 永不落盘，覆盖导入也不删本机服务）。数据中心不再有角色/天数/会话/AI 配置开关，导出文件后缀 `.bak`。导入按 `ImportStrategy` 做 id 重映射，MERGE 不覆盖本机同名设置/标签/收藏。旧 v1 备份照常可读（旧备份里的 `groupMembers` 字段被忽略）。`CustomTraitsStore` 的目录由 ViewModel 在导出/导入时读写，BackupManager 保持无 Context。
 - 电脑备份走 `PcBackupClient` + `tools/backup_server`（Rust TCP 28302），协议是 `UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 原始加密字节；改任一端必须同步另一端和 `PcBackupClientTest`。手机与电脑两端都只认 `.bak` 后缀（不兼容旧 `.aibackup`），内部临时文件、上传命名、重名编号、下载筛选一律 `.bak`。
 - 聊天页相机走 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选落盘文件名带 UUID。
-- 插件引擎 vendored LUA-HAL（`third_party/LUA-HAL/`，别改上游），JNI 包名必须保持 `com.luamcu.jni`。一插件一 LuaState，串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调 LuaState**；异常只禁用自己，连续 5 次失败自动停用。系统插件不可卸载，插件上限 512。
+- 插件引擎是 `android-lua/`（Rust + mlua vendored Lua 5.4），交叉编译出 `liblua_hal_jni.so` 放 `app/src/main/jniLibs/<abi>/`；JNI 包名必须保持 `com.luamcu.jni`，11 个 native 方法与值转换契约见 `android-lua/src/lib.rs`。`third_party/LUA-HAL/` 只留旧数据兼容，不再参与构建。一插件一 LuaState，串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调 LuaState**；异常只禁用自己，连续 5 次失败自动停用。Java 回调不得在回调里重入同一个 LuaState（Rust `Mutex` 不可重入，桥会抛 `LuaException` 而非死锁）；事件总线只入队不回调。系统插件不可卸载，插件上限 512。
 - 游戏插件（gomoku / xiangqi / rps）统一状态机：未开局 `idle` 时 `on_outbound` 返回空串、`on_prompt` 返回空 fragment，原文照发（「我今天被石头绊倒了」不脱敏）；AI 显式调开局工具后才生效；用户说「不玩了 / 停 / 结束」或调 stop 工具回 idle。会话状态走 `host_chat_*`。**猜拳隐藏用户拳名，棋类棋面 / 坐标对 AI 可见**，别把两者混淆。
-- 地铁插件 `metro-planner` 两个工具：`metro_route` 规划路线，`metro_info` 查站点 / 线路 / 线网信息（编组 / 开通年份 / 运营公司 / 首末班 / 发车间隔 / 拥挤时段），**只输出文字、不含网页链接**。数据源是 `tools/convert_metro_assets.py` 从 MetroAndroid 十二城地图生成的紧凑 JSON（app 与 cli 各一份，改地图后重跑脚本并两边同步）；广州 13 号线终点站为真实的**鸦岗**，MetroAndroid 源地图也已同步更正。
+- 画布页是否落库由插件 `panel.record` 声明（缺省 false），宿主不硬编码：棋类棋盘 / 战况不进对话——画布页终局不写消息，聊天里 `ToolDirectReply.parse` 见 `panel` 且 `record!=true` 直接丢 `direct_reply`（结果走工具文字转述），中途退出也不落；聊天里只有 AI 复盘点评（`sendReview`）进会话。要留结果的画布工具显式 `record=true`。
+- 地铁工具已并入 `navigation-service`（原 `metro-planner` 已删除）：同一插件导出 `amap_route` / `metro_route` / `metro_info`，`metro_info` 查站点 / 线路 / 线网信息（编组 / 开通年份 / 运营公司 / 首末班 / 发车间隔 / 拥挤时段），**只输出文字、不含网页链接**。数据源是 `tools/convert_metro_assets.py` 从 MetroAndroid 十二城地图生成的紧凑 JSON（真相源 `plugins/navigation-service/data/`；CLI 也读根 `plugins/`，改地图后重跑脚本即可）；广州 13 号线终点站为真实的**鸦岗**，MetroAndroid 源地图也已同步更正。
 - 消息列表：会话行侧滑置顶 / 隐藏，「隐藏会话」聚合页点开不恢复（微信行为），长按恢复；菜单走 `ConversationActionPopup`。消息长按复制 / 引用 / 收藏 / 多选 / 重新生成 / 删除，菜单 `MessageActionPopup`。查找页三页签。
 
 ## 7. 构建、发布、已知坑

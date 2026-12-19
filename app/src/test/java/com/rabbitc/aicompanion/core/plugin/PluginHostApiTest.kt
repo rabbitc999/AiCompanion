@@ -59,19 +59,6 @@ class PluginHostApiTest {
     }
 
     @Test
-    fun `ui node whitelist and nesting`() {
-        val node = PluginUiNode.parse(
-            """{"type":"card","children":[{"type":"label","text":"hi"},""" +
-                """{"type":"button","id":"go","payload":"p","text":"Go"}]}"""
-        )
-        assertTrue(node!!.type == "card")
-        assertTrue(node.children.size == 2)
-        assertTrue(node.children[1].id == "go")
-        assertNull(PluginUiNode.parse("""{"type":"webview","text":"x"}"""))
-        assertNull(PluginUiNode.parse("not json"))
-    }
-
-    @Test
     fun `chat storage key isolates conversations`() {
         // 同一 key 在不同会话落进不同分区，互不串数据。
         assertTrue(chatStorageKey(12L, "board") != chatStorageKey(13L, "board"))

@@ -1,0 +1,38 @@
+{
+  "id": "xiangqi",
+  "name": "中国象棋对弈",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.2.0",
+  "kind": [
+    "prompt",
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt",
+    "on_outbound"
+  ],
+  "tools": [
+    "xiangqi"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md",
+  "ui": [
+    {
+      "point": "chat_more",
+      "label": "象棋",
+      "icon": "icon.svg",
+      "launch": {
+        "tool": "xiangqi",
+        "args": "{\"action\":\"new\",\"side\":\"red\",\"difficulty\":\"medium\"}",
+        "title": "中国象棋"
+      }
+    }
+  ]
+}

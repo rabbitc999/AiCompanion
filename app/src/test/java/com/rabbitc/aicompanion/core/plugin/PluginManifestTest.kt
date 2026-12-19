@@ -107,4 +107,18 @@ class PluginManifestTest {
         assertEquals(null, mergePromptFragment("x", "  ", null, ""))
         assertEquals(null, mergePromptFragment("x", "", "not json", ""))
     }
+
+    @Test
+    fun `chat more icon path is restricted to in-package svg`() {
+        assertTrue("包内 svg 应放行", PluginManager.iconPathAllowed("icon.svg"))
+        assertTrue("子目录 svg 应放行", PluginManager.iconPathAllowed("assets/icon.svg"))
+        assertFalse("系统 drawable 名不能当图标路径", PluginManager.iconPathAllowed("ic_robot"))
+        assertFalse("绝对路径拒绝", PluginManager.iconPathAllowed("/etc/passwd.svg"))
+        assertFalse("目录穿越拒绝", PluginManager.iconPathAllowed("../secret.svg"))
+        assertFalse("内嵌穿越拒绝", PluginManager.iconPathAllowed("a/../../b.svg"))
+        assertFalse("反斜杠拒绝", PluginManager.iconPathAllowed("a\\b.svg"))
+        assertFalse("非 svg 拒绝", PluginManager.iconPathAllowed("icon.png"))
+        assertFalse("空路径拒绝", PluginManager.iconPathAllowed(""))
+        assertFalse("超长路径拒绝", PluginManager.iconPathAllowed("a".repeat(130) + ".svg"))
+    }
 }

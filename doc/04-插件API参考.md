@@ -13,7 +13,7 @@
 
 ## 0. 三分钟最小插件
 
-一个目录 + 两个文件即可加载。放进 `assets/plugins/<id>/`（内置）；用户插件打包成 zip 后，在插件页点右上角「导入」，填 zip 直链自动下载安装，或选本地文件，重启 App 后在插件列表打开它。
+一个目录 + 两个文件即可加载。内置插件源码放在项目根 `plugins/<id>/`，改完跑 `python tools/build_plugins.py debug|release` 同步到 `app/src/main/assets/plugins/`（构建产物）；用户插件打包成 zip 后，在插件页点右上角「导入」，填 zip 直链自动下载安装，或选本地文件，重启 App 后在插件列表打开它。
 
 ```text
 my-plugin/
@@ -70,13 +70,13 @@ Lua 片段在后；`inject_skill` 只由 `on_prompt` 决定。可下载的完整
 ```text
 App 启动
   → PluginManager.start()
-      → 展开 assets/plugins/ 到 filesDir/builtin_plugins/
+      → 展开 app/src/main/assets/plugins/（构建产物）到 filesDir/builtin_plugins/
       → scan()：读 manifest.json，校验 id / entry / timer 间隔等
       → enable(id)（仅上次开启过的插件）：
           建 LuaState → openSafeLibs() → 设 30s 预算
           → 注入 json 模块 + require 加载器
           → 按权限注册 host_* 函数（HostApi.register）
-          → 载入 main.lua
+          → 载入 manifest.entry（debug=main.lua 源码 / release=main.luac 字节码）
           → detectHooks(HOOK_NAMES)：探测 8 个事件钩子是否存在
           → 调 on_load(ctx)
           → refreshTools()：调 spec()/specs() 注册工具
@@ -106,7 +106,6 @@ App 启动
 | `on_after_receive` | `on_after_receive(ctx)` | AI 回复落库后 | 忽略（仅通知） |
 | `on_command` | `on_command(cmd, args)` | 输入框输入 `/xxx` | `{action, ...}` |
 | `on_timer` | `on_timer(id)` | 定时器到点 | `{action, ...}` |
-| `on_ui_action` | `on_ui_action(id, payload)` | UI 面板按钮点击 | `{action, ...}` |
 | `on_settings_changed` | `on_settings_changed(key, value)` | 用户在设置页改了配置项 | 忽略 |
 
 各钩子的 `ctx` / 入参实际字段（由宿主构造，插件只能读）：
@@ -119,7 +118,6 @@ App 启动
 | `on_after_receive` | 宿主透传的 ctx（当前无内置调用点，预留） | — |
 | `on_command` | `cmd` 是命令名字符串（不含 `/`）；`args` 是 JSON 字符串 `{"args":"后面的参数"}` | `on_command("当前位置", '{"args":"刷新"}')` |
 | `on_timer` | `id` 是 manifest 里声明的 `timer.id` 字符串 | `on_timer("daily")` |
-| `on_ui_action` | `id` 是按钮的 `id`；`payload` 是按钮的 `payload`（均来自 `render_ui` 的节点） | `on_ui_action("btn1", "{}")` |
 | `on_settings_changed` | `key` 配置项 key；`value` 新值（secret 类型是 `ks:` 密文引用） | `on_settings_changed("style", "傲娇")` |
 
 **`on_prompt` 返回值**（`PluginPromptFragment`，必须是 `{ ... }` 开头的 JSON）：
@@ -143,7 +141,7 @@ App 启动
 - `action = "cancel"` → 取消发送；
 - 其他合法 action → 取 `text` 字段作为实际发送文本，`text` 为空则放行原文。
 
-**`on_command` / `on_timer` / `on_ui_action` 返回值**（`PluginAction`）：
+**`on_command` / `on_timer` 返回值**（`PluginAction`）：
 
 ```json
 { "action": "notify", "message": "给用户看的提示" }
@@ -245,24 +243,17 @@ end
 - `text` / `html` / `svg` / `files` 至少有一个非空才生效；只认正文的场合会把 html/svg 转成代码块、文件转成占位。
 - 总长度上限 64,000 字符。
 
-**`handle(args_json)`** — 老协议单工具入口，`handle_tool` 不存在时回退到它。新插件建议两个都写（如内置 navigation-service：`handle` 内部转调 `handle_tool`）。
+**`handle(args_json)`** — 老协议单工具入口，`handle_tool` 不存在时回退到它。新插件建议两个都写：内置 `navigation-service` 的 `handle` 保留 `amap_route` 老契约，`handle_tool` 再按工具名分发全部三个工具。
 
-### 2.3 UI 扩展（`render_ui`，当前受限）
+### 2.3 聊天入口启动参数（`ui[].launch`）
 
-manifest 声明 `ui: [{"point":"chat_toolbar","label":"面板"}]` 后，详情页出现入口。**当前实现的已知限制**：框架用 `hasHook("render_ui")` 判断，而 `render_ui` 不在被探测的 `HOOK_NAMES` 中，因此即使导出了该函数，面板也会显示"插件没有提供此面板"。此为待修复项，开发 UI 扩展前请先确认该判断已调整。
+manifest 声明 `ui:[{"point":"chat_more","label":"骰子","icon":"icon.svg","launch":{...}}]` 后，插件出现在聊天「+」更多面板。点入口的行为由 `launch` 决定：
 
-接口约定（修复后可用）：`render_ui(ctx)` 返回受限节点树 JSON，`ctx = {"point":"...","plugin_id":"..."}`：
+- **画布模式**（交互选择页）：`launch` 带 `tool` / `args` / `title`，宿主打开插件画布页并按 `args` dispatch 工具。工具产出 `direct_reply.svg` + `panel.buttons` / `panel.components`，画布页铺成原生按钮 / 表单，点击回传参数给同一工具，不经模型。`panel.buttons` 字段：`id` / `label` / `action`（缺省回传 `{"action":...}`）/ `args`（自定义回传 JSON 字符串）/ `icon`（SVG path 的 `d` 数据）/ `style`（`primary` / `danger` / `normal`）/ `exit`。另有 `panel.record`（bool，缺省 false）：由插件声明终局画布是否落进会话——缺省 false 时画布页与聊天页都不落库（棋盘 / 战况不泄漏到对话，棋类用这个），要保留结果的工具显式声明 `true`。
+- **直接执行模式**（无需选择）：`launch` 只带 `tool` / `args`、不带交互面板时，宿主直接 dispatch 一次工具，把 `direct_reply` 作为一条助手消息落库上屏（如每日运势）。**不需要用户先选任何东西**。
+- 未声明 `launch` 的入口回退到插件详情页（名称 / 权限 / 卸载）。
 
-```json
-{"type":"card","children":[
-  {"type":"label","text":"标题"},
-  {"type":"button","id":"btn1","text":"点我","payload":"{\"x\":1}"}
-]}
-```
-
-- 节点类型**只支持** `card` / `row` / `button` / `label`，最多 40 个节点，文本 200 字、payload 500 字上限。
-- 按钮点击 → `on_ui_action(id, payload)`，其中 `id`/`payload` 来自按钮节点。
-- 由 Kotlin 侧构建原生 View，**不注入 WebView JS、不 inflation 插件布局**。
+声明式 UI 面板（`render_ui` / `on_ui_action` / `PluginUiActivity`）已删除，交互式界面统一走画布页的 `panel` 协议。
 
 ---
 
@@ -397,7 +388,7 @@ local ok, env = pcall(json.decode, raw)
 | `kind` | `["tool"]` | `prompt`（提示词增强）/ `tool`（工具调用），可同时声明 |
 | `hooks` | `[]` | 声明要探测的事件钩子（§2.1 的 8 个） |
 | `commands` / `tools` / `timers` | `[]` | `/` 命令 / 工具名 / 定时器（`interval_minutes >= 15`） |
-| `ui` | `[]` | UI 扩展点声明（当前受限，见 §2.3） |
+| `ui` | `[]` | 聊天入口扩展点声明 `[{point,label,icon,launch?}]`（见 §2.3） |
 | `moduleDependencies` | `[]` | 跨插件模块白名单 `[{plugin, modules:["modules/x.lua"]}]` |
 | `permissions` | `[]` | 见 §5 |
 | `settings` | `[]` | 设置项，支持 `section`/`group` 两级分组 |
@@ -445,14 +436,13 @@ local ok, env = pcall(json.decode, raw)
 
 ## 7. 从内置插件抄模板
 
-五个内置插件都是可运行范例，路径 `assets/plugins/<id>/`：
+以下内置插件都是可运行范例，源码在项目根 `plugins/<id>/`（assets 同名目录是构建产物）：
 
 | 想学什么 | 看哪个 |
 |:---|:---|
 | `on_prompt` 条件注入 + 读包内文件 + 读设置 | `language-boost/main.lua` |
 | 单工具 `spec()` + `handle()` + `direct_reply` 表格 | `table-view/main.lua` |
-| 多工具 `specs()` + `handle_tool()` + `/` 命令 + `require` 模块 | `navigation-service/main.lua` |
-| 离线数据 + 图算法 + 大文件切分 | `metro-planner/main.lua` + `modules/` |
+| 多工具 `specs()` + `handle_tool()` + `require` 模块 + 离线数据 + 图算法 | `navigation-service/main.lua` + `modules/` |
 | 薄桥接系统能力 `host_web_search` | `web-search/main.lua` |
 
 每个插件的 manifest.json / SKILL.md 一并对照看：manifest 决定"能做什么"，SKILL.md 决定"模型怎么用"。

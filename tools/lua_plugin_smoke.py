@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGINS = ROOT / "app/src/main/assets/plugins"
+PLUGINS = ROOT / "plugins"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LUA = ROOT / "app/src/main/assets/lua/plugin_util.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"

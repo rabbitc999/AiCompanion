@@ -1,0 +1,34 @@
+{
+  "id": "dice",
+  "name": "TRPG 骰子",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [],
+  "tools": [
+    "roll_dice"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "settings": [],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md",
+  "ui": [
+    {
+      "point": "chat_more",
+      "label": "骰子",
+      "icon": "icon.svg",
+      "launch": {
+        "tool": "roll_dice",
+        "args": "{\"action\":\"panel\"}",
+        "title": "掷骰子"
+      }
+    }
+  ]
+}
