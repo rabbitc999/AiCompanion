@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.companion.CustomTrait
 import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
@@ -119,7 +120,7 @@ class CustomTraitsActivity : AppCompatActivity() {
         } else {
             // 删除图标收在芯片内部，点它删、点芯片其余部分进编辑；外面不再挂圆框按钮。
             chip.isCloseIconVisible = true
-            chip.setOnCloseIconClickListener { trait?.let { delete(it) } }
+            chip.setOnCloseIconClickListener { trait?.let { confirmDelete(it) } }
             chip.setOnClickListener {
                 if (trait != null) {
                     editor.launch(CustomTraitEditActivity.intent(this@CustomTraitsActivity, trait.id))
@@ -129,7 +130,19 @@ class CustomTraitsActivity : AppCompatActivity() {
         return row
     }
 
-    /** 管理页直接删：没有二次确认弹窗，符合「性格设置尽量用页面、不用弹框」的口径。 */
+    /**
+     * 删除自定义标签前二次确认：标签可能已被角色勾选，删掉后那些角色会静默失去该项。
+     * 后果不直观，所以按删除类操作的统一口径弹确认框。
+     */
+    private fun confirmDelete(trait: CustomTrait) {
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("删除标签「${trait.label}」？")
+            .setMessage("已选这个标签的角色会一并失去它，无法恢复。")
+            .setPositiveButton("删除") { _, _ -> delete(trait) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun delete(trait: CustomTrait) {
         CustomTraitsStore.delete(this, trait.id)
         Toast.makeText(this, "已删除「${trait.label}」", Toast.LENGTH_SHORT).show()
