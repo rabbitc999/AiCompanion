@@ -75,6 +75,11 @@ data class ToolCall(
  * ```
  * text / html / svg / files / components 可以任意组合；`ok=false` 时不生效，仍按失败口径处理。
  * components 是富组件（进度条 / 倒计时 / 表单），解析口径见 [RichComponent]。
+ *
+ * 画布交互工具（棋类 / 骰子等）会额外带 `panel` 对象，并可声明 `panel.record`（bool）：
+ * 缺省 false。为 false 时本 [ToolDirectReply] 直接返回 null——结果改由 [toolResultNote]
+ * 回传模型用文字转述，不把棋盘 / 战况当成最终回复落库成聊天消息，避免游戏内容泄漏到
+ * 对话。真正需要把结果留在对话里的工具（如运势）不带 panel，或显式 `panel.record=true`。
  */
 @Serializable
 data class ToolDirectReply(
@@ -105,6 +110,12 @@ data class ToolDirectReply(
         fun parse(raw: String): ToolDirectReply? = runCatching {
             val obj = Json.parseToJsonElement(raw).jsonObject
             if (obj["ok"]?.jsonPrimitive?.content == "false") return null
+            // 画布交互工具带 panel 时，只有插件显式声明 record=true 才允许 direct_reply
+            // 落库成聊天消息；缺省 / false 一律跳过，避免棋盘 / 战况混入对话。
+            val panel = obj["panel"]?.jsonObject
+            if (panel != null &&
+                panel["record"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() != true
+            ) return null
             val el = obj["direct_reply"]?.jsonObject ?: return null
             ToolDirectReply(
                 text = el["text"]?.jsonPrimitive?.content.orEmpty(),

@@ -73,6 +73,9 @@ data class PluginManifest(
         }
 
         fun parse(text: String): PluginManifest = json.decodeFromString(serializer(), text)
+
+        /** 序列化回 JSON：导入期改写 entry（源码→字节码）后落盘用，保留全部字段。 */
+        fun toJson(manifest: PluginManifest): String = json.encodeToString(serializer(), manifest)
     }
 }
 
@@ -112,11 +115,39 @@ data class PluginTimer(
     @SerialName("interval_minutes") val intervalMinutes: Int = 15,
 )
 
-/** UI 扩展点声明：只声明位置，具体节点由 `render_ui(ctx)` 返回受限 JSON。 */
+/**
+ * UI 扩展点声明：声明入口位置、图标与「点开后做什么」。
+ *
+ * `point = "chat_more"` 表示插件主动申请出现在聊天页「+」更多面板：插件可选加入，
+ * 未声明的默认不显示。[label] 作为面板图标下的名称，[icon] 是插件包内的 SVG 相对路径，
+ * 由插件自带（不引用宿主系统图标）；读取失败时用默认图标兜底。
+ *
+ * [launch] 是启动参数：聊天更多面板点击时若声明了它，直接打开插件画布页并按
+ * [PluginLaunch.tool] / [PluginLaunch.args] 执行工具；缺省才回退到插件详情页。
+ * 这样「点开即用」由插件自己声明，宿主不认识任何具体插件。
+ */
 @Serializable
 data class PluginUiExtension(
     val point: String,
     val label: String = "",
+    val icon: String = "",
+    val launch: PluginLaunch? = null,
+)
+
+/**
+ * 聊天更多面板入口的启动参数：点入口时直接 dispatch 的工具与开局参数。
+ *
+ * [tool] 是 spec 里的工具名；[args] 是开局参数 JSON 字符串；[title] 是画布页标题（缺省用 label）。
+ * [direct] = true 表示「直接执行」：dispatch 一次工具、把 direct_reply 作为助手消息上屏，
+ * 不打开画布页——适合每日运势这类「点一下就出结果、无需选择」的插件。
+ * 默认 false 走画布页，工具需产出 SVG + panel 交互界面（骰子 / 猜拳 / 棋类）。
+ */
+@Serializable
+data class PluginLaunch(
+    val tool: String = "",
+    val args: String = "{}",
+    val title: String = "",
+    val direct: Boolean = false,
 )
 
 /**

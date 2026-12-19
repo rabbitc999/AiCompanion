@@ -15,27 +15,14 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 80
-        versionName = "1.8.0"
+        versionCode = 81
+        versionName = "1.8.1"
 
-        // LUA-HAL 插件引擎：插件脚本跑在 native LuaState 里，
+        // Lua 插件引擎：由 android-lua/（Rust + mlua）交叉编译成 .so，
+        // 放在 src/main/jniLibs/<abi>/，Java 侧 LuaState.java 接口不变。
         // 只编 64 位，避免 32 位 ABI 上指针/jlong 转换多一套验证面。
-        externalNativeBuild {
-            cmake {
-                cppFlags("")
-                arguments("-DANDROID_STL=c++_static")
-                abiFilters("arm64-v8a", "x86_64")
-            }
-        }
         ndk {
             abiFilters += listOf("arm64-v8a", "x86_64")
-        }
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            // 不写 version：让 AGP 用 local.properties 的 cmake.dir（本机系统 CMake 3.29.2）
         }
     }
 

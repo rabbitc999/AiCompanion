@@ -6,7 +6,7 @@
 2. 按 MetroAndroid 的功率模型**预计算每个区间的运行秒数**，Lua 运行时只查表。
 3. 未来线路只留 2026 年开通的；广州 12/13 号线只留贯穿全段的方向，短区间删除（见下方常量）。
 4. 未开通站（pending）不进站点索引，只挂在未来线上的站点一并剔除。
-5. 每城输出一个 JSON 供 metro-planner 用。
+5. 每城输出一个 JSON 供 navigation-service 用。
 
 用法：
   python tools/convert_metro_assets.py
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = Path("D:/Desktop/Workspace/MetroAndroid/app/src/main/assets/map")
-METRO_DATA = ROOT / "app/src/main/assets/plugins/metro-planner/data"
+METRO_DATA = ROOT / "plugins/navigation-service/data"
 
 CITY_FILES = {
     "beijing": "北京地铁.json",

@@ -37,12 +37,12 @@ ACTIVITIES = [
 # 固定坐标预设（模拟器实际分辨率 1080x2400，2026-12-08 uiautomator 实测）。
 # 截图预览会缩放成 720x1600，点击必须用这里的原始坐标。
 COORDS = {
-    # 内置插件按 id 排序：language-boost / metro-planner / navigation-service / table-view / web-search
+    # 内置插件按 id 排序：language-boost / navigation-service / table-view / web-search
+    # metro-planner 已并入 navigation-service；这组坐标是旧实测值，插件列表变化后要重新实测。
     "plugin_language_toggle": (864, 497),
-    "plugin_metro_toggle": (864, 675),
-    "plugin_navigation_toggle": (864, 853),
-    "plugin_table_toggle": (864, 1031),
-    "plugin_web_toggle": (864, 1209),
+    "plugin_navigation_toggle": (864, 675),
+    "plugin_table_toggle": (864, 853),
+    "plugin_web_toggle": (864, 1031),
     "plugin_import": (963, 135),           # 右上角导入
     "plugin_back": (97, 135),              # 返回
     "settings_save": (970, 135),           # 插件设置页保存

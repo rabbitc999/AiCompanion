@@ -53,15 +53,6 @@
                     android:id="@+id/boardView"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />
-
-                <TextView
-                    android:id="@+id/statusText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_8"
-                    android:gravity="center"
-                    android:textColor="?attr/mcAccentDeep"
-                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- 交互表单由插件 panel.components 动态注入，无组件时整卡隐藏 -->
@@ -89,6 +80,24 @@
 
                 <LinearLayout
                     android:id="@+id/buttonContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+            </LinearLayout>
+
+            <!-- 会话记录：把每一步的 panel.text 逐条累积，代替原来只看最后一条的状态文案 -->
+            <LinearLayout
+                android:id="@+id/recordCard"
+                style="@style/QqCard"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="会话记录" />
+
+                <LinearLayout
+                    android:id="@+id/recordsContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />

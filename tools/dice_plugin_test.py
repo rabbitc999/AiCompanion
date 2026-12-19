@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "app/src/main/assets/plugins/dice"
+PLUGIN = ROOT / "plugins/dice"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
 
@@ -54,6 +54,8 @@ for _, step in ipairs(seq) do
     count = res.count or 0,
     action = res.action or '',
     has_svg = type(res.direct_reply) == 'table' and type(res.direct_reply.svg) == 'string' and #res.direct_reply.svg > 80,
+    panel_buttons = (type(res.panel) == 'table' and type(res.panel.buttons) == 'table') and res.panel.buttons or {},
+    panel_done = type(res.panel) == 'table' and res.panel.done or false,
   }))
 end
 """
@@ -137,6 +139,25 @@ def main() -> int:
             {"name": "roll_dice", "args": {"notation": "21d6", "seed": 1}},
         ], tmp)
         check(not edge[0]["ok"] and not edge[1]["ok"], "越界面数/颗数应被拒", failures)
+
+        # 画布选择页：panel 应给出带自定义 args（notation）与 icon 的骰式按钮；掷骰后给再掷/换骰式/退出。
+        panel = run([
+            {"name": "roll_dice", "args": {"action": "panel"}},
+            {"name": "roll_dice", "args": {"notation": "d20", "seed": 5}},
+        ], tmp)
+        pbuttons = panel[0]["panel_buttons"]
+        check(panel[0]["ok"] and panel[0]["has_svg"] and len(pbuttons) >= 6,
+              f"panel 应产出骰式选择按钮：{panel[0]}", failures)
+        check(any(b.get("args") and "notation" in b.get("args", "") and b.get("icon")
+                  for b in pbuttons),
+              "骰式按钮应带自定义 args(notation) 与 icon", failures)
+        check(any(b.get("exit") for b in pbuttons), "panel 应有退出按钮", failures)
+        rbuttons = panel[1]["panel_buttons"]
+        check(panel[1]["ok"] and any(b.get("id") == "again" for b in rbuttons)
+              and any(b.get("action") == "panel" for b in rbuttons),
+              f"掷骰结果应带再掷一次/换骰式按钮：{panel[1]}", failures)
+        check(panel[0]["panel_done"] is False and panel[1]["panel_done"] is False,
+              "画布选择页不应标记终局", failures)
 
     if failures:
         print(f"\n{len(failures)} 项失败")

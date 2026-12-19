@@ -25,7 +25,8 @@
     <color name="pal_sky_bubble_deep">#0B5E82</color>
     <color name="pal_sky_head">#EAF5FC</color>
     <color name="pal_sky_page">#F5F6F8</color>
-    <color name="pal_sky_ripple">#1F0EA5DC</color>
+    <!-- 所有按钮点击水波纹统一透明：只保留布局本身的静止态，不再闪一层颜色。 -->
+    <color name="pal_sky_ripple">@android:color/transparent</color>
 
     <!-- ===== 樱粉 ===== -->
     <color name="pal_sakura_accent">#F06292</color>
@@ -35,7 +36,7 @@
     <color name="pal_sakura_bubble_deep">#E05586</color>
     <color name="pal_sakura_head">#FFF0F6</color>
     <color name="pal_sakura_page">#FDF6F8</color>
-    <color name="pal_sakura_ripple">#1FF06292</color>
+    <color name="pal_sakura_ripple">@android:color/transparent</color>
 
     <!-- ===== 薄荷 ===== -->
     <color name="pal_mint_accent">#2E9E7A</color>
@@ -45,7 +46,7 @@
     <color name="pal_mint_bubble_deep">#1C7A5C</color>
     <color name="pal_mint_head">#EDF9F3</color>
     <color name="pal_mint_page">#F4F9F6</color>
-    <color name="pal_mint_ripple">#1F2E9E7A</color>
+    <color name="pal_mint_ripple">@android:color/transparent</color>
 
     <!-- ===== 香芋 ===== -->
     <color name="pal_taro_accent">#7E6BE0</color>
@@ -55,7 +56,7 @@
     <color name="pal_taro_bubble_deep">#5A48C0</color>
     <color name="pal_taro_head">#F2EFFD</color>
     <color name="pal_taro_page">#F7F5FD</color>
-    <color name="pal_taro_ripple">#1F7E6BE0</color>
+    <color name="pal_taro_ripple">@android:color/transparent</color>
 
     <!-- ===== 暖阳 ===== -->
     <color name="pal_amber_accent">#E08A2E</color>
@@ -65,7 +66,7 @@
     <color name="pal_amber_bubble_deep">#B55F14</color>
     <color name="pal_amber_head">#FDF3E6</color>
     <color name="pal_amber_page">#FBF7F1</color>
-    <color name="pal_amber_ripple">#1FE08A2E</color>
+    <color name="pal_amber_ripple">@android:color/transparent</color>
 
     <!--
         Overlay：只覆盖语义色。同时把 M3 的 colorPrimary / colorSecondary / statusBarColor

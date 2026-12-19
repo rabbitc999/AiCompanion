@@ -259,6 +259,7 @@
             android:orientation="horizontal"
             android:paddingStart="@dimen/gap_12"
             android:paddingTop="@dimen/gap_8"
+            android:paddingBottom="@dimen/gap_8"
             android:paddingEnd="@dimen/gap_12">
 
             <EditText
@@ -269,7 +270,7 @@
                 android:layout_weight="1"
                 android:background="@drawable/bg_search"
                 android:gravity="center_vertical"
-                android:hint="说点什么…"                android:importantForAutofill="no"
+                android:importantForAutofill="no"
                 android:inputType="textMultiLine|textCapSentences"
                 android:maxHeight="120dp"
                 android:layout_gravity="center_vertical"
@@ -281,74 +282,62 @@
                 android:paddingBottom="@dimen/gap_8"
                 android:textSize="14sp" />
 
-            <Button
-                android:id="@+id/btnSend"
-                style="@style/QqSendButton"
-                android:layout_marginStart="@dimen/gap_8"
-                android:enabled="false"
-                android:layout_gravity="center_vertical"
-                android:text="发送" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnStop"
-                style="@style/QqStopButton"
-                android:layout_marginStart="@dimen/gap_8"
-                android:layout_gravity="center_vertical"
-                android:visibility="gone" />
-        </LinearLayout>
-
-        <!-- 底部工具条：只留「说话相关」的动作。
-             聊天记忆 / 心情 / 关系这几个低频回看入口已经挪进聊天设置页（「关于 Ta」卡片）。 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/gap_6"
-            android:paddingTop="@dimen/gap_2"
-            android:paddingEnd="@dimen/gap_6"
-            android:paddingBottom="@dimen/gap_6">
-
-            <ImageButton
-                android:id="@+id/btnPickImage"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="发送图片"
-                android:src="@drawable/ic_image" />
-
-            <ImageButton
-                android:id="@+id/btnTakePhoto"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="拍照发送"
-                android:src="@drawable/ic_camera" />
-
-            <ImageButton
-                android:id="@+id/btnPickFile"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="发送文件"
-                android:src="@drawable/ic_file" />
-
             <ImageButton
                 android:id="@+id/btnEmoji"
                 style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
+                android:layout_width="48dp"
+                android:layout_weight="0"
                 android:contentDescription="表情"
                 android:src="@drawable/ic_emoji" />
 
-            <ImageButton
-                android:id="@+id/btnFavorite"
-                style="@style/QqToolIcon"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:contentDescription="发送收藏"
-                android:src="@drawable/ic_folder_heart" />
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="40dp">
+
+                <ImageButton
+                    android:id="@+id/btnMore"
+                    style="@style/QqToolIcon"
+                    android:layout_width="48dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="更多功能"
+                    android:src="@drawable/ic_add" />
+
+                <Button
+                    android:id="@+id/btnSend"
+                    style="@style/QqSendButton"
+                    android:layout_gravity="center"
+                    android:enabled="false"
+                    android:text="发送"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnStop"
+                    style="@style/QqStopButton"
+                    android:layout_gravity="center"
+                    android:visibility="gone" />
+            </FrameLayout>
+
         </LinearLayout>
+
+        <!-- 更多面板：点工具条「+」展开，分页网格（每页 4×2=8 个，左右滑动，参考 QQ）。
+             图片 / 拍照 / 文件三个发送入口、固定入口（收藏 / 查找记录）+ 声明了 ui.chat_more 的
+             插件都收在这里；表情仍留在底部工具条。不显示页码，靠滑动翻页。
+             点任一入口立即收起，不让面板一直挡着消息区。 -->
+        <FrameLayout
+            android:id="@+id/morePanel"
+            android:layout_width="match_parent"
+            android:layout_height="184dp"
+            android:background="@color/qq_card"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/morePager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:overScrollMode="never"
+                android:scrollbars="none" />
+        </FrameLayout>
     </LinearLayout>
 
     <!-- ===== 多选操作栏：进入多选后顶替输入区，离开时恢复 ===== -->

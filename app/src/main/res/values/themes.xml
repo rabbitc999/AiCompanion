@@ -13,6 +13,10 @@
         <item name="mcHead">@color/pal_sky_head</item>
         <item name="mcPageBg">@color/pal_sky_page</item>
         <item name="mcRipple">@color/pal_sky_ripple</item>
+        <!-- 系统 selectableItemBackground / Material 控件的默认点击反馈也一起压掉，
+             和 mcRipple 一起保证所有按钮点下去没有任何颜色变化。 -->
+        <item name="colorControlHighlight">@android:color/transparent</item>
+        <item name="android:colorControlHighlight">@android:color/transparent</item>
         <item name="colorPrimary">@color/pal_sky_accent</item>
         <item name="colorOnPrimary">@color/white</item>
         <item name="colorPrimaryContainer">@color/pal_sky_accent_soft</item>
@@ -56,6 +60,8 @@
         <!-- 关键：M3 会按 elevation 叠加一层主色调（弹窗是 24dp，白色会被染成淡蓝）。
              这里关掉 elevation overlay，并把 surface container 系列压成纯白卡片色。 -->
         <item name="elevationOverlayEnabled">false</item>
+        <item name="colorControlHighlight">@android:color/transparent</item>
+        <item name="android:colorControlHighlight">@android:color/transparent</item>
         <item name="backgroundTint">@color/qq_card</item>
         <item name="colorSurface">@color/qq_card</item>
         <item name="colorSurfaceContainer">@color/qq_card</item>

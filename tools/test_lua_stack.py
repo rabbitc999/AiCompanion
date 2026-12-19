@@ -46,7 +46,7 @@ BOARD_TEST = ROOT / "tools" / "board_games_test.py"
 RPS_TEST = ROOT / "tools" / "rps_plugin_test.py"
 METRO_INFO_TEST = ROOT / "tools" / "metro_info_test.py"
 RPS_RULES_TEST = ROOT / "tools" / "rps_test.lua"
-RPS_RULES_LUA = ROOT / "app/src/main/assets/plugins/rps/rps.lua"
+RPS_RULES_LUA = ROOT / "plugins/rps/rps.lua"
 JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 
 JAVA_EXE = "java.exe" if os.name == "nt" else "java"

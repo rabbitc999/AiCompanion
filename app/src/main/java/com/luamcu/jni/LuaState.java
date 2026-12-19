@@ -83,6 +83,25 @@ public final class LuaState implements AutoCloseable {
                 chunkName.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * Compiles a UTF-8 Lua source chunk into bytecode without running it.
+     *
+     * <p>The returned bytes are accepted by {@link #evalBytes(byte[], String)}. Caching
+     * them lets repeated state initializations skip the parse/compile phase. Source
+     * text only: feeding precompiled bytecode here is rejected by the native layer.
+     */
+    public synchronized byte[] compile(String source) {
+        return compile(source, "=java");
+    }
+
+    /** Compiles a UTF-8 Lua chunk with an explicit chunk name, returning bytecode. */
+    public synchronized byte[] compile(String source, String chunkName) {
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(chunkName, "chunkName");
+        return nativeCompile(requireHandle(), source.getBytes(StandardCharsets.UTF_8),
+                chunkName.getBytes(StandardCharsets.UTF_8));
+    }
+
     /** Executes a Lua chunk, discarding any results. */
     public synchronized void exec(String source) {
         eval(source, "=java");
@@ -135,6 +154,8 @@ public final class LuaState implements AutoCloseable {
     private static native void nativeSetBudget(long handle, long millis);
 
     private static native Object[] nativeExec(long handle, byte[] source, byte[] chunkName);
+
+    private static native byte[] nativeCompile(long handle, byte[] source, byte[] chunkName);
 
     private static native Object nativeGetGlobal(long handle, byte[] name);
 

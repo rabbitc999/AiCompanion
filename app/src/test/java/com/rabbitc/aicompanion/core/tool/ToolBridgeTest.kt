@@ -52,6 +52,23 @@ class ToolBridgeTest {
     }
 
     @Test
+    fun `canvas panel opts out of chat logging unless record is true`() {
+        // 画布交互工具（棋类 / 骰子）带 panel：缺省不把 direct_reply 落库成聊天消息，
+        // 避免棋盘 / 战况泄漏到对话；只有插件显式声明 record=true 才保留。
+        val board = """{"ok":true,"direct_reply":{"text":"黑棋五子连珠，赢了！","svg":"<svg/>"},"panel":{"done":true,"record":false}}"""
+        assertNull("棋类 record=false 不得落库", ToolDirectReply.parse(board))
+        val boardDefault = """{"ok":true,"direct_reply":{"text":"棋盘","svg":"<svg/>"},"panel":{"done":true}}"""
+        assertNull("画布工具缺省 record 也不得落库", ToolDirectReply.parse(boardDefault))
+        val recorded = """{"ok":true,"direct_reply":{"text":"结果"},"panel":{"record":true}}"""
+        assertEquals("结果", ToolDirectReply.parse(recorded)!!.text)
+        // 不带 panel 的普通工具（运势 / 天气）行为不变，照常落库。
+        assertTrue(
+            "普通工具照常落库",
+            ToolDirectReply.parse("""{"ok":true,"direct_reply":{"text":"今日幸运色"}}""") != null,
+        )
+    }
+
+    @Test
     fun `parse calls skips malformed entries`() {
         val registry = ToolRegistry()
         val calls = registry.parseCalls(

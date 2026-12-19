@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "app/src/main/assets/plugins/rps"
+PLUGIN = ROOT / "plugins/rps"
 JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
 
@@ -67,6 +67,10 @@ for _, step in ipairs(steps) do
       summary.svg = res.direct_reply and res.direct_reply.svg or ''
       summary.flow_guide = res.flow_guide or false
       summary.guidance = res.guidance or ''
+      summary.panel_buttons = (type(res.panel) == 'table' and type(res.panel.buttons) == 'table')
+        and res.panel.buttons or {}
+      summary.panel_done = type(res.panel) == 'table' and res.panel.done or false
+      summary.result = res.result or ''
     end
   end
   print('STEP', json.encode(summary))
@@ -334,6 +338,27 @@ def main() -> int:
                    f"会话1 判定错误：{first}")
             expect(failures, second.get("ok") is True and second.get("user") == "paper"
                    and second.get("result") == "lose", f"会话2 判定错误：{second}")
+
+        # 画布选择页：mode=canvas 开局产出三拳按钮（带自定义 choice args + icon），点选即判定。
+        canvas = run([
+            {"hook": "handle_tool", "name": "rps_start", "args": {"mode": "canvas"}},
+            {"hook": "handle_tool", "name": "rps_start", "args": {"mode": "canvas", "choice": "rock"}},
+        ], tmp)
+        expect(failures, len(canvas) == 2, f"画布测试步数应为 2，实际 {len(canvas)}")
+        if len(canvas) == 2:
+            cb = canvas[0]["panel_buttons"]
+            expect(failures, canvas[0]["has_svg"] and len(cb) >= 3,
+                   f"画布开局应有选择 SVG 与三拳按钮：{canvas[0]}")
+            expect(failures, any(b.get("args") and "choice" in b.get("args", "") and b.get("icon")
+                                 for b in cb),
+                   f"三拳按钮应带 choice args 与 icon：{cb}")
+            played = json.loads(canvas[1]["out"])
+            expect(failures, played.get("ok") is True and played.get("user") == "rock"
+                   and played.get("result") in ("win", "lose", "draw")
+                   and canvas[1]["has_svg"],
+                   f"点选出拳应随机判定并出结果 SVG：{canvas[1]}")
+            expect(failures, canvas[0]["panel_done"] is False and canvas[1]["panel_done"] is False,
+                   "画布猜拳不应标记终局")
 
     if failures:
         for f in failures:

@@ -5,9 +5,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import android.widget.Toast
 import android.view.View
@@ -26,6 +28,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
@@ -38,6 +41,7 @@ import com.rabbitc.aicompanion.core.forward.ForwardItem
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
 import com.rabbitc.aicompanion.core.favorite.FavoriteSend
 import com.rabbitc.aicompanion.ui.favorites.FavoriteSendActivity
+import com.rabbitc.aicompanion.ui.plugin.PluginDetailActivity
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.weather.WeatherRepository
@@ -119,6 +123,15 @@ class ChatActivity : AppCompatActivity() {
     private var generation = ChatViewModel.GenerationState()
     private var active: CompanionEntity? = null
 
+    /**
+     * 输入框原始背景与活跃期（生成 / 出错 / 庆祝）才挂上的彩虹跑马灯边框。
+     * 只替换 background，不加覆盖层，免得改变布局层级后再次打断输入框的触摸 / 键盘逻辑。
+     */
+    private lateinit var normalInputBackground: Drawable
+    private var rainbowBorder: RainbowBorderDrawable? = null
+    /** 上一帧是否在生成：用来识别「一轮刚完成」，好播一次庆祝闪光。 */
+    private var wasGenerating = false
+
     /** 单聊标题栏是否显示关系类型；关系页的开关控制，进页面/onResume 时读一次。 */
     private var showRelationKind: Boolean = ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND
 
@@ -128,6 +141,7 @@ class ChatActivity : AppCompatActivity() {
     /** 多选模式：输入区换成操作栏，点消息勾选，底部批量复制 / 删除。 */
     private var selectMode = false
     private val selectedIds = linkedSetOf<Long>()
+
 
     /** 角色是否已经读到过一次：用来区分「还没加载」和「真的被删了」。 */
     private var companionLoaded = false
@@ -197,6 +211,7 @@ class ChatActivity : AppCompatActivity() {
 
         binding = ActivityChatBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        normalInputBackground = binding.inputBox.background
         db = AppDatabase.get(this)
 
         MetroInsets.padHead(binding.headBar)
@@ -210,8 +225,13 @@ class ChatActivity : AppCompatActivity() {
         // 底部同时避让导航栏与输入法：键盘弹起时输入框贴在键盘上
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
             v.setPadding(bars.left, 0, bars.right, maxOf(bars.bottom, ime))
+            // 输入法弹起说明用户要打字：收起「更多」面板，别让键盘和面板叠在一起。
+            // 这里只看「可见」事件：展开面板时主动收键盘只会产生 IME 不可见事件，不会自触发。
+            // 不用标志位屏蔽：键盘本来就没弹出时点加号会拿不到复位事件，导致以后再也不收面板。
+            if (imeVisible || ime > 0) closeMorePanel()
             insets
         }
 
@@ -220,15 +240,18 @@ class ChatActivity : AppCompatActivity() {
         setupLoadOlder()
 
         binding.btnBack.setOnClickListener {
-            if (selectMode) exitSelectMode() else goBack()
+            if (binding.morePanel.isVisible) closeMorePanel()
+            else if (selectMode) exitSelectMode() else goBack()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // 多选时系统返回先退出多选，不要直接离开聊天页
-                if (selectMode) exitSelectMode() else goBack()
+                // 展开的「更多」面板先收起；再多选时系统返回先退出多选，不要直接离开聊天页
+                if (binding.morePanel.isVisible) closeMorePanel()
+                else if (selectMode) exitSelectMode() else goBack()
             }
         })
         binding.btnSend.setOnClickListener {
+            closeMorePanel()
             val rawText = binding.inputBox.text.toString()
             // 插件拦截在后台线程执行：Slash 命令 / 发送前改写都在这里完成。
             // 拦截失败时 process 返回原文，聊天主流程不受影响。
@@ -249,11 +272,22 @@ class ChatActivity : AppCompatActivity() {
         binding.btnStop.setOnClickListener { vm.stop() }
         binding.btnErrorClose.setOnClickListener { vm.clearError() }
         binding.btnRetry.setOnClickListener { vm.retryLast() }
-        binding.btnPickImage.setOnClickListener { sendOrPickImage() }
-        binding.btnTakePhoto.setOnClickListener { takePhoto() }
-        binding.btnPickFile.setOnClickListener { pickFile() }
         binding.btnEmoji.setOnClickListener { showEmojiPicker() }
-        binding.btnFavorite.setOnClickListener { favoritePicker.launch(FavoriteSendActivity.intent(this)) }
+        binding.btnMore.setOnClickListener { toggleMorePanel() }
+        // 点输入框要打字：收起「更多」面板，并显式把键盘拉起来。
+        // 不能在 ACTION_DOWN 阶段收面板——那会改变布局、打断这次触摸的点击序列，
+        // 结果面板收了但键盘弹不出来；收面板放到点击完成后，再主动 showSoftInput。
+        binding.inputBox.setOnClickListener {
+            closeMorePanel()
+            binding.inputBox.requestFocus()
+            getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(binding.inputBox, 0)
+        }
+        // 聚焦时彩虹边框增亮增饱和，失焦缓退（与参考插件一致）
+        binding.inputBox.setOnFocusChangeListener { _, focused ->
+            rainbowBorder?.setFocused(focused)
+        }
+        setupMorePanel()
         binding.btnCancelQuote.setOnClickListener { clearQuote() }
         binding.btnExitSelect.setOnClickListener { exitSelectMode() }
         binding.btnSelectAll.setOnClickListener { selectAllMessages() }
@@ -402,6 +436,159 @@ class ChatActivity : AppCompatActivity() {
     /** 标题栏「≡」进聊天设置页：背景 / 置顶 / 导出 / 删记录都收在那里。 */
     private fun openChatSettings() {
         startActivity(ChatSettingsActivity.intentSingle(this, companionId))
+    }
+
+    /**
+     * 组装「更多」面板的分页网格。
+     *
+     * 固定入口只有「收藏 / 查找记录」两个高频动作（收藏夹已移出加号面板，走设置页）。
+     * 插件走声明式 opt-in：manifest 里写 `ui: [{point:"chat_more", label, icon}]` 才出现，
+     * 纯后台/自动调用的插件不声明就不会占面板。图标名解析不到时回退到通用插件图标。
+     * 横排 + PagerSnapHelper 实现整页吸附，不显示页码指示器（QQ 式滑动翻页）。
+     */
+    private fun setupMorePanel() {
+        val entries = mutableListOf<MoreEntry>()
+        // 图片 / 拍照 / 文件三个发送动作从底部工具条挪进来；表情仍留在工具条上。
+        entries += MoreEntry(
+            "图片",
+            drawable = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_image),
+        ) {
+            closeMorePanel()
+            sendOrPickImage()
+        }
+        entries += MoreEntry(
+            "拍照",
+            drawable = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_camera),
+        ) {
+            closeMorePanel()
+            takePhoto()
+        }
+        entries += MoreEntry(
+            "文件",
+            drawable = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_file),
+        ) {
+            closeMorePanel()
+            pickFile()
+        }
+        entries += MoreEntry(
+            "收藏",
+            drawable = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_folder_heart),
+        ) {
+            closeMorePanel()
+            favoritePicker.launch(FavoriteSendActivity.intent(this))
+        }
+        entries += MoreEntry(
+            "查找记录",
+            drawable = androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_search),
+        ) {
+            closeMorePanel()
+            openHistorySearch()
+        }
+
+        val manager = (application as com.rabbitc.aicompanion.CompanionApp).pluginManager
+        manager.allManifests().forEach { manifest ->
+            val ext = manifest.ui.firstOrNull { it.point == "chat_more" } ?: return@forEach
+            val label = ext.label.ifBlank { manifest.name }
+            val pluginId = manifest.id
+            // 图标来自插件自己的包（SVG），不引用宿主 drawable；读取/渲染失败退回通用机器人图标。
+            val iconBitmap = manager.iconSvg(pluginId, ext.icon)
+                ?.let { PluginIconSvg.render(it, ICON_PX) }
+            entries += MoreEntry(
+                label,
+                bitmap = iconBitmap,
+                drawable = if (iconBitmap == null) {
+                    androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_robot)
+                } else null,
+            ) {
+                closeMorePanel()
+                openPluginEntry(ext, pluginId)
+            }
+        }
+
+        binding.morePager.apply {
+            layoutManager = LinearLayoutManager(
+                this@ChatActivity, LinearLayoutManager.HORIZONTAL, false,
+            )
+            adapter = MorePanelAdapter(entries)
+            isNestedScrollingEnabled = false
+        }
+        // 每次展开都从第一页开始，避免上次滑到第二页后下次还停在那里。
+        PagerSnapHelper().attachToRecyclerView(binding.morePager)
+    }
+
+    /**
+     * 点聊天更多面板的插件入口：按 manifest 声明的启动参数决定行为。
+     *
+     * - 带 `launch` 且 `direct=true`：一次性工具，直接 dispatch、把结果作为助手消息上屏（如运势），
+     *   不打开任何页面，也不必先做选择；
+     * - 带 `launch` 且非 direct：打开插件画布页，按 tool/args 直接进入交互选择页（骰子 / 猜拳 / 棋类）；
+     * - 没声明 `launch`：回退到插件详情页（名称 / 权限 / 卸载），兼容老插件。
+     */
+    private fun openPluginEntry(ext: com.rabbitc.aicompanion.core.plugin.PluginUiExtension, pluginId: String) {
+        val launch = ext.launch
+        if (launch == null || launch.tool.isBlank()) {
+            startActivity(PluginDetailActivity.intent(this, pluginId))
+            return
+        }
+        if (launch.direct) {
+            vm.runDirectTool(launch.tool, launch.args) { msg ->
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+        if (companionId <= 0L) {
+            Toast.makeText(this, "请先创建一个角色", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val title = launch.title.ifBlank { ext.label.ifBlank { pluginId } }
+        startActivity(
+            com.rabbitc.aicompanion.ui.plugincanvas.PluginCanvasActivity.intent(
+                this, companionId, launch.tool, title, launch.args,
+            ),
+        )
+    }
+
+    /**
+     * 工具条「+」展开 / 收起「更多」面板。
+     *
+     * 展开时先收键盘：否则软键盘会把面板顶没，看起来像点了没反应。
+     * 之后输入法再次弹起会自动收面板（见 IME insets 监听），不必再点一次加号。
+     * 图标在 + / × 之间切换，和面板状态保持一一对应。
+     */
+    private fun toggleMorePanel() {
+        if (binding.morePanel.isVisible) closeMorePanel() else {
+            getSystemService(InputMethodManager::class.java)
+                ?.hideSoftInputFromWindow(binding.inputBox.windowToken, 0)
+            binding.morePanel.isVisible = true
+            binding.morePager.scrollToPosition(0)
+            binding.btnMore.setImageResource(R.drawable.ic_close)
+            binding.btnMore.contentDescription = "收起更多功能"
+        }
+    }
+
+    /** 收起「更多」面板并复原加号图标；重复调用无副作用。 */
+    private fun closeMorePanel() {
+        if (!binding.morePanel.isVisible) return
+        binding.morePanel.isVisible = false
+        binding.btnMore.setImageResource(R.drawable.ic_add)
+        binding.btnMore.contentDescription = "更多功能"
+    }
+
+    /**
+     * 更多面板「查找记录」：单聊的会话行要现查，拿到 id 才能进查找页。
+     * 空会话就不开空白页，和聊天设置里的同名入口保持一种口径。
+     */
+    private fun openHistorySearch() {
+        lifecycleScope.launch {
+            val target = withContext(Dispatchers.IO) {
+                db.conversationDao().getLatest(companionId)
+            }
+            if (target == null) {
+                Toast.makeText(this@ChatActivity, "这段聊天还没有记录", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            startActivity(ChatHistorySearchActivity.intent(this@ChatActivity, target.id, companionId))
+        }
     }
 
     private fun renderVoiceIcon() {
@@ -567,6 +754,8 @@ class ChatActivity : AppCompatActivity() {
                 launch {
                     vm.generation.collect {
                         generation = it
+                        // 标题栏名字要跟着生成状态切换，不能等角色/prefs 变化才重绘
+                        renderHeader()
                         renderGeneration()
                         renderMessages()
                     }
@@ -663,9 +852,16 @@ class ChatActivity : AppCompatActivity() {
 
     private fun renderHeader() {
         val c = active
-        binding.title.text = c?.name ?: "聊天"
-        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进关系页的入口也随之消失）
-        binding.subtitle.isVisible = showRelationKind
+        // 生成期间标题栏的「名字」让位给输入中提示，像真人聊天一样告诉用户对方正在打字；
+        // 生成结束 / 中断后恢复真实备注。这里只改显示，消息里的 senderName 快照不动。
+        binding.title.text = if (generation.generating) {
+            getString(R.string.typing_title)
+        } else {
+            c?.name ?: "聊天"
+        }
+        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进关系页的入口也随之消失）。
+        // 生成期间标题让位给「正在输入中」，关系副标题一并隐藏，避免两行提示叠在一起。
+        binding.subtitle.isVisible = showRelationKind && !generation.generating
         binding.subtitle.text = when {
             c == null -> "还没有角色"
             else -> {
@@ -786,12 +982,55 @@ class ChatActivity : AppCompatActivity() {
         binding.emptyHint.isVisible = items.isEmpty()
     }
 
+    /**
+     * 输入框彩虹边框只在会话活跃时出现：出错 > 生成中 > 一轮完成庆祝。
+     * 空闲时还原普通背景，既不画彩带也不让动画空转；颜色从当前主题强调色派生，
+     * 换配色后不用重进聊天页。
+     */
+    private fun updateInputBorder() {
+        val generating = generation.generating
+        val celebrated = wasGenerating && !generating && generation.error.isEmpty()
+        wasGenerating = generating
+        val state = when {
+            generation.error.isNotEmpty() -> RainbowBorderDrawable.State.ERROR
+            generating -> RainbowBorderDrawable.State.GENERATING
+            celebrated -> RainbowBorderDrawable.State.CELEBRATE
+            else -> RainbowBorderDrawable.State.IDLE
+        }
+        if (state == RainbowBorderDrawable.State.IDLE) {
+            // 静止状态不显示跑马灯：停掉动画并把输入框还原成原来的背景。
+            rainbowBorder?.stop()
+            rainbowBorder = null
+            binding.inputBox.background = normalInputBackground
+            return
+        }
+        val border = rainbowBorder ?: run {
+            val base = ContextCompat.getDrawable(this, R.drawable.bg_search)?.mutate()
+                ?: return
+            RainbowBorderDrawable(
+                this,
+                base,
+                ThemeStyle.color(this, R.attr.mcAccent),
+                resources.getDimension(R.dimen.tile_radius) / 4f,
+                resources.getDimension(R.dimen.search_radius),
+            ).also {
+                rainbowBorder = it
+                binding.inputBox.background = it
+                it.setFocused(binding.inputBox.isFocused)
+                // 庆祝闪光播完一周期后由 Drawable 回调，此时重新求状态就会走上面的空闲分支。
+                it.onCelebrateEnd = { updateInputBorder() }
+            }
+        }
+        border.setState(state)
+    }
+
     private fun renderGeneration() {
         binding.errorRow.isVisible = generation.error.isNotEmpty()
         binding.errorText.text = generation.error
+        updateInputBorder()
         binding.generatingBar.isVisible = generation.generating
-        binding.btnStop.isVisible = generation.generating
-        binding.btnSend.isVisible = !generation.generating
+        // 发送 / 停止 / 加号三者互斥，统一由 updateSendState 决定，
+        // 别在这里单独设 btnSend 可见性，否则会盖掉「空输入显示加号」的规则。
         updateSendState()
     }
 
@@ -832,11 +1071,18 @@ class ChatActivity : AppCompatActivity() {
         filePicker.launch(arrayOf("*/*"))
     }
 
+    /**
+     * 微信式输入区：同一格里「+ / 发送 / 停止」三选一。
+     * 生成中显示「停止」；否则有文字或待发附件时把「+」原位切成绿色「发送」，
+     * 输入为空时退回「+」。三者互斥，按钮不跳位。
+     */
     private fun updateSendState() {
-        val canSend = (binding.inputBox.text.isNotBlank() || vm.pendingAttachments.value.isNotEmpty()) &&
-            !generation.generating
-        binding.btnSend.isEnabled = canSend
-        binding.btnSend.alpha = if (canSend) 1f else 0.35f
+        val hasContent = binding.inputBox.text.isNotBlank() || vm.pendingAttachments.value.isNotEmpty()
+        binding.btnStop.isVisible = generation.generating
+        binding.btnSend.isVisible = !generation.generating && hasContent
+        binding.btnMore.isVisible = !generation.generating && !hasContent
+        binding.btnSend.isEnabled = hasContent
+        binding.btnSend.alpha = if (hasContent) 1f else 0.35f
     }
 
     // ---------- 聊天背景 ----------
@@ -1113,6 +1359,7 @@ class ChatActivity : AppCompatActivity() {
 
     private fun enterSelectMode(initialId: Long) {
         if (selectMode) return
+        closeMorePanel()
         selectMode = true
         selectedIds.clear()
         if (initialId > 0) selectedIds.add(initialId)
@@ -1271,6 +1518,12 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         SystemPermissionRequester.unregister()
+        // 先摘掉庆祝回调：stop() 会 cancel 动画，别让它反过来再改已销毁页面的背景。
+        rainbowBorder?.let {
+            it.onCelebrateEnd = null
+            it.stop()
+        }
+        rainbowBorder = null
         cancelPendingSpeech()
         chatSpeech?.destroy()
         chatSpeech = null
@@ -1281,6 +1534,8 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_COMPANION_ID = "companionId"
         private const val EMOJI_PER_ROW = 6
+        /** 插件面板图标渲染边长（px）：按 3x 密度取，避免矢量位图化后发糊。 */
+        private const val ICON_PX = 96
         /** 匹配插件棋盘 SVG 的 data-board-game 标记，决定点开是否进画布页。 */
         private val BOARD_ATTR = Regex("""data-board-game\s*=\s*["'](\w+)["']""")
         /** 大于连发气泡的 900ms 间隔，确保最后一条落库后才开始念。 */

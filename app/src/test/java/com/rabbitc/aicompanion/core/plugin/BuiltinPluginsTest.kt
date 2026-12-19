@@ -15,10 +15,12 @@ import java.io.File
  * 这些校验放在 JVM 单测里，避免打包时才发现某个插件缺文件而静默加载失败。
  */
 class BuiltinPluginsTest {
-    private val root = File("src/main/assets/plugins")
+    // 插件源码真相源在项目根 plugins/；assets/plugins 是构建产物（release 下入口是字节码），
+    // 单测校验的是入库源码的完整性，所以读真相源而不是 assets。工作目录为 app/ 模块。
+    private val root = File("../plugins")
     private val expectedIds = setOf(
-        "city-weather", "language-boost", "location-weather", "metro-planner",
-        "navigation-service", "table-view", "web-search",
+        "city-weather", "language-boost", "location-weather", "navigation-service",
+        "table-view", "web-search",
         "gomoku", "xiangqi", "rps", "dice", "daily-fortune", "idiom-chain",
     )
 
@@ -84,6 +86,59 @@ class BuiltinPluginsTest {
     }
 
     @Test
+    fun `chat more panel entries come from plugin manifests`() {
+        // 面板名单的真相源是插件自己的 manifest：声明 ui[].point=chat_more 才出现。
+        // 测试不维护一份插件 id 副本，增删入口只改插件清单；这里只校验声明本身合法。
+        val declared = expectedIds.filter { id ->
+            val manifest = PluginManifest.parse(File(File(root, id), "manifest.json").readText(Charsets.UTF_8))
+            manifest.ui.any { it.point == "chat_more" }
+        }.toSet()
+        assertTrue("不能把所有系统插件都塞进面板", declared.isNotEmpty() && declared.size < expectedIds.size)
+        // 面板每页 8 个：还有图片 / 拍照 / 文件 / 收藏 / 查找记录五个固定入口，别塞超过两页。
+        assertTrue("面板入口过多", declared.size + 5 <= 16)
+
+        // 每个声明都要有可见名称与插件包自带的 SVG 图标，不能引用宿主系统 drawable。
+        declared.forEach { id ->
+            val dir = File(root, id)
+            val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
+            val ext = manifest.ui.first { it.point == "chat_more" }
+            assertTrue("$id 面板入口需要名称", ext.label.isNotBlank())
+            assertTrue("$id 图标必须写在插件包内", ext.icon == "icon.svg")
+            val icon = File(dir, ext.icon)
+            assertTrue("$id 缺少自带图标 ${ext.icon}", icon.isFile)
+            assertTrue("$id 图标必须是 SVG", icon.readText(Charsets.UTF_8).contains("<svg"))
+        }
+    }
+
+    @Test
+    fun `chat more launch params point at declared tools`() {
+        // 启动参数走画布 / 直接执行：声明的 tool 必须是该插件真实导出的工具，
+        // 否则点入口会 dispatch 到未知工具，用户看到空白页。
+        val canvasLaunch = mapOf(
+            "gomoku" to "gomoku", "xiangqi" to "xiangqi",
+            "rps" to "rps_start", "dice" to "roll_dice",
+        )
+        canvasLaunch.forEach { (id, tool) ->
+            val manifest = PluginManifest.parse(File(File(root, id), "manifest.json").readText(Charsets.UTF_8))
+            val launch = manifest.ui.first { it.point == "chat_more" }.launch
+            assertTrue("$id 必须声明启动参数", launch != null)
+            assertEquals("$id 启动工具", tool, launch!!.tool)
+            assertFalse("$id 画布模式不能是 direct", launch.direct)
+            assertTrue("$id 启动参数必须是合法 JSON", runCatching {
+                kotlinx.serialization.json.Json.parseToJsonElement(launch.args)
+            }.isSuccess)
+            assertTrue("$id 启动工具必须已导出", tool in manifest.tools)
+        }
+
+        // 每日运势点一下就出结果：direct=true，不经画布、不做选择。
+        val fortune = PluginManifest.parse(File(File(root, "daily-fortune"), "manifest.json").readText(Charsets.UTF_8))
+        val fortuneLaunch = fortune.ui.first { it.point == "chat_more" }.launch!!
+        assertTrue("运势必须 direct 直出", fortuneLaunch.direct)
+        assertEquals("运势工具", "daily_fortune", fortuneLaunch.tool)
+        assertTrue("运势工具必须已导出", "daily_fortune" in fortune.tools)
+    }
+
+    @Test
     fun `city weather is a network tool with bounded forecast days`() {
         val dir = File(root, "city-weather")
         val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
@@ -131,7 +186,7 @@ class BuiltinPluginsTest {
             "chengdu" to "成都", "suzhou" to "苏州", "zhengzhou" to "郑州", "chongqing" to "重庆",
         )
         cityFiles.forEach { (file, city) ->
-            val data = File(root, "metro-planner/data/$file.json").readText(Charsets.UTF_8)
+            val data = File(root, "navigation-service/data/$file.json").readText(Charsets.UTF_8)
             val obj = Json.parseToJsonElement(data).jsonObject
             assertEquals(city, obj.getValue("city").toString().trim('"'))
 
@@ -174,7 +229,7 @@ class BuiltinPluginsTest {
 
     @Test
     fun `guangzhou line 13 uses the real Yagang terminus`() {
-        val data = File(root, "metro-planner/data/guangzhou.json").readText(Charsets.UTF_8)
+        val data = File(root, "navigation-service/data/guangzhou.json").readText(Charsets.UTF_8)
         assertTrue("city data must not contain the obsolete 朝阳 terminus", !data.contains("朝阳"))
         assertTrue("guangzhou line 13 terminus must be 鸦岗", data.contains("鸦岗"))
         val obj = Json.parseToJsonElement(data).jsonObject
@@ -210,27 +265,28 @@ class BuiltinPluginsTest {
     }
 
     @Test
-    fun `navigation service exports only the route tool`() {
+    fun `navigation service exports route and metro tools after merge`() {
         val dir = File(root, "navigation-service")
         val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
         assertEquals("navigation-service", manifest.id)
-        assertTrue("amap_route" in manifest.tools)
+        assertEquals("导航服务", manifest.name)
+        assertEquals(setOf("amap_route", "metro_route", "metro_info"), manifest.tools.toSet())
         assertTrue("current_location must be removed", "current_location" !in manifest.tools)
+        assertTrue("merge must drop cross-plugin module dependencies", manifest.moduleDependencies.isEmpty())
+        assertTrue("merged plugin owns the twelve city datasets", File(dir, "data/guangzhou.json").isFile)
         val source = File(dir, "main.lua").readText(Charsets.UTF_8)
-        assertTrue("single-tool plugin needs spec()", source.contains("function spec()"))
-        assertTrue("single-tool plugin needs handle()", source.contains("function handle("))
-        // amap.lua / fallback.lua 仍供 metro-planner 跨插件复用，必须保留。
-        assertTrue(File(dir, "modules/amap.lua").isFile)
-        assertTrue(File(dir, "modules/fallback.lua").isFile)
-
-        val metro = PluginManifest.parse(File(root, "metro-planner/manifest.json").readText(Charsets.UTF_8))
-        assertTrue(metro.moduleDependencies.any { it.plugin == "navigation-service" })
-        assertTrue("metro_route must stay", "metro_route" in metro.tools)
-        assertTrue("metro_info must be declared for information queries", "metro_info" in metro.tools)
-        val metroLua = File(root, "metro-planner/main.lua").readText(Charsets.UTF_8)
-        assertTrue("multi-tool plugin needs specs()", metroLua.contains("function specs()"))
-        assertTrue("multi-tool plugin needs handle_tool()", metroLua.contains("function handle_tool("))
-        assertTrue("info query must not emit links", !metroLua.contains("http"))
+        assertTrue("old single-tool contract needs spec()", source.contains("function spec()"))
+        assertTrue("old single-tool contract needs handle()", source.contains("function handle("))
+        assertTrue("multi-tool plugin needs specs()", source.contains("function specs()"))
+        assertTrue("multi-tool plugin needs handle_tool()", source.contains("function handle_tool("))
+        assertTrue("tools must be dispatched by name", source.contains("name == 'amap_route'")
+            && source.contains("name == 'metro_info'"))
+        // amap / fallback 从跨插件依赖变成包内模块，地铁图算法也一并并进来。
+        listOf("amap", "fallback", "common", "routing").forEach { name ->
+            assertTrue("merged plugin needs modules/$name.lua", File(dir, "modules/$name.lua").isFile)
+        }
+        val skill = File(dir, manifest.skill).readText(Charsets.UTF_8)
+        assertTrue("info query must stay link-free", skill.contains("不含网页链接"))
     }
 
     @Test

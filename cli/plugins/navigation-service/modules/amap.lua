@@ -1,13 +1,10 @@
--- 共享模块：高德逆地理编码。由调用方插件的 host_secret_get / host_http / host_kv_* 提供能力，
--- 因此读的是调用方自己的 Key 和缓存，不读取提供方的设置或密钥。
+-- 逆地理模块：高德优先，未配置 Key 或请求失败时降级到无 Key 的 Nominatim。
+-- 密钥与缓存都读本插件自己的 host_secret_get / host_http / host_kv_*，不写日志。
 
 local M = {}
 
--- 兜底模块有两处可达：导航服务自己用包内 require；跨插件调用时走白名单 require。
-local ok_fallback, FALLBACK = pcall(require, 'navigation-service:modules.fallback')
-if not ok_fallback then
-  ok_fallback, FALLBACK = pcall(require, 'modules.fallback')
-end
+-- 兜底模块与入口同插件，直接包内 require；加载失败时上层按「无兜底」处理。
+local ok_fallback, FALLBACK = pcall(require, 'modules.fallback')
 if not ok_fallback then FALLBACK = nil end
 
 local function urlencode(s)

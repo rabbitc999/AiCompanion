@@ -82,6 +82,6 @@ end
 """
 (tmp / "debug.lua").write_text(lua, encoding="utf-8")
 exe = root / "third_party/LUA-HAL/build-jni/lua.exe"
-r = subprocess.run([str(exe), str(tmp / "debug.lua"), str(root / "app/src/main/assets/plugins/metro-planner"), str(tmp / "json_lib.lua")], capture_output=True, text=True, encoding="utf-8", errors="replace")
+r = subprocess.run([str(exe), str(tmp / "debug.lua"), str(root / "plugins/navigation-service"), str(tmp / "json_lib.lua")], capture_output=True, text=True, encoding="utf-8", errors="replace")
 print(r.stdout)
 print("STDERR", r.stderr)

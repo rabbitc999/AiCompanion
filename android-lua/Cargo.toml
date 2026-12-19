@@ -1,0 +1,19 @@
+[package]
+name = "lua-hal-jni"
+version = "0.1.0"
+edition = "2021"
+description = "mlua-backed JNI replacement for LUA-HAL's LuaState bridge"
+
+[lib]
+name = "lua_hal_jni"
+crate-type = ["cdylib"]
+
+[dependencies]
+# 与 CLI 同一套 Lua 5.4 vendored 源码；两端字节码格式因此统一。
+mlua = { version = "0.10", features = ["lua54", "vendored", "serialize", "send"] }
+jni = "0.21"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1

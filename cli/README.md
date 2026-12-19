@@ -2,7 +2,7 @@
 
 一个 **Rust 主体 + Lua 插件** 的命令行 **AI 伴侣**。走 OpenAI 兼容协议，单聊功能从手机端 `ai-companion` **完整移植**：人格标签/数值/回复风格、好感度/关系/情绪/聊天记忆，提示词与手机端逐字一致；SVG/HTML 图片直接落到对应聊天的 `images/` 目录。能力靠 Lua 插件扩展，与手机端插件同一份协议。
 
-本目录已合并进 `ai-companion/cli`。**插件默认直接读 App 的 `app/src/main/assets/plugins`**，三款游戏插件（五子棋 / 象棋 / 猜拳）与手机端共用同一份源码，不需要复制。
+本目录已合并进 `ai-companion/cli`。**插件默认读项目根 `plugins/`（源码真相源）**，与手机端共用同一份源码。手机端 `app/src/main/assets/plugins/` 是构建产物；CLI 一律读 `plugins/` 源码，不依赖构建产物是否生成。两端引擎同为 mlua vendored Lua 5.4，字节码格式一致。
 
 ```
 小雪> 你好呀
@@ -27,7 +27,7 @@
 - **Lua 插件**：`manifest.json` 声明权限与能力，`main.lua` 实现 hook / 工具；脚本报错被隔离，不会拖垮 CLI。
 - **权限门控**：没在清单里声明的权限，对应的 `host_*` 函数根本不注册进 Lua 环境。
 - **公共 API 兼容**：DeepSeek / OpenAI / 通义 / Ollama 等 OpenAI 兼容端点都能用。
-- **插件全量同步**：8 个原插件（hello / city-weather / table-view / language-boost / location-weather / metro-planner / navigation-service / web-search）+ 3 款游戏插件（gomoku / xiangqi / rps），支持插件包内与跨插件 `require`、`on_load` / `on_prompt` / `on_outbound` hook。
+- **插件全量同步**：7 个原插件（hello / city-weather / table-view / language-boost / location-weather / navigation-service / web-search）+ 3 款游戏插件（gomoku / xiangqi / rps），支持插件包内与跨插件 `require`、`on_load` / `on_prompt` / `on_outbound` hook。
 - **三款游戏可玩**：猜拳 / 五子棋 / 中国象棋都有状态机（显式开局才生效，用户可说「不玩了」收尾）；棋面 SVG 直接落盘，猜拳隐藏用户出的拳；棋局按角色会话隔离。
 - **direct_reply**：工具返回的 `direct_reply` 直接上屏，不赌模型二次生成（实测猜拳二次生成常吐空白）。
 
@@ -68,14 +68,14 @@ Windows 下把 `./target/release/ai-reply-cli` 换成 `target\release\ai-reply-c
 
 ```toml
 [app]
-# 兼容旧字段：只写一个目录时用它
+# 兼容旧字段：只写一个目录时用它（源码真相源就是项目根 plugins/）
 plugins_dir = "plugins"
-# App 的 assets 放第一，保证游戏插件与手机端是同一份源码
-plugin_paths = ["../app/src/main/assets/plugins", "plugins"]
+# 插件源码真相源，CLI 只读这里；不要加 assets 路径（那是构建产物）
+plugin_paths = ["plugins"]
 ```
 
 从别的目录启动时可用环境变量整体覆盖（逗号分隔）：
-`AI_REPLY_PLUGIN_PATHS="D:/Desktop/Workspace/ai-companion/app/src/main/assets/plugins"`。
+`AI_REPLY_PLUGIN_PATHS="D:/Desktop/Workspace/ai-companion/plugins"`。
 
 `/plugins` 能看到 `gomoku` / `xiangqi` / `rps`；直接对角色说「想玩石头剪刀布」「下五子棋」「下象棋」，模型会调对应工具开局，棋盘 SVG 保存在 `.data/characters/<角色>/images/`。不玩时说「不玩了 / 停」即可回到 idle，普通聊天里的「石头」不会被误判成出拳。
 
@@ -138,7 +138,7 @@ plugin_paths = ["../app/src/main/assets/plugins", "plugins"]
 
 手机端由 Android bridge 提供的能力，CLI 用配置替代：
 
-- **位置**：PC 没有 GPS，直接在 `[host]` 填 `latitude` / `longitude` / `location_description`（0/0 = 未配置）。`location-weather`、`metro-planner` 的 `@me` 都读它。
+- **位置**：PC 没有 GPS，直接在 `[host]` 填 `latitude` / `longitude` / `location_description`（0/0 = 未配置）。`location-weather`、`navigation-service` 地铁工具的 `@me` 都读它。
 - **密钥**：不走 Keystore。在 `[host.secrets]` 写「密钥名 = 环境变量名」，插件 `host_secret_get("amap_key")` 读对应环境变量（如 `AI_REPLY_SECRET_AMAP_KEY`）。未配置时工具返回「尚未配置」提示。
 - **联网搜索**：`web-search` 用 Bing 公共 HTML 端点，无需 Key；失败时返回结构化错误交给模型兜底。
 - **打开地图 App**：`host_open_uri` 按 manifest 白名单用系统默认程序打开 `amapuri://` 等 scheme。
@@ -257,8 +257,7 @@ end
 - `plugins/table-view` — 把数据画成表格卡片 + CSV，纯工具无网络。
 - `plugins/language-boost` — 风格注入插件，演示 `host_read_asset` 读 styles + SKILL.md 注入。
 - `plugins/location-weather` — 把 `[host]` 的位置/天气拼进动态上下文（PC 无 GPS，读配置坐标）。
-- `plugins/metro-planner` — 十二城地铁：`metro_route` 规划路线 + `metro_info` 查站点/线路/线网信息（编组/开通年份/运营公司/首末班/发车间隔/拥挤时段，纯文字无链接）；演示跨插件 `require` 共享高德模块。数据由 `tools/convert_metro_assets.py` 从 MetroAndroid 生成，广州 13 号线终点站为真实的鸦岗。
-- `plugins/navigation-service` — 高德驾车/步行/骑行/公交导航，需配 `amap_key`。
+- `plugins/navigation-service` — 高德驾车/步行/骑行/公交导航（`amap_route`，需配 `amap_key`）+ 十二城地铁：`metro_route` 规划路线 + `metro_info` 查站点/线路/线网信息（编组/开通年份/运营公司/首末班/发车间隔/拥挤时段，纯文字无链接）；模块全在包内 `require`。数据由 `tools/convert_metro_assets.py` 从 MetroAndroid 生成，广州 13 号线终点站为真实的鸦岗。
 - `plugins/web-search` — 联网搜索（Bing 公共端点），演示 `system:web_search` 权限。
 - （来自 App assets）`gomoku` / `xiangqi` / `rps` — 游戏状态机，演示 `on_outbound` 脱敏、`host_chat_*` 会话存储、`direct_reply` 直接上屏与包内 `require('rps')` / `require('rules')`。
 

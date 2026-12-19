@@ -135,6 +135,8 @@
     <style name="QqWideButton" parent="Widget.Material3.Button">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">@dimen/wide_button_height</item>
+        <!-- MaterialButton 自带 ripple，不受 colorControlHighlight 控制，样式里直接关掉 -->
+        <item name="rippleColor">@android:color/transparent</item>
         <item name="backgroundTint">?attr/mcAccent</item>
         <item name="android:textColor">@color/white</item>
         <item name="android:textSize">14sp</item>
@@ -160,6 +162,7 @@
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">@dimen/chip_button_height</item>
         <item name="android:layout_weight">1</item>
+        <item name="rippleColor">@android:color/transparent</item>
         <item name="backgroundTint">?attr/mcAccentSoft</item>
         <item name="android:textColor">?attr/mcAccentDeep</item>
         <item name="android:textSize">13sp</item>
@@ -183,6 +186,7 @@
         <item name="android:layout_width">@dimen/send_button_width</item>
         <item name="android:layout_height">40dp</item>
         <item name="android:minWidth">@dimen/send_button_width</item>
+        <item name="rippleColor">@android:color/transparent</item>
         <item name="backgroundTint">?attr/mcAccent</item>
         <item name="android:textColor">@color/white</item>
         <item name="android:textSize">14sp</item>
@@ -206,7 +210,7 @@
         <item name="android:text">停止</item>
     </style>
 
-    <!-- 聊天输入区底部工具图标：五等分、灰底无背景 -->
+    <!-- 聊天输入区底部工具图标：表情 + 加号两等分、灰底无背景 -->
     <style name="QqToolIcon">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">40dp</item>
@@ -270,6 +274,7 @@
 
     <!-- ===== 标签 Chip（10dp 圆角、field 底、选中软蓝） ===== -->
     <style name="QqChip" parent="Widget.Material3.Chip.Filter">
+        <item name="rippleColor">@android:color/transparent</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Metro.Chip</item>
         <item name="chipBackgroundColor">@color/selector_chip_bg</item>
         <item name="android:textColor">@color/selector_chip_text</item>

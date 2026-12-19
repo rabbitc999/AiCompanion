@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """地铁信息查询工具 metro_info 的桌面回归测试。
 
-用 build-jni/lua.exe 直接加载 metro-planner/main.lua，挂上 host_* 桩与真实紧凑数据，
+用 build-jni/lua.exe 直接加载 navigation-service/main.lua，挂上 host_* 桩与真实紧凑数据，
 验证 specs 声明、线路/站点/线网三种查询、鸦岗端点、以及输出不含 http 链接。
 
 用法：python tools/metro_info_test.py
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LUA = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
 JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 UTIL_LIB = ROOT / "app/src/main/assets/lua/plugin_util.lua"
-PLUGIN = ROOT / "app/src/main/assets/plugins/metro-planner"
+PLUGIN = ROOT / "plugins/navigation-service"
 
 # harness 复用 lua_plugin_smoke 的桩：plugin_dir / json_lib / util_lib 由 argv 传入。
 HARNESS = r"""
@@ -123,7 +123,7 @@ def main() -> int:
             else:
                 out[parts[0]] = json.loads(parts[1])
         specs = out.get("SPECS", {}).get("names", "")
-        check("metro_info" in specs and "metro_route" in specs, f"应声明两个工具：{specs}", failures)
+        check("metro_info" in specs and "metro_route" in specs, f"应声明地铁工具：{specs}", failures)
         line = out.get("LINE", {})
         check(line.get("ok") is True, f"线路查询应成功：{line}", failures)
         check(line.get("formation") == "8A", f"13号线编组应为 8A：{line}", failures)

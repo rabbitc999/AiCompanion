@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "app/src/main/assets/plugins/idiom-chain"
+PLUGIN = ROOT / "plugins/idiom-chain"
 JSON_LIB_LUA = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
 LUA_EXE = ROOT / "third_party/LUA-HAL/build-jni/lua.exe"
 

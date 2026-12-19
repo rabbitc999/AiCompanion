@@ -16,41 +16,41 @@ class ToolBubbleTest {
     @Test
     fun `重试成功后覆盖同工具的失败气泡`() {
         val bubbles = linkedMapOf<String, String>()
-        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
-        recordToolBubble(bubbles, "metro-planner", "调用了「地铁路线规划」插件")
+        recordToolBubble(bubbles, "navigation-service", "「导航服务」工具调用失败")
+        recordToolBubble(bubbles, "navigation-service", "调用了「导航服务」插件")
 
         assertEquals(1, bubbles.size)
-        assertEquals("调用了「地铁路线规划」插件", bubbles["metro-planner"])
+        assertEquals("调用了「导航服务」插件", bubbles["navigation-service"])
     }
 
     @Test
     fun `不同工具各自保留一条`() {
         val bubbles = linkedMapOf<String, String>()
-        recordToolBubble(bubbles, "metro-planner", "调用了「地铁路线规划」插件")
+        recordToolBubble(bubbles, "navigation-service", "调用了「导航服务」插件")
         recordToolBubble(bubbles, "city-weather", "调用了「城市天气」插件")
 
         assertEquals(2, bubbles.size)
-        assertEquals("调用了「地铁路线规划」插件", bubbles["metro-planner"])
+        assertEquals("调用了「导航服务」插件", bubbles["navigation-service"])
         assertEquals("调用了「城市天气」插件", bubbles["city-weather"])
     }
 
     @Test
     fun `只有失败时保留失败气泡`() {
         val bubbles = linkedMapOf<String, String>()
-        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
+        recordToolBubble(bubbles, "navigation-service", "「导航服务」工具调用失败")
 
         assertEquals(1, bubbles.size)
-        assertEquals("「地铁路线规划」工具调用失败", bubbles["metro-planner"])
+        assertEquals("「导航服务」工具调用失败", bubbles["navigation-service"])
     }
 
     @Test
     fun `连续失败仍只有一条且取最后一次`() {
         val bubbles = linkedMapOf<String, String>()
-        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」工具调用失败")
-        recordToolBubble(bubbles, "metro-planner", "「地铁路线规划」插件调用失败")
+        recordToolBubble(bubbles, "navigation-service", "「导航服务」工具调用失败")
+        recordToolBubble(bubbles, "navigation-service", "「导航服务」插件调用失败")
 
         assertEquals(1, bubbles.size)
-        assertEquals("「地铁路线规划」插件调用失败", bubbles["metro-planner"])
+        assertEquals("「导航服务」插件调用失败", bubbles["navigation-service"])
     }
 
     @Test

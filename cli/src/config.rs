@@ -111,10 +111,11 @@ pub struct AppConfig {
     pub plugins_dir: String,
     /// 额外的插件根目录，按数组顺序扫描；为空时退回 plugins_dir。
     ///
-    /// 为什么要支持多个：合并进 ai-companion 后，三款游戏插件只维护在
-    /// `app/src/main/assets/plugins` 一份，CLI 直接读这份相对路径即可，
-    /// 不必复制出第二份；同时保留本地 `plugins/` 让独立使用时的自定义插件继续生效。
-    /// 同名插件以先出现的路径为准（assets 优先），避免两份实现互相覆盖。
+    /// 为什么要支持多个：插件源码真相源是项目根 `plugins/`（[`plugins_dir`] 默认值即为它）。
+    /// `app/src/main/assets/plugins/` 是构建脚本产物，虽然现在与 CLI 同为 Lua 5.4 字节码，
+    /// 但 CLI 仍一律读源码真相源 `plugins/`，避免依赖构建产物是否生成。
+    /// 额外的 plugin_paths 只用于挂载本地自定义插件目录。
+    /// 同名插件以先出现的路径为准，避免两份实现互相覆盖。
     #[serde(default)]
     pub plugin_paths: Vec<String>,
     /// 单聊伴侣数据目录（角色档案 / 会话 / 情绪 / 图片）。默认 .data。
@@ -320,13 +321,13 @@ mod tests {
             api_key = "sk-test"
             [app]
             plugins_dir = "plugins"
-            plugin_paths = ["../app/src/main/assets/plugins", "plugins"]
+            plugin_paths = ["plugins", "my-custom-plugins"]
         "#).unwrap();
         assert_eq!(c.app.plugin_paths.len(), 2);
         let roots = c.plugin_roots();
         assert_eq!(roots.len(), 2);
-        assert!(roots[0].ends_with("../app/src/main/assets/plugins"));
-        assert!(roots[1].ends_with("plugins"));
+        assert!(roots[0].ends_with("plugins"));
+        assert!(roots[1].ends_with("my-custom-plugins"));
     }
 
     #[test]
