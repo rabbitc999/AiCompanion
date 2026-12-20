@@ -37,6 +37,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 8. 性别四档男 / 女 / 自定义 / 秘密（默认秘密），一个字符串存 `personalityJson.companionGender` 或 `user_gender`；空串 / 旧 `OTHER` 读 `SECRET`；三处芯片走 `GenderPicker.bind()`。
 9. MBTI 无 / 16 型 / 自定义（支持 `3w5` 这类），默认无；存 `personalityJson.mbti`（空=无，标准=`INTJ`，自定义=`CUSTOM:xxx`）；角色编辑页走 `MbtiPicker.bind()`；有则进稳定区（`system_single.tmpl` 的 mbti 条件行）。
 10. 删除 / 危险操作统一用 `MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)` 二次确认，文案写清后果。**例外**：聊天单条消息删除（长按即时删，用户明确要求不确认）、隐藏会话 / 清搜索日期这类可逆轻操作。
+11. **绝不泄露 API Key / 密钥**：真实 Key、token、密码不得写进源码、脚本、测试、注释、文档、日志或任何 git 提交（含历史）。测试只用 `sk-test` / `sk-mock` / `sk-xxx` 占位；调试脚本从环境变量读。密钥只经 Keystore（App）/ 环境变量（CLI）/ `host_secret_get`（插件）获取，不落盘、不进 prompt。提交前用 `git log --all -p -S 'sk-'` 自查；一旦误提交，先去服务商吊销 Key，再用 `git filter-repo --invert-paths` 清掉历史并强推，通知所有克隆者重新克隆——只删当前文件没用，旧提交仍能被翻出来。
 
 ## 3. 数据与已删除功能
 
