@@ -42,6 +42,7 @@ UTIL_TEST = ROOT / "tools" / "lua_util_test.py"
 BOARD_TEST = ROOT / "tools" / "board_games_test.py"
 RPS_TEST = ROOT / "tools" / "rps_plugin_test.py"
 METRO_INFO_TEST = ROOT / "tools" / "metro_info_test.py"
+LOCATION_WEATHER_TEST = ROOT / "tools" / "location_weather_test.py"
 RPS_RULES_TEST = ROOT / "tools" / "rps_test.lua"
 RPS_RULES_LUA = ROOT / "plugins/rps/rps.lua"
 JSON_LIB = ROOT / "app/src/main/assets/lua/plugin_json_lib.lua"
@@ -153,6 +154,11 @@ def test_plugins(sample: str | None = None) -> None:
     require(METRO_INFO_TEST.is_file(), f"缺少地铁信息测试：{METRO_INFO_TEST}")
     rc = run([sys.executable, METRO_INFO_TEST], cwd=ROOT)
     require(rc == 0, "地铁信息查询测试失败")
+
+    step("运行位置天气测试（离线反查 / 位移触发刷新 / 缓存优先 / 城市天气工具）")
+    require(LOCATION_WEATHER_TEST.is_file(), f"缺少位置天气测试：{LOCATION_WEATHER_TEST}")
+    rc = run([sys.executable, LOCATION_WEATHER_TEST], cwd=ROOT)
+    require(rc == 0, "位置天气测试失败")
 
 
 def test_gradle(java_home: Path) -> None:

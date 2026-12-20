@@ -27,11 +27,11 @@ class ToolBubbleTest {
     fun `不同工具各自保留一条`() {
         val bubbles = linkedMapOf<String, String>()
         recordToolBubble(bubbles, "navigation-service", "调用了「导航服务」插件")
-        recordToolBubble(bubbles, "city-weather", "调用了「城市天气」插件")
+        recordToolBubble(bubbles, "location-weather", "调用了「位置和天气」插件")
 
         assertEquals(2, bubbles.size)
         assertEquals("调用了「导航服务」插件", bubbles["navigation-service"])
-        assertEquals("调用了「城市天气」插件", bubbles["city-weather"])
+        assertEquals("调用了「位置和天气」插件", bubbles["location-weather"])
     }
 
     @Test

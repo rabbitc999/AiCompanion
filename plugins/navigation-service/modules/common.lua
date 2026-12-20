@@ -16,6 +16,10 @@ local CITY_ALIASES = {
   ['苏州'] = '苏州', ['suzhou'] = '苏州', ['sz'] = '苏州',
   ['郑州'] = '郑州', ['zhengzhou'] = '郑州', ['zz'] = '郑州',
   ['重庆'] = '重庆', ['chongqing'] = '重庆', ['cq'] = '重庆',
+  ['杭州'] = '杭州', ['hangzhou'] = '杭州', ['hz'] = '杭州',
+  ['武汉'] = '武汉', ['wuhan'] = '武汉', ['wh'] = '武汉',
+  ['西安'] = '西安', ['xian'] = '西安', ['xa'] = '西安',
+  ['哈尔滨'] = '哈尔滨', ['haerbin'] = '哈尔滨', ['harbin'] = '哈尔滨', ['heb'] = '哈尔滨',
 }
 -- 苏州与深圳都缩写 sz：完整拼音优先，单独 sz 归深圳，苏州请用「苏州 / suzhou」。
 CITY_ALIASES['sz'] = '深圳'
@@ -23,6 +27,7 @@ local CITY_FILES = {
   ['北京'] = 'beijing', ['上海'] = 'shanghai', ['广州'] = 'guangzhou', ['深圳'] = 'shenzhen',
   ['南京'] = 'nanjing', ['合肥'] = 'hefei', ['天津'] = 'tianjin', ['徐州'] = 'xuzhou',
   ['成都'] = 'chengdu', ['苏州'] = 'suzhou', ['郑州'] = 'zhengzhou', ['重庆'] = 'chongqing',
+  ['杭州'] = 'hangzhou', ['武汉'] = 'wuhan', ['西安'] = 'xian', ['哈尔滨'] = 'haerbin',
 }
 
 local net_cache, graph_cache = {}, {}
@@ -400,6 +405,7 @@ end
 -- 各支持城市顺序稳定，遍历时用于坐标兜底找全局最近站。
 local CITY_ORDER = {
   '北京', '上海', '广州', '深圳', '南京', '合肥', '天津', '徐州', '成都', '苏州', '郑州', '重庆',
+  '杭州', '武汉', '西安', '哈尔滨',
 }
 
 -- 射线法：点 (x, y) 是否在多边形内。hull 顶点为 [lon, lat]，故 x=lon、y=lat。
@@ -447,7 +453,7 @@ end
 -- loc 来自宿主位置缓存：{ has_location, lat, lon, city, description }。
 -- 优先用 GPS 坐标 + 各城站点凸包：落在某城凸包内直接命中；否则取到凸包边界最近的城市
 -- （限 50km 内，避免把远离任何地铁城的位置硬套到最近的城市）。坐标不可用时用城市名文本兜底。
--- 返回城市名（十二城之一）；识别不出返回 nil。
+-- 返回城市名（十六城之一）；识别不出返回 nil。
 function M.detect_city(loc)
   loc = type(loc) == 'table' and loc or {}
   local lat, lon = M.number(loc.lat, 0), M.number(loc.lon, 0)

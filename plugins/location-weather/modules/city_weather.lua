@@ -1,12 +1,13 @@
--- 城市天气预报：任意城市名 -> Open-Meteo 地理编码 -> 当前天气 + 1~7 天预报。
---
--- 为什么不直接复用 location-weather：
--- location-weather 是提示词增强插件，只读宿主缓存的「当前位置天气」，不能回答「上海明天天气」。
--- 这里做成工具插件，模型在用户问某个城市时传城市名，插件再联网查，两者职责不重叠。
+-- 城市天气预报工具：任意城市名 -> Open-Meteo 地理编码 -> 当前天气 + 1~7 天预报。
+-- 已从 city-weather 插件合并进来，由 location-weather 主入口的 spec()/handle() 转发。
+-- 和插件的「当前位置天气」互补：本工具回答「上海明天天气」这类指定城市的问题；
+-- 用户问「我这里天气」时走 on_prompt 注入的位置天气块，不要猜城市调用本工具。
 --
 -- 为什么用 Open-Meteo：
 -- 不需要 API Key，城市搜索支持中文，返回结构化 JSON；高德天气需要 Web 服务 Key 且要先换 adcode，
 -- 不适合"装好即用"的内置插件。以后要接高德，可以在这层加分支，不改变工具协议。
+
+local M = {}
 
 local function text(value)
   if value == nil then return '' end
@@ -247,14 +248,16 @@ local SPEC = {
   }, required = { 'city' } },
 }
 
-function spec()
+function M.spec()
   return json.encode(SPEC)
 end
 
-function handle(args_json)
+function M.handle(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
     return json.encode({ ok = false, error = '参数不是合法 JSON' })
   end
   return build(args)
 end
+
+return M

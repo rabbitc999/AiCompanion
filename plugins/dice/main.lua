@@ -147,7 +147,7 @@ local function render_svg(parsed, rolls, kept, total, reason)
   local keptNote = parsed.keep and (' · 取' .. (parsed.keepMode == 'high' and '高' or '低') .. parsed.keep) or ''
   local modNote = parsed.mod ~= 0 and (parsed.mod > 0 and ('+' .. parsed.mod) or tostring(parsed.mod)) or ''
   L[#L + 1] = '<text x="12" y="122" font-size="18" font-family="sans-serif" font-weight="bold" fill="#C0562E">'
-    .. '合计 ' .. total .. '<tspan font-size="12" fill="#A9845A">' .. keptNote .. modNote .. '</tspan></text>'
+     .. keptNote .. modNote .. '</tspan></text>'
   L[#L + 1] = '</svg>'
   return table.concat(L)
 end

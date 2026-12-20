@@ -7,12 +7,12 @@
 ## 能力
 
 1. **`amap_route`**：高德驾车 / 步行 / 骑行 / 公交路线，返回距离、耗时和路段摘要；可选在地图 App 打开。需要在设置里配置高德 Web 服务 Key。
-2. **`metro_route`**：用「方向键图 + Dijkstra」规划十二城地铁行程：北京、上海、广州、深圳、南京、合肥、天津、徐州、成都、苏州、郑州、重庆。返回换乘分段、方向、站数、距离、估算时间和自然语言指引。
+2. **`metro_route`**：用「方向键图 + Dijkstra」规划十六城地铁行程：北京、上海、广州、深圳、南京、合肥、天津、徐州、成都、苏州、郑州、重庆、杭州、武汉、西安、哈尔滨。返回换乘分段、方向、站数、距离、估算时间和自然语言指引。
 3. **`metro_info`**：站点经过哪些线 / 是否换乘；线路编组、最高时速、开通年份、运营公司、首末班车、站数、交路、发车间隔、拥挤时段；线网概览。只给文字，**不含网页链接**。
 
 ## 数据与实现
 
-- 每城一个 JSON：`data/beijing.json` … `data/chongqing.json`，共 12 份，由 `tools/convert_metro_assets.py` 从 MetroAndroid 地图生成。
+- 每城一个 JSON：`data/beijing.json` … `data/haerbin.json`，共 16 份，由 `tools/convert_metro_assets.py` 从 MetroAndroid 地图生成。
 - 方向键图、距离表、换乘规则、停站 / 发车间隔 / 拥挤规则与站点坐标从 MetroAndroid 抽取；区间运行时间按 MetroAndroid 功率模型离线预计算，运行时只查表。
 - 算法在 `modules/common.lua`（图构建、时间口径、站名解析）与 `modules/routing.lua`（Dijkstra、换乘统计、分段）。
 - `modules/amap.lua` 提供高德优先逆地理，未配置 Key 或高德失败时自动降级到 `modules/fallback.lua`（无 Key 的 Nominatim），结果标注 `address_provider`。逆地理只在「反查最近站详细地址」开关打开时调用。
@@ -20,7 +20,7 @@
 
 ## 城市自动识别与 GPS 最近站
 
-- `city` 传 `自动` / `auto` / `自动识别` / `根据位置` / `gps`（或留空）时，按 App 位置缓存的 GPS 坐标逐城算最近站，取全局最近的十二城之一；坐标不可用时用缓存里的城市名兜底。识别不出返回 `ok=false` 并提示开启定位或手动指定。
+- `city` 传 `自动` / `auto` / `自动识别` / `根据位置` / `gps`（或留空）时，按 App 位置缓存的 GPS 坐标逐城算最近站，取全局最近的十六城之一；坐标不可用时用缓存里的城市名兜底。识别不出返回 `ok=false` 并提示开启定位或手动指定。
 - 开启定位后，`from` 传 `@me` / `当前位置`，或打开「缺省用 GPS 最近站作为起点」。超出半径会拒绝，避免拿城市中心冒充用户位置。
 
 ## 权限与设置

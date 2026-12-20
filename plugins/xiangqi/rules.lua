@@ -307,11 +307,11 @@ function M.has_legal_move(board, color)
   return false
 end
 
--- 终局：困毙也算负；连续 120 半回合无吃子判和
+-- 终局：困毙也算负；连续 20 半回合无吃子判和
 function M.game_status(board, side, halfmove)
   halfmove = halfmove or 0
   if M.has_legal_move(board, side) then
-    if halfmove >= 120 then return { over = true, winner = -1, reason = 'draw' } end
+    if halfmove >= 20 then return { over = true, winner = -1, reason = 'draw' } end
     return { over = false, winner = -1, reason = '' }
   end
   return {

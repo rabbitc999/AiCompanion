@@ -15,23 +15,22 @@ import kotlinx.serialization.json.put
  * 真正定位只在「活跃时刻」（进聊天页 / 打开位置插件）触发，并受 [LocationCachePolicy] 约束：
  * 成功定位后 2 小时内不再重走 GPS，失败后 5 分钟才重试。所以更新频率是每 2 小时一次，
  * 而不是每次组装 prompt 都动。刚打开开关时用 refresh(force = true) 绕过节流立即取一次。
+ *
+ * 本类只负责「采集并缓存 GPS」：坐标→城市/区县的反查、天气查询都已迁到
+ * location-weather 插件（插件用 data/cities.json 自己反查，on_timer 拉天气）。
+ * 缓存里的 lat/lon 是插件反查与 GPS 最近站的数据源，App 侧不再解释它们。
  */
 object LocationRepository {
 
     private const val PREFS = "location"
     private const val KEY_ENABLED = "enabled"
-    private const val KEY_DESCRIPTION = "description"
     private const val KEY_UPDATED_AT = "updated_at"
     /** 上次尝试定位的时刻（含失败），用于 5 分钟退避；和成功时间分开，失败才不会反复空跑。 */
     private const val KEY_ATTEMPT_AT = "attempt_at"
-    private const val KEY_CITY = "city"
-    private const val KEY_CITY_LAT = "city_lat"
-    private const val KEY_CITY_LON = "city_lon"
-    /** 实际 GPS 坐标；城市中心点只用于天气等兜底，不能冒充用户位置。 */
+    /** 实际 GPS 坐标；插件据此反查城市/区县，App 侧只缓存不解释。 */
     private const val KEY_LAT = "lat"
     private const val KEY_LON = "lon"
     private const val KEY_ACCURACY = "accuracy"
-    private const val KEY_LOCATION_KIND = "location_kind"
 
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
@@ -42,17 +41,16 @@ object LocationRepository {
         if (!enabled) clear(context)
     }
 
-    fun cachedDescription(context: Context): String {
-        if (!isEnabled(context)) return ""
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) return ""
-        return prefs.getString(KEY_DESCRIPTION, "").orEmpty()
-    }
+    /**
+     * 兼容旧 host_location() 的调用方：反查已迁到插件，App 侧不再产出位置描述，恒为空串。
+     * 插件的 on_prompt 自己用缓存 GPS 反查并注入，不依赖这里。
+     */
+    fun cachedDescription(context: Context): String = ""
 
     /**
      * 插件用的结构化位置快照。全部来自 App 已有缓存，不在 prompt 组装时等定位。
-     * `lat/lon` 是实际 GPS；`city_lat/city_lon` 只是离线反查到的城市中心，插件必须区分。
+     * `lat/lon` 是实际 GPS，供插件反查城市/区县与找地铁最近站；
+     * `description`/`city` 保留字段但不再由 App 填充（插件自己算）。
      */
     fun cachedLocationJson(context: Context): String {
         if (!isEnabled(context)) return buildJsonObject { put("has_location", false) }.toString()
@@ -63,18 +61,14 @@ object LocationRepository {
         }
         val lat = prefs.getString(KEY_LAT, null)?.toDoubleOrNull()
         val lon = prefs.getString(KEY_LON, null)?.toDoubleOrNull()
-        val cityLat = prefs.getString(KEY_CITY_LAT, null)?.toDoubleOrNull()
-        val cityLon = prefs.getString(KEY_CITY_LON, null)?.toDoubleOrNull()
         return buildJsonObject {
-            put("has_location", true)
-            put("description", prefs.getString(KEY_DESCRIPTION, "").orEmpty())
-            put("city", prefs.getString(KEY_CITY, "").orEmpty())
-            put("kind", prefs.getString(KEY_LOCATION_KIND, if (lat != null) "gps" else "city_center").orEmpty())
+            put("has_location", lat != null && lon != null)
+            put("description", "")
+            put("city", "")
+            put("kind", "gps")
             put("updated_at", updatedAt)
             if (lat != null) put("lat", lat)
             if (lon != null) put("lon", lon)
-            if (cityLat != null) put("city_lat", cityLat)
-            if (cityLon != null) put("city_lon", cityLon)
             val accuracy = prefs.getFloat(KEY_ACCURACY, 0f)
             if (accuracy > 0f) put("accuracy_m", accuracy.toDouble())
         }.toString()
@@ -84,33 +78,15 @@ object LocationRepository {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_UPDATED_AT, 0L)
 
     /**
-     * 天气查询用的城市中心点（不是 GPS 坐标）。
-     *
-     * 只读缓存，不在这里触发定位：发送消息 / 组装 prompt 时不能卡 8 秒等 GPS。
-     * 位置关闭、缓存过期或没有城市中心坐标时返回 null，天气侧会退回「不知道」兜底。
-     */
-    fun cachedCityCenter(context: Context): CityCenter? {
-        if (!isEnabled(context)) return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
-        if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) return null
-        val lat = prefs.getString(KEY_CITY_LAT, null)?.toDoubleOrNull() ?: return null
-        val lon = prefs.getString(KEY_CITY_LON, null)?.toDoubleOrNull() ?: return null
-        val city = prefs.getString(KEY_CITY, "").orEmpty()
-        if (city.isBlank()) return null
-        return CityCenter(city, lat, lon)
-    }
-
-    /**
      * 活跃时刻的定位刷新。
      *
      * 默认受 [LocationCachePolicy] 节流：2 小时内成功定位过就直接跳过，失败后 5 分钟才重试。
      * [force] 只在用户刚打开位置开关 / 刚授予权限时传 true，立即取一次，避免开完还要等 2 小时。
      *
-     * 返回 `failure("2 小时内已定位")` 不是错误：调用方（进聊天页 / 插件页）都忽略结果，
-     * 这里只是让语义明确——没真正请求不代表失败。
+     * 只采集并缓存 GPS，不再做坐标反查——城市/区县与天气由 location-weather 插件接管。
+     * 返回 `failure("2 小时内已定位")` 不是错误：调用方都忽略结果，这里只是让语义明确。
      */
-    suspend fun refresh(context: Context, force: Boolean = false): Result<UserLocation> {
+    suspend fun refresh(context: Context, force: Boolean = false): Result<Unit> {
         if (!isEnabled(context)) return Result.failure(IllegalStateException("位置开关未开启"))
         val now = System.currentTimeMillis()
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -129,47 +105,35 @@ object LocationRepository {
         if (!provider.hasPermission()) {
             return Result.failure(IllegalStateException("没有定位权限"))
         }
-        val location = provider.current()
+        val location = withContext(Dispatchers.IO) { provider.current() }
             ?: return Result.failure(IllegalStateException("暂时拿不到位置"))
-        val resolved = withContext(Dispatchers.IO) {
-            OfflineGeocoder.resolve(context, location.latitude, location.longitude)
-        } ?: return Result.failure(IllegalStateException("附近没有可识别的地点"))
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_DESCRIPTION, resolved.describe())
-            .putString(KEY_CITY, resolved.city)
-            .putString(KEY_CITY_LAT, resolved.cityLat.toString())
-            .putString(KEY_CITY_LON, resolved.cityLon.toString())
+        prefs.edit()
             .putString(KEY_LAT, location.latitude.toString())
             .putString(KEY_LON, location.longitude.toString())
             .putFloat(KEY_ACCURACY, location.accuracy)
-            .putString(KEY_LOCATION_KIND, "gps")
             .putLong(KEY_UPDATED_AT, System.currentTimeMillis())
             .apply()
-        return Result.success(resolved)
+        return Result.success(Unit)
     }
 
     fun hint(context: Context): String {
         if (!isEnabled(context)) return "已关闭定位权限"
-        val cached = cachedDescription(context)
-        return if (cached.isBlank()) {
+        val updatedAt = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_UPDATED_AT, 0L)
+        return if (!LocationCachePolicy.isUsable(updatedAt, System.currentTimeMillis())) {
             "已开启，正在获取位置…"
         } else {
-            "AI知道你在$cached"
+            "已开启，AI 会在聊天时知道你的位置"
         }
     }
 
     private fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove(KEY_DESCRIPTION)
             .remove(KEY_UPDATED_AT)
             .remove(KEY_ATTEMPT_AT)
-            .remove(KEY_CITY)
-            .remove(KEY_CITY_LAT)
-            .remove(KEY_CITY_LON)
             .remove(KEY_LAT)
             .remove(KEY_LON)
             .remove(KEY_ACCURACY)
-            .remove(KEY_LOCATION_KIND)
             .apply()
     }
 }

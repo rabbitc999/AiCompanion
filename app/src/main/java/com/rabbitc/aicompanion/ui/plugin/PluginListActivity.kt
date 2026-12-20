@@ -26,7 +26,6 @@ import com.rabbitc.aicompanion.core.plugin.PluginManifest
 import com.rabbitc.aicompanion.core.plugin.PluginInstaller
 import com.rabbitc.aicompanion.core.plugin.PluginUrlImporter
 import com.rabbitc.aicompanion.core.location.LocationRepository
-import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.databinding.ActivityPluginListBinding
 import com.rabbitc.aicompanion.databinding.ItemPluginRowBinding
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -84,7 +83,7 @@ class PluginListActivity : AppCompatActivity() {
                 }
             }
             LocationRepository.setEnabled(this, true)
-            refreshLocationAndWeather()
+            refreshLocation()
         } else {
             if (pluginId != null) lifecycleScope.launch { manager.disable(pluginId) }
             LocationRepository.setEnabled(this, false)
@@ -105,11 +104,10 @@ class PluginListActivity : AppCompatActivity() {
      * 位置和天气都传 [force] 绕过 2 小时节流：这是用户主动开启，不能让他再等一个刷新周期。
      * 平时进聊天页的刷新不带 force，由 Repository 按 2 小时节奏自己把门。
      */
-    private fun refreshLocationAndWeather() {
+    private fun refreshLocation() {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 LocationRepository.refresh(this@PluginListActivity, force = true)
-                WeatherRepository.refresh(this@PluginListActivity, force = true)
             }
         }
     }
@@ -274,10 +272,9 @@ class PluginListActivity : AppCompatActivity() {
                     // 免得关掉地铁插件却把位置天气插件还在用的数据清了。
                     if (checked || anyLocationPluginEnabled()) {
                         LocationRepository.setEnabled(this@PluginListActivity, true)
-                        refreshLocationAndWeather()
+                        refreshLocation()
                     } else {
                         LocationRepository.setEnabled(this@PluginListActivity, false)
-                        WeatherRepository.clear(this@PluginListActivity)
                     }
                 }
                 com.rabbitc.aicompanion.core.plugin.PluginTimerScheduler.sync(

@@ -11,12 +11,9 @@ class LocationCachePolicyTest {
     private val now = 1_796_636_700_000L
 
     @Test
-    fun `refresh interval aligns with weather at two hours`() {
+    fun `refresh interval is two hours`() {
+        // 天气刷新节奏已迁到 location-weather 插件的 on_timer（TTL 同口径），App 侧只校验自身常量。
         assertEquals(2L * 60 * 60 * 1000, LocationCachePolicy.REFRESH_MS)
-        assertEquals(
-            com.rabbitc.aicompanion.core.weather.WeatherCachePolicy.REFRESH_MS,
-            LocationCachePolicy.REFRESH_MS,
-        )
     }
 
     @Test

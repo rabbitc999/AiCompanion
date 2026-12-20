@@ -849,19 +849,11 @@ class ChatViewModel(
             userGender = userGender,
             // 角色叫我的昵称。只进动态快照，改一次不会打穿缓存前缀
             userNickname = UserPrefs.nickname(appContext),
-            // 位置 / 天气直接读宿主缓存注入。
-            //
-            // 之前改成「只靠 location-weather 插件的 on_prompt 注入」，真机上插件虽已启用、
-            // 缓存也有数据，但 on_prompt 实际返回空，模型完全不知道用户在哪、天气如何。
-            // 这里恢复直读作为可靠来源：开关/缓存状态由 Repository 自己把门（没开就返回空）。
-            // 插件链路保留给其他增强，但位置天气不再依赖它，避免同一份数据注入两遍——
-            // 只有插件没启用时才算它不存在（否则插件返回非空会重复）。
-            userLocation = if (pluginContext.contains("用户当前所在位置：")) "" else {
-                appContext?.let { com.rabbitc.aicompanion.core.location.LocationRepository.cachedDescription(it) }.orEmpty()
-            },
-            weatherContext = if (pluginContext.contains("【天气】")) "" else {
-                appContext?.let { com.rabbitc.aicompanion.core.weather.WeatherRepository.cachedPrompt(it) }.orEmpty()
-            },
+            // 位置 / 天气已完全迁到 location-weather 插件：on_prompt 用缓存 GPS 现算反查
+            // 位置、读 on_timer 预抓取的天气块，统一注入动态区。App 侧不再直读注入，
+            // 避免同一份数据注入两遍（DshContext 里 pluginContext 已含这两段）。
+            userLocation = "",
+            weatherContext = "",
             // 单聊滚动摘要：最近 20 轮之外的旧对话，掉出窗口后靠它保持连续；开关关闭时不注入
             historySummary = if (db.appSettingsDao()
                     .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)

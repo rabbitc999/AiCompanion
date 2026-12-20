@@ -1,0 +1,81 @@
+{
+  "id": "go",
+  "name": "围棋对弈",
+  "author": "小兔糖糖_OvO",
+  "authorId": "rabbitc",
+  "version": "1.0.0",
+  "kind": [
+    "prompt",
+    "tool"
+  ],
+  "apiVersion": 1,
+  "hooks": [
+    "on_prompt",
+    "on_outbound"
+  ],
+  "tools": [
+    "go"
+  ],
+  "permissions": [
+    "storage"
+  ],
+  "settings": [
+    {
+      "section": "对弈设置",
+      "items": [
+        {
+          "key": "ai_engine",
+          "type": "choice",
+          "default": "classic",
+          "label": "AI 引擎",
+          "options": [
+            "经典启发式|classic",
+            "强化学习权重|rl"
+          ]
+        },
+        {
+          "key": "difficulty",
+          "type": "choice",
+          "default": "medium",
+          "label": "AI 难度",
+          "options": [
+            "简单|easy",
+            "中等|medium",
+            "困难|hard"
+          ]
+        },
+        {
+          "key": "player_side",
+          "type": "choice",
+          "default": "black",
+          "label": "玩家执棋",
+          "options": [
+            "黑棋（先手）|black",
+            "白棋（后手）|white"
+          ]
+        },
+        {
+          "key": "review_enabled",
+          "type": "bool",
+          "default": "true",
+          "label": "对局结束后生成棋谱点评"
+        }
+      ]
+    }
+  ],
+  "skill": "SKILL.md",
+  "entry": "main.lua",
+  "readme": "README.md",
+  "ui": [
+    {
+      "point": "chat_more",
+      "label": "围棋",
+      "icon": "icon.svg",
+      "launch": {
+        "tool": "go",
+        "args": "{\"action\":\"new\"}",
+        "title": "围棋"
+      }
+    }
+  ]
+}

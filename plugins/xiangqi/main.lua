@@ -2,9 +2,17 @@
 -- 棋局状态存 host_chat_*（按会话隔离），每次返回带坐标的 SVG 棋面 + 胜负说明。
 
 local R = require('rules')
+local rl = require('modules.rl')
 local RED, BLACK = R.RED, R.BLACK
 
 local STATE_KEY = 'xiangqi.state'
+
+-- 设置读取：AI 引擎（classic=手写权重 / rl=训练权重）、难度、复盘开关。
+local function setting(key, fallback)
+  local v = type(host_setting) == 'function' and host_setting(key) or ''
+  if v == nil or v == '' then return fallback end
+  return tostring(v)
+end
 
 -- SVG 棋面几何参数。tap（原生棋盘点击）把 0~1 相对坐标换算成格点时，必须和
 -- render_svg 的 viewBox / margin / cell 完全一致，否则点击位置和落子会错位。
@@ -55,8 +63,9 @@ local function pst(t, row, col)
   return 0
 end
 
--- 红方视角局面分；black 视角取负
-local function evaluate(board)
+-- 红方视角局面分；black 视角取负。engine=rl 时用训练权重，否则用手写权重。
+local function evaluate(board, engine)
+  if engine == 'rl' then return rl.evaluate(board, RED) end
   local score = 0
   for s = 1, 90 do
     local p = board[s]
@@ -96,9 +105,9 @@ end
 local NEG_INF, POS_INF = -1e9, 1e9
 
 -- 极小化极大 + alpha-beta。side 为当前要走的一方；rootColor 是 AI 视角。
-local function search(board, side, rootColor, depth, alpha, beta, ply)
+local function search(board, side, rootColor, depth, alpha, beta, ply, engine)
   if depth <= 0 then
-    local s = evaluate(board)
+    local s = evaluate(board, engine)
     return rootColor == RED and s or -s
   end
   local moves = R.legal_moves(board, side)
@@ -110,7 +119,7 @@ local function search(board, side, rootColor, depth, alpha, beta, ply)
     local best = NEG_INF
     for _, m in ipairs(order_moves(board, moves)) do
       local cap = R.do_move(board, m)
-      local v = search(board, R.opposite(side), rootColor, depth - 1, alpha, beta, ply + 1)
+      local v = search(board, R.opposite(side), rootColor, depth - 1, alpha, beta, ply + 1, engine)
       R.undo_move(board, m, cap)
       if v > best then best = v end
       if best > alpha then alpha = best end
@@ -121,7 +130,7 @@ local function search(board, side, rootColor, depth, alpha, beta, ply)
     local best = POS_INF
     for _, m in ipairs(order_moves(board, moves)) do
       local cap = R.do_move(board, m)
-      local v = search(board, R.opposite(side), rootColor, depth - 1, alpha, beta, ply + 1)
+      local v = search(board, R.opposite(side), rootColor, depth - 1, alpha, beta, ply + 1, engine)
       R.undo_move(board, m, cap)
       if v < best then best = v end
       if best < beta then beta = best end
@@ -131,7 +140,7 @@ local function search(board, side, rootColor, depth, alpha, beta, ply)
   end
 end
 
-local function ai_choose(board, side, difficulty)
+local function ai_choose(board, side, difficulty, engine)
   local depth = difficulty == 'hard' and 3 or (difficulty == 'easy' and 1 or 2)
   local work = clone(board)
   local moves = R.legal_moves(work, side)
@@ -142,12 +151,22 @@ local function ai_choose(board, side, difficulty)
   local alpha = NEG_INF
   for _, m in ipairs(moves) do
     local cap = R.do_move(work, m)
-    local v = search(work, R.opposite(side), side, depth - 1, alpha, POS_INF, 1)
+    local v = search(work, R.opposite(side), side, depth - 1, alpha, POS_INF, 1, engine)
     R.undo_move(work, m, cap)
     if v > bestVal then bestVal = v; bestMove = m end
     if v > alpha then alpha = v end
   end
   return bestMove
+end
+
+-- 引擎/难度/复盘开关：从设置页读取，开局时固化进棋局状态。
+local function ai_settings()
+  local engine = setting('ai_engine', 'classic')
+  if engine ~= 'rl' then engine = 'classic' end
+  local difficulty = setting('difficulty', 'medium')
+  if difficulty ~= 'easy' and difficulty ~= 'hard' then difficulty = 'medium' end
+  local review = setting('review_enabled', 'true') ~= 'false'
+  return engine, difficulty, review
 end
 
 -- ---------- SVG 棋面（带坐标）----------
@@ -343,7 +362,7 @@ local function record_text(st)
     if st.result == 'draw' then
       result = '\n本局结果：玩家主动求和，双方和棋，没有赢家。'
     else
-      result = '\n本局结果：和棋（连续 120 回合无吃子），没有赢家。'
+      result = '\n本局结果：和棋（连续 20 回合无吃子），没有赢家。'
     end
   elseif status.over then
     local who = (status.winner == st.ai_side) and 'AI（你自己）' or '玩家'
@@ -468,15 +487,14 @@ function spec()
   return json.encode({
     name = 'xiangqi',
     brief = '中国象棋对弈：新局 / 走子 / 悔棋 / 求和 / 认输 / 看棋面，每步给带坐标的棋盘图',
-    description = '和用户下中国象棋。你走一步、AI 应一步，每次返回带坐标（列 a-i、行 0-9）的 SVG 棋盘图和战况。棋局按会话隔离。用户说「下象棋」「新开一盘」→ action=new；报出走法（如「炮二平五」或「e7 到 e4」）→ action=move，给 from/to；「悔棋」→ undo；「求和 / 和棋」→ action=draw（双方和棋）；「认输 / 我输了」→ action=resign（玩家认输、你获胜）；「看棋面」→ status；「不玩了 / 停 / 结束」→ action=stop 回到未开局。和猜拳不同，棋局状态对用户文本不脱敏，你从工具返回的棋面就能看见局面。若用户给中文记谱但你不确定坐标，可先看图上的 a-i / 0-9 坐标再走。',
+    description = '和用户下中国象棋。你走一步、AI 应一步，每次返回带坐标（列 a-i、行 0-9）的 SVG 棋盘图和战况。棋局按会话隔离。用户说「下象棋」「新开一盘」→ action=new；报出走法（如「炮二平五」或「e7 到 e4」）→ action=move，给 from/to；「悔棋」→ undo；「求和 / 和棋」→ action=draw（双方和棋）；「认输 / 我输了」→ action=resign（玩家认输、你获胜）；「看棋面」→ status；「不玩了 / 停 / 结束」→ action=stop 回到未开局。和猜拳不同，棋局状态对用户文本不脱敏，你从工具返回的棋面就能看见局面。若用户给中文记谱但你不确定坐标，可先看图上的 a-i / 0-9 坐标再走。AI 引擎（经典权重 / 强化学习权重）、难度（简单 / 中等 / 困难）、对局结束后的复盘点评开关都在插件设置页里配置，不在工具参数里传。',
     parameters = { type = 'object', properties = {
       action = { type = 'string', description = 'new=新局 / move=走子 / undo=悔棋 / draw=求和 / resign=认输 / status=看棋面 / stop=结束棋局 / tap=原生棋盘点击（nx/ny） / review=取完整棋谱供 AI 评价', enum = {'new','move','undo','draw','resign','status','stop','tap','review'} },
       nx = { type = 'number', description = 'tap 的横向相对坐标 0~1（相对 SVG viewBox 宽度）' },
       ny = { type = 'number', description = 'tap 的纵向相对坐标 0~1（相对 SVG viewBox 高度）' },
       from = { type = 'string', description = '起点坐标，如 e7（move 时用），也接受 1~90 的格号' },
       to = { type = 'string', description = '终点坐标，如 e4（move 时用）' },
-      side = { type = 'string', description = 'new 时玩家执红还是执黑：red（默认，先手）/ black', enum = {'red','black'} },
-      difficulty = { type = 'string', description = 'new 时 AI 难度：easy / medium（默认）/ hard', enum = {'easy','medium','hard'} }
+      side = { type = 'string', description = 'new 时玩家执红还是执黑：red（默认，先手）/ black', enum = {'red','black'} }
     }, required = {'action'} }
   })
 end
@@ -503,13 +521,14 @@ function handle_tool(name, args_json)
   if action == 'new' then
     local side = tostring(args.side or 'red')
     local player_side = (side == 'black') and BLACK or RED
-    local difficulty = tostring(args.difficulty or 'medium')
-    if difficulty ~= 'easy' and difficulty ~= 'hard' then difficulty = 'medium' end
+    local engine, difficulty, review = ai_settings()
     st = {
       board = R.initial_board(),
       player_side = player_side,
       ai_side = R.opposite(player_side),
+      engine = engine,
       difficulty = difficulty,
+      review_enabled = review,
       turn = RED,  -- 红先
       halfmove = 0,
       history = {},
@@ -521,7 +540,7 @@ function handle_tool(name, args_json)
     local extra = '新开一盘，你执' .. (player_side == RED and '红' or '黑') .. '（红先）。'
     -- 玩家执黑时 AI（红）先走一步
     if st.player_side == BLACK then
-      local mv = ai_choose(st.board, st.ai_side, st.difficulty)
+      local mv = ai_choose(st.board, st.ai_side, st.difficulty, st.engine)
       if mv then
         st.last_from, st.last_to = mv.from, mv.to
         st.history[#st.history+1] = { from = mv.from, to = mv.to, side = st.ai_side }
@@ -583,10 +602,11 @@ function handle_tool(name, args_json)
   end
 
   -- 画布页结束前取棋谱：返回完整对局文本供 AI 评价，不改棋局状态。
+  -- 复盘可选：设置 review_enabled=false 时只回空串，宿主不注入点评材料。
   if action == 'review' then
     return json.encode({
       ok = true,
-      review = record_text(st),
+      review = st.review_enabled ~= false and record_text(st) or '',
     })
   end
 

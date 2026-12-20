@@ -19,7 +19,56 @@
   "permissions": [
     "storage"
   ],
-  "settings": [],
+  "settings": [
+    {
+      "section": "对弈设置",
+      "items": [
+        {
+          "key": "ai_engine",
+          "type": "choice",
+          "default": "classic",
+          "label": "AI 引擎",
+          "options": [
+            "经典启发式|classic",
+            "强化学习权重|rl"
+          ]
+        },
+        {
+          "key": "difficulty",
+          "type": "choice",
+          "default": "medium",
+          "label": "AI 难度",
+          "options": [
+            "简单|easy",
+            "中等|medium",
+            "困难|hard"
+          ]
+        },
+        {
+          "key": "player_side",
+          "type": "choice",
+          "default": "black",
+          "label": "玩家执棋",
+          "options": [
+            "黑棋（先手）|black",
+            "白棋（后手）|white"
+          ]
+        },
+        {
+          "key": "forbidden_enabled",
+          "type": "bool",
+          "default": "false",
+          "label": "启用禁手（黑方三三/四四/长连，长连不算胜）"
+        },
+        {
+          "key": "review_enabled",
+          "type": "bool",
+          "default": "true",
+          "label": "对局结束后生成棋谱点评"
+        }
+      ]
+    }
+  ],
   "skill": "SKILL.md",
   "entry": "main.lua",
   "readme": "README.md",
@@ -30,7 +79,7 @@
       "icon": "icon.svg",
       "launch": {
         "tool": "gomoku",
-        "args": "{\"action\":\"new\",\"side\":\"black\",\"difficulty\":\"medium\"}",
+        "args": "{\"action\":\"new\"}",
         "title": "五子棋"
       }
     }

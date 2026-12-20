@@ -1,4 +1,4 @@
--- 导航服务：高德路线（驾车 / 步行 / 骑行 / 公交）+ 十二城地铁规划与信息查询。
+-- 导航服务：高德路线（驾车 / 步行 / 骑行 / 公交）+ 十六城地铁规划与信息查询。
 -- 单工具老契约 spec()/handle() 仍是 amap_route；specs()/handle_tool() 导出全部三个工具。
 -- 密钥只经 host_secret_get 在 Lua 栈内使用，不写日志、不进 prompt。
 -- 地铁图构建/时间口径见 modules/common.lua，Dijkstra 与分段见 modules/routing.lua。
@@ -177,11 +177,11 @@ end
 -- ---------- 工具 2：地铁路线规划 ----------
 local ROUTE_SPEC = {
   name = 'metro_route',
-  description = '用十二城完整地铁网络规划路线，返回换乘分段、方向、站数、距离和估算时间；支持 GPS 最近站定位。',
+  description = '用十六城完整地铁网络规划路线，返回换乘分段、方向、站数、距离和估算时间；支持 GPS 最近站定位。',
   parameters = { type = 'object', properties = {
     from = { type = 'string', description = '起点站名；可传 @me/当前位置 表示 GPS 最近站' },
     to = { type = 'string', description = '终点站名' },
-    city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆，可传拼音或缩写；传「自动」/「auto」时按 GPS 坐标自动识别城市（需开启定位）' },
+    city = { type = 'string', description = '北京/上海/广州/深圳/南京/合肥/天津/徐州/成都/苏州/郑州/重庆/杭州/武汉/西安/哈尔滨，可传拼音或缩写；传「自动」/「auto」时按 GPS 坐标自动识别城市（需开启定位）' },
     use_my_location = { type = 'boolean', description = '把起点设为 GPS 最近站' },
     depart_time = { type = 'string', description = '发车时刻 HH:mm，用于发车间隔与拥挤度' },
     detail = { type = 'boolean', description = '是否返回分段详情' },

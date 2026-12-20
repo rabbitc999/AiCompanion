@@ -35,6 +35,10 @@ CITY_FILES = {
     "suzhou": "苏州地铁.json",
     "zhengzhou": "郑州地铁.json",
     "chongqing": "重庆地铁.json",
+    "hangzhou": "杭州地铁.json",
+    "wuhan": "武汉地铁.json",
+    "xian": "西安地铁.json",
+    "haerbin": "哈尔滨地铁.json",
 }
 
 # 插件只面向「现在能看到的线网」：未来线路只留 2026 年开通的那些。

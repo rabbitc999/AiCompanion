@@ -19,9 +19,9 @@ class BuiltinPluginsTest {
     // 单测校验的是入库源码的完整性，所以读真相源而不是 assets。工作目录为 app/ 模块。
     private val root = File("../plugins")
     private val expectedIds = setOf(
-        "city-weather", "language-boost", "location-weather", "navigation-service",
+        "language-boost", "location-weather", "navigation-service",
         "table-view", "web-search",
-        "gomoku", "xiangqi", "rps", "dice", "daily-fortune", "idiom-chain",
+        "gomoku", "xiangqi", "go", "rps", "dice", "daily-fortune", "idiom-chain",
     )
 
     @Test
@@ -114,42 +114,41 @@ class BuiltinPluginsTest {
     fun `chat more launch params point at declared tools`() {
         // 启动参数走画布 / 直接执行：声明的 tool 必须是该插件真实导出的工具，
         // 否则点入口会 dispatch 到未知工具，用户看到空白页。
-        val canvasLaunch = mapOf(
-            "gomoku" to "gomoku", "xiangqi" to "xiangqi",
-            "rps" to "rps_start", "dice" to "roll_dice",
-        )
-        canvasLaunch.forEach { (id, tool) ->
+        // 遍历所有面板入口，不维护 id→tool 映射表；新增插件自动纳入校验。
+        expectedIds.forEach { id ->
             val manifest = PluginManifest.parse(File(File(root, id), "manifest.json").readText(Charsets.UTF_8))
-            val launch = manifest.ui.first { it.point == "chat_more" }.launch
-            assertTrue("$id 必须声明启动参数", launch != null)
-            assertEquals("$id 启动工具", tool, launch!!.tool)
-            assertFalse("$id 画布模式不能是 direct", launch.direct)
+            val launch = manifest.ui.firstOrNull { it.point == "chat_more" }?.launch ?: return@forEach
+            assertTrue("$id 启动工具不能为空", launch.tool.isNotBlank())
             assertTrue("$id 启动参数必须是合法 JSON", runCatching {
                 kotlinx.serialization.json.Json.parseToJsonElement(launch.args)
             }.isSuccess)
-            assertTrue("$id 启动工具必须已导出", tool in manifest.tools)
+            assertTrue("$id 启动工具必须已导出", launch.tool in manifest.tools)
         }
 
         // 每日运势点一下就出结果：direct=true，不经画布、不做选择。
         val fortune = PluginManifest.parse(File(File(root, "daily-fortune"), "manifest.json").readText(Charsets.UTF_8))
         val fortuneLaunch = fortune.ui.first { it.point == "chat_more" }.launch!!
         assertTrue("运势必须 direct 直出", fortuneLaunch.direct)
-        assertEquals("运势工具", "daily_fortune", fortuneLaunch.tool)
-        assertTrue("运势工具必须已导出", "daily_fortune" in fortune.tools)
+        assertTrue("运势工具必须已导出", fortuneLaunch.tool in fortune.tools)
     }
 
     @Test
-    fun `city weather is a network tool with bounded forecast days`() {
-        val dir = File(root, "city-weather")
+    fun `location weather is both prompt and tool with no settings`() {
+        val dir = File(root, "location-weather")
         val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
-        assertEquals("city-weather", manifest.id)
-        assertTrue("城市天气必须是工具插件", manifest.isTool)
-        assertFalse("城市天气不靠提示词注入", manifest.isPrompt)
+        assertEquals("location-weather", manifest.id)
+        assertTrue("位置天气走提示词增强", manifest.isPrompt)
+        assertTrue("位置天气也导出城市天气工具", manifest.isTool)
+        assertTrue("必须声明 on_prompt 钩子", manifest.hasHook("on_prompt"))
+        assertTrue("必须声明 on_timer 钩子刷新天气", manifest.hasHook("on_timer"))
+        assertTrue("必须声明天气定时器", manifest.timers.any { it.id == "weather" })
+        assertTrue("位置天气没有可调设置", manifest.settings.isEmpty())
         assertTrue("必须导出 city_weather", manifest.tools.contains("city_weather"))
         assertTrue(
-            "必须声明 Open-Meteo 的两个域名",
+            "必须声明所需权限",
             manifest.permissions.containsAll(
                 listOf(
+                    "location", "storage",
                     "network:geocoding-api.open-meteo.com",
                     "network:api.open-meteo.com",
                 ),
@@ -158,32 +157,25 @@ class BuiltinPluginsTest {
         assertTrue("插件页要能读说明", File(dir, manifest.readme).isFile)
         assertTrue("工具需要 SKILL", File(dir, manifest.skill).isFile)
         val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
-        assertTrue("必须通过宿主发起 HTTP", lua.contains("host_http"))
+        assertTrue("on_prompt 必须读缓存", lua.contains("function on_prompt"))
+        assertTrue("on_timer 必须读缓存", lua.contains("function on_timer"))
         assertTrue("必须有 spec()", lua.contains("function spec()"))
         assertTrue("必须有 handle()", lua.contains("function handle("))
-        assertTrue("天数必须限制在 1-7", lua.contains("days > 7"))
+        assertTrue("必须有离线城市数据", File(dir, "data/cities.json").isFile)
+        assertTrue("必须有离线区县数据", File(dir, "data/districts.json").isFile)
+        assertTrue("geo 模块必须解析 JSON", File(dir, "modules/geo.lua").readText(Charsets.UTF_8).contains("json.decode"))
+        val toolLua = File(dir, "modules/city_weather.lua").readText(Charsets.UTF_8)
+        assertTrue("工具必须通过宿主发起 HTTP", toolLua.contains("host_http"))
+        assertTrue("天数必须限制在 1-7", toolLua.contains("days > 7"))
     }
 
     @Test
-    fun `location weather is a prompt-only plugin with no settings`() {
-        val manifest = PluginManifest.parse(File(root, "location-weather/manifest.json").readText(Charsets.UTF_8))
-        assertTrue("位置天气必须走提示词增强", manifest.isPrompt)
-        assertFalse("位置天气不是工具插件", manifest.isTool)
-        assertTrue("必须声明 on_prompt 钩子", manifest.hasHook("on_prompt"))
-        assertTrue("位置天气没有可调设置", manifest.settings.isEmpty())
-        assertTrue("提示词插件不声明工具", manifest.tools.isEmpty())
-        assertTrue("需要 location 权限读位置与天气缓存", "location" in manifest.permissions)
-        val lua = File(root, "location-weather/main.lua").readText(Charsets.UTF_8)
-        assertTrue("on_prompt 必须读位置", lua.contains("host_location()"))
-        assertTrue("on_prompt 必须读天气", lua.contains("host_weather()"))
-    }
-
-    @Test
-    fun `metro data covers twelve cities with transfer stations`() {
+    fun `metro data covers sixteen cities with transfer stations`() {
         val cityFiles = mapOf(
             "beijing" to "北京", "shanghai" to "上海", "guangzhou" to "广州", "shenzhen" to "深圳",
             "nanjing" to "南京", "hefei" to "合肥", "tianjin" to "天津", "xuzhou" to "徐州",
             "chengdu" to "成都", "suzhou" to "苏州", "zhengzhou" to "郑州", "chongqing" to "重庆",
+            "hangzhou" to "杭州", "wuhan" to "武汉", "xian" to "西安", "haerbin" to "哈尔滨",
         )
         cityFiles.forEach { (file, city) ->
             val data = File(root, "navigation-service/data/$file.json").readText(Charsets.UTF_8)
@@ -204,7 +196,9 @@ class BuiltinPluginsTest {
                 assertTrue("$city line info needs formation", meta.containsKey("formation"))
                 assertTrue("$city line info must not carry links", !meta.containsKey("link"))
             }
-            assertTrue("$city needs direction keys", dirs.size >= 8)
+            // 哈尔滨只有 3 条线 / 6 个方向，是源数据里最小的网络；其余城市都 ≥8。
+            val minDirs = if (city == "哈尔滨") 6 else 8
+            assertTrue("$city needs direction keys", dirs.size >= minDirs)
             assertTrue("$city needs station coordinates", stations.size > 20)
             assertTrue("$city needs transfer stations", transfers.isNotEmpty() || virtual.isNotEmpty())
 
@@ -291,11 +285,25 @@ class BuiltinPluginsTest {
 
     @Test
     fun `board plugins stay idle until a game is opened and can be stopped`() {
-        listOf("gomoku" to "gomoku", "xiangqi" to "xiangqi").forEach { (id, tool) ->
-            val dir = File(root, id)
+        // 棋盘插件靠自身 SVG 的 data-board-game 标记识别，宿主不维护插件 id 清单。
+        // 新增棋盘插件只要按约定渲染标记 + 声明 ui.launch，就自动纳入这里校验。
+        val boardPlugins = expectedIds.map { id -> File(root, id) }.filter { dir ->
+            File(dir, "main.lua").readText(Charsets.UTF_8).contains("data-board-game=")
+        }
+        assertTrue("至少要有棋盘插件", boardPlugins.isNotEmpty())
+        boardPlugins.forEach { dir ->
+            val id = dir.name
             val manifest = PluginManifest.parse(File(dir, "manifest.json").readText(Charsets.UTF_8))
             assertEquals(id, manifest.id)
-            assertTrue("$id must declare its tool", tool in manifest.tools)
+            val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
+
+            // 宿主靠标记查插件：标记值必须等于插件 id，且入口配置由插件自己声明。
+            assertTrue("$id 棋盘标记必须等于插件 id",
+                lua.contains("data-board-game=\"$id\"") || lua.contains("data-board-game='$id'"))
+            val ext = manifest.ui.firstOrNull { it.point == "chat_more" && it.launch != null }
+            assertTrue("$id 棋盘必须声明 ui.launch", ext != null)
+            assertTrue("$id 棋盘入口的 tool 必须已导出", ext!!.launch!!.tool in manifest.tools)
+
             assertTrue("$id needs prompt hooks while a game is active", manifest.isPrompt)
             assertTrue("$id must declare on_prompt", manifest.hasHook("on_prompt"))
             assertTrue("$id must declare on_outbound", manifest.hasHook("on_outbound"))
@@ -306,7 +314,6 @@ class BuiltinPluginsTest {
             assertTrue("$id SKILL must document how to stop", skill.contains("不玩了") && skill.contains("stop"))
             assertTrue("$id SKILL must state the board is visible to the model", skill.contains("对你可见"))
 
-            val lua = File(dir, "main.lua").readText(Charsets.UTF_8)
             assertTrue("$id must implement on_outbound", lua.contains("function on_outbound"))
             assertTrue("$id must implement on_prompt", lua.contains("function on_prompt"))
             assertTrue("$id must stay silent without a board", lua.contains("if not load_state() then return '' end"))

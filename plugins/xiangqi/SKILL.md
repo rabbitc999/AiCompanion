@@ -7,15 +7,21 @@
 ## 调用
 
 ```json
-{"action":"invoke","name":"xiangqi","arguments":{"action":"new","side":"red","difficulty":"medium"}}
+{"action":"invoke","name":"xiangqi","arguments":{"action":"new"}}
 ```
 
 参数：
 
 - `action`（必填）：`new` 新局 / `move` 走子 / `undo` 悔棋 / `draw` 求和 / `resign` 认输 / `status` 看棋面 / `stop` 结束棋局
 - `from` / `to`：走子的起止坐标（move 时用）。列 **a~i**、行 **0~9**，如 `from=e7`、`to=e4`；也接受 1~90 的格号
-- `side`：仅 new 用，`red`（默认，先手）或 `black`
-- `difficulty`：仅 new 用，`easy` / `medium`（默认）/ `hard`
+
+## 对弈设置（插件设置页）
+
+以下都在插件设置里配置，**不通过工具参数传**，开局时固化到本盘棋：
+
+- **AI 引擎**：经典权重（默认）或强化学习权重（训练出的线性评估 + 搜索，离线可用）
+- **AI 难度**：简单（1 层搜索）/ 中等（2 层，默认）/ 困难（3 层）
+- **对局结束后生成棋谱点评**：默认开；关掉后不注入复盘材料
 
 ## 坐标怎么读
 

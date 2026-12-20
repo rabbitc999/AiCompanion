@@ -3,18 +3,33 @@
   "name": "位置和天气",
   "author": "小兔糖糖_OvO",
   "authorId": "rabbitc",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "kind": [
-    "prompt"
+    "prompt",
+    "tool"
   ],
   "apiVersion": 1,
   "hooks": [
-    "on_prompt"
+    "on_prompt",
+    "on_timer"
+  ],
+  "tools": [
+    "city_weather"
+  ],
+  "timers": [
+    {
+      "id": "weather",
+      "interval_minutes": 30
+    }
   ],
   "permissions": [
-    "location"
+    "location",
+    "storage",
+    "network:api.open-meteo.com",
+    "network:geocoding-api.open-meteo.com"
   ],
   "settings": [],
   "entry": "main.lua",
+  "skill": "SKILL.md",
   "readme": "README.md"
 }

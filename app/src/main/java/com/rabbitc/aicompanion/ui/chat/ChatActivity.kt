@@ -44,7 +44,6 @@ import com.rabbitc.aicompanion.ui.favorites.FavoriteSendActivity
 import com.rabbitc.aicompanion.ui.plugin.PluginDetailActivity
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.core.location.LocationRepository
-import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.voice.SpeechBaseline
@@ -409,16 +408,12 @@ class ChatActivity : AppCompatActivity() {
             // 标题栏最后渲染，避免前面 setter 的重绑打断标题栏样式（用户定稿顺序）
             renderHeader()
         }
-        // 位置和天气都只在「活跃时刻」检查刷新，且各自受 2 小时节流：2 小时内成功取过就
-        // 直接复用缓存，不随每次进聊天 / 组装 prompt 反复请求。拿不到就继续用旧缓存
-        // （位置 24 小时、天气 2 小时内可用）。刚打开开关时的即时刷新由插件页带 force 完成。
-        // 天气用的是位置缓存里的城市中心，所以先尝试定位再拉天气，避免拿旧城市查天气。
+        // 位置只在「活跃时刻」采集 GPS，受 2 小时节流；坐标→城市/区县的反查与天气
+        // 已迁到 location-weather 插件：插件 on_timer 按位移/TTL 拉天气，on_prompt 只读缓存。
+        // 刚打开开关时的即时定位由插件页带 force 完成。
         if (LocationRepository.isEnabled(this)) {
             lifecycleScope.launch {
                 LocationRepository.refresh(this@ChatActivity)
-                if (WeatherRepository.isEnabled(this@ChatActivity)) {
-                    WeatherRepository.refresh(this@ChatActivity)
-                }
             }
         }
     }
@@ -443,6 +438,7 @@ class ChatActivity : AppCompatActivity() {
      *
      * 固定入口只有「收藏 / 查找记录」两个高频动作（收藏夹已移出加号面板，走设置页）。
      * 插件走声明式 opt-in：manifest 里写 `ui: [{point:"chat_more", label, icon}]` 才出现，
+     * 且必须处于启用状态（设置页开关打开）——没开过的插件（如棋类）不会占面板。
      * 纯后台/自动调用的插件不声明就不会占面板。图标名解析不到时回退到通用插件图标。
      * 横排 + PagerSnapHelper 实现整页吸附，不显示页码指示器（QQ 式滑动翻页）。
      */
@@ -487,6 +483,9 @@ class ChatActivity : AppCompatActivity() {
 
         val manager = (application as com.rabbitc.aicompanion.CompanionApp).pluginManager
         manager.allManifests().forEach { manifest ->
+            // 只有用户在设置页打开了的插件才占面板；关闭的插件（含从没开过的棋类）不显示。
+            // 入口本身由 manifest 声明（opt-in），这里再叠加宿主的运行态开关，两者都满足才出现。
+            if (!manager.isEnabled(manifest.id)) return@forEach
             val ext = manifest.ui.firstOrNull { it.point == "chat_more" } ?: return@forEach
             val label = ext.label.ifBlank { manifest.name }
             val pluginId = manifest.id
@@ -685,21 +684,16 @@ class ChatActivity : AppCompatActivity() {
     private fun openBlock(block: RichContent.Block) {
         val game = BOARD_ATTR.find(block.code)?.groupValues?.get(1)
         if (game != null && companionId > 0L) {
-            val entry = when (game) {
-                "gomoku" -> Triple(
-                    "gomoku", "五子棋", "{\"action\":\"new\",\"side\":\"black\",\"difficulty\":\"medium\"}",
-                )
-                "xiangqi" -> Triple(
-                    "xiangqi", "中国象棋", "{\"action\":\"new\",\"side\":\"red\",\"difficulty\":\"medium\"}",
-                )
-                else -> null
-            }
-            if (entry != null) {
-                startActivity(
-                    com.rabbitc.aicompanion.ui.plugincanvas.PluginCanvasActivity.intent(
-                        this, companionId, entry.first, entry.second, entry.third,
-                    ),
-                )
+            // 棋盘标记即插件 id：具体工具 / 标题 / 开局参数全部由插件自己 manifest 的
+            // ui.launch 声明。宿主不认识任何具体棋类，新增棋盘插件无需改这里。
+            // 约定：插件棋盘 SVG 写 data-board-game="<自己的 plugin id>"，并在 manifest
+            // 声明 ui[].point=chat_more 且带 launch（与聊天「+」面板共用同一份入口配置）。
+            val manager = (application as com.rabbitc.aicompanion.CompanionApp).pluginManager
+            val ext = manager.allManifests()
+                .firstOrNull { it.id == game }
+                ?.ui?.firstOrNull { it.point == "chat_more" && it.launch != null }
+            if (ext != null) {
+                openPluginEntry(ext, game)
                 return
             }
         }

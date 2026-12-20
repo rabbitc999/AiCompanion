@@ -19,7 +19,40 @@
   "permissions": [
     "storage"
   ],
-  "settings": [],
+  "settings": [
+    {
+      "section": "对弈设置",
+      "items": [
+        {
+          "key": "ai_engine",
+          "type": "choice",
+          "default": "classic",
+          "label": "AI 引擎",
+          "options": [
+            "经典权重|classic",
+            "强化学习权重|rl"
+          ]
+        },
+        {
+          "key": "difficulty",
+          "type": "choice",
+          "default": "medium",
+          "label": "AI 难度",
+          "options": [
+            "简单（1 层搜索）|easy",
+            "中等（2 层搜索）|medium",
+            "困难（3 层搜索）|hard"
+          ]
+        },
+        {
+          "key": "review_enabled",
+          "type": "bool",
+          "default": "true",
+          "label": "对局结束后生成棋谱点评"
+        }
+      ]
+    }
+  ],
   "skill": "SKILL.md",
   "entry": "main.lua",
   "readme": "README.md",
@@ -30,7 +63,7 @@
       "icon": "icon.svg",
       "launch": {
         "tool": "xiangqi",
-        "args": "{\"action\":\"new\",\"side\":\"red\",\"difficulty\":\"medium\"}",
+        "args": "{\"action\":\"new\"}",
         "title": "中国象棋"
       }
     }

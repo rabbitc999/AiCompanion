@@ -2,11 +2,22 @@
 -- 棋局状态存进 host_chat_*（按会话隔离），所以每个角色 / 会话各下一盘、互不串。
 -- 每次调用都回一张带坐标的 SVG 棋面，直接上屏，并在 text 里说清胜负。
 
+local rl = require('modules.rl')
+local forbidden = require('modules.forbidden')
+
 local N = 15
 local CELLS = N * N
 local EMPTY, BLACK, WHITE = 0, 1, 2
 local STATE_KEY = 'gomoku.state'
 local DIRS = { {0,1}, {1,0}, {1,1}, {1,-1} }
+
+-- 设置读取：AI 引擎（classic=手写启发式 / rl=训练权重搜索）、难度、复盘开关。
+-- 用户选了「只要设置页」，所以难度以设置为准；local_score/ai_choose 仍是经典引擎的核心。
+local function setting(key, fallback)
+  local v = type(host_setting) == 'function' and host_setting(key) or ''
+  if v == nil or v == '' then return fallback end
+  return tostring(v)
+end
 
 -- SVG 棋面几何参数。tap（原生棋盘点击落子）把 0~1 相对坐标换算成格点时，
 -- 必须和 render_svg 的 viewBox / margin / cell 完全一致，否则「点哪」和「落哪」会错位。
@@ -21,6 +32,15 @@ local function rc(p) local i = p - 1; return math.floor(i / N), i % N end
 local function opposite(c) return c == BLACK and WHITE or BLACK end
 local function inboard(r, c) return r >= 0 and r < N and c >= 0 and c < N end
 local function clamp(v, lo, hi) if v < lo then return lo end if v > hi then return hi end return v end
+
+-- 本盘是否启用禁手（开局时固化）。启用时黑方长连不算胜，且黑方不能落禁手点。
+local FORBIDDEN_ON = false
+local function win_with_forbidden(board, pos, color, n)
+  if n < 5 then return false end
+  -- 禁手规则下黑棋恰好五子才算赢，长连（>5）是禁手，不算胜
+  if FORBIDDEN_ON and color == BLACK and n > 5 then return false end
+  return true
+end
 
 -- 用户主动结束：三款游戏插件共用同一组口语判定。只在有棋局时检查，
 -- idle 时即使文本里含「停 / 石头」也照原样发，不误伤普通聊天。
@@ -103,7 +123,7 @@ local function is_winning_move(board, pos, color)
     local dr, dc = d[1], d[2]
     local n = 1 + stone_count(board, r, c, color, dr, dc)
               + stone_count(board, r, c, color, -dr, -dc)
-    if n >= 5 then return true end
+    if win_with_forbidden(board, pos, color, n) then return true end
   end
   return false
 end
@@ -115,7 +135,7 @@ local function winner_of_last(board, pos, color)
     local dr, dc = d[1], d[2]
     local n = 1 + stone_count(board, r, c, color, dr, dc)
               + stone_count(board, r, c, color, -dr, -dc)
-    if n >= 5 then return true end
+    if win_with_forbidden(board, pos, color, n) then return true end
   end
   return false
 end
@@ -215,6 +235,18 @@ local DIFFICULTY = {
   hard   = { candidates = 12, noise = 0.0 },
 }
 
+-- 引擎 / 难度 / 复盘开关：必须在 DIFFICULTY 之后定义（引用它做难度校验）。
+local function ai_settings()
+  local engine = setting('ai_engine', 'classic')
+  if engine ~= 'rl' then engine = 'classic' end
+  local difficulty = setting('difficulty', 'medium')
+  if DIFFICULTY[difficulty] == nil and rl.LEVELS[difficulty] == nil then difficulty = 'medium' end
+  local review = setting('review_enabled', 'true') ~= 'false'
+  local forbid = setting('forbidden_enabled', 'false') == 'true'
+  local player_side = setting('player_side', 'black') == 'white' and WHITE or BLACK
+  return engine, difficulty, review, forbid, player_side
+end
+
 -- 选一个 AI 落点：先赢、再堵、再按评分 + 噪声挑
 local function ai_choose(board, side, difficulty, seed)
   local cfg = DIFFICULTY[difficulty] or DIFFICULTY.medium
@@ -250,6 +282,22 @@ local function ai_choose(board, side, difficulty, seed)
     pick = math.floor(rand() * math.min(4, top)) + 1
   end
   return scored[pick].pos
+end
+
+-- 统一落子入口：按设置选经典启发式或强化学习权重引擎。
+-- 禁手开启且 AI 执黑时，若引擎选中禁手点，退而求其次挑一个非禁手点。
+local function ai_move(board, side, difficulty, engine, seed)
+  local pos
+  if engine == 'rl' then pos = rl.choose(board, side, difficulty, seed)
+  else pos = ai_choose(board, side, difficulty, seed) end
+  if FORBIDDEN_ON and side == BLACK and pos then
+    if forbidden.is_forbidden(board, pos, BLACK) then
+      for _, p in ipairs(nearby_cells(board)) do
+        if not forbidden.is_forbidden(board, p, BLACK) then pos = p break end
+      end
+    end
+  end
+  return pos
 end
 
 -- ---------- SVG 棋面（带坐标）----------
@@ -315,6 +363,7 @@ local function load_state()
   if raw == '' then return nil end
   local ok, st = pcall(json.decode, raw)
   if not ok or type(st) ~= 'table' or type(st.board) ~= 'table' or #st.board ~= CELLS then return nil end
+  FORBIDDEN_ON = st.forbidden == true
   return st
 end
 
@@ -460,15 +509,14 @@ function spec()
   return json.encode({
     name = 'gomoku',
     brief = '五子棋对弈：新局 / 落子 / 悔棋 / 看棋面，每步给带坐标的棋盘图',
-    description = '和用户下五子棋（15×15，长连算胜）。每次调用都返回一张带坐标的 SVG 棋面，用户能看见棋盘，并说明谁赢了。棋局按会话隔离保存，不同角色各下一盘。用户说「下五子棋」「新开一盘」→ action=new；报出落子位置（如「D8」「第8行D列」）→ action=move；「悔棋」→ undo；「看一下棋面」→ status；「不玩了 / 停 / 结束」→ action=stop 回到未开局。和猜拳不同，棋局状态对用户文本不脱敏，你从工具返回的棋面就能看见局面。AI 会自动应手。',
+    description = '和用户下五子棋（15×15，长连算胜）。每次调用都返回一张带坐标的 SVG 棋面，用户能看见棋盘，并说明谁赢了。棋局按会话隔离保存，不同角色各下一盘。用户说「下五子棋」「新开一盘」→ action=new；报出落子位置（如「D8」「第8行D列」）→ action=move；「悔棋」→ undo；「看一下棋面」→ status；「不玩了 / 停 / 结束」→ action=stop 回到未开局。和猜拳不同，棋局状态对用户文本不脱敏，你从工具返回的棋面就能看见局面。AI 会自动应手。AI 引擎（经典启发式 / 强化学习权重）、难度（简单 / 中等 / 困难）、对局结束后的复盘点评开关都在插件设置页里配置，不在工具参数里传。',
     parameters = { type = 'object', properties = {
       action = { type = 'string', description = 'new=新开一局 / move=玩家落子 / undo=悔棋 / status=查看当前棋面 / stop=结束棋局 / tap=原生棋盘点击（nx/ny） / review=取完整棋谱供 AI 评价', enum = {'new','move','undo','status','stop','tap','review'} },
       nx = { type = 'number', description = 'tap 落子的横向相对坐标 0~1（相对 SVG viewBox 宽度）' },
       ny = { type = 'number', description = 'tap 落子的纵向相对坐标 0~1（相对 SVG viewBox 高度）' },
       row = { type = 'integer', description = '落子行 1~15（move 时用）' },
       col = { type = 'string', description = '落子列 A~O（move 时用），也接受 1~15 的数字' },
-      side = { type = 'string', description = 'new 时玩家执黑还是执白：black（默认，先手）/ white', enum = {'black','white'} },
-      difficulty = { type = 'string', description = 'new 时 AI 难度：easy / medium（默认）/ hard', enum = {'easy','medium','hard'} }
+      side = { type = 'string', description = 'new 时玩家执黑还是执白：black（默认，先手）/ white', enum = {'black','white'} }
     }, required = {'action'} }
   })
 end
@@ -493,16 +541,20 @@ function handle_tool(name, args_json)
   end
 
   if action == 'new' then
-    local side = tostring(args.side or 'black')
-    local player_side = (side == 'white') and WHITE or BLACK
-    local difficulty = tostring(args.difficulty or 'medium')
-    if DIFFICULTY[difficulty] == nil then difficulty = 'medium' end
+    local engine, difficulty, review, forbid, player_side = ai_settings()
+    -- 玩家执棋方以设置页为准；历史 launch 的 side 参数仅在设置未声明时兜底。
+    if args.side == 'white' and setting('player_side', '') == '' then player_side = WHITE end
+    if args.side == 'black' and setting('player_side', '') == '' then player_side = BLACK end
+    FORBIDDEN_ON = forbid
     st = {
       board = empty_board(),
       moves = {},
       player_side = player_side,
       ai_side = opposite(player_side),
+      engine = engine,
       difficulty = difficulty,
+      review_enabled = review,
+      forbidden = forbid,
       last = 0,
       last_color = EMPTY,
       turn = player_side,
@@ -535,10 +587,12 @@ function handle_tool(name, args_json)
   end
 
   -- 画布页结束前取棋谱：返回完整对局文本供 AI 评价，不改棋局状态。
+  -- 复盘可选：设置 review_enabled=false 时只回空串，宿主不会注入任何点评材料。
   if action == 'review' then
+    local review = st.review_enabled ~= false
     return json.encode({
       ok = true,
-      review = record_text(st, game_over(st.board, has_last(st) and st.last or 0, st.last_color)),
+      review = review and record_text(st, game_over(st.board, has_last(st) and st.last or 0, st.last_color)) or '',
     })
   end
 
@@ -586,6 +640,13 @@ function handle_tool(name, args_json)
     if st.board[p] ~= EMPTY then
       return json.encode({ ok = false, error = '这里已经有子了，换个位置。' })
     end
+    -- 禁手：启用时黑方不能落在三三 / 四四 / 长连点（白方不受限）
+    if FORBIDDEN_ON and st.player_side == BLACK then
+      local kind = forbidden.kind(st.board, p, BLACK)
+      if kind then
+        return json.encode({ ok = false, error = '这里是黑方' .. forbidden.label(kind) .. '，禁手不能落。换个位置。' })
+      end
+    end
 
     -- 玩家落子
     st.board[p] = st.player_side
@@ -599,7 +660,7 @@ function handle_tool(name, args_json)
 
     -- AI 应手
     st.seed = (st.seed + 1) % 4294967296
-    local ai_pos = ai_choose(st.board, st.ai_side, st.difficulty, st.seed)
+    local ai_pos = ai_move(st.board, st.ai_side, st.difficulty, st.engine, st.seed)
     if ai_pos then
       st.board[ai_pos] = st.ai_side
       st.moves[#st.moves+1] = ai_pos

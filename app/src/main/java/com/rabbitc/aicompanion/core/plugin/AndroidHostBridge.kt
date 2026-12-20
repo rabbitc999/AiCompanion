@@ -6,7 +6,6 @@ import android.net.Uri
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.location.LocationRepository
 import com.rabbitc.aicompanion.core.security.AndroidApiKeyVault
-import com.rabbitc.aicompanion.core.weather.WeatherRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -155,8 +154,8 @@ class AndroidHostBridge(
 
     override fun locationJson(): String = LocationRepository.cachedLocationJson(context)
 
-    /** 天气只读缓存：位置关闭返回空串，插件据此不注入，跟以前主程序直读的口径一致。 */
-    override fun weather(): String = WeatherRepository.cachedPrompt(context)
+    /** 天气已迁到 location-weather 插件（on_timer 抓、on_prompt 读 KV），宿主不再提供天气缓存。 */
+    override fun weather(): String = ""
 
     override fun openUrl(url: String): Boolean {
         val parsed = runCatching { URI(url) }.getOrNull() ?: return false
