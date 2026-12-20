@@ -171,7 +171,7 @@ async fn run() -> Result<()> {
         return Ok(());
     }
 
-    // REPL：多行输入——普通行累积，单独一行 "." 或连续两个空行才发送。
+    // REPL：多行输入——普通行（含空行）累积，只有单独一行 "." 才发送。
     // 这样整段粘贴聊天记录不会被每个换行拆成多次请求（军师角色尤其需要）。
     let mut editor = DefaultEditor::new()?;
     let mut buffer: Vec<String> = Vec::new();
@@ -207,21 +207,15 @@ async fn run() -> Result<()> {
             continue;
         }
 
-        // 两种发送触发：单独一行 "."，或连续两个空行。
+        // 唯一发送触发：单独一行 "."（空行只作为正文的一部分，不再自动发送）。
         let mut to_send: Option<String> = None;
         if trimmed == "." {
             if !buffer.is_empty() {
-                to_send = Some(buffer.join("\n"));
+                let text = buffer.join("\n");
                 buffer.clear();
+                let text = text.trim_end().to_string();
+                if !text.is_empty() { to_send = Some(text); }
             }
-        } else if trimmed.is_empty()
-            && buffer.last().map(|l| l.trim().is_empty()).unwrap_or(false)
-        {
-            // 第二个连续空行：丢掉末尾空行再发送
-            let text = buffer.join("\n");
-            buffer.clear();
-            let text = text.trim_end().to_string();
-            if !text.is_empty() { to_send = Some(text); }
         } else {
             buffer.push(line);
         }
@@ -294,7 +288,7 @@ fn handle_command(
     let rest = it.collect::<Vec<_>>().join(" ");
     match cmd {
         "/help" | "/?" => {
-            println!("对话：输入内容后回车换行，单独输入 . 或连续两个空行才发送（可整段粘贴聊天记录）\n\
+            println!("对话：输入内容后回车换行，单独输入 . 才发送（可整段粘贴聊天记录）\n\
        Ctrl-D 退出；Ctrl-C 清空未发送内容\n\
 角色：\n\
   /new <名字>              新建角色\n\
