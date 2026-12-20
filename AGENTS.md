@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.8.4**；单测 726 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
+- 版本 **1.8.5**；单测 726 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...` 正斜杠（`tools/install.sh` 已封装）。
 - 插件真相源是根 `plugins/`（入库）；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54`（Lua 5.4）把入口 `main.lua` 编成 `main.luac` 并改写 manifest.entry。**只编入口**：require 模块走文本通道，字节码过 UTF-8 字符串会损坏；模块 / SKILL / README / icon / data 保持源码。脚本校验字节码版本字节 `0x54`，与引擎同为 mlua 5.4。

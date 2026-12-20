@@ -4,7 +4,7 @@
 
 - 聊天记录、聊天记忆都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
-- 当前版本 **1.8.4**，个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
+- 当前版本 **1.8.5**，个人开发中；**不打算上架任何应用商店**，通过 GitHub Releases 直接分发 APK 供下载侧载
 
 ## 能做什么
 
@@ -51,13 +51,17 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 python tools/test_lua_stack.py plugins          # Lua 插件冒烟（lua54 解释器），无需模拟器
 ```
 
-单测 770+ 项，0 失败 / 0 跳过。
+单测 726 项，0 失败 / 0 跳过。
 
 ## 数据与隐私
 
 本机目录：`databases/ac.db`（Room）、`files/avatar/`、`files/attachments/`、`files/backgrounds/`、`files/keys/`（Key 明文不落库）。
 
 联网只发生在：调用你配置的 AI 接口、局域网分享（同一 Wi-Fi）、GitHub 版本检查（可关）。换机用 `.bak` 手动导，API Key 要重填。
+
+## 使用声明
+
+本软件仅用于合法用途。使用者若将本软件用于任何非法用途，由此产生的一切后果由使用者自行承担，原作者不承担任何责任。本声明对本软件的所有历史版本同样生效。
 
 ## 许可证
 

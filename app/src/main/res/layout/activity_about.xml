@@ -2,7 +2,7 @@
 <!--
     关于页：作者 / 相关链接 / 作者的故事。
 
-    整页沿用 MetroAndroid 的关于页结构：三张卡、字段行两端对齐、故事卡底部一颗「读全文」。
+    整页沿用 MetroAndroid 的关于页结构：四张卡、字段行两端对齐、故事卡底部一颗「读全文」。
     「相关链接」用字段行（左标签 + 右值）而不是图标底块那套行式卡：这两个链接是同一类东西，
     摆在一起比拆成两张卡更像一张「联系方式」，也不会让页面看起来有四个入口。
 
@@ -174,6 +174,26 @@
                     style="@style/QqWideButton"
                     android:layout_marginTop="@dimen/gap_12"
                     android:text="读全文" />
+            </LinearLayout>
+
+            <!-- 使用声明：免责条款，原文写死在布局里，和版本号无关 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqCardTitle"
+                    android:text="使用声明"
+                    app:drawableStartCompat="@drawable/ic_info"
+                    app:drawableTint="?attr/mcAccentDeep" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_field"
+                    android:lineSpacingExtra="4dp"
+                    android:padding="@dimen/gap_12"
+                    android:text="@string/disclaimer_text"
+                    android:textColor="@color/qq_text"
+                    android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
