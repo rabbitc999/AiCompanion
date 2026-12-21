@@ -14,6 +14,7 @@ import com.rabbitc.aicompanion.core.relation.RelationKind
  */
 object MoodPrompt {
 
+    /** 提取可变区片段。 */
     fun volatilePart(
         state: MoodState?,
         profile: MoodProfile,

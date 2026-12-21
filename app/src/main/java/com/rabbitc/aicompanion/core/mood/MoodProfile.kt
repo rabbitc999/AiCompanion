@@ -87,6 +87,11 @@ data class MoodProfile(
             }
         }
 
+        /**
+         * 是否含有任一项。
+         * @param text 文本
+         * @param words 输入参数 words
+         */
         private fun hasAny(text: String, vararg words: String): Boolean = words.any { it in text }
     }
 }

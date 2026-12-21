@@ -20,6 +20,11 @@ object PluginTimerScheduler {
     private const val KEY_PLUGIN_ID = "plugin_id"
     private const val KEY_TIMER_ID = "timer_id"
 
+    /**
+     * 同步数据。
+     * @param context 上下文
+     * @param manifests 输入参数 manifests
+     */
     fun sync(context: Context, manifests: List<PluginManifest>) {
         val work = WorkManager.getInstance(context.applicationContext)
         val desired = mutableSetOf<String>()
@@ -58,6 +63,11 @@ object PluginTimerScheduler {
         }
     }
 
+    /**
+     * 生成后台任务名。
+     * @param pluginId 输入参数 pluginId
+     * @param timerId 输入参数 timerId
+     */
     private fun workName(pluginId: String, timerId: String): String =
         PREFIX + (pluginId + "_" + timerId).hashCode().toUInt().toString(36)
 

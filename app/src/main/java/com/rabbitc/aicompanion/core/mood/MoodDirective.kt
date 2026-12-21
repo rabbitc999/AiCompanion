@@ -60,6 +60,10 @@ data class MoodDirective(
                 .replace(LEGACY_SPLIT, "")
                 .trimEnd()
 
+        /**
+         * 解析。
+         * @param raw 原始输入
+         */
         private fun parse(raw: String): MoodDirective? {
             val fields = raw.split(',')
                 .mapNotNull { part ->

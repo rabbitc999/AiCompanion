@@ -30,6 +30,7 @@ impl ReplyImage {
     }
 }
 
+/// 模型产出的一份文件（文件名 + 内容）。
 #[derive(Debug, Clone)]
 pub struct ReplyFile {
     pub name: String,
@@ -46,7 +47,9 @@ pub struct ToolIntent {
 }
 
 impl ToolIntent {
+    /// 是否为调用插件工具（invoke）。
     pub fn is_invoke(&self) -> bool { self.action.eq_ignore_ascii_case("invoke") }
+    /// 是否为加载技能（load_skill）。
     pub fn is_load_skill(&self) -> bool { self.action.eq_ignore_ascii_case("load_skill") }
 }
 
@@ -65,12 +68,14 @@ pub struct ChatReply {
 
 /// 一次回复拆成几条气泡：正文里每个空行（双换行）是一次连发（手机端 BubbleSplitter）。
 /// 代码块里的空行是源码的一部分，不拆；超过 6 段的溢出部分并回最后一条。
+/// `text` 为正文，`max` 为最多气泡数；返回拆分后的气泡列表。
 pub fn bubbles(text: &str, max: usize) -> Vec<String> {
     let body = text.trim();
     if body.is_empty() { return Vec::new(); }
     let mut out: Vec<String> = Vec::new();
     let mut current = String::new();
     let mut in_fence = false;
+    /// 把当前累积的一段收进气泡列表并清空缓冲。
     fn flush(current: &mut String, out: &mut Vec<String>) {
         let part = current.trim();
         if !part.is_empty() { out.push(part.to_string()); }
@@ -100,6 +105,8 @@ pub fn bubbles(text: &str, max: usize) -> Vec<String> {
 }
 
 /// 主解析入口。
+/// 主解析入口：按沉默标记 → JSON → 旧协议的兜底顺序解析模型输出。
+/// 参数 `raw` 为模型原始输出；返回结构化回复。
 pub fn parse(raw: &str) -> ChatReply {
     let trimmed = raw.trim();
     if trimmed.is_empty() { return ChatReply::default(); }
@@ -112,6 +119,7 @@ pub fn parse(raw: &str) -> ChatReply {
 }
 
 /// 从 JSON（含围栏/前后解释/截断）里解析。
+/// 从 JSON（含围栏/前后解释/截断）里解析，任一环节失败返回 None。
 fn parse_json(raw: &str) -> Option<ChatReply> {
     let body = strip_fence(raw);
     let value = decode(&body)
@@ -145,6 +153,7 @@ fn parse_json(raw: &str) -> Option<ChatReply> {
 }
 
 /// 解析 JSON tool_calls 数组，兼容旧的单条 tool_call 字段。
+/// 解析 JSON tool_calls 数组，兼容旧的单条 tool_call 字段，最多取 8 条。
 fn parse_tool_intents(value: Option<&Value>) -> Vec<ToolIntent> {
     let mut out = Vec::new();
     if let Some(Value::Array(arr)) = value {
@@ -165,10 +174,12 @@ fn parse_tool_intents(value: Option<&Value>) -> Vec<ToolIntent> {
     out
 }
 
+/// 严格解析一段 JSON 字符串，失败返回 None。
 fn decode(raw: &str) -> Option<Value> {
     serde_json::from_str::<Value>(raw).ok()
 }
 
+/// 解析 image 数组，只接收 svg/html，最多取 2 张、单张内容截断到 6 万字符。
 fn parse_images(value: Option<&Value>) -> Vec<ReplyImage> {
     let Some(Value::Array(arr)) = value else { return Vec::new(); };
     arr.iter().filter_map(|v| {
@@ -181,6 +192,7 @@ fn parse_images(value: Option<&Value>) -> Vec<ReplyImage> {
     }).take(2).collect()
 }
 
+/// 解析 file 数组，最多取 5 个、内容截断到 20 万字符。
 fn parse_files(value: Option<&Value>) -> Vec<ReplyFile> {
     let Some(Value::Array(arr)) = value else { return Vec::new(); };
     arr.iter().filter_map(|v| {
@@ -193,6 +205,7 @@ fn parse_files(value: Option<&Value>) -> Vec<ReplyFile> {
     }).take(5).collect()
 }
 
+/// 解析 relation 对象，仅接受显式枚举名或中文标签，delta 限制在 ±AI_MAX_STEP。
 fn parse_relation(value: Option<&Value>) -> Option<RelationDirective> {
     let o = value?.as_object()?;
     let kind_raw = o.get("kind").and_then(|v| v.as_str()).unwrap_or("").trim();
@@ -211,6 +224,7 @@ fn parse_relation(value: Option<&Value>) -> Option<RelationDirective> {
     if d.kind.is_none() && d.delta == 0 { None } else { Some(d) }
 }
 
+/// 解析 mood 对象，v/a 变化均不足阈值时视为无变化返回 None。
 fn parse_mood(value: Option<&Value>) -> Option<MoodDirective> {
     let o = value?.as_object()?;
     let v = o.get("v")?.as_f64()?;
@@ -234,6 +248,7 @@ fn parse_legacy(raw: &str) -> ChatReply {
     ChatReply { text, ..Default::default() }
 }
 
+/// 循环剥掉文本中所有 `start…end` 形式的旧协议片段。
 fn strip_pattern(raw: &str, start: &str, end: &str) -> String {
     let mut out = raw.to_string();
     while let Some(begin) = out.find(start) {
@@ -289,6 +304,7 @@ fn repair_escapes(raw: &str) -> String {
 }
 
 /// 流式预览：从半截 JSON 里抠 text 字段，避免把 JSON 露给用户（手机端 streamPreview）。
+/// 参数 `raw` 为流式累积文本；返回可展示的正文（沉默时为空）。
 pub fn stream_preview(raw: &str) -> String {
     if raw.trim().is_empty() { return String::new(); }
     if let Some(reply) = parse_json(raw) {
@@ -303,6 +319,7 @@ pub fn stream_preview(raw: &str) -> String {
 }
 
 /// 从半截 JSON 里抠一个字符串字段（未闭合时取到末尾）。
+/// `key` 为字段名；返回解析出的字符串值（含常见转义处理）。
 fn extract_string(raw: &str, key: &str) -> Option<String> {
     let needle = format!("\"{key}\"");
     let k = raw.find(&needle)?;
@@ -339,6 +356,7 @@ fn extract_string(raw: &str, key: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// 验证完整 JSON 回复能被解析出正文、图片、关系与情绪。
     #[test]
     fn parse_full_json() {
         let raw = r#"{"text":"你好呀","silent":false,"image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","delta":5,"reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
@@ -349,12 +367,14 @@ mod tests {
         assert!(r.mood.is_some());
     }
 
+    /// 验证带代码围栏与前置解释的 JSON 仍能被解析。
     #[test]
     fn parse_with_fence_and_prefix() {
         let raw = "好的，这是 JSON：\n```json\n{\"text\":\"收到\"}\n```";
         assert_eq!(parse(raw).text, "收到");
     }
 
+    /// 验证沉默标记与纯文本兜底解析。
     #[test]
     fn parse_silent_and_legacy() {
         assert!(parse(r#"{"silent":true,"text":""}"#).silent);
@@ -362,12 +382,14 @@ mod tests {
         assert_eq!(parse("纯文本回复").text, "纯文本回复");
     }
 
+    /// 验证关系变化量被限制在允许范围内。
     #[test]
     fn relation_clamps_delta() {
         let r = parse(r#"{"text":"x","relation":{"delta":999}}"#);
         assert_eq!(r.relation.unwrap().delta, AI_MAX_STEP);
     }
 
+    /// 验证气泡拆分不会拆开代码块内的空行。
     #[test]
     fn bubble_split_respects_fence() {
         let text = "第一段\n\n第二段\n\n```svg\n<svg>\n\n</svg>\n```";
@@ -376,12 +398,14 @@ mod tests {
         assert!(b[2].contains("<svg>\n\n</svg>"));
     }
 
+    /// 验证流式预览隐藏 JSON 结构、只显示正文。
     #[test]
     fn stream_preview_hides_json() {
         assert_eq!(stream_preview(r#"{"text":"正在说","silent":false}"#), "正在说");
         assert_eq!(stream_preview(r#"{"text":"半截"#), "半截");
     }
 
+    /// 验证非法 LaTeX 转义被修复后仍可解析。
     #[test]
     fn repair_bad_latex_escape() {
         let raw = r#"{"text":"公式 \\int_0^1"}"#;

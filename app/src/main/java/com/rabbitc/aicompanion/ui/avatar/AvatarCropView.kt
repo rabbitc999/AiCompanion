@@ -71,6 +71,9 @@ class AvatarCropView @JvmOverloads constructor(
     private var pinchStartDistance = 1f
     private var pinchStartScale = 1f
 
+    /**
+     * Mode 类。
+     */
     private enum class Mode { NONE, DRAG, PINCH }
 
     /** 载入图片并重置到居中、刚好铺满裁剪框的状态。 */
@@ -123,6 +126,15 @@ class AvatarCropView @JvmOverloads constructor(
         return target
     }
 
+    /**
+     * 视图尺寸变化时重算内部几何参数。
+     * 裁剪框等几何量依赖实际尺寸，尺寸变化必须同步更新。
+     *
+     * @param w 宽度
+     * @param h 高度
+     * @param oldw 变化前宽度
+     * @param oldh 变化前高度
+     */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val pad = 24f * density
@@ -133,6 +145,12 @@ class AvatarCropView @JvmOverloads constructor(
         if (source != null) reset()
     }
 
+    /**
+     * 自定义绘制视图内容。
+     * 继承 View 自绘以实现原生控件无法表达的效果。
+     *
+     * @param canvas 画布
+     */
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val bmp = source ?: return
@@ -176,6 +194,15 @@ class AvatarCropView @JvmOverloads constructor(
         drawCornerMarks(canvas, l, t, r, b)
     }
 
+    /**
+     * 绘制角标记。
+     *
+     * @param canvas 画布
+     * @param l l
+     * @param t t
+     * @param r r
+     * @param b b
+     */
     private fun drawCornerMarks(canvas: Canvas, l: Float, t: Float, r: Float, b: Float) {
         val len = 14f * density
         val gap = 6f * density
@@ -194,6 +221,12 @@ class AvatarCropView @JvmOverloads constructor(
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    /**
+     * 处理触摸事件实现拖拽/手势。
+     *
+     * @param event 触摸事件
+     * @return Boolean 类型结果
+     */
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val bmp = source ?: return false
         val side = cropRect.width()
@@ -266,12 +299,21 @@ class AvatarCropView @JvmOverloads constructor(
         return true
     }
 
+    /**
+     * distance相关处理。
+     *
+     * @param event 触摸事件
+     * @return Float 类型结果
+     */
     private fun distance(event: MotionEvent): Float {
         val dx = event.getX(0) - event.getX(1)
         val dy = event.getY(0) - event.getY(1)
         return kotlin.math.sqrt(dx * dx + dy * dy)
     }
 
+    /**
+     * 发出裁剪。
+     */
     private fun emitCrop() {
         crop()?.let { onCropChanged?.invoke(it) }
     }

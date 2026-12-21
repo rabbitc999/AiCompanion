@@ -49,6 +49,12 @@ class RoleplayDocActivity : AppCompatActivity() {
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri -> writePending(uri) }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         com.rabbitc.aicompanion.core.theme.ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -70,8 +76,29 @@ class RoleplayDocActivity : AppCompatActivity() {
         updateCounter()
 
         binding.textInput.addTextChangedListener(object : android.text.TextWatcher {
+            /**
+             * 文本变化前记录现场。
+             *
+             * @param s s
+             * @param start start
+             * @param count count
+             * @param after after
+             */
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            /**
+             * 文本变化过程中处理。
+             *
+             * @param s s
+             * @param start start
+             * @param before before
+             * @param count count
+             */
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            /**
+             * 文本变化后处理。
+             *
+             * @param s s
+             */
             override fun afterTextChanged(s: android.text.Editable?) = updateCounter()
         })
 
@@ -84,6 +111,9 @@ class RoleplayDocActivity : AppCompatActivity() {
         binding.btnSave.setOnClickListener { save() }
     }
 
+    /**
+     * 更新Counter。
+     */
     private fun updateCounter() {
         val text = binding.textInput.text?.toString().orEmpty()
         val len = text.length
@@ -92,6 +122,9 @@ class RoleplayDocActivity : AppCompatActivity() {
         binding.counter.text = "$len / ${CompanionsViewModel.LONG_DOC_LIMIT} 字 · 约 $tokens Token"
     }
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         val text = binding.textInput.text?.toString().orEmpty().take(CompanionsViewModel.LONG_DOC_LIMIT)
         setResult(RESULT_OK, Intent().putExtra(EXTRA_TEXT, text))
@@ -107,12 +140,21 @@ class RoleplayDocActivity : AppCompatActivity() {
         }
     }.getOrNull()
 
+    /**
+     * default文件名称相关处理。
+     * @return String 类型结果
+     */
     private fun defaultFileName(): String {
         val name = intent.getStringExtra(EXTRA_NAME).orEmpty().ifBlank { "角色" }
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.CHINA).format(Date())
         return "扮演资料-${name}-$stamp.txt"
     }
 
+    /**
+     * 写入Pending。
+     *
+     * @param uri 资源 URI
+     */
     private fun writePending(uri: Uri?) {
         val text = pendingSaveAs
         pendingSaveAs = null
@@ -131,6 +173,15 @@ class RoleplayDocActivity : AppCompatActivity() {
         const val EXTRA_TEXT = "text"
         private const val EXTRA_NAME = "name"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param text 文本内容
+         * @param name name
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, text: String, name: String): Intent =
             Intent(context, RoleplayDocActivity::class.java)
                 .putExtra(EXTRA_TEXT, text)

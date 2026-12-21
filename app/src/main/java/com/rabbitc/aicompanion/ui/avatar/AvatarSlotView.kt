@@ -72,6 +72,13 @@ class AvatarSlotView @JvmOverloads constructor(
 
     private val dst = RectF()
 
+    /**
+     * 测量视图自身尺寸。
+     * 需要精确控制比例尺寸时覆写。
+     *
+     * @param widthMeasureSpec 宽度测量规格
+     * @param heightMeasureSpec 高度测量规格
+     */
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val size = (56 * density).toInt()
         setMeasuredDimension(
@@ -80,6 +87,12 @@ class AvatarSlotView @JvmOverloads constructor(
         )
     }
 
+    /**
+     * 自定义绘制视图内容。
+     * 继承 View 自绘以实现原生控件无法表达的效果。
+     *
+     * @param canvas 画布
+     */
     override fun onDraw(canvas: Canvas) {
         val cx = width / 2f
         val cy = height / 2f

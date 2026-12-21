@@ -32,6 +32,12 @@ class PluginCanvasActivity : AppCompatActivity() {
     private lateinit var vm: PluginCanvasViewModel
     private var companionId: Long = 0L
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -71,6 +77,12 @@ class PluginCanvasActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     *
+     * @param state 状态
+     */
     private fun render(state: PluginCanvasViewModel.CanvasState) {
         binding.boardView.setSvg(state.svg)
         // 会话记录逐条铺成列表：空记录在加载中显示一条占位，否则整卡隐藏。
@@ -196,6 +208,9 @@ class PluginCanvasActivity : AppCompatActivity() {
     }
 
     @Suppress("OVERRIDE_DEPRECATED", "DEPRECATION") // 页面返回走统一收尾；用 dispatcher 会绕过 exit() 的取棋谱 + 清理
+    /**
+     * 处理返回键。
+     */
     override fun onBackPressed() {
         exit()
     }
@@ -210,6 +225,13 @@ class PluginCanvasActivity : AppCompatActivity() {
         else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param value 值
+     * @return Int 类型结果
+     */
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {

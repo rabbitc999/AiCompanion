@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
+/**
+ * PersonalityDraft 类。
+ */
 data class PersonalityDraft(
     val styles: List<String> = emptyList(),
     val dynamics: List<String> = emptyList(),
@@ -24,6 +27,9 @@ data class PersonalityDraft(
     val longDoc: String = "",
 )
 
+/**
+ * CompanionsViewModel 类。
+ */
 class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
 
     private val json = Json
@@ -33,6 +39,16 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
     /** 可作为角色绑定目标的服务（多模型路由）。 */
     val providers = db.aiProviderDao().observeAll()
 
+    /**
+     * 创建 ViewModel 实例并注入依赖。
+     * 把数据库等共享依赖集中注入，避免各 ViewModel 自行获取。
+     *
+     * @param name name
+     * @param draft draft
+     * @param stage stage
+     * @param providerId providerId
+     * @param onDone onDone
+     */
     fun create(name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
         viewModelScope.launch {
             db.companionDao().upsert(
@@ -47,6 +63,16 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    /**
+     * 更新数据或界面。
+     *
+     * @param existing existing
+     * @param name name
+     * @param draft draft
+     * @param stage stage
+     * @param providerId providerId
+     * @param onDone onDone
+     */
     fun update(existing: CompanionEntity, name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
         viewModelScope.launch {
             db.companionDao().upsert(
@@ -139,6 +165,12 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
             return result
         }
 
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         */
         fun factory(context: Context) = com.rabbitc.aicompanion.ui.DbViewModelFactory(context) {
             CompanionsViewModel(it)
         }

@@ -13,6 +13,7 @@ data class ForwardTarget(val companionId: Long, val name: String)
  * 转发本身不是提问，落库后不主动触发 AI 回复；是否追问由用户在目标会话里决定。
  */
 object ForwardSender {
+    /** 发送消息。 */
     suspend fun send(
         db: AppDatabase,
         targets: List<ForwardTarget>,

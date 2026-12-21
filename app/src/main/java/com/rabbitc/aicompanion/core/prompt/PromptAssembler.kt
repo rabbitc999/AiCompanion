@@ -50,6 +50,10 @@ object PromptAssembler {
     // 固定文案都在 src/main/resources/prompts/*.tmpl 里（构建时随 APK 打包）；
     // 这里只负责把数据塞进模板，不要再把大段提示词写回 Kotlin。
 
+    /**
+     * 解析人设 JSON。
+     * @param raw 原始输入
+     */
     fun parsePersonality(raw: String): Personality {
         val p = runCatching { json.decodeFromString(Personality.serializer(), raw) }.getOrDefault(Personality())
         // 兼容旧键名：占有欲 -> 占有强度；支配 x + 服从 y -> 服从 max(y-x, 0)
@@ -57,6 +61,10 @@ object PromptAssembler {
         return p.copy(sliders = PersonalitySliders.normalize(renamed))
     }
 
+    /**
+     * 生成滑杆档位文案。
+     * @param value 值
+     */
     fun sliderLabel(value: Int): String = when {
         value <= 20 -> "较低"
         value <= 40 -> "偏低"
@@ -318,6 +326,7 @@ object PromptAssembler {
         ).trim()
     }
 
+    /** 组装 AI 消息列表。 */
     fun buildMessages(
         companion: CompanionEntity,
         recentMessages: List<MessageEntity>,

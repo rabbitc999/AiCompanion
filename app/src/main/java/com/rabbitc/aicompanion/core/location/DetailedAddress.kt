@@ -41,11 +41,19 @@ object DetailedAddressParser {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    /**
+     * 解析。
+     * @param raw 原始输入
+     */
     fun parse(raw: String): DetailedAddress? {
         val root = runCatching { json.parseToJsonElement(raw) as? JsonObject }.getOrNull() ?: return null
         val display = root["display_name"]?.jsonPrimitive?.content.orEmpty()
         if (display.isBlank()) return null
         val addr = root["address"] as? JsonObject ?: JsonObject(emptyMap())
+        /**
+         * 转换为字符串。
+         * @param key 键名
+         */
         fun str(key: String) = runCatching { addr[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
         return DetailedAddress(
             displayName = display,

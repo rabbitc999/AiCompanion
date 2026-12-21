@@ -94,6 +94,9 @@ import java.io.File
 import java.util.Base64
 import java.util.UUID
 
+/**
+ * ChatViewModel 类。
+ */
 class ChatViewModel(
     private val db: AppDatabase,
     initialCompanionId: Long = 0L,
@@ -224,6 +227,9 @@ class ChatViewModel(
             .map { list -> list.associate { it.id to it.localPath } }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    /**
+     * GenerationState 类。
+     */
     data class GenerationState(
         val generating: Boolean = false,
         /** 模型正在输出思维链（思考模式）。 */
@@ -351,6 +357,11 @@ class ChatViewModel(
         activeCompanion.value?.let { refreshMood(it) }
     }
 
+    /**
+     * 刷新心情。
+     *
+     * @param companion 角色
+     */
     private suspend fun refreshMood(companion: CompanionEntity) {
         val moodEnabled = db.appSettingsDao().getBool(
             ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
@@ -372,6 +383,11 @@ class ChatViewModel(
         )
     }
 
+    /**
+     * 选择Companion。
+     *
+     * @param id 标识
+     */
     fun selectCompanion(id: Long) {
         selectedCompanionId.value = id
     }
@@ -403,6 +419,13 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * 构建Pending图片。
+     *
+     * @param context 上下文
+     * @param uri 资源 URI
+     * @return PendingAttachment? 类型结果
+     */
     private suspend fun buildPendingImage(context: Context, uri: Uri): PendingAttachment? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -541,6 +564,11 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * 移除Pending附件。
+     *
+     * @param attachmentId 附件标识
+     */
     fun removePendingAttachment(attachmentId: Long) {
         viewModelScope.launch(Dispatchers.IO) {
             val item = _pendingAttachments.value.firstOrNull { it.attachmentId == attachmentId } ?: return@launch
@@ -552,6 +580,12 @@ class ChatViewModel(
 
     // ---------- 发送 ----------
 
+    /**
+     * 发送消息。
+     *
+     * @param input 输入文本
+     * @param quote 引用快照
+     */
     fun send(input: String, quote: QuoteSnapshot? = null) {
         sendImpl(input, extraContext = "", skipBackgroundLearning = false, quote = quote)
     }
@@ -687,6 +721,14 @@ class ChatViewModel(
         }
     }
 
+    /**
+     * 发送Impl。
+     *
+     * @param input 输入文本
+     * @param extraContext extraContext
+     * @param skipBackgroundLearning skip背景Learning
+     * @param quote 引用快照
+     */
     private fun sendImpl(
         input: String,
         extraContext: String,
@@ -882,6 +924,9 @@ class ChatViewModel(
         ).messages
     }
 
+    /**
+     * AttachmentHints 类。
+     */
     private data class AttachmentHints(
         val labels: Map<Long, String>,
         val fileIds: Map<Long, String>,
@@ -913,6 +958,10 @@ class ChatViewModel(
         return AttachmentHints(labels, fileIds)
     }
 
+    /**
+     * 插件Manager相关处理。
+     * @return PluginManager? 类型结果
+     */
     private fun pluginManager(): PluginManager? =
         (appContext?.applicationContext as? CompanionApp)?.pluginManager
 
@@ -952,6 +1001,9 @@ class ChatViewModel(
         var lastGoodToolContent: String? = null
 
         // 工具气泡是临时的：不写库、不进下一次 buildPayload，只跟这一轮的回复一起显示。
+        /**
+         * 发布气泡。
+         */
         fun publishBubbles() {
             if (bubbles.isEmpty()) return
             val now = System.currentTimeMillis()
@@ -1133,6 +1185,13 @@ class ChatViewModel(
      */
     private fun componentPalette(): RichComponentSvg.Palette {
         val ctx = appContext
+        /**
+         * hex相关处理。
+         *
+         * @param attr attr
+         * @param fallback fallback
+         * @return String 类型结果
+         */
         fun hex(attr: Int, fallback: Int): String = if (ctx == null) "#888888"
             else String.format("#%06X", 0xFFFFFF and ThemeStyle.color(ctx, attr).let {
                 if (it == 0) fallback else it
@@ -1235,6 +1294,13 @@ class ChatViewModel(
     ): String {
         // JSON Output 下部分模型（实测 deepseek-flash）会整段吐空格，加提示也救不回来。
         // 三级降级：JSON 原样 → JSON + 提示 → 关掉 response_format 走自然语言。
+        /**
+         * call相关处理。
+         *
+         * @param list 列表
+         * @param json json
+         * @return String 类型结果
+         */
         suspend fun call(list: List<ChatMessage>, json: Boolean): String =
             if (endpoint.streaming) {
                 streamReply(conversationId, endpoint, list, jsonOutput = json, webSearch = webSearch)
@@ -1244,6 +1310,12 @@ class ChatViewModel(
                 )
             }
 
+        /**
+         * blank相关处理。
+         *
+         * @param s s
+         * @return Boolean 类型结果
+         */
         fun blank(s: String): Boolean {
             val p = ChatReply.parse(s)
             return !p.silent && p.toolCalls.isEmpty() && p.displayText.isBlank() &&
@@ -1283,6 +1355,12 @@ class ChatViewModel(
         // 占位符回显：模型把历史里的 `[图片]` / `[文件]` 当正文原样吐回来（实测传过 md 后会模仿）。
         // 这类回复没有任何可上屏内容，不能落库成气泡。带上增强提示词强制重生成一次；
         // 只有真正附了 file/image 的回复才不算回显——那种是模型真的在发文件。
+        /**
+         * 是否为Echo。
+         *
+         * @param s s
+         * @return Boolean 类型结果
+         */
         fun isEcho(s: String): Boolean {
             val p = ChatReply.parse(s)
             return !p.silent && p.toolCalls.isEmpty() && p.files.isEmpty() && p.images.isEmpty() &&
@@ -1545,6 +1623,12 @@ class ChatViewModel(
         return true
     }
 
+    /**
+     * insert静默占位相关处理。
+     *
+     * @param conversationId 会话标识
+     * @param note note
+     */
     private suspend fun insertSilencePlaceholder(conversationId: Long, note: String) {
         db.messageDao().upsert(
             MessageEntity(
@@ -1829,6 +1913,9 @@ class ChatViewModel(
         viewModelScope.launch { db.messageDao().deleteByIds(ids) }
     }
 
+    /**
+     * 清空错误。
+     */
     fun clearError() {
         _generation.value = _generation.value.copy(error = "")
     }
@@ -1858,10 +1945,24 @@ class ChatViewModel(
                 "(一下|一查|一搜|搜搜|查查|查查看|一画|个图|张图|张卡片|个表格|个图|个网页|图|表格|图表)?(吧|哦|呢|嘛)?",
         )
 
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         * @param companionId 角色标识
+         */
         fun factory(
             context: Context,
             companionId: Long = 0L,
         ) = object : androidx.lifecycle.ViewModelProvider.Factory {
+            /**
+             * 创建 ViewModel 实例并注入依赖。
+             * 把数据库等共享依赖集中注入，避免各 ViewModel 自行获取。
+             *
+             * @param modelClass ViewModel 类型
+             * @return T 类型结果
+             */
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 @Suppress("UNCHECKED_CAST")
                 return ChatViewModel(

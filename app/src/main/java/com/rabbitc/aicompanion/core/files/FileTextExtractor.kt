@@ -65,6 +65,10 @@ object FileTextExtractor {
         "html", "htm", "css", "sql", "gradle", "properties", "toml",
     )
 
+    /**
+     * 判定类型。
+     * @param name 名称
+     */
     fun kindOf(name: String): FileDoc.Kind = when (name.substringAfterLast('.', "").lowercase()) {
         "docx" -> FileDoc.Kind.DOCX
         "xlsx" -> FileDoc.Kind.XLSX
@@ -251,6 +255,11 @@ object FileTextExtractor {
 
     // ---------------------------------------------------------------- zip / xml
 
+    /**
+     * 读取条目。
+     * @param bytes 字节数组
+     * @param wanted 输入参数 wanted
+     */
     private fun zipEntry(bytes: ByteArray, wanted: String): ByteArray? = runCatching {
         java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry = zip.nextEntry
@@ -262,6 +271,11 @@ object FileTextExtractor {
         }
     }.getOrNull()
 
+    /**
+     * 首个条目。
+     * @param bytes 字节数组
+     * @param pattern 输入参数 pattern
+     */
     private fun firstZipEntry(bytes: ByteArray, pattern: Regex): ByteArray? = runCatching {
         java.util.zip.ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry = zip.nextEntry
@@ -291,6 +305,7 @@ object FileTextExtractor {
             private val buffer = StringBuilder()
             private var capturing = false
 
+            /** XML 元素开始回调。 */
             override fun startElement(
                 uri: String?,
                 localName: String?,
@@ -314,10 +329,22 @@ object FileTextExtractor {
                 buffer.setLength(0)
             }
 
+            /**
+             * XML 文本回调。
+             * @param ch 输入参数 ch
+             * @param start 启动
+             * @param length 输入参数 length
+             */
             override fun characters(ch: CharArray, start: Int, length: Int) {
                 if (capturing) buffer.append(ch, start, length)
             }
 
+            /**
+             * XML 元素结束回调。
+             * @param uri 输入参数 uri
+             * @param localName 输入参数 localName
+             * @param qName 输入参数 qName
+             */
             override fun endElement(uri: String?, localName: String?, qName: String?) {
                 val name = localName ?: qName ?: return
                 onEvent(name, buffer.toString(), emptyMap(), true)

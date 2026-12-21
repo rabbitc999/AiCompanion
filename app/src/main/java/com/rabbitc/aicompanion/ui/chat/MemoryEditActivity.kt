@@ -40,6 +40,12 @@ class MemoryEditActivity : AppCompatActivity() {
     private var sectionsMode = false
     private var saving = false
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -66,8 +72,29 @@ class MemoryEditActivity : AppCompatActivity() {
         binding.btnSave.setOnClickListener { save() }
 
         val counterWatcher = object : android.text.TextWatcher {
+            /**
+             * 文本变化前记录现场。
+             *
+             * @param s s
+             * @param start start
+             * @param count count
+             * @param after after
+             */
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            /**
+             * 文本变化过程中处理。
+             *
+             * @param s s
+             * @param start start
+             * @param before before
+             * @param count count
+             */
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            /**
+             * 文本变化后处理。
+             *
+             * @param s s
+             */
             override fun afterTextChanged(s: android.text.Editable?) = updateCounter()
         }
         listOf(binding.textInput, binding.currentInput, binding.pastInput, binding.coreInput)
@@ -76,18 +103,28 @@ class MemoryEditActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 更新Counter。
+     */
     private fun updateCounter() {
         // 三段模式下按拼回后的整条文本计数，和落库 / 注入 prompt 的口径一致
         val len = if (sectionsMode) composedText().length else binding.textInput.text?.length ?: 0
         binding.counter.text = "$len / ${UserSummaryEdit.LIMIT} 字"
     }
 
+    /**
+     * composed文本相关处理。
+     * @return String 类型结果
+     */
     private fun composedText(): String = SummarySections.compose(
         current = binding.currentInput.text?.toString().orEmpty(),
         past = binding.pastInput.text?.toString().orEmpty(),
         core = binding.coreInput.text?.toString().orEmpty(),
     )
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) {
@@ -110,6 +147,9 @@ class MemoryEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         if (saving) return
         val text = if (sectionsMode) composedText() else binding.textInput.text?.toString().orEmpty()

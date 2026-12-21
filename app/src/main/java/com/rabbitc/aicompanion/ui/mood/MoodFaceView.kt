@@ -38,12 +38,24 @@ class MoodFaceView @JvmOverloads constructor(
         color = ContextCompat.getColor(context, R.color.white)
     }
 
+    /**
+     * 设置Grade。
+     *
+     * @param value 值
+     */
     fun setGrade(value: MoodGrade) {
         if (grade == value) return
         grade = value
         invalidate()
     }
 
+    /**
+     * 测量视图自身尺寸。
+     * 需要精确控制比例尺寸时覆写。
+     *
+     * @param widthSpec 宽度Spec
+     * @param heightSpec 高度Spec
+     */
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val size = minOf(
             MeasureSpec.getSize(widthSpec),
@@ -52,6 +64,12 @@ class MoodFaceView @JvmOverloads constructor(
         setMeasuredDimension(size, size)
     }
 
+    /**
+     * 自定义绘制视图内容。
+     * 继承 View 自绘以实现原生控件无法表达的效果。
+     *
+     * @param canvas 画布
+     */
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val cx = width / 2f
@@ -88,5 +106,12 @@ class MoodFaceView @JvmOverloads constructor(
         canvas.drawPath(path, featurePaint)
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Float 类型结果
+     */
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 }

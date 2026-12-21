@@ -8,6 +8,9 @@ M.ROCK, M.SCISSORS, M.PAPER = 'rock', 'scissors', 'paper'
 -- 对局状态机：idle → await_user → await_ai → idle。
 -- 只有处于对局中（await_user / await_ai）插件才生效，idle 时完全静默。
 M.IDLE, M.AWAIT_USER, M.AWAIT_AI = 'idle', 'await_user', 'await_ai'
+--- 判断当前是否处于对局中
+---@param state table 状态对象
+---@return boolean 判断结果
 function M.in_game(state) return state == M.AWAIT_USER or state == M.AWAIT_AI end
 
 local NAMES = {
@@ -22,6 +25,9 @@ local ALIAS = {
   ['布'] = 'paper', ['包袱'] = 'paper', ['paper'] = 'paper',
 }
 
+--- 从文本中检测目标内容
+---@param text string 文本
+---@return string|nil 检测结果或 nil
 -- 把一段文案里出现的所有拳按出现顺序抽出来（去重后返回规范名数组）
 function M.detect(text)
   text = tostring(text or '')
@@ -58,12 +64,19 @@ function M.detect(text)
   return found
 end
 
+--- 判断inconsistent
+---@param text string 文本
+---@return boolean 判断结果
 -- 矛盾文案：出现 2 种及以上不同的拳
 function M.is_inconsistent(text)
   local found = M.detect(text)
   return #found >= 2, found
 end
 
+--- 判断两个标记是否一致
+---@param a any 对象 A
+---@param b any 对象 B
+---@return boolean 是否一致
 -- 判定：a 对 b 的结果，返回 'win' / 'lose' / 'draw'
 function M.judge(a, b)
   if a == b then return 'draw' end
@@ -75,6 +88,11 @@ function M.judge(a, b)
   return 'lose'
 end
 
+--- 格式化结果文本
+---@param result table 结果
+---@param aiMove table AI 着法
+---@param userMove table 用户着法
+---@return string 结果文本
 function M.result_text(result, aiMove, userMove)
   local prefix = '我出' .. (NAMES[aiMove] or '?') .. '，你出' .. (NAMES[userMove] or '?') .. '。'
   if result == 'win' then return prefix .. '这局我赢了。'
@@ -85,14 +103,29 @@ end
 -- 下面是 SVG 界面渲染。手势用简笔画：石头=握拳、剪刀=V 字、布=张掌。
 -- 纯字符串拼接，不依赖 host_*，桌面 Lua 可直接单测。
 
+--- 转义字符串中的特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function escape(s)
   return tostring(s or ''):gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;')
 end
 
+--- 处理画布手势
+---@param cx number 中心横坐标
+---@param cy number 中心纵坐标
+---@param move table 着法
+---@param scale number 缩放
+---@return any 处理结果
 -- 单个手势图形，返回 <g> 片段；cx/cy 为中心，scale 缩放。
 local function gesture(cx, cy, move, scale)
   local s = scale or 1
   local L = {}
+  --- 生成圆形 SVG 元素
+  ---@param x number 横坐标
+  ---@param y number 纵坐标
+  ---@param r number 半径
+  ---@param fill string 填充色
+  ---@return string SVG 元素
   local function circle(x, y, r, fill)
     L[#L + 1] = '<circle cx="' .. (cx + x * s) .. '" cy="' .. (cy + y * s) .. '" r="' .. (r * s)
       .. '" fill="' .. fill .. '"/>'
@@ -127,11 +160,19 @@ local function gesture(cx, cy, move, scale)
   return table.concat(L)
 end
 
+--- 生成文本标签 SVG 元素
+---@param cx number 中心横坐标
+---@param cy number 中心纵坐标
+---@param move table 着法
+---@param color string 棋子颜色
+---@return string SVG 元素
 local function label(cx, cy, move, color)
   return '<text x="' .. cx .. '" y="' .. cy .. '" font-size="15" font-family="sans-serif" font-weight="bold"'
     .. ' fill="' .. color .. '" text-anchor="middle">' .. escape(NAMES[move] or '?') .. '</text>'
 end
 
+--- 生成候选着法的 SVG
+---@return string SVG 文本
 -- 开局：三个手势让玩家选。
 function M.svg_choices()
   local L = {
@@ -149,6 +190,11 @@ function M.svg_choices()
   return table.concat(L)
 end
 
+--- 生成结果的 SVG
+---@param result table 结果
+---@param aiMove table AI 着法
+---@param userMove table 用户着法
+---@return string SVG 文本
 -- 判负：左右两拳 + 中间 VS + 结果文案。
 function M.svg_result(result, aiMove, userMove)
   local headline = result == 'win' and '这局我赢了' or (result == 'lose' and '这局你赢了' or '平局')

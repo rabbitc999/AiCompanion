@@ -12,16 +12,33 @@ M.EMPTY, M.BLACK, M.WHITE = 0, 1, 2
 M.PASS = 0
 M.KOMI = 6.5
 
+--- 返回相反颜色
+---@param c number 列号
+---@return string 相反颜色
 function M.opposite(c) return c == M.BLACK and M.WHITE or M.BLACK end
 
+--- 把行列转换为线性索引
+---@param r number 半径
+---@param c number 列号
+---@return number 线性索引
 -- 0-based 行列 ↔ 1-based 格号
 function M.idx(r, c) return r * 19 + c + 1 end
+--- 把位置拆成行列
+---@param p table 棋子或位置对象
+---@return table 行列坐标
 function M.rc(p)
   local i = p - 1
   return math.floor(i / 19), i % 19
 end
+--- 判断坐标是否在棋盘内
+---@param r number 半径
+---@param c number 列号
+---@return boolean 是否在棋盘内
 function M.inboard(r, c) return r >= 0 and r < 19 and c >= 0 and c < 19 end
 
+--- 列出相邻位置集合
+---@param pos table 位置
+---@return any 处理结果
 -- 四邻（1-based 格号），边界自动截断
 function M.neighbors(pos)
   if pos < 1 or pos > M.CELLS then return {} end
@@ -34,21 +51,33 @@ function M.neighbors(pos)
   return out
 end
 
+--- 创建空棋盘
+---@return table 空棋盘
 function M.empty_board()
   local b = {}
   for i = 1, M.CELLS do b[i] = M.EMPTY end
   return b
 end
 
+--- 复制棋盘
+---@param board table 棋盘
+---@return table 棋盘副本
 function M.clone(board)
   local b = {}
   for i = 1, M.CELLS do b[i] = board[i] end
   return b
 end
 
+--- 生成棋盘的缓存键
+---@param board table 棋盘
+---@return string 棋盘键
 -- 棋盘序列化：识别重复局面（简单劫）。同 TS 的 board.join('')。
 function M.board_key(board) return table.concat(board, '') end
 
+--- 计算棋块与气
+---@param board table 棋盘
+---@param pos table 位置
+---@return table 棋块与气
 -- 同色棋块及其气。返回 { stones = {pos...}, liberties = {pos...} }。
 function M.group_and_liberties(board, pos)
   local color = board[pos]
@@ -75,6 +104,11 @@ function M.group_and_liberties(board, pos)
   return { stones = stones, liberties = lib_list }
 end
 
+--- 落子并返回新棋盘
+---@param board table 棋盘
+---@param pos table 位置
+---@param side string 行棋方
+---@return table|nil 新棋盘或 nil
 -- 落子：处理提子、禁自杀、简单劫。非法返回 nil。
 -- 返回 { board = 新棋盘, captured = {被提位置}, ko_point = 劫争禁止点(0=无劫) }
 function M.play_move(board, pos, side)
@@ -112,6 +146,10 @@ function M.play_move(board, pos, side)
   return { board = next, captured = captured, ko_point = ko_point }
 end
 
+--- 计算棋盘得分
+---@param board table 棋盘
+---@param dead any 死子集合
+---@return number 棋盘分值
 -- 中国数子法：活子 + 仅被一方围住的空点；dead 为已标记死子的位置集合。
 -- 贴目 6.5 计入白方。返回 { black, white, winner, margin }。
 function M.score_board(board, dead)
@@ -154,6 +192,9 @@ function M.score_board(board, dead)
            margin = math.abs(black - white_total) }
 end
 
+--- 生成候选着法列表
+---@param board table 棋盘
+---@return table 候选列表
 -- 候选点：空盘走星位，否则取距已有子两格以内的空点（同 TS candidates）
 function M.candidates(board)
   local any = false
@@ -189,6 +230,12 @@ function M.candidates(board)
   return out
 end
 
+--- 提取局面特征
+---@param board table 棋盘
+---@param side string 行棋方
+---@param pos table 位置
+---@param result table 结果
+---@return table 特征表
 -- 8 维特征，和 Rust 训练器 / TS 保持一致（见 Chess/go/src/engine.ts features）
 function M.features(board, side, pos, result)
   local opp = M.opposite(side)
@@ -211,6 +258,11 @@ function M.features(board, side, pos, result)
   local center = 1 - (math.abs(r - 9) + math.abs(c - 9)) / 18
   local score = M.score_board(result.board)
   local lead = (side == M.BLACK) and (score.black - score.white) or (score.white - score.black)
+  --- 把数值限制在指定区间内
+  ---@param v any 数值
+  ---@param lo any 下界
+  ---@param hi any 上界
+  ---@return number 限制后的数值
   local function clamp(v, lo, hi) if v < lo then return lo end if v > hi then return hi end return v end
   return {
     math.min(#result.captured, 8) / 8,
@@ -224,6 +276,9 @@ function M.features(board, side, pos, result)
   }
 end
 
+--- 按着法序列还原棋盘
+---@param moves table 着法序列
+---@return table 还原后的棋盘
 -- 从着法序列重建棋盘与下一手方（供测试 / 复盘用）
 function M.board_from_moves(moves)
   local board = M.empty_board()

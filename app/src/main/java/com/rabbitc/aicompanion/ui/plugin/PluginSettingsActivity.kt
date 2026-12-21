@@ -63,10 +63,24 @@ class PluginSettingsActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PLUGIN_ID = "plugin_id"
         private const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param pluginId 插件Id
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, pluginId: String): Intent =
             Intent(context, PluginSettingsActivity::class.java).putExtra(EXTRA_PLUGIN_ID, pluginId)
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -81,6 +95,10 @@ class PluginSettingsActivity : AppCompatActivity() {
         render()
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         lifecycleScope.launch {
             val manifest = manager.manifestOf(pluginId) ?: run {
@@ -108,6 +126,13 @@ class PluginSettingsActivity : AppCompatActivity() {
         if (loose.isNotEmpty()) addCard("", loose, values)
     }
 
+    /**
+     * addCard相关处理。
+     *
+     * @param title 标题
+     * @param defs defs
+     * @param values values
+     */
     private fun addCard(title: String, defs: List<PluginSettingDef>, values: Map<String, String>) {
         val card = LinearLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -133,6 +158,11 @@ class PluginSettingsActivity : AppCompatActivity() {
             card.addView(label)
         }
         var added = 0
+        /**
+         * walk相关处理。
+         *
+         * @param items items
+         */
         fun walk(items: List<PluginSettingDef>) {
             items.forEach { def ->
                 when {
@@ -168,6 +198,13 @@ class PluginSettingsActivity : AppCompatActivity() {
         if (added > 0) binding.settingsContainer.addView(card)
     }
 
+    /**
+     * add字段相关处理。
+     *
+     * @param def def
+     * @param value 值
+     * @param card card
+     */
     private fun addField(def: PluginSettingDef, value: String, card: LinearLayout) {
         val row = ItemPluginSettingBinding.inflate(LayoutInflater.from(this), card, false)
         row.settingLabel.text = def.label.ifBlank { def.key }
@@ -213,6 +250,12 @@ class PluginSettingsActivity : AppCompatActivity() {
         fields += field
     }
 
+    /**
+     * 绑定Chips。
+     *
+     * @param field field
+     * @param group group
+     */
     private fun bindChips(field: Field, group: ChipGroup) {
         val selected = field.value.split(',').filter { it.isNotBlank() }.toSet()
         val checkedColor = resolveAttr(R.attr.mcAccentSoft)
@@ -265,6 +308,11 @@ class PluginSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 显示Picker。
+     *
+     * @param field field
+     */
     private fun showPicker(field: Field) {
         val fmt = when (field.def.type) {
             "date" -> SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
@@ -298,6 +346,12 @@ class PluginSettingsActivity : AppCompatActivity() {
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
     }
 
+    /**
+     * 保存Picked图片。
+     *
+     * @param field field
+     * @param uri 资源 URI
+     */
     private fun savePickedImage(field: Field, uri: Uri) {
         val dir = File(filesDir, "plugin-images").apply { mkdirs() }
         val safeKey = field.def.key.replace(Regex("[^A-Za-z0-9_-]"), "_")
@@ -318,6 +372,12 @@ class PluginSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 显示图片预览。
+     *
+     * @param field field
+     * @param path 路径
+     */
     private fun showImagePreview(field: Field, path: String) {
         if (path.isBlank() || !File(path).isFile) return
         val bitmap = BitmapFactory.decodeFile(path) ?: return
@@ -327,6 +387,9 @@ class PluginSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         lifecycleScope.launch {
             var failed = false
@@ -353,20 +416,39 @@ class PluginSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 解析Attr。
+     *
+     * @param attr attr
+     * @return Int 类型结果
+     */
     private fun resolveAttr(attr: Int): Int {
         val tv = TypedValue()
         return if (theme.resolveAttribute(attr, tv, true)) tv.data else resolveColor(R.color.qq_text)
     }
 
+    /**
+     * 解析颜色。
+     *
+     * @param colorRes 颜色Res
+     * @return Int 类型结果
+     */
     private fun resolveColor(colorRes: Int): Int =
         androidx.core.content.ContextCompat.getColor(this, colorRes)
 
+    /**
+     * Field 类。
+     */
     private class Field(
         val def: PluginSettingDef,
         val binding: ItemPluginSettingBinding,
         initial: String,
     ) {
         var value: String = initial
+        /**
+         * currentValue相关处理。
+         * @return String 类型结果
+         */
         fun currentValue(): String = when (def.type) {
             "bool" -> (binding.settingBool as MaterialSwitch).isChecked.toString()
             "secret", "text", "string", "number", "int" -> binding.settingValue.text.toString()

@@ -15,10 +15,14 @@
 use crate::ai::{estimate_tokens, Message};
 use chrono::Local;
 
+/// 默认最多保留的完整对话轮数。
 pub const MAX_TURNS: usize = 20;
+/// 默认上下文字符预算，与手机端 24k 对齐。
 pub const MAX_CONTEXT_CHARS: usize = 24_000;
 
+/// 动态上下文快照的起始标记，提示模型这不是用户新消息。
 pub const CONTEXT_HEADER: &str = "<system-reminder>\n以下是客户端注入的上下文，不是用户新消息，仅用于理解对方。";
+/// 动态上下文快照的结束标记。
 pub const CONTEXT_FOOTER: &str = "</system-reminder>";
 
 /// 一轮完整对话。
@@ -55,6 +59,7 @@ pub struct AssembleInput<'a> {
 }
 
 /// 组装一次请求（手机端 DshContext.assemble 的 CLI 等价）。
+/// 参数 `input` 含系统提示、动态区、历史与当前消息；返回组装后的 Plan。
 pub fn assemble(input: &AssembleInput<'_>) -> Plan {
     let max_turns = if input.max_turns == 0 { MAX_TURNS } else { input.max_turns };
     let max_chars = if input.max_context_chars == 0 { MAX_CONTEXT_CHARS } else { input.max_context_chars };
@@ -109,6 +114,7 @@ pub fn complete_turns(history: &[Message]) -> Vec<Turn> {
     let mut user: Option<Message> = None;
     let mut replies: Vec<Message> = Vec::new();
 
+    /// 把当前累积的 user 及其 replies 收成一个完整轮；半截轮（无回复）直接丢弃。
     fn flush(user: &mut Option<Message>, replies: &mut Vec<Message>, out: &mut Vec<Turn>) {
         if let Some(u) = user.take() {
             if !replies.is_empty() {
@@ -140,6 +146,7 @@ pub fn complete_turns(history: &[Message]) -> Vec<Turn> {
 }
 
 /// 从最新完整轮往前取，超预算整轮淘汰（手机端 fitBudget）。
+/// `turns` 为时间正序的完整轮，`reserved` 为动态区/时间/当前消息已占用的字符数。
 fn fit_budget(turns: &[Turn], max_turns: usize, max_chars: usize, reserved: usize) -> Vec<Turn> {
     if turns.is_empty() { return Vec::new(); }
     let mut picked: Vec<Turn> = Vec::new();
@@ -156,6 +163,7 @@ fn fit_budget(turns: &[Turn], max_turns: usize, max_chars: usize, reserved: usiz
 }
 
 /// 当前时间块（手机端 RuntimeTimeContext.render）。
+/// 当前时间块（手机端 RuntimeTimeContext.render），含 ISO 时间、时区和中文星期。
 fn render_time() -> String {
     let now = Local::now();
     let iso = now.format("%Y-%m-%dT%H:%M:%S%:z").to_string();
@@ -174,6 +182,7 @@ fn render_time() -> String {
 }
 
 /// 估算一次组装后大约多少 token（仅提示用，与手机端 24k 字符预算互补）。
+/// 参数 `plan` 为组装结果；返回各消息 token 估算值之和。
 pub fn plan_tokens(plan: &Plan) -> usize {
     plan.messages.iter().map(|m| estimate_tokens(m.text())).sum()
 }
@@ -182,6 +191,7 @@ pub fn plan_tokens(plan: &Plan) -> usize {
 mod tests {
     use super::*;
 
+    /// 构造 n 个完整 user→assistant 轮作为测试历史。
     fn history(n: usize) -> Vec<Message> {
         let mut out = Vec::new();
         for i in 0..n {
@@ -191,6 +201,7 @@ mod tests {
         out
     }
 
+    /// 验证尾部只有 user 的半截轮被丢弃。
     #[test]
     fn drops_half_turn() {
         let mut h = history(3);
@@ -205,6 +216,7 @@ mod tests {
         assert_eq!(plan.dropped_turns, 0);
     }
 
+    /// 验证超预算时按整轮淘汰且保留最近的轮次。
     #[test]
     fn budget_drops_whole_turns() {
         let h = {
@@ -227,6 +239,7 @@ mod tests {
         assert!(!plan.messages.iter().any(|m| m.text() == "问题 0"));
     }
 
+    /// 验证动态上下文被 system-reminder 包裹且含昵称、插件片段。
     #[test]
     fn dynamic_wrapped_in_system_reminder() {
         let plan = assemble(&AssembleInput {

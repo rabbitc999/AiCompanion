@@ -77,9 +77,21 @@ class ForwardPickActivity : AppCompatActivity() {
 
     private var allCompanions: List<com.rabbitc.aicompanion.core.data.db.CompanionEntity> = emptyList()
 
+    /**
+     * companions名称相关处理。
+     *
+     * @param id 标识
+     * @return String 类型结果
+     */
     private fun companionsName(id: Long): String =
         allCompanions.firstOrNull { it.id == id }?.name ?: "角色"
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -136,6 +148,10 @@ class ForwardPickActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
     }
 
+    /**
+     * 构建Targets。
+     * @return List<Target> 类型结果
+     */
     private fun buildTargets(): List<Target> =
         singles.map { Target(it.companionId, it.companionName, it.avatarRef) }
 
@@ -145,6 +161,11 @@ class ForwardPickActivity : AppCompatActivity() {
         contactsLauncher.launch(ForwardContactsActivity.intent(this, already))
     }
 
+    /**
+     * 切换相关处理。
+     *
+     * @param target 目标
+     */
     private fun toggle(target: Target) {
         if (!selected.remove(target)) selected += target
         render()
@@ -172,26 +193,59 @@ class ForwardPickActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Target 类。
+     */
     private data class Target(val id: Long, val name: String, val avatarRef: String?)
 
+    /**
+     * Row 类。
+     */
     private sealed class Row {
+        /**
+         * FromContacts 单例对象。
+         */
         object FromContacts : Row()
+        /**
+         * Target 类。
+         */
         data class Target(val target: ForwardPickActivity.Target) : Row()
     }
 
+    /**
+     * Adapter 类。
+     */
     private class Adapter(
         private val onPick: (Target) -> Unit,
         private val onFromContacts: () -> Unit,
         private val isSelected: (Target) -> Boolean,
     ) : ListAdapter<Row, RecyclerView.ViewHolder>(DIFF) {
 
+        /**
+         * 返回指定位置的类型以区分条目布局。
+         *
+         * @param position 列表位置
+         */
         override fun getItemViewType(position: Int) = if (getItem(position) is Row.FromContacts) 1 else 2
 
+        /**
+         * 创建列表项 ViewHolder 并加载条目布局。
+         *
+         * @param parent 父布局
+         * @param viewType viewType
+         * @return RecyclerView.ViewHolder 类型结果
+         */
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val inflater = LayoutInflater.from(parent.context)
             return Holder(ItemForwardContactBinding.inflate(inflater, parent, false))
         }
 
+        /**
+         * 把数据绑定到指定位置的列表项。
+         *
+         * @param holder 视图持有者
+         * @param position 列表位置
+         */
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val h = holder as Holder
             when (val row = getItem(position)) {
@@ -200,7 +254,15 @@ class ForwardPickActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * Holder 类。
+         */
         private class Holder(private val b: ItemForwardContactBinding) : RecyclerView.ViewHolder(b.root) {
+            /**
+             * 绑定联系人。
+             *
+             * @param onClick onClick
+             */
             fun bindContacts(onClick: () -> Unit) {
                 // 用用户真实头像（设了就显示，没设回落预设兔子）
                 UserAvatarStore.bind(b.avatar, b.root.context)
@@ -210,6 +272,13 @@ class ForwardPickActivity : AppCompatActivity() {
                 b.root.setOnClickListener { onClick() }
             }
 
+            /**
+             * 把数据绑定到视图或控件。
+             *
+             * @param target 目标
+             * @param onPick on选择
+             * @param isSelected is选中项
+             */
             fun bind(
                 target: Target,
                 onPick: (Target) -> Unit,
@@ -229,12 +298,27 @@ class ForwardPickActivity : AppCompatActivity() {
 
         companion object {
             val DIFF = object : DiffUtil.ItemCallback<Row>() {
+                /**
+                 * 判断两个条目是否为同一实体。
+                 * DiffUtil 用它决定移动还是刷新。
+                 *
+                 * @param oldItem oldItem
+                 * @param newItem newItem
+                 * @return Boolean 类型结果
+                 */
                 override fun areItemsTheSame(oldItem: Row, newItem: Row): Boolean =
                     when {
                         oldItem is Row.FromContacts && newItem is Row.FromContacts -> true
                         oldItem is Row.Target && newItem is Row.Target -> oldItem.target == newItem.target
                         else -> false
                     }
+                /**
+                 * 判断同一实体的内容是否变化。
+                 * DiffUtil 用它决定是否触发局部刷新。
+                 *
+                 * @param oldItem oldItem
+                 * @param newItem newItem
+                 */
                 override fun areContentsTheSame(oldItem: Row, newItem: Row) = oldItem == newItem
             }
         }
@@ -243,6 +327,14 @@ class ForwardPickActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CONTENT = "forwardContent"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param content content
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, content: String): Intent =
             Intent(context, ForwardPickActivity::class.java).putExtra(EXTRA_CONTENT, content)
     }

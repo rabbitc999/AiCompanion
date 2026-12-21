@@ -15,6 +15,10 @@ class PluginAudit(private val file: File) {
     private val lock = Any()
     private val stamp = SimpleDateFormat("MM-dd HH:mm:ss", Locale.getDefault())
 
+    /**
+     * 输出日志。
+     * @param line 输入参数 line
+     */
     fun log(line: String) {
         val text = line.replace('\n', ' ').replace('\r', ' ').take(MAX_LINE_CHARS)
         synchronized(lock) {
@@ -26,12 +30,17 @@ class PluginAudit(private val file: File) {
         }
     }
 
+    /**
+     * 读取。
+     * @param limit 最多返回条数
+     */
     fun read(limit: Int = MAX_LINES): List<String> = synchronized(lock) {
         if (!file.isFile) emptyList()
         else runCatching { file.readLines(Charsets.UTF_8).takeLast(limit).asReversed() }
             .getOrDefault(emptyList())
     }
 
+    /** 清空。 */
     fun clear() = synchronized(lock) { runCatching { file.delete() } }
 
     companion object {

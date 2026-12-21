@@ -43,6 +43,12 @@ data class MoodState(
 
 /** v 分五档、a 分三档，即 15 个可命名格子。离散标签一律派生，不存。 */
 object MoodLabels {
+    /**
+     * 生成标签。
+     * @param v 输入参数 v
+     * @param a 输入参数 a
+     * @param tension 输入参数 tension
+     */
     fun label(v: Double, a: Double, tension: Double): String {
         if (tension >= 0.7 && v < 0) return "闷住了"
         val vLevel = when {
@@ -94,6 +100,12 @@ object MoodDynamics {
      */
     const val TENSION_TAU_MULTIPLIER = 3.0
 
+    /**
+     * 在指定时刻。
+     * @param events 输入参数 events
+     * @param profile 输入参数 profile
+     * @param now 当前时间戳
+     */
     fun at(events: List<MoodEventEntity>, profile: MoodProfile, now: Long): MoodState {
         val ordered = events.sortedBy { it.at }
         val latest = ordered.lastOrNull() ?: return MoodState(

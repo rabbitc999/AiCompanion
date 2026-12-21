@@ -10,6 +10,9 @@ local R = require('modules.routing')
 local ok_amap, AMAP = pcall(require, 'modules.amap')
 if not ok_amap then AMAP = nil end
 
+--- 对字符串做 URL 百分号编码
+---@param s string 字符串
+---@return string 编码后的字符串
 -- ---------- 通用 ----------
 local function urlencode(s)
   s = tostring(s)
@@ -18,17 +21,30 @@ local function urlencode(s)
   end))
 end
 
+--- 把输入安全地转换为数值
+---@param v any 数值
+---@return number 数值
 local function num(v) return tonumber(v) or 0 end
 
+--- 读取插件设置，空值回落到默认值
+---@param key string 键名
+---@param fallback any 缺省值
+---@return string 设置值或默认值
 local function setting(key, fallback)
   local value = host_setting(key)
   return value == '' and (fallback or '') or value
 end
 
+--- 判断某项设置是否开启
+---@param key string 键名
+---@param default any 默认值
+---@return boolean 是否开启
 local function enabled(key, default)
   return setting(key, default and 'true' or 'false') == 'true'
 end
 
+--- 读取并缓存当前位置快照
+---@return table|nil 位置快照或 nil
 local function location_snapshot()
   if type(host_location_json) ~= 'function' then
     local description = host_location()
@@ -40,6 +56,12 @@ local function location_snapshot()
   return { has_location = false }
 end
 
+--- 在地铁网络中解析站点
+---@param g table 图
+---@param query string 查询内容
+---@param nearest table 最近站点信息
+---@param args table 参数表
+---@return table|nil 站点信息或 nil
 local function resolve_station(g, query, nearest, args)
   local raw = tostring(query or '')
   local current_aliases = { ['@me'] = true, ['当前位置'] = true, ['我的位置'] = true,
@@ -54,6 +76,10 @@ local function resolve_station(g, query, nearest, args)
   return list[1]
 end
 
+--- 从参数或定位中解析城市
+---@param args table 参数表
+---@param loc any 位置
+---@return string|nil 城市名或 nil
 -- 城市解析：route 与 info 共用；返回 city, error, auto。
 local function resolve_city(args, loc)
   local city_arg = args.city or host_setting('city')
@@ -67,6 +93,9 @@ local function resolve_city(args, loc)
   return C.city_key(city_arg), nil, false
 end
 
+--- 按出行方式构造高德 API 端点
+---@param mode string 出行方式
+---@return any 处理结果
 -- ---------- 工具 1：高德路线规划 ----------
 local function amap_endpoint(mode)
   if mode == 'walking' then return 'https://restapi.amap.com/v3/direction/walking' end
@@ -87,6 +116,9 @@ local AMAP_SPEC = {
   }, required = { 'origin', 'destination' } }
 }
 
+--- 调用高德路线规划接口
+---@param args table 参数表
+---@return any 处理结果
 local function route_amap(args)
   local key = host_secret_get('amap_key')
   if key == '' then
@@ -166,6 +198,9 @@ local function route_amap(args)
   })
 end
 
+--- 按出行方式分发到高德路线接口
+---@param args_json string 参数 JSON 字符串
+---@return any 处理结果
 local function dispatch_amap(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -188,6 +223,9 @@ local ROUTE_SPEC = {
   }, required = { 'from', 'to' } },
 }
 
+--- 用地铁网络规划路线
+---@param args_json string 参数 JSON 字符串
+---@return any 处理结果
 local function route_metro(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -302,6 +340,9 @@ local INFO_SPEC = {
   }, required = {} },
 }
 
+--- 把星期位掩码格式化为文本
+---@param days number 星期掩码
+---@return any 处理结果
 local function day_text(days)
   if not days or days == '' then return '每天' end
   local has_weekday = days:find('mon', 1, true) ~= nil
@@ -312,6 +353,9 @@ local function day_text(days)
   return days
 end
 
+--- 把秒数格式化为可读的间隔文本
+---@param seconds number 秒数
+---@return any 处理结果
 local function interval_text(seconds)
   local sec = C.number(seconds, 0)
   if sec <= 0 then return '' end
@@ -319,6 +363,10 @@ local function interval_text(seconds)
   return C.round(sec / 60, 1) .. ' 分钟'
 end
 
+--- 按名称或关键词查找线路 ID
+---@param g table 图
+---@param query string 查询内容
+---@return any 查询结果，失败返回 nil
 local function find_line_id(g, query)
   local q = tostring(query or '')
   if q == '' then return nil end
@@ -338,6 +386,10 @@ local function find_line_id(g, query)
   return nil
 end
 
+--- 查询线路详情
+---@param g table 图
+---@param line_id string 线路标识
+---@return table|any 处理结果
 -- 线路详情：结构化 + 自然语言摘要，字段全部来自紧凑数据，无链接。
 local function line_detail(g, line_id)
   local inf = g.info[line_id] or {}
@@ -402,6 +454,10 @@ local function line_detail(g, line_id)
   }
 end
 
+--- 查询站点详情
+---@param g table 图
+---@param station string 站点
+---@return table|any 处理结果
 local function station_detail(g, station)
   local seen, lines = {}, {}
   for _, key in ipairs(g.stationLines[station] or {}) do
@@ -425,6 +481,9 @@ local function station_detail(g, station)
   }
 end
 
+--- 查询地铁线路或站点信息
+---@param args_json string 参数 JSON 字符串
+---@return any 处理结果
 local function info(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -498,10 +557,21 @@ local function info(args_json)
   })
 end
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 -- ---------- 入口：老单工具契约 + 多工具分发 ----------
 function spec() return json.encode(AMAP_SPEC) end
+--- 声明本插件提供的全部工具规格 JSON 数组
+---@return string 工具规格 JSON 数组
 function specs() return json.encode({ AMAP_SPEC, ROUTE_SPEC, INFO_SPEC }) end
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json) return dispatch_amap(args_json) end
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   if name == 'amap_route' then return dispatch_amap(args_json) end
   if name == 'metro_info' then return info(args_json) end

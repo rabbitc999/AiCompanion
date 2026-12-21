@@ -17,6 +17,10 @@ object SummaryEntropy {
         val total: Int,
     )
 
+    /**
+     * 构造实例。
+     * @param text 文本
+     */
     fun of(text: String): Stats {
         val chars = text.filter { it.isLetterOrDigit() }
         if (chars.isEmpty()) return Stats(0.0, 0, 0)
@@ -32,6 +36,10 @@ object SummaryEntropy {
         return Stats(entropy.coerceAtLeast(0.0), counts.size, chars.length)
     }
 
+    /**
+     * 生成标签。
+     * @param stats 输入参数 stats
+     */
     fun label(stats: Stats): String = String.format(
         Locale.US,
         "信息熵 %.2f bit/字 · 不同字 %d / %d",

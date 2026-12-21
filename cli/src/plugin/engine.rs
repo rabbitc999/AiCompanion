@@ -21,7 +21,9 @@ use std::sync::{Arc, Mutex};
 
 /// 事件队列容量与单次 drain 的最大投递条数：超限丢弃新事件，
 /// 防止插件互相 emit 打死循环（与 Android 侧 PluginManager 同口径）。
+/// 跨插件事件队列容量：超限丢弃新事件，防止插件互相 emit 打死循环。
 const MAX_EVENT_QUEUE: usize = 128;
+/// 单次 drain 最多投递的事件数，防止一次性投递过多。
 const MAX_EVENTS_PER_DRAIN: usize = 32;
 
 /// 一个已加载插件：清单 + 独立的 Lua 状态 + 解析好的工具规格。
@@ -49,6 +51,7 @@ struct ParsedSpec {
     parameters: serde_json::Value,
 }
 
+/// 插件管理器：发现/加载插件，分发 hook 与工具调用，隔离插件错误。
 pub struct PluginManager {
     plugins: Vec<LoadedPlugin>,
     /// 工具名 → 插件 id，分发时用。
@@ -399,6 +402,7 @@ impl PluginManager {
         if let Ok(mut c) = self.conversation.lock() { *c = id.to_string(); }
     }
 
+    /// 读取当前会话 id。
     pub fn conversation_id(&self) -> String {
         self.conversation.lock().map(|c| c.clone()).unwrap_or_default()
     }
@@ -507,6 +511,7 @@ impl PluginManager {
         }
     }
 
+    /// 调用插件的指定 hook 并取字符串返回值；未定义或出错返回 None。
     fn call_hook(&self, plugin: &LoadedPlugin, hook: &str, arg: &str) -> Option<String> {
         let f: Function = plugin.lua.globals().get(hook).ok()?;
         match f.call::<Value>(arg) {
@@ -563,6 +568,7 @@ impl PluginManager {
         ToolResult { content: text, ok }
     }
 
+    /// 按新→旧协议顺序分发工具调用：handle_tool → handle → <tool>，取首个非空字符串结果。
     fn dispatch_tool(&self, p: &LoadedPlugin, name: &str, args_json: &str) -> Option<String> {
         // 多工具插件：handle_tool(name, args_json)
         if let Ok(f) = p.lua.globals().get::<Function>("handle_tool") {
@@ -611,6 +617,7 @@ fn parse_ok(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// 验证 ok 字段解析：纯文本与缺省为成功，显式 false 为失败。
     #[test]
     fn parse_ok_variants() {
         assert!(parse_ok("plain text"));
@@ -618,6 +625,7 @@ mod tests {
         assert!(!parse_ok(r#"{"ok":false,"error":"x"}"#));
     }
 
+    /// 验证 on_prompt 返回值对 JSON 与纯文本两种形态的解析。
     #[test]
     fn parse_prompt_json_and_plain() {
         let (inject, frag) = parse_prompt_fragment(r#"{"inject_skill":true,"fragment":"你好"}"#);
@@ -628,6 +636,7 @@ mod tests {
         assert_eq!(frag, "纯文本提示");
     }
 
+    /// 验证发现插件并能调用 on_prompt hook 注入片段。
     #[test]
     fn discover_and_call_prompt_hook() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -649,6 +658,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证单工具新协议 spec()/handle() 能被正确发现并调用。
     #[test]
     fn new_tool_protocol_spec_and_handle() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -679,6 +689,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证多工具协议 specs()/handle_tool() 能被正确发现并分发。
     #[test]
     fn multi_tool_protocol_specs_and_handle_tool() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -709,6 +720,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证加载失败的插件被隔离，不影响管理器与其它插件。
     #[test]
     fn broken_plugin_is_isolated() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -729,6 +741,7 @@ mod tests {
         PluginManager::discover_many(&[root], &HashMap::new(), &HashMap::new(), None, Some(data_root))
     }
 
+    /// 验证真相源 plugins/ 下的游戏插件能被加载，且显式开局意图被识别。
     #[test]
     fn game_plugins_load_from_app_assets() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -749,6 +762,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证 metro_info 工具能回答线路/站点/线网详情且输出不含链接。
     #[test]
     fn metro_info_answers_line_details_without_links() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -775,6 +789,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证猜拳插件脱敏用户出拳，并按会话隔离对局状态。
     #[test]
     fn rps_masks_move_and_isolates_conversation() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -801,6 +816,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证棋类插件开局返回 SVG 直接回复，并能结束与查询状态。
     #[test]
     fn board_games_return_svg_direct_reply_and_stop() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -876,6 +892,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证 direct_reply 能解析出正文与 SVG。
     #[test]
     fn direct_reply_extracts_text_and_svg() {
         let raw = r#"{"ok":true,"direct_reply":{"text":"我出剪刀，你出布，我赢了","svg":"<svg/>"}}"#;
@@ -885,6 +902,7 @@ mod tests {
         assert!(direct_reply(r#"{"ok":true}"#).is_none());
     }
 
+    /// 验证 direct_reply 能解析出富组件（含只有组件无文字的情况）。
     #[test]
     fn direct_reply_extracts_rich_components() {
         let raw = r#"{"ok":true,"direct_reply":{"text":"","components":[

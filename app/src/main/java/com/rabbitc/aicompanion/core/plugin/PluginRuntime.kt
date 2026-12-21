@@ -49,6 +49,10 @@ class PluginRuntime(
         currentConversationId = id
     }
 
+    /**
+     * 会话 id。
+     * @return 操作结果
+     */
     fun conversationId(): Long = currentConversationId
 
     /** 在插件线程上创建 state、开安全库、设预算。重复调用无副作用。 */
@@ -159,6 +163,10 @@ class PluginRuntime(
             }.onFailure { failedCount++ }
         }
 
+    /**
+     * 是否注册了钩子。
+     * @param name 名称
+     */
     fun hasHook(name: String): Boolean = name in loadedHooks
 
     /**
@@ -172,8 +180,13 @@ class PluginRuntime(
 
     val consecutiveFailures: Int get() = failedCount
 
+    /**
+     * 校验状态。
+     * @return LuaState
+     */
     private fun requireState(): LuaState = state ?: error("plugin $pluginId not initialized")
 
+    /** 关闭资源。 */
     override fun close() {
         // close 必须排到插件线程队尾，否则会与正在跑的 call 争抢同一个 state。
         executor.execute {

@@ -199,6 +199,7 @@ object SampleCompanions {
         )
     }
 
+    /** 把字符串列表转成 JSON 数组，用于写进角色的人设 JSON。 */
     private fun List<String>.toJsonArray() = buildJsonArray { forEach { add(JsonPrimitive(it)) } }
 
     /**

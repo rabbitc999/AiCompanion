@@ -50,6 +50,12 @@ class OnboardingActivity : AppCompatActivity() {
         Page(R.string.onboard_title_3, R.string.onboard_sub_3, R.drawable.ic_onboard_plugin),
     )
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -63,6 +69,9 @@ class OnboardingActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面的视图与交互。
+     */
     private fun setupUi() {
         binding = ActivityOnboardingBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -87,6 +96,12 @@ class OnboardingActivity : AppCompatActivity() {
         updateDots(0)
 
         binding.pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            /**
+             * 滚动状态变化时回调。
+             *
+             * @param rv rv
+             * @param newState 新的滚动状态
+             */
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
                 if (newState != RecyclerView.SCROLL_STATE_IDLE) return
                 val view = snapHelper?.findSnapView(rv.layoutManager) ?: return
@@ -124,10 +139,20 @@ class OnboardingActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 生成Dot。
+     * @return View 类型结果
+     */
     private fun makeDot(): View = View(this).apply {
         layoutParams = LinearLayout.LayoutParams(dp(8), dp(8))
     }
 
+    /**
+     * dotShape相关处理。
+     *
+     * @param active active
+     * @return GradientDrawable 类型结果
+     */
     private fun dotShape(active: Boolean): GradientDrawable {
         val accent = ThemeStyle.color(this, R.attr.mcAccent)
         return GradientDrawable().apply {
@@ -136,6 +161,13 @@ class OnboardingActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param value 值
+     * @return Int 类型结果
+     */
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics,
@@ -151,6 +183,9 @@ class OnboardingActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 进入Home。
+     */
     private fun enterHome() {
         startActivity(Intent(this, MainActivity::class.java))
         @Suppress("DEPRECATION")
@@ -158,9 +193,22 @@ class OnboardingActivity : AppCompatActivity() {
         finish()
     }
 
+    /**
+     * Page 类。
+     */
     private data class Page(val titleRes: Int, val subtitleRes: Int, val artRes: Int)
 
+    /**
+     * PageAdapter 类。
+     */
     private class PageAdapter(private val pages: List<Page>) : RecyclerView.Adapter<PageViewHolder>() {
+        /**
+         * 创建列表项 ViewHolder 并加载条目布局。
+         *
+         * @param parent 父布局
+         * @param viewType viewType
+         * @return PageViewHolder 类型结果
+         */
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
             val item = ItemOnboardingBinding.inflate(
                 LayoutInflater.from(parent.context), parent, false,
@@ -171,12 +219,30 @@ class OnboardingActivity : AppCompatActivity() {
             return PageViewHolder(item)
         }
 
+        /**
+         * 把数据绑定到指定位置的列表项。
+         *
+         * @param holder 视图持有者
+         * @param position 列表位置
+         */
         override fun onBindViewHolder(holder: PageViewHolder, position: Int) = holder.bind(pages[position])
 
+        /**
+         * 返回列表项总数。
+         * @return Int 类型结果
+         */
         override fun getItemCount(): Int = pages.size
     }
 
+    /**
+     * PageViewHolder 类。
+     */
     private class PageViewHolder(private val item: ItemOnboardingBinding) : RecyclerView.ViewHolder(item.root) {
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param page page
+         */
         fun bind(page: Page) {
             item.title.setText(page.titleRes)
             item.subtitle.setText(page.subtitleRes)

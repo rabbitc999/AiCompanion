@@ -95,6 +95,10 @@ data class RelationDirective(
             return if (d.isEmpty) null else d
         }
 
+        /**
+         * 解析。
+         * @param raw 原始输入
+         */
         private fun parse(raw: String): RelationDirective? {
             if (raw.isBlank()) return null
             val fields = raw.split(",")

@@ -37,30 +37,63 @@ data class PluginStateEntity(
 
 @Dao
 interface PluginSettingDao {
+    /**
+     * 读取全部。
+     * @param pluginId 输入参数 pluginId
+     */
     @Query("SELECT * FROM plugin_settings WHERE pluginId = :pluginId")
     suspend fun allFor(pluginId: String): List<PluginSettingEntity>
 
+    /**
+     * 读取指定项。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     */
     @Query("SELECT * FROM plugin_settings WHERE pluginId = :pluginId AND `key` = :key")
     suspend fun get(pluginId: String, key: String): PluginSettingEntity?
 
+    /**
+     * 写入指定项。
+     * @param entry 设置项
+     */
     @Upsert
     suspend fun put(entry: PluginSettingEntity)
 
+    /**
+     * 删除全部。
+     * @param pluginId 输入参数 pluginId
+     */
     @Query("DELETE FROM plugin_settings WHERE pluginId = :pluginId")
     suspend fun deleteAllFor(pluginId: String)
 }
 
 @Dao
 interface PluginStateDao {
+    /**
+     * 读取全部。
+     * @return 插件状态列表
+     */
     @Query("SELECT * FROM plugin_state")
     suspend fun all(): List<PluginStateEntity>
 
+    /**
+     * 读取指定项。
+     * @param pluginId 输入参数 pluginId
+     */
     @Query("SELECT * FROM plugin_state WHERE pluginId = :pluginId")
     suspend fun get(pluginId: String): PluginStateEntity?
 
+    /**
+     * 写入指定项。
+     * @param entry 设置项
+     */
     @Upsert
     suspend fun put(entry: PluginStateEntity)
 
+    /**
+     * 删除。
+     * @param pluginId 输入参数 pluginId
+     */
     @Query("DELETE FROM plugin_state WHERE pluginId = :pluginId")
     suspend fun delete(pluginId: String)
 }

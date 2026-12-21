@@ -31,6 +31,7 @@ UA = "AiCompanion-release/1.0"
 
 
 def git(*args):
+    """在项目根执行一条 git 命令，返回去掉首尾空白的标准输出。"""
     return subprocess.run(["git", "-C", ROOT] + list(args),
                           capture_output=True, text=True, check=True).stdout.strip()
 
@@ -49,6 +50,7 @@ def token():
 
 
 def repo_slug():
+    """从 origin 远程地址解析出 GitHub 的 owner/repo 标识。"""
     url = git("remote", "get-url", "origin")
     m = re.search(r"github\.com[:/]([^/]+)/([^/.]+)", url)
     if not m:
@@ -57,6 +59,7 @@ def repo_slug():
 
 
 def apk_path():
+    """返回 release APK 路径；文件不存在时退出并提示先构建。"""
     p = os.path.join(ROOT, "app", "build", "outputs", "apk", "release", "app-release.apk")
     if not os.path.exists(p):
         raise SystemExit("找不到 %s，先跑 ./gradlew :app:assembleRelease" % p)
@@ -64,6 +67,7 @@ def apk_path():
 
 
 def build_meta():
+    """从构建元数据读取版本代号与版本名，供生成 Release 标题/标签使用。"""
     p = os.path.join(ROOT, "app", "build", "outputs", "apk", "release", "output-metadata.json")
     with open(p, encoding="utf-8") as fp:
         el = json.load(fp)["elements"][0]
@@ -71,6 +75,7 @@ def build_meta():
 
 
 def call(url, tok, method="GET", body=None, ctype="application/json", raw=None):
+    """调用 GitHub API，返回 (HTTP 状态码, 解析后的 JSON)；body/raw 为请求体。"""
     headers = {"Authorization": "Bearer " + tok,
                "Accept": "application/vnd.github+json",
                "User-Agent": UA}
@@ -90,6 +95,7 @@ def call(url, tok, method="GET", body=None, ctype="application/json", raw=None):
 
 
 def main():
+    """创建/更新 GitHub Release 并上传 release APK；--dry-run 时不实际发布。"""
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
     ap.add_argument("--name", default="")

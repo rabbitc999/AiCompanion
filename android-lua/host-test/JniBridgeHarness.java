@@ -12,6 +12,10 @@ public final class JniBridgeHarness {
     private static int passed = 0;
     private static int failed = 0;
 
+    /**
+     * 依次运行所有 JNI 桥接端到端测试，汇总通过/失败数；有失败则退出码 1。
+     * @param args 命令行参数（未使用）
+     */
     public static void main(String[] args) {
         System.out.println("=== JNI bridge harness ===");
         try {
@@ -37,6 +41,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 LuaState 的创建、关闭与关闭后调用抛异常。 */
     private static void testLifecycle() {
         section("lifecycle");
         LuaState lua = new LuaState();
@@ -46,6 +51,7 @@ public final class JniBridgeHarness {
         expect(LuaException.class, () -> lua.eval("return 1"), "eval after close throws");
     }
 
+    /** 验证 Lua 返回值到 Java 类型的转换（nil/布尔/整数/浮点/字符串/表/多返回值）。 */
     private static void testValueConversionLuaToJava() {
         section("value conversion Lua -> Java");
         try (LuaState lua = new LuaState()) {
@@ -69,6 +75,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 Java 类型写入全局变量后在 Lua 侧的转换与各类型辅助函数读取。 */
     private static void testValueConversionJavaToLua() {
         section("value conversion Java -> Lua");
         try (LuaState lua = new LuaState()) {
@@ -90,6 +97,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 getGlobal/setGlobal 的读写、覆盖与 UTF-8 字符串处理。 */
     private static void testGlobals() {
         section("globals");
         try (LuaState lua = new LuaState()) {
@@ -104,6 +112,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证调用 Lua 全局函数、多返回值与错误参数抛异常。 */
     private static void testCall() {
         section("call");
         try (LuaState lua = new LuaState()) {
@@ -119,6 +128,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 Java 注册回调供 Lua 调用（register），含多参数与返回值变换。 */
     private static void testCallback() {
         section("Java -> Lua callback (register)");
         try (LuaState lua = new LuaState()) {
@@ -135,6 +145,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证字节码编译→执行往返，并拒绝把字节码当源码再编译。 */
     private static void testBytecodeRoundTrip() {
         section("bytecode compile -> exec round-trip");
         try (LuaState lua = new LuaState()) {
@@ -154,6 +165,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证预算超时能中断死循环，且中断后状态仍可用。 */
     private static void testBudget() {
         section("budget / infinite loop interrupt");
         try (LuaState lua = new LuaState()) {
@@ -169,6 +181,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 openSafeLibs 后 math/string 可用，而 io/os/dofile/loadfile 被移除。 */
     private static void testSafeLibs() {
         section("safe libs");
         try (LuaState lua = new LuaState()) {
@@ -191,6 +204,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证 Java 回调抛出的异常能作为 Lua 错误传播为 LuaException。 */
     private static void testCallbackErrorPropagation() {
         section("callback exception propagation");
         try (LuaState lua = new LuaState()) {
@@ -199,6 +213,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 验证回调重入同一 LuaState 会快速失败而非死锁。 */
     private static void testReentrancyGuard() {
         section("reentrancy guard (fail fast instead of deadlock)");
         try (LuaState lua = new LuaState()) {
@@ -218,6 +233,10 @@ public final class JniBridgeHarness {
 
     // ---------- helpers ----------
 
+    /**
+     * 在 Lua 侧定义一组辅助函数，返回各全局变量的实际类型（用于类型映射断言）。
+     * @param lua 已打开的 Lua 状态
+     */
     private static void defineTypeHelpers(LuaState lua) {
         lua.exec(
             "function w_i() return type(i) == 'number' and math.type(i) == 'integer' and i or -1 end\n" +
@@ -230,14 +249,17 @@ public final class JniBridgeHarness {
         );
     }
 
+    /** 取多返回值数组的第一个元素；空数组或 null 返回 null。 */
     private static Object first(Object[] a) {
         return a != null && a.length > 0 ? a[0] : null;
     }
 
+    /** 打印一个测试小节的标题。 */
     private static void section(String name) {
         System.out.println("\n-- " + name + " --");
     }
 
+    /** 断言条件为真，按结果累计通过/失败数并打印。 */
     private static void check(boolean cond, String label) {
         if (cond) {
             passed++;
@@ -248,6 +270,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 断言期望值与实际值相等（null 安全），按结果累计通过/失败数并打印。 */
     private static void checkEq(Object expected, Object actual, String label) {
         boolean ok = expected == null ? actual == null : expected.equals(actual);
         if (ok) {
@@ -259,6 +282,7 @@ public final class JniBridgeHarness {
         }
     }
 
+    /** 断言执行 action 会抛出指定类型的异常，否则计为失败。 */
     private static void expect(Class<? extends Throwable> type, Runnable action, String label) {
         try {
             action.run();

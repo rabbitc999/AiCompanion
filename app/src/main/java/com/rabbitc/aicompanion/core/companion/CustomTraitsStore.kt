@@ -36,6 +36,10 @@ object CustomTraitsStore {
         cached = catalog
     }
 
+    /**
+     * 加载。
+     * @param context 上下文
+     */
     fun load(context: Context): CustomTraitCatalog = runCatching {
         val raw = prefs(context).getString(KEY_CATALOG, null) ?: return@runCatching CustomTraitCatalog()
         val stored = json.decodeFromString<Stored>(raw)
@@ -44,6 +48,11 @@ object CustomTraitsStore {
         CustomTraitCatalog(stored.traits.filter { seen.add(it.label) })
     }.getOrDefault(CustomTraitCatalog()).also { cached = it }
 
+    /**
+     * 保存。
+     * @param context 上下文
+     * @param catalog 选项目录
+     */
     fun save(context: Context, catalog: CustomTraitCatalog) {
         prefs(context).edit()
             .putString(KEY_CATALOG, json.encodeToString(Stored.serializer(), Stored(catalog.traits)))
@@ -72,6 +81,10 @@ object CustomTraitsStore {
         return next
     }
 
+    /**
+     * 读取偏好设置。
+     * @param context 上下文
+     */
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

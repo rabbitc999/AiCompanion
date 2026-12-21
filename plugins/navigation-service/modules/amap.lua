@@ -7,6 +7,9 @@ local M = {}
 local ok_fallback, FALLBACK = pcall(require, 'modules.fallback')
 if not ok_fallback then FALLBACK = nil end
 
+--- 对字符串做 URL 百分号编码
+---@param s string 字符串
+---@return string 编码后的字符串
 local function urlencode(s)
   s = tostring(s)
   return (s:gsub('[^%w%-_%.~]', function(c)
@@ -14,10 +17,20 @@ local function urlencode(s)
   end))
 end
 
+--- 按经纬度生成缓存键
+---@param lat number 纬度
+---@param lon number 经度
+---@return string 缓存键
 local function cache_key(lat, lon)
   return 'regeo.' .. tostring(lat) .. ',' .. tostring(lon)
 end
 
+--- 离线兜底路线规划
+---@param lat number 纬度
+---@param lon number 经度
+---@param refresh boolean 是否强制刷新
+---@param reason any 原因
+---@return any 处理结果
 -- 高德失败或未配置 Key 时走无 Key 备用服务。备用结果带上失败原因，便于上层说明来源。
 local function fallback(lat, lon, refresh, reason)
   if not FALLBACK or host_setting('use_fallback') == 'false' then return nil, reason end
@@ -30,6 +43,10 @@ local function fallback(lat, lon, refresh, reason)
 end
 
 --- 返回 address 表或 nil, 错误原因。高德优先，失败后自动降级。
+---@param lat number 纬度
+---@param lon number 经度
+---@param refresh boolean|nil 是否强制刷新缓存
+---@return table|nil address 表或 nil, 错误原因
 function M.reverse(lat, lon, refresh)
   lat, lon = tonumber(lat), tonumber(lon)
   if not lat or not lon then return nil, '坐标无效' end

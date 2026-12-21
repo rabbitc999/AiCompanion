@@ -17,23 +17,57 @@ local PIECE_NAMES = {
 }
 M.PIECE_NAMES = PIECE_NAMES
 
+--- 把坐标格式化为格位
+---@param row number 行号
+---@param col number 列号
+---@return string 格位文本
 function M.sq(row, col) return row * 9 + col + 1 end
+--- 行坐标转文本
+---@param s string 字符串
+---@return number 行号
 function M.row_of(s) return math.floor((s - 1) / 9) end
+--- 列坐标转字母
+---@param s string 字符串
+---@return string 列字母
 function M.col_of(s) return (s - 1) % 9 end
+--- 返回相反颜色
+---@param c number 列号
+---@return string 相反颜色
 function M.opposite(c) return c == RED and BLACK or RED end
+--- 返回棋子颜色
+---@param p table 棋子或位置对象
+---@return string 棋子颜色
 function M.color_of(p) return p == 0 and RED or math.floor(p / 8) end
+--- 返回棋子类型
+---@param p table 棋子或位置对象
+---@return string 棋子类型
 function M.type_of(p) return p % 8 end
+--- 判断坐标是否在棋盘内
+---@param r number 半径
+---@param c number 列号
+---@return boolean 是否在棋盘内
 function M.in_board(r, c) return r >= 0 and r < 10 and c >= 0 and c < 9 end
 
+--- 判断坐标是否在九宫之内
+---@param color string 棋子颜色
+---@param r number 半径
+---@param c number 列号
+---@return boolean 是否在九宫内
 function M.in_palace(color, r, c)
   if c < 3 or c > 5 then return false end
   return color == BLACK and (r >= 0 and r <= 2) or (r >= 7 and r <= 9)
 end
 
+--- 判断是否已过河
+---@param color string 棋子颜色
+---@param row number 行号
+---@return boolean 是否已过河
 function M.crossed_river(color, row)
   return color == RED and row <= 4 or color == BLACK and row >= 5
 end
 
+--- 创建初始棋盘
+---@return table 初始棋盘
 function M.initial_board()
   local b = {}
   for i = 1, 90 do b[i] = 0 end
@@ -51,12 +85,19 @@ function M.initial_board()
   return b
 end
 
+--- 查找将/帅的位置
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return table|nil 将帅位置或 nil
 function M.find_king(board, color)
   local king = color == RED and 1 or 9
   for s = 1, 90 do if board[s] == king then return s end end
   return -1
 end
 
+--- 判断将帅是否照面
+---@param board table 棋盘
+---@return boolean 是否照面
 -- 两将同列且中间无子 = 照面
 function M.kings_facing(board)
   local rk, bk = M.find_king(board, RED), M.find_king(board, BLACK)
@@ -73,11 +114,19 @@ end
 
 local ORTHO = { {-1,0}, {1,0}, {0,-1}, {0,1} }
 
+--- 列出所有伪合法着法
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return table 伪合法着法列表
 -- 生成某方伪合法走法（未过滤自将）。move = {from, to, capture}
 function M.pseudo_moves(board, color)
   local moves = {}
   local forward = color == RED and -1 or 1
 
+  --- 实现 push 逻辑
+  ---@param from string|table 起点
+  ---@param to string|table 终点
+  ---@return any 处理结果
   local function push(from, to)
     if to < 1 or to > 90 then return end
     local target = board[to]
@@ -193,6 +242,11 @@ function M.pseudo_moves(board, color)
   return moves
 end
 
+--- 判断某格是否被攻击
+---@param board table 棋盘
+---@param target table 目标位置
+---@param by string 攻击方颜色
+---@return boolean 是否被攻击
 -- 某方棋子是否攻击目标格（含飞将），用于将军判定
 function M.is_square_attacked(board, target, by)
   local tRow, tCol = M.row_of(target), M.col_of(target)
@@ -265,6 +319,10 @@ function M.is_square_attacked(board, target, by)
   return false
 end
 
+--- 判断是否被将军
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return boolean 是否被将军
 function M.in_check(board, color)
   local kingSq = M.find_king(board, color)
   if kingSq < 0 then return true end
@@ -272,6 +330,10 @@ function M.in_check(board, color)
   return M.is_square_attacked(board, kingSq, M.opposite(color))
 end
 
+--- 在棋盘上执行一步着法
+---@param board table 棋盘
+---@param move table 着法
+---@return table 落子后的棋盘
 -- 就地落子/撤销，返回被吃子
 function M.do_move(board, move)
   local captured = board[move.to]
@@ -280,11 +342,20 @@ function M.do_move(board, move)
   return captured
 end
 
+--- 撤销一步着法
+---@param board table 棋盘
+---@param move table 着法
+---@param captured table|string 被提子
+---@return table 撤销后的棋盘
 function M.undo_move(board, move, captured)
   board[move.from] = board[move.to]
   board[move.to] = captured
 end
 
+--- 列出所有合法着法
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return table 合法着法列表
 -- 合法走法：走完己方将帅不能挨将
 function M.legal_moves(board, color)
   local result = {}
@@ -297,6 +368,10 @@ function M.legal_moves(board, color)
   return result
 end
 
+--- 判断是否还有合法着法
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return boolean 是否存在合法着法
 function M.has_legal_move(board, color)
   for _, move in ipairs(M.pseudo_moves(board, color)) do
     local captured = M.do_move(board, move)
@@ -307,6 +382,11 @@ function M.has_legal_move(board, color)
   return false
 end
 
+--- 判断对局状态
+---@param board table 棋盘
+---@param side string 行棋方
+---@param halfmove number 半回合计数
+---@return string 对局状态
 -- 终局：困毙也算负；连续 20 半回合无吃子判和
 function M.game_status(board, side, halfmove)
   halfmove = halfmove or 0
@@ -321,6 +401,10 @@ function M.game_status(board, side, halfmove)
   }
 end
 
+--- 把着法转换为中文记法
+---@param board table 棋盘
+---@param move table 着法
+---@return string 中文记法
 -- 中文记谱（简易）：如 车二进一
 function M.move_to_chinese(board, move)
   local piece = board[move.from]

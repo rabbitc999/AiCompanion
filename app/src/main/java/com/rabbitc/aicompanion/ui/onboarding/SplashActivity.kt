@@ -30,6 +30,12 @@ import kotlinx.coroutines.runBlocking
  */
 class SplashActivity : AppCompatActivity() {
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 必须在 super.onCreate() 前定色：布局里的 ?attr/mcBubble、?attr/mcAccentSoft
         // 一旦 inflate 就固化，事后再 applyStyle 这一帧不会变色。这里只读聊天背景设置，

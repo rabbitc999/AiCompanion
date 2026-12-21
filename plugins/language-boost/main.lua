@@ -11,11 +11,18 @@ local STYLE_FILES = {
 local STYLE_NAMES = { '温柔', '傲娇', '文艺', '简洁', '毒舌' }
 local asset_cache = {}
 
+--- 读取插件设置，空值回落到默认值
+---@param key string 键名
+---@param fallback any 缺省值
+---@return string 设置值或默认值
 local function setting(key, fallback)
   local value = host_setting(key)
   return value == '' and (fallback or '') or value
 end
 
+--- 读取并缓存指定风格的文案
+---@param style string 风格名
+---@return any 处理结果
 local function style_text(style)
   local path = STYLE_FILES[style]
   if not path then return '' end
@@ -25,6 +32,9 @@ local function style_text(style)
   return asset_cache[path]
 end
 
+--- 按中英文逗号/分号/顿号拆分列表并去空白
+---@param raw string 原始字符串
+---@return string[] 词列表
 local function split_words(raw)
   local words = {}
   for token in tostring(raw or ''):gmatch('[^,，;；、]+') do
@@ -34,6 +44,9 @@ local function split_words(raw)
   return words
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 function on_prompt(ctx_json)
   if setting('enabled', 'true') ~= 'true' then
     return json.encode({ inject_skill = false, fragment = '' })
@@ -85,6 +98,10 @@ function on_prompt(ctx_json)
   return json.encode({ inject_skill = true, fragment = table.concat(parts, '\n\n') })
 end
 
+--- on_settings_changed hook：设置变更后清理缓存
+---@param key string 键名
+---@param value any 值
+---@return string 动作指令 JSON
 function on_settings_changed(key, value)
   asset_cache = {}
   return json.encode({ action = 'none' })

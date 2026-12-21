@@ -215,6 +215,10 @@ object DsmlToolCall {
         }.toString()
     }
 
+    /**
+     * 分词。
+     * @param raw 原始输入
+     */
     private fun tokenize(raw: String): List<Token> = TAG.findAll(raw).map { m ->
         val head = m.groupValues[0]
         Token(

@@ -36,6 +36,10 @@ class AboutActivity : AppCompatActivity() {
         }.map { AboutStory.parse(it) }.getOrNull()
     }
 
+    /**
+     * 初始化关于页：先套主题再 inflate，绑定导航、作者信息、外链与故事摘要。
+     * @param savedInstanceState Activity 重建时保存的状态，本页不消费
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -82,6 +86,10 @@ class AboutActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 用系统浏览器打开外部链接；没有应用能处理时给出 Toast 提示，避免点击无反应。
+     * @param url 要打开的 http(s) 链接
+     */
     private fun openUrl(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -103,7 +111,11 @@ class AboutActivity : AppCompatActivity() {
     }
 
     companion object {
-        /** 设置页那一行「关于」的跳转入口。 */
+        /**
+         * 设置页那一行「关于」的跳转入口，统一在此构造以免各处散落 Intent 拼装。
+         * @param context 启动来源上下文
+         * @return 打开关于页的 Intent
+         */
         fun intent(context: Context): Intent = Intent(context, AboutActivity::class.java)
 
         private const val AUTHOR = "小兔糖糖_OvO"

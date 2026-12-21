@@ -55,6 +55,9 @@ object GenderPicker {
         var raw = current.orEmpty()
         val chips = ArrayList<Chip>(Gender.entries.size)
 
+        /**
+         * 同步相关处理。
+         */
         fun sync() {
             chips.forEachIndexed { index, chip ->
                 val gender = Gender.entries[index]

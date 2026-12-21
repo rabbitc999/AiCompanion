@@ -60,6 +60,9 @@ class RelationActivity : AppCompatActivity() {
     private var companion: CompanionEntity? = null
     private var profile: RelationProfile = RelationProfile()
 
+    /**
+     * ScreenData 类。
+     */
     private data class ScreenData(
         val companion: CompanionEntity?,
         val history: List<RelationPointEntity>,
@@ -68,6 +71,12 @@ class RelationActivity : AppCompatActivity() {
         val showRelationKind: Boolean,
     )
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -94,7 +103,17 @@ class RelationActivity : AppCompatActivity() {
         // 滑杆：拖动时只更新旁边的数字，松手才落库 + 记一笔历史，避免拖动途中写一堆记录
         binding.affinitySlider.addOnSliderTouchListener(
             object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+                /**
+                 * 开始拖动滑杆。
+                 *
+                 * @param slider slider
+                 */
                 override fun onStartTrackingTouch(slider: com.google.android.material.slider.Slider) = Unit
+                /**
+                 * 停止拖动滑杆时提交结果。
+                 *
+                 * @param slider slider
+                 */
                 override fun onStopTrackingTouch(slider: com.google.android.material.slider.Slider) {
                     val target = slider.value.toInt()
                     if (target == profile.affinity) return
@@ -115,6 +134,13 @@ class RelationActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 绑定Switch。
+     *
+     * @param view 目标视图
+     * @param key 键
+     * @param default default
+     */
     private fun bindSwitch(
         view: com.google.android.material.materialswitch.MaterialSwitch,
         key: String,
@@ -184,11 +210,18 @@ class RelationActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 页面重新回到前台时刷新数据或状态。
+     * 回到前台时数据可能已被其他页面改动，需重新读取。
+     */
     override fun onResume() {
         super.onResume()
         load()
     }
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
@@ -223,6 +256,14 @@ class RelationActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     *
+     * @param c c
+     * @param history history
+     * @param data data
+     */
     private fun render(
         c: CompanionEntity,
         history: List<RelationPointEntity>,
@@ -485,6 +526,12 @@ class RelationActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * stageFrom好感相关处理。
+     *
+     * @param value 值
+     * @return String 类型结果
+     */
     private fun stageFromAffinity(value: Int): String = when (AffinityTier.of(value)) {
         AffinityTier.HOSTILE, AffinityTier.COLD, AffinityTier.STRANGER -> "初识"
         AffinityTier.ACQUAINTED, AffinityTier.CLOSE -> "熟悉"
@@ -492,6 +539,13 @@ class RelationActivity : AppCompatActivity() {
         AffinityTier.DEVOTED -> "稳定"
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Int 类型结果
+     */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     companion object {
@@ -499,6 +553,14 @@ class RelationActivity : AppCompatActivity() {
         /** 手动改关系 / 好感度的提醒开关：勾一次「不再提示」，之后所有角色都直接改。 */
         private const val KEY_MANUAL_CHANGE_WARNING_HIDDEN = "relation_manual_change_warning_hidden"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param companionId 角色标识
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, companionId: Long): Intent =
             Intent(context, RelationActivity::class.java).putExtra(EXTRA_COMPANION_ID, companionId)
     }

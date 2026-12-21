@@ -142,6 +142,10 @@ object PdfRasterizer {
         }
     }
 
+    /**
+     * 转换为 JPEG 的 base64。
+     * @param bitmap 输入参数 bitmap
+     */
     private fun toJpegBase64(bitmap: Bitmap): String {
         val bos = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, bos)

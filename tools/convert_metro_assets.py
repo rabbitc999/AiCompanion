@@ -69,12 +69,14 @@ _R_CACHE: dict[tuple, float] = {}
 
 
 def formation_text(value) -> str:
+    """把编组信息（可能是列表或字符串）规整为展示文本，缺省为 6B。"""
     if isinstance(value, list):
         return " / ".join(str(v) for v in value) or "6B"
     return str(value) if value else "6B"
 
 
 def parse_consist(consist: str | None) -> tuple[str, int]:
+    """从编组串解析车型字母与车厢数；车型未知回落 B，车厢数超过 12 回落 6。"""
     if not consist:
         return "B", 6
     if isinstance(consist, list):
@@ -89,6 +91,7 @@ def parse_consist(consist: str | None) -> tuple[str, int]:
 
 
 def resistance(car: str, mass_ton: float):
+    """返回该车型给定质量下的 Davis 阻力函数 R(v)；闭包函数按 (车型,质量) 缓存复用。"""
     a, b, c = DAVIS[car]
     a *= DAVIS_SCALE
     b *= DAVIS_SCALE
@@ -99,6 +102,7 @@ def resistance(car: str, mass_ton: float):
     if cached is None:
         # 用闭包保存阻力系数；缓存的是函数本身，避免每条区间重复构造。
         def fn(v: float, a=a, b=b, c=c, w=weight_kn) -> float:
+            """按缓存的阻力系数计算速度 v 对应的阻力（千牛）。"""
             return (a + b * v + c * v * v) * w
         _R_CACHE[key] = fn  # type: ignore[assignment]
         return fn
@@ -106,6 +110,7 @@ def resistance(car: str, mass_ton: float):
 
 
 def find_power_limit_speed(power_w: float, R) -> float:
+    """扫描求功率与阻力平衡的速度上限（v·R(v) 首次超过功率），找不到回落 50。"""
     v = 0.1
     while v <= 100.0:
         if v * R(v) > power_w:
@@ -115,6 +120,7 @@ def find_power_limit_speed(power_w: float, R) -> float:
 
 
 def adaptive_simpson(f, a: float, b: float, eps: float, max_depth: int) -> float:
+    """自适应辛普森积分：按误差 eps 递归二分，max_depth 限制递归深度。"""
     if a > b:
         a, b = b, a
     if a == b:
@@ -124,6 +130,7 @@ def adaptive_simpson(f, a: float, b: float, eps: float, max_depth: int) -> float
     whole = (b - a) * (fa + 4 * fm + fb) / 6.0
 
     def rec(aa, bb, faa, fmm, fbb, w, depth, local_eps):
+        """递归求一段的积分细分值，误差不达标则继续二分左右半区。"""
         m = (aa + bb) / 2
         lm, rm = (aa + m) / 2, (m + bb) / 2
         flm, frm = f(lm), f(rm)
@@ -140,18 +147,22 @@ def adaptive_simpson(f, a: float, b: float, eps: float, max_depth: int) -> float
 
 
 def calc_acceleration(v_target: float, mass_kg: float, power_w: float, R):
+    """数值积分求加速到目标速度的时间与距离，返回 (时间秒, 距离米)。"""
     if v_target <= 0:
         return 0.0, 0.0
     v_eff = v_target * 0.99
 
     def denom(v: float) -> float:
+        """剩余可用功率：总功率减去克服阻力的功率。"""
         return power_w - v * R(v)
 
     def ft(v: float) -> float:
+        """加速时间的被积函数 dv 项：质量·速度/剩余功率。"""
         d = denom(v)
         return mass_kg * v / d if d > 1e-6 else 0.0
 
     def fs(v: float) -> float:
+        """加速距离的被积函数 dv 项：质量·速度²/剩余功率。"""
         d = denom(v)
         return mass_kg * v * v / d if d > 1e-6 else 0.0
 
@@ -161,6 +172,7 @@ def calc_acceleration(v_target: float, mass_kg: float, power_w: float, R):
 
 def run_time_exact(distance_m: float, consist: str, v_max_kmh: float,
                    power_kw: float, brake: float) -> float:
+    """精确计算站间运行时间（秒）：牵引加速 + 匀速 + 制动，距离不足时用二分求峰值速度。"""
     car, cars = parse_consist(consist)
     mass_ton = MASS_PER_CAR[car] * cars
     mass_kg = mass_ton * 1000.0
@@ -195,6 +207,7 @@ def run_time_exact(distance_m: float, consist: str, v_max_kmh: float,
 
 def segment_time(distance_km: float, consist: str, v_max_kmh: float,
                  power_kw: float, brake: float) -> float:
+    """计算区间运行时间（秒）：短区间用精确解，长区间用匀速+固定时间差近似并缓存。"""
     if distance_km <= 0:
         return 0.0
     if brake <= 0:
@@ -218,6 +231,7 @@ def segment_time(distance_km: float, consist: str, v_max_kmh: float,
 
 # ---------- 地图转换 ----------
 def num(value, default=0.0) -> float:
+    """把值安全转成浮点数，None/异常时返回 default。"""
     try:
         if value is None:
             return default
@@ -227,6 +241,7 @@ def num(value, default=0.0) -> float:
 
 
 def flatten_periods(rules, id_fields, dir_ids=None):
+    """把班次规则里的 periods 展开成扁平列表；无 periods 的规则本身作为一项。"""
     out = []
     for rule in rules or []:
         periods = rule.get("periods")
@@ -239,6 +254,7 @@ def flatten_periods(rules, id_fields, dir_ids=None):
 
 
 def convert_city(foreign_id: str, source_name: str) -> tuple[dict, dict]:
+    """把单个城市的原始地铁数据转换为插件用的紧凑结构，返回 (线路数据, 站点数据)。"""
     raw = json.loads((SRC / source_name).read_text(encoding="utf-8"))
     city = raw.get("key_city") or foreign_id
 
@@ -494,6 +510,7 @@ def convex_hull(points: list[list[float]]) -> list[list[float]]:
         return [[x, y] for x, y in pts]
 
     def cross(o, a, b):
+        """向量 OA×OB 的叉积符号，用于判断转向（凸包构造）。"""
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
 
     lower = []
@@ -511,6 +528,7 @@ def convex_hull(points: list[list[float]]) -> list[list[float]]:
 
 
 def main() -> None:
+    """遍历所有城市源文件，逐个转换并写出紧凑 JSON，最后打印统计。"""
     METRO_DATA.mkdir(parents=True, exist_ok=True)
     for foreign_id, source in CITY_FILES.items():
         compact = convert_city(foreign_id, source)

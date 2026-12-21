@@ -44,6 +44,10 @@ object FavoriteSend {
     /** 气泡上显示的短文案：和引用块风格一致，浅色小字一行。 */
     const val QUOTE_TEXT = "引用收藏"
 
+    /**
+     * 引用。
+     * @param favorite 是否收藏
+     */
     fun quote(favorite: FavoriteEntity): QuoteSnapshot = QuoteSnapshot(
         messageId = 0L,
         sender = favorite.senderName.trim().ifEmpty { "收藏" },

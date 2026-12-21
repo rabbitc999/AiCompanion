@@ -125,6 +125,12 @@ object PcBackupClient {
         }.getOrElse { Result(false, "从电脑加载失败：${friendly(it)}") }
     }
 
+    /**
+     * 按字节数精确复制。
+     * @param input 输入
+     * @param output 输出
+     * @param size 输入参数 size
+     */
     private fun copyExactly(input: InputStream, output: java.io.OutputStream, size: Long) {
         val buffer = ByteArray(BUFFER_SIZE)
         var remaining = size
@@ -150,6 +156,10 @@ object PcBackupClient {
         throw IOException("电脑返回的响应过长")
     }
 
+    /**
+     * 生成安全的上传文件名。
+     * @param raw 原始输入
+     */
     private fun safeUploadName(raw: String): String {
         val cleaned = raw.map { ch ->
             if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
@@ -158,6 +168,10 @@ object PcBackupClient {
         return if (name.endsWith(".bak", ignoreCase = true)) name else "$name.bak"
     }
 
+    /**
+     * 生成安全的下载文件名。
+     * @param raw 原始输入
+     */
     private fun safeDownloadName(raw: String): String {
         val name = File(raw).name.map { ch ->
             if (ch.isLetterOrDigit() || ch == '.' || ch == '_' || ch == '-') ch else '_'
@@ -165,6 +179,10 @@ object PcBackupClient {
         return name.ifBlank { "backup.bak" }
     }
 
+    /**
+     * 生成可读的友好名称。
+     * @param error 输入参数 error
+     */
     private fun friendly(error: Throwable): String = when (error) {
         is SocketTimeoutException -> "连接电脑超时，检查 IP、端口和防火墙"
         is ConnectException -> "连不上电脑，确认服务已启动且在同一 Wi-Fi"

@@ -42,6 +42,10 @@ enum class RelationKind(
         /** 自定义关系最多几个字——这段要进 prompt 按 token 计费，不让它变成长句子。 */
         const val CUSTOM_MAX = 10
 
+        /**
+         * 按键解析。
+         * @param raw 原始输入
+         */
         fun fromKey(raw: String?): RelationKind {
             val value = raw.orEmpty().trim()
             if (value.startsWith(CUSTOM_PREFIX)) return CUSTOM
@@ -89,6 +93,10 @@ enum class AffinityTier(val label: String, val from: Int, val to: Int) {
     ;
 
     companion object {
+        /**
+         * 构造实例。
+         * @param value 值
+         */
         fun of(value: Int): AffinityTier {
             val v = value.coerceIn(Affinity.MIN, Affinity.MAX)
             return entries.last { v >= it.from }
@@ -103,6 +111,10 @@ object Affinity {
     /** 新建角色时的默认好感度。 */
     const val DEFAULT = 30
 
+    /**
+     * 夹取到范围。
+     * @param value 值
+     */
     fun clamp(value: Int): Int = value.coerceIn(MIN, MAX)
 
     /**
@@ -189,6 +201,10 @@ data class RelationProfile(
     /** 给界面用的一行摘要：「闺蜜 · 亲近 58」。 */
     fun summary(): String = "$displayKindLabel · $displayTierLabel $affinity"
 
+    /**
+     * 附加好感度。
+     * @param value 值
+     */
     fun withAffinity(value: Int): RelationProfile = copy(affinity = Affinity.clamp(value))
 
     /** 好感度到顶后，正向增量转存稳定度，负数先扣稳定度再扣好感度。 */

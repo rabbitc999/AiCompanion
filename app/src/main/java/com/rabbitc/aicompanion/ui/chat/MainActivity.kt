@@ -82,6 +82,12 @@ class MainActivity : AppCompatActivity() {
     private val notifPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -176,6 +182,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 页面重新回到前台时刷新数据或状态。
+     * 回到前台时数据可能已被其他页面改动，需重新读取。
+     */
     override fun onResume() {
         super.onResume()
         // 从聊天页回来时草稿可能新增 / 清空了，只需重读草稿。
@@ -223,6 +233,10 @@ class MainActivity : AppCompatActivity() {
         popup.showAsDropDown(binding.btnAdd, xoff, (2 * resources.displayMetrics.density).toInt())
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         val shown = if (query.isEmpty()) {
             allRows
@@ -311,6 +325,11 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 打开Single。
+     *
+     * @param row row
+     */
     private fun openSingle(row: com.rabbitc.aicompanion.core.data.db.ChatListRow) {
         // 未读在聊天页 onResume 里清零，这里不再单独做一次（多一次写库也没意义）
         startActivity(ChatActivity.intent(this, row.companionId))
@@ -324,6 +343,10 @@ class MainActivity : AppCompatActivity() {
         startActivity(HiddenConversationsActivity.intent(this))
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         super.onDestroy()
         binding.list.adapter = null

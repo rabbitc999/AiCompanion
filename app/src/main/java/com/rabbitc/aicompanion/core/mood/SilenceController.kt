@@ -16,6 +16,12 @@ object SilenceController {
 
     const val COOLDOWN_MS = 24L * 60 * 60 * 1000
 
+    /**
+     * 是否可启动。
+     * @param companionId 角色 id
+     * @param events 输入参数 events
+     * @param now 当前时间戳
+     */
     fun canStart(companionId: Long, events: List<MoodEventEntity>, now: Long): Boolean {
         val last = events.filter {
             it.companionId == companionId && it.kind == MoodEventKind.SILENCE

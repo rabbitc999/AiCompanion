@@ -9,6 +9,10 @@ class AiServiceResolver(private val db: AppDatabase) {
 
     private val vault = AndroidApiKeyVault()
 
+    /**
+     * 解析配置。
+     * @param companion 角色实体
+     */
     suspend fun resolve(companion: CompanionEntity): AiEndpointConfig {
         val provider = if (companion.boundProviderId > 0) {
             db.aiProviderDao().getById(companion.boundProviderId)
@@ -18,12 +22,17 @@ class AiServiceResolver(private val db: AppDatabase) {
         return resolveProvider(provider, companion)
     }
 
+    /**
+     * 解析默认配置。
+     * @return AiEndpointConfig
+     */
     suspend fun resolveDefault(): AiEndpointConfig {
         val provider = db.aiProviderDao().getDefault()
             ?: throw AiException.BadRequest("尚未配置 AI 服务，请先在「AI 服务」页添加并设为默认")
         return resolveProvider(provider)
     }
 
+    /** 解析指定服务配置。 */
     private suspend fun resolveProvider(
         provider: com.rabbitc.aicompanion.core.data.db.AiProviderEntity,
         companion: com.rabbitc.aicompanion.core.data.db.CompanionEntity? = null,
@@ -63,6 +72,7 @@ object AiPropertyOverride {
         val fileParsing: Boolean,
     )
 
+    /** 解析配置。 */
     @JvmStatic
     fun resolve(
         enabled: Boolean,

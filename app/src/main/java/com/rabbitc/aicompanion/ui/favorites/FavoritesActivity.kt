@@ -54,6 +54,12 @@ class FavoritesActivity : AppCompatActivity() {
     private var query = ""
     private var timeFilter = FavoritesFilter.TIME_ALL
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -75,6 +81,10 @@ class FavoritesActivity : AppCompatActivity() {
         adapter.onSelectionChanged = { updateSelectionBar() }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            /**
+             * 处理系统返回键。
+             * 在返回前先退出多选/输入等中间态，避免直接退出页面。
+             */
             override fun handleOnBackPressed() {
                 if (selectionMode) exitSelection() else finish()
             }
@@ -143,6 +153,10 @@ class FavoritesActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         matched = FavoritesFilter.apply(all, query, timeFilter)
         page = Paging.clampPage(page, matched.size, PAGE_SIZE)
@@ -181,12 +195,20 @@ class FavoritesActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 复制相关处理。
+     *
+     * @param item 条目
+     */
     private fun copy(item: FavoriteEntity) {
         getSystemService(ClipboardManager::class.java)
             ?.setPrimaryClip(ClipData.newPlainText("favorite", item.content))
         Toast.makeText(this, "已复制", Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * 进入选中态。
+     */
     private fun enterSelection() {
         selectionMode = true
         adapter.setSelectionMode(true)
@@ -195,6 +217,9 @@ class FavoritesActivity : AppCompatActivity() {
         updateSelectionBar()
     }
 
+    /**
+     * 退出选中态。
+     */
     private fun exitSelection() {
         if (!selectionMode) return
         selectionMode = false
@@ -203,6 +228,9 @@ class FavoritesActivity : AppCompatActivity() {
         binding.selectionBar.isVisible = false
     }
 
+    /**
+     * 更新选中态栏。
+     */
     private fun updateSelectionBar() {
         if (!selectionMode) return
         val count = adapter.selectedIds().size
@@ -230,6 +258,11 @@ class FavoritesActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 确认Remove。
+     *
+     * @param item 条目
+     */
     private fun confirmRemove(item: FavoriteEntity) {
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("从收藏里移除？")
@@ -241,6 +274,10 @@ class FavoritesActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         binding.list.adapter = null
         super.onDestroy()
@@ -249,6 +286,13 @@ class FavoritesActivity : AppCompatActivity() {
     companion object {
         private const val PAGE_SIZE = 20
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @return Intent 类型结果
+         */
         fun intent(context: Context): Intent =
             Intent(context, FavoritesActivity::class.java)
     }

@@ -21,6 +21,12 @@ class ForwardDetailActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityForwardDetailBinding
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -46,6 +52,14 @@ class ForwardDetailActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_CONTENT = "forwardContent"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param content content
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, content: String): Intent =
             Intent(context, ForwardDetailActivity::class.java).putExtra(EXTRA_CONTENT, content)
     }

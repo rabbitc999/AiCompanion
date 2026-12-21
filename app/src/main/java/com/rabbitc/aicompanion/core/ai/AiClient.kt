@@ -12,6 +12,7 @@ class AiClient(
     private val remote: OpenAiCompatibleClient = OpenAiCompatibleClient(),
 ) {
 
+    /** streamChat。 */
     fun streamChat(
         config: AiEndpointConfig,
         messages: List<ChatMessage>,
@@ -22,6 +23,7 @@ class AiClient(
     ): Flow<OpenAiCompatibleClient.StreamEvent> =
         remote.streamChat(config, messages, maxRetries, allowTools, jsonOutput, webSearch)
 
+    /** completeChat。 */
     suspend fun completeChat(
         config: AiEndpointConfig,
         messages: List<ChatMessage>,

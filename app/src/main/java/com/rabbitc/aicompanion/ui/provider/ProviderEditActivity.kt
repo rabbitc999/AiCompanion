@@ -42,6 +42,12 @@ class ProviderEditActivity : AppCompatActivity() {
     private var thinkingMode = 0
     private var presetChips: List<Chip> = emptyList()
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -79,6 +85,9 @@ class ProviderEditActivity : AppCompatActivity() {
 
     // ---------- 预设 ----------
 
+    /**
+     * 构建Presets。
+     */
     private fun buildPresets() {
         val chips = mutableListOf<Chip>()
         ProviderPresets.all.forEach { preset ->
@@ -99,6 +108,12 @@ class ProviderEditActivity : AppCompatActivity() {
         presetChips = chips
     }
 
+    /**
+     * 标记预设相关处理。
+     *
+     * @param name name
+     * @param baseUrl baseUrl
+     */
     private fun markPreset(name: String, baseUrl: String) {
         presetChips.forEach { it.isChecked = false }
         val index = ProviderPresets.all.indexOfFirst { it.name == name && it.baseUrl == baseUrl }
@@ -110,6 +125,9 @@ class ProviderEditActivity : AppCompatActivity() {
     /** 输出上限超过 1000 用 k 作单位（2048→2k、400000→400k），读起来不用数零。 */
     private fun formatTokens(value: Int): String = format(value)
 
+    /**
+     * 构建Sliders。
+     */
     private fun buildSliders() {
         binding.tempSlider.addOnChangeListener { _, value, _ ->
             binding.tempLabel.text = "温度：${"%.2f".format(value)}"
@@ -121,6 +139,9 @@ class ProviderEditActivity : AppCompatActivity() {
 
     // ---------- 思考模式 ----------
 
+    /**
+     * 构建ThinkingGroup。
+     */
     private fun buildThinkingGroup() {
         val modes = listOf(0 to "跟随默认", 1 to "关闭", 2 to "开启")
         modes.forEach { (value, label) ->
@@ -139,6 +160,11 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 选择ThinkingMode。
+     *
+     * @param value 值
+     */
     private fun selectThinkingMode(value: Int) {
         thinkingMode = value
         val modes = listOf(0, 1, 2)
@@ -149,6 +175,11 @@ class ProviderEditActivity : AppCompatActivity() {
 
     // ---------- 回填 ----------
 
+    /**
+     * 绑定Values。
+     *
+     * @param item 条目
+     */
     private fun bindValues(item: AiProviderEntity?) {
         binding.title.text = if (item == null) "添加 AI 服务" else "编辑 AI 服务"
         val first = ProviderPresets.all.first()
@@ -179,6 +210,9 @@ class ProviderEditActivity : AppCompatActivity() {
         updateSaveState()
     }
 
+    /**
+     * 更新Save状态。
+     */
     private fun updateSaveState() {
         val ok = binding.nameInput.text.isNotBlank() &&
             binding.baseUrlInput.text.isNotBlank() &&
@@ -189,6 +223,9 @@ class ProviderEditActivity : AppCompatActivity() {
 
     // ---------- 模型目录 / 余额 ----------
 
+    /**
+     * fetchModels相关处理。
+     */
     private fun fetchModels() {
         val baseUrl = binding.baseUrlInput.text.toString().trim()
         if (baseUrl.isBlank()) {
@@ -211,6 +248,11 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 显示ModelPicker。
+     *
+     * @param models models
+     */
     private fun showModelPicker(models: List<RemoteModel>) {
         val labels = models.map { it.displayName }.toTypedArray()
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
@@ -220,6 +262,11 @@ class ProviderEditActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 应用Model。
+     *
+     * @param model model
+     */
     private fun applyModel(model: RemoteModel) {
         binding.modelInput.setText(model.id)
         // 服务商声明的 max_output_tokens 回填到滑块区间；超过 400k 的部分按上限收
@@ -233,12 +280,20 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * toast相关处理。
+     *
+     * @param message 消息
+     */
     private fun toast(message: String) {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
     // ---------- 保存 ----------
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         val name = binding.nameInput.text.toString().trim()
         val baseUrl = binding.baseUrlInput.text.toString().trim()
@@ -283,6 +338,14 @@ class ProviderEditActivity : AppCompatActivity() {
                 value.toString()
             }
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param providerId providerId
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, providerId: Long): Intent =
             Intent(context, ProviderEditActivity::class.java).putExtra(EXTRA_PROVIDER_ID, providerId)
     }

@@ -54,6 +54,12 @@ class ProvidersActivity : AppCompatActivity() {
         onRecharge = { openRecharge(it) },
     )
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -145,6 +151,9 @@ class ProvidersActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 发布Balances。
+     */
     private fun publishBalances() {
         adapter.balances = balances.toMap()
         adapter.balanceLoading = balanceLoading.toSet()
@@ -167,6 +176,11 @@ class ProvidersActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 确认Delete。
+     *
+     * @param item 条目
+     */
     private fun confirmDelete(item: AiProviderEntity) {
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("删除「${item.name}」？")
@@ -178,10 +192,19 @@ class ProvidersActivity : AppCompatActivity() {
 
     // ---------- 编辑（整页 Activity） ----------
 
+    /**
+     * 打开Editor。
+     *
+     * @param existing existing
+     */
     private fun openEditor(existing: AiProviderEntity?) {
         startActivity(ProviderEditActivity.intent(this, existing?.id ?: 0L))
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         super.onDestroy()
         binding.list.adapter = null

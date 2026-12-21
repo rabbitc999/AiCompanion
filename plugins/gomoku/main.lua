@@ -11,6 +11,10 @@ local EMPTY, BLACK, WHITE = 0, 1, 2
 local STATE_KEY = 'gomoku.state'
 local DIRS = { {0,1}, {1,0}, {1,1}, {1,-1} }
 
+--- 读取插件设置，空值回落到默认值
+---@param key string 键名
+---@param fallback any 缺省值
+---@return string 设置值或默认值
 -- 设置读取：AI 引擎（classic=手写启发式 / rl=训练权重搜索）、难度、复盘开关。
 -- 用户选了「只要设置页」，所以难度以设置为准；local_score/ai_choose 仍是经典引擎的核心。
 local function setting(key, fallback)
@@ -27,14 +31,39 @@ local BOARD_PX = MARGIN_PX * 2 + CELL_PX * (N - 1)
 
 -- ---------- 基础工具 ----------
 
+--- 把行列转换为线性索引
+---@param r number 半径
+---@param c number 列号
+---@return any 处理结果
 local function idx(r, c) return r * N + c + 1 end          -- r,c ∈ [0,14] → 1..225
+--- 把位置拆成行列
+---@param p table 棋子或位置对象
+---@return any 处理结果
 local function rc(p) local i = p - 1; return math.floor(i / N), i % N end
+--- 返回相反颜色或方向
+---@param c number 列号
+---@return string|number 相反颜色或方向
 local function opposite(c) return c == BLACK and WHITE or BLACK end
+--- 判断坐标是否在棋盘内
+---@param r number 半径
+---@param c number 列号
+---@return boolean 是否在棋盘内
 local function inboard(r, c) return r >= 0 and r < N and c >= 0 and c < N end
+--- 把数值限制在指定区间内
+---@param v any 数值
+---@param lo any 下界
+---@param hi any 上界
+---@return number 限制后的数值
 local function clamp(v, lo, hi) if v < lo then return lo end if v > hi then return hi end return v end
 
 -- 本盘是否启用禁手（开局时固化）。启用时黑方长连不算胜，且黑方不能落禁手点。
 local FORBIDDEN_ON = false
+--- 判断禁手规则下的胜负
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@param n number 数量
+---@return any 处理结果
 local function win_with_forbidden(board, pos, color, n)
   if n < 5 then return false end
   -- 禁手规则下黑棋恰好五子才算赢，长连（>5）是禁手，不算胜
@@ -48,6 +77,9 @@ local STOP_WORDS = {
   '停', '停止', '停下', '停了', '结束', '退出', '不玩', '别玩',
   '不下', '别下', '不想玩', '不想下', '不来了', '算了',
 }
+--- 判断文本是否表达停止意图
+---@param text string 文本
+---@return boolean 是否表达停止意图
 local function wants_stop(text)
   text = tostring(text or '')
   for _, w in ipairs(STOP_WORDS) do
@@ -59,6 +91,9 @@ end
 -- 未开局时只在 Prompt 里提醒模型「用户明确想下棋」，不自己建棋局。
 -- 状态始终由 AI 调 gomoku(new) 才进入，普通聊天照原样发。
 local CN_PUNCT = { '，', '、', '。', '；', '：', '！', '？', '～', '—', '（', '）', '《', '》' }
+--- 判断文本是否表达开始意图
+---@param text string 文本
+---@return boolean 是否表达开始意图
 local function wants_start(text)
   if wants_stop(text) then return false end
   local t = (tostring(text or ''):gsub("[%s,.;!?~%-_'\"()]", ""))
@@ -73,16 +108,25 @@ local function wants_start(text)
   return false
 end
 
+--- 创建空棋盘
+---@return table 空棋盘
 local function empty_board()
   local b = {}
   for i = 1, CELLS do b[i] = EMPTY end
   return b
 end
 
+--- 列索引转字母
+---@param c number 列号
+---@return any 处理结果
 local function col_letter(c)
   return string.char(string.byte('A') + c)
 end
 
+--- 把点击坐标转换为棋盘位置
+---@param nx number 新横坐标
+---@param ny number 新纵坐标
+---@return any 处理结果
 -- 把原生棋盘点击的 0~1 相对坐标换算成格号（1..225）。
 -- 相对坐标是相对整张 SVG viewBox，和 render_svg 的 m/cell/size 同一套几何；
 -- round 到最近交叉点，点偏了自动吸附，越界返回 nil。
@@ -97,12 +141,23 @@ local function tap_to_pos(nx, ny)
   return idx(r, c)
 end
 
+--- 把棋子代码转换为名称
+---@param c number 列号
+---@return any 处理结果
 local function stone_name(c)
   return c == BLACK and '黑棋' or '白棋'
 end
 
 -- ---------- 规则 ----------
 
+--- 统计某方向上的连续棋子数
+---@param board table 棋盘
+---@param r number 半径
+---@param c number 列号
+---@param color string 棋子颜色
+---@param dr number 行方向增量
+---@param dc number 列方向增量
+---@return table|any 处理结果
 local function stone_count(board, r, c, color, dr, dc)
   local n, rr, cc = 0, r + dr, c + dc
   while inboard(rr, cc) and board[idx(rr, cc)] == color do
@@ -111,10 +166,20 @@ local function stone_count(board, r, c, color, dr, dc)
   return n
 end
 
+--- 展开指定位置的区域
+---@param board table 棋盘
+---@param r number 半径
+---@param c number 列号
+---@return any 处理结果
 local function open_at(board, r, c)
   return inboard(r, c) and board[idx(r, c)] == EMPTY
 end
 
+--- 判断winningmove
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@return boolean 判断结果
 -- 落在 pos 是否成五（长连算赢）
 local function is_winning_move(board, pos, color)
   if board[pos] ~= EMPTY then return false end
@@ -128,6 +193,11 @@ local function is_winning_move(board, pos, color)
   return false
 end
 
+--- 判断最后一手是否形成获胜
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@return any 处理结果
 local function winner_of_last(board, pos, color)
   if not pos or pos < 1 or board[pos] ~= color then return false end
   local r, c = rc(pos)
@@ -140,11 +210,19 @@ local function winner_of_last(board, pos, color)
   return false
 end
 
+--- 判断棋盘是否已满
+---@param board table 棋盘
+---@return boolean 是否已满
 local function board_full(board)
   for i = 1, CELLS do if board[i] == EMPTY then return false end end
   return true
 end
 
+--- 判断对局是否结束
+---@param board table 棋盘
+---@param last table 上一手
+---@param last_color string 上一手的颜色
+---@return any 处理结果
 -- 只检查最后一手，判断终局：返回 0=和棋 / 1=黑胜 / 2=白胜 / nil=未结束
 local function game_over(board, last, last_color)
   if last and last_color and winner_of_last(board, last, last_color) then return last_color end
@@ -154,6 +232,9 @@ end
 
 -- ---------- AI ----------
 
+--- 列出目标位置附近的格子
+---@param board table 棋盘
+---@return table|any 处理结果
 local function nearby_cells(board)
   local marked = {}
   local any = false
@@ -178,6 +259,11 @@ local function nearby_cells(board)
   return out
 end
 
+--- 计算局部分值
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@return table|any 处理结果
 -- 单点攻防评分（移植自参考程序 localScore，改成 1-based）
 local function local_score(board, pos, color)
   local r, c = rc(pos)
@@ -220,6 +306,9 @@ local function local_score(board, pos, color)
   return score
 end
 
+--- 构造可复现的伪随机数生成器
+---@param seed number 种子
+---@return function 随机数生成器
 -- 简易伪随机（与参考程序同款 LCG），让同一局面下 AI 不总走一样
 local function make_rng(seed)
   local x = (seed or 1) % 4294967296
@@ -235,6 +324,8 @@ local DIFFICULTY = {
   hard   = { candidates = 12, noise = 0.0 },
 }
 
+--- 读取模型调用相关设置
+---@return any 处理结果
 -- 引擎 / 难度 / 复盘开关：必须在 DIFFICULTY 之后定义（引用它做难度校验）。
 local function ai_settings()
   local engine = setting('ai_engine', 'classic')
@@ -247,6 +338,12 @@ local function ai_settings()
   return engine, difficulty, review, forbid, player_side
 end
 
+--- 按难度选择着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param difficulty number|string 难度
+---@param seed number 种子
+---@return any 处理结果
 -- 选一个 AI 落点：先赢、再堵、再按评分 + 噪声挑
 local function ai_choose(board, side, difficulty, seed)
   local cfg = DIFFICULTY[difficulty] or DIFFICULTY.medium
@@ -284,6 +381,13 @@ local function ai_choose(board, side, difficulty, seed)
   return scored[pick].pos
 end
 
+--- 按难度与引擎选择着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param difficulty number|string 难度
+---@param engine string|table 引擎
+---@param seed number 种子
+---@return table|any 处理结果
 -- 统一落子入口：按设置选经典启发式或强化学习权重引擎。
 -- 禁手开启且 AI 执黑时，若引擎选中禁手点，退而求其次挑一个非禁手点。
 local function ai_move(board, side, difficulty, engine, seed)
@@ -302,6 +406,9 @@ end
 
 -- ---------- SVG 棋面（带坐标）----------
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   -- 绝大多数文本不含 XML 特殊字符：先一次 find 判断，命中才走三次 gsub。
@@ -310,6 +417,12 @@ local function esc(s)
   return s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;')
 end
 
+--- 把棋盘渲染为 SVG
+---@param board table 棋盘
+---@param last table 上一手
+---@param winner string|nil 获胜方
+---@param player_side string 玩家视角
+---@return string SVG 文本
 -- cell=38, margin=42，棋盘 15×15
 local function render_svg(board, last, winner, player_side)
   local cell, m = 38, 42
@@ -358,6 +471,8 @@ end
 
 -- ---------- 状态存取 ----------
 
+--- 从缓存加载对局状态
+---@return table 对局状态
 local function load_state()
   local raw = type(host_chat_get) == 'function' and host_chat_get(STATE_KEY) or ''
   if raw == '' then return nil end
@@ -367,17 +482,26 @@ local function load_state()
   return st
 end
 
+--- 把对局状态写入缓存
+---@param st table 对局状态
+---@return table|any 处理结果
 local function save_state(st)
   if type(host_chat_set) == 'function' then
     host_chat_set(STATE_KEY, json.encode(st))
   end
 end
 
+--- 判断是否记录了上一手
+---@param st table 对局状态
+---@return boolean 判断结果
 -- 最后一手用数字格号；0 / nil / 非数字都表示还没落子（json.null 解码成哨兵 table 也属于此类）
 local function has_last(st)
   return type(st.last) == 'number' and st.last >= 1
 end
 
+--- 返回上一手的标记文本
+---@param st table 对局状态
+---@return any 处理结果
 local function last_move_label(st)
   if not has_last(st) then return '' end
   local r, c = rc(st.last)
@@ -394,6 +518,10 @@ local REVIEW_GUIDE = '\n————\n先认准上面「本局结果」写明的
   .. '- 挑两三个最关键的转折点说透就行，别从头到尾报一遍；夸到点子上，也点出一两个能改进的地方。\n'
   .. '- 保持你平时的语气，像陪对方复盘，不要变成教练讲解或战术报告。'
 
+--- 把对局记录格式化为文本
+---@param st table 对局状态
+---@param winner string|nil 获胜方
+---@return any 处理结果
 -- 完整棋谱文本：对局结束后回传宿主，让 AI 能评价全局（而不只是最后一手）。
 -- 五子棋按落子顺序逐手列「第 N 手 黑/白 列行」，长连获胜时附上结果。
 local function record_text(st, winner)
@@ -421,6 +549,11 @@ local function record_text(st, winner)
   return head .. table.concat(parts, '；') .. result .. REVIEW_GUIDE
 end
 
+--- 按对局结果生成回复
+---@param st table 对局状态
+---@param winner string|nil 获胜方
+---@param extra string|table 附加内容
+---@return any 处理结果
 -- 把一次调用的结果打包：SVG 直接上屏，text 说清棋况
 local function reply(st, winner, extra)
   local svg = render_svg(st.board, has_last(st) and st.last or 0, winner, st.player_side)
@@ -471,6 +604,9 @@ end
 
 -- ---------- 钩子：有棋局才生效，未开局完全静默 ----------
 
+--- on_outbound hook：在消息发出前做轻量处理
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 处理后的上下文 JSON
 function on_outbound(ctx_json)
   if not load_state() then return '' end
   local ok, ctx = pcall(json.decode, ctx_json or '{}')
@@ -483,6 +619,9 @@ function on_outbound(ctx_json)
   return ''
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 function on_prompt(ctx_json)
   if not load_state() then
     local ok, ctx = pcall(json.decode, ctx_json or '{}')
@@ -505,6 +644,8 @@ end
 
 -- ---------- 入口 ----------
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 function spec()
   return json.encode({
     name = 'gomoku',
@@ -521,6 +662,10 @@ function spec()
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -674,5 +819,8 @@ function handle_tool(name, args_json)
   return json.encode({ ok = false, error = '未知操作：' .. action })
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 -- 老协议兼容
 function handle(args_json) return handle_tool('gomoku', args_json) end

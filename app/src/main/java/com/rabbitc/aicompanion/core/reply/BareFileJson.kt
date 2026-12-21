@@ -26,6 +26,10 @@ object BareFileJson {
         isLenient = true
     }
 
+    /**
+     * 解析。
+     * @param raw 原始输入
+     */
     fun parse(raw: String): File? {
         val text = raw.trim()
         if (text.isEmpty()) return null
@@ -42,6 +46,10 @@ object BareFileJson {
         return parseStrict(spanned) ?: parseLenient(spanned)
     }
 
+    /**
+     * 严格解析。
+     * @param text 文本
+     */
     private fun parseStrict(text: String): File? {
         val element = runCatching { json.parseToJsonElement(text) }.getOrNull() ?: return null
         val obj = when (element) {
@@ -70,6 +78,11 @@ object BareFileJson {
         return build(name, content)
     }
 
+    /**
+     * 构建结果。
+     * @param name 名称
+     * @param content 正文
+     */
     private fun build(name: String, content: String): File? {
         if (name.isBlank() || content.isBlank()) return null
         return File(name.take(60), content.take(200_000))

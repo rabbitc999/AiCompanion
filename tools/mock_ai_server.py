@@ -92,6 +92,7 @@ def flatten(content):
 
 
 def count_images(messages):
+    """统计所有消息 content 分段里 image_url 图片块的总数。"""
     n = 0
     for m in messages:
         c = m.get("content")
@@ -101,6 +102,7 @@ def count_images(messages):
 
 
 def last_user_text(messages):
+    """返回最后一条 user 消息的正文；没有则空串。"""
     for m in reversed(messages):
         if m.get("role") == "user":
             return flatten(m.get("content"))
@@ -108,6 +110,7 @@ def last_user_text(messages):
 
 
 def system_text(messages):
+    """把所有 system 消息正文用换行拼接返回。"""
     return "\n".join(flatten(m.get("content")) for m in messages if m.get("role") == "system")
 
 
@@ -117,6 +120,7 @@ def wants_group_json(text):
 
 
 def quote_of(text, limit=18):
+    """把文本压成单行并截到 limit 字作引用，空文本返回「你」。"""
     one = " ".join(text.split())
     if not one:
         return "你"
@@ -200,6 +204,7 @@ def apply_keyword_overrides(user_text, delay_ms):
 
 
 def chunk_text(text, size):
+    """把文本按 size 切片；空文本返回单元素空串列表。"""
     return [text[i:i + size] for i in range(0, len(text), size)] or [""]
 
 
@@ -218,12 +223,14 @@ def make_chunks(reasoning, body, size, thinking):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """模拟 OpenAI 兼容接口的请求处理器：按关键字返回不同回复并支持 SSE 流式。"""
     protocol_version = "HTTP/1.1"
     server_version = "MockAiServer/1.0"
 
     # 关掉默认的访问日志：BaseHTTPRequestHandler 的 log_request(code,size) 名字
     # 已经被 http.server 内部占用了，所以自定义的日志方法叫 log_call，别重名。
     def log_message(self, fmt, *args):
+        """禁用默认访问日志（自定义日志走 log_call，避免与内部方法重名）。"""
         pass
 
     def handle(self):
@@ -237,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 写响应 ----------
 
     def _json(self, code, obj):
+        """以 JSON 一次性响应请求（说完即关连接，避免 keep-alive 空转）。"""
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -248,11 +256,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _error(self, code, message, etype="invalid_request_error"):
+        """累计错误数并回一个 OpenAI 风格的错误 JSON。"""
         with LOCK:
             STATS["errors"] += 1
         self._json(code, {"error": {"message": message, "type": etype, "code": str(code)}})
 
     def _start_sse(self):
+        """发起 SSE 流式响应：返回 200 并设置 chunked 传输头。"""
         # HTTP/1.1 下没有 Content-Length 就必须 chunked，否则客户端会一直等
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -262,17 +272,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _write_chunk(self, text):
+        """写入一个 chunked 编码的 SSE 数据块并立即刷新。"""
         data = text.encode("utf-8")
         self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
         self.wfile.flush()
 
     def _end_chunks(self):
+        """写入 chunked 终止块（0 长度），结束 SSE 流。"""
         self.wfile.write(b"0\r\n\r\n")
         self.wfile.flush()
 
     # ---------- 路由 ----------
 
     def do_GET(self):
+        """处理 GET：/v1/models 返回模型列表，/healthz 返回运行状态，其余 404。"""
         path = self.path.split("?")[0].rstrip("/") or "/"
         if path in ("/v1/models", "/models"):
             now = int(time.time())
@@ -297,6 +310,7 @@ class Handler(BaseHTTPRequestHandler):
         self._error(404, "没有这个路径：%s" % self.path)
 
     def do_POST(self):
+        """处理 POST chat/completions：解析 JSON 请求体并交给 _handle_chat。"""
         path = self.path.split("?")[0].rstrip("/")
         if path not in ("/v1/chat/completions", "/chat/completions", "/v1/completions"):
             self._error(404, "没有这个路径：%s（应该 POST /v1/chat/completions）" % self.path)
@@ -315,6 +329,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 核心 ----------
 
     def _handle_chat(self, req, raw):
+        """核心处理：按关键字决定状态/延迟，生成回复并按流式或非流式返回。"""
         messages = req.get("messages") or []
         model = req.get("model") or "mock-chat"
         stream = bool(req.get("stream"))
@@ -421,6 +436,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- 日志 ----------
 
     def log_call(self, req, extra=""):
+        """打印一行请求摘要日志；Key 只记录是否携带与长度，绝不打印内容。"""
         messages = req.get("messages") or []
         user = last_user_text(messages)
         roles = [m.get("role", "?") for m in messages]
@@ -444,6 +460,7 @@ class Handler(BaseHTTPRequestHandler):
             print("     ↳ 用户: %s" % quote_of(" ".join(user.split()), 60))
 
     def _log_done(self, chars, chunks, elapsed, stream, key):
+        """打印一行回复完成日志：字数/耗时/分片数，并提示是否缺 Authorization 头。"""
         print("     ↳ 回复: %s / %d 字 / %.2fs%s" % (
             ("%d 片" % chunks) if stream else "整体",
             chars,
@@ -470,10 +487,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class Server(ThreadingHTTPServer):
+    """多线程 HTTP 服务器，保存分片延迟/大小与请求落盘目录供 Handler 读取。"""
     daemon_threads = True
     allow_reuse_address = True
 
     def __init__(self, addr, handler, delay_ms, chunk_size, dump_dir):
+        """以监听地址、处理器与分片/落盘参数构造服务器。"""
         super().__init__(addr, handler)
         self.delay_ms = delay_ms
         self.chunk_size = chunk_size
@@ -520,6 +539,7 @@ def local_ips():
         pass
 
     def is_private(ip):
+        """判断 IP 是否属于 RFC1918 私有网段（排除回环与链路本地）。"""
         if ip.startswith("127.") or ip.startswith("169.254."):
             return False
         if ip.startswith("10.") or ip.startswith("192.168."):
@@ -532,6 +552,7 @@ def local_ips():
 
 
 def main():
+    """解析参数、启动 mock 服务器并打印统计，Ctrl-C 优雅退出。"""
     ap = argparse.ArgumentParser(
         description="本地假 AI 服务器（OpenAI 兼容，支持 SSE 流式）",
         formatter_class=argparse.RawDescriptionHelpFormatter,

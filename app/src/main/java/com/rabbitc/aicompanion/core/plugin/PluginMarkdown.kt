@@ -10,6 +10,10 @@ import androidx.core.text.HtmlCompat
  * 避免把插件包内容变成任意 UI 注入面。
  */
 object PluginMarkdown {
+    /**
+     * 渲染。
+     * @param raw 原始输入
+     */
     fun render(raw: String): Spanned {
         val html = buildString {
             var inCode = false
@@ -33,6 +37,10 @@ object PluginMarkdown {
         return HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_LEGACY)
     }
 
+    /**
+     * 内联展开。
+     * @param text 文本
+     */
     private fun inline(text: String): String {
         var out = escape(text)
         out = out.replace(Regex("\\*\\*(.+?)\\*\\*"), "<b>$1</b>")
@@ -40,6 +48,10 @@ object PluginMarkdown {
         return out
     }
 
+    /**
+     * 转义。
+     * @param text 文本
+     */
     private fun escape(text: String): String = buildString {
         text.forEach { ch ->
             when (ch) {

@@ -136,6 +136,7 @@ SHIRTS = {
 
 
 def main():
+    """按 AVATARS 定义逐个生成矢量头像 XML 并写入 drawable 目录。"""
     os.makedirs(OUT, exist_ok=True)
     nl = CX - NECK_W / 2
     ny = NECK_TOP

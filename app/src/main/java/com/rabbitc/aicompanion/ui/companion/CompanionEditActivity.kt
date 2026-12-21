@@ -150,6 +150,12 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -243,6 +249,9 @@ class CompanionEditActivity : AppCompatActivity() {
     private fun customOptions(category: com.rabbitc.aicompanion.core.companion.CustomTraitCategory): List<String> =
         com.rabbitc.aicompanion.core.companion.CustomTraits.options(customCatalog, category)
 
+    /**
+     * 构建ChipGroups。
+     */
     private fun buildChipGroups() {
         fillMulti(
             binding.styleGroup,
@@ -310,6 +319,12 @@ class CompanionEditActivity : AppCompatActivity() {
         syncMulti(binding.expressionGroup, expressions)
     }
 
+    /**
+     * 同步Multi。
+     *
+     * @param group group
+     * @param checked 是否选中
+     */
     private fun syncMulti(group: ChipGroup, checked: Set<String>) {
         for (i in 0 until group.childCount) {
             val chip = group.getChildAt(i) as? Chip ?: continue
@@ -331,6 +346,13 @@ class CompanionEditActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 填充Multi。
+     *
+     * @param group group
+     * @param options options
+     * @param checked 是否选中
+     */
     private fun fillMulti(group: ChipGroup, options: List<String>, checked: MutableSet<String>) {
         group.removeAllViews()
         options.forEach { option ->
@@ -491,6 +513,14 @@ class CompanionEditActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 填充Single。
+     *
+     * @param group group
+     * @param options options
+     * @param current current
+     * @param onPick on选择
+     */
     private fun fillSingle(group: ChipGroup, options: List<String>, current: String, onPick: (String) -> Unit) {
         group.removeAllViews()
         options.forEach { option ->
@@ -507,6 +537,13 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * newChip相关处理。
+     *
+     * @param group group
+     * @param text 文本内容
+     * @return Chip 类型结果
+     */
     private fun newChip(group: ChipGroup, text: String): Chip {
         val chip = layoutInflater.inflate(R.layout.chip_qq, group, false) as Chip
         chip.id = View.generateViewId()
@@ -516,6 +553,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
     // ---------- 滑块 ----------
 
+    /**
+     * 构建Sliders。
+     */
     private fun buildSliders() {
         binding.sliderContainer.removeAllViews()
         allSliderKeys.forEach { key ->
@@ -530,6 +570,9 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 应用SliderValues。
+     */
     private fun applySliderValues() {
         allSliderKeys.forEachIndexed { index, key ->
             val row = binding.sliderContainer.getChildAt(index) ?: return@forEachIndexed
@@ -543,6 +586,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
     // ---------- 绑定服务 ----------
 
+    /**
+     * 构建ProviderChips。
+     */
     private fun buildProviderChips() {
         binding.providerGroup.removeAllViews()
         val names = listOf("默认") + providers.map { it.name }
@@ -563,6 +609,9 @@ class CompanionEditActivity : AppCompatActivity() {
 
     // ---------- 实时反馈 ----------
 
+    /**
+     * 重新读取并刷新数据。
+     */
     private fun refresh() {
         val conflicts = CompanionsViewModel.personalityConflicts(
             styles = styles.toList(),
@@ -585,6 +634,9 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.previewSample.text = "「" + sampleReply(styles.toList(), expressions.toList()) + "」"
     }
 
+    /**
+     * 渲染Doc。
+     */
     private fun renderDoc() {
         binding.docPreview.text = longDoc
             .takeIf { it.isNotEmpty() }
@@ -631,6 +683,9 @@ class CompanionEditActivity : AppCompatActivity() {
     /** 每次重铺头像行都重建这份列表，选中态直接照着它画，不再靠 `getChildAt(index)` 猜下标。 */
     private val avatarCells = ArrayList<AvatarCell>()
 
+    /**
+     * 构建Avatars。
+     */
     private fun buildAvatars() {
         val row = binding.avatarRowList
         row.removeAllViews()
@@ -699,6 +754,9 @@ class CompanionEditActivity : AppCompatActivity() {
         avatarCells += AvatarCell(cell, image, key, null)
     }
 
+    /**
+     * 渲染头像选中态。
+     */
     private fun renderAvatarSelection() {
         // 预设格：选中就把外圈换成主色环，没选中就什么都没有
         avatarCells.filter { it.key != null }.forEach { cell ->
@@ -738,8 +796,18 @@ class CompanionEditActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Int 类型结果
+     */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    /**
+     * 更新Save状态。
+     */
     private fun updateSaveState() {
         binding.btnSave.isEnabled = binding.nameInput.text.isNotBlank()
         binding.btnSave.alpha = if (binding.btnSave.isEnabled) 1f else 0.35f
@@ -760,6 +828,9 @@ class CompanionEditActivity : AppCompatActivity() {
         AffinityTier.DEVOTED -> "稳定"
     }
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         val name = binding.nameInput.text.toString().trim()
         if (name.isEmpty()) return
@@ -851,6 +922,14 @@ class CompanionEditActivity : AppCompatActivity() {
         /** 编辑完成。 */
         const val RESULT_UPDATED = RESULT_FIRST_USER + 2
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param companionId 角色标识
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, companionId: Long): Intent =
             Intent(context, CompanionEditActivity::class.java).putExtra(EXTRA_COMPANION_ID, companionId)
     }

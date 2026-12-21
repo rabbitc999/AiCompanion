@@ -27,21 +27,35 @@ local CITY_FILES = {
 
 local net_cache, graph_cache = {}, {}
 
+--- 把城市名规范化为键
+---@param value any 值
+---@return string 城市键
 function M.city_key(value)
   local raw = tostring(value or '')
   return CITY_ALIASES[raw:lower()] or CITY_ALIASES[raw] or raw
 end
 
+--- 把输入安全转换为数值
+---@param value any 值
+---@param fallback any 缺省值
+---@return number 数值
 function M.number(value, fallback)
   local n = tonumber(value)
   return n or fallback
 end
 
+--- 按指定小数位四舍五入
+---@param value any 值
+---@param digits number 小数位数
+---@return number 舍入后的数值
 function M.round(value, digits)
   local mul = 10 ^ (digits or 0)
   return math.floor(value * mul + 0.5) / mul
 end
 
+--- 返回指定城市的地铁网络
+---@param city string 城市名
+---@return table|nil 线路网络或 nil
 function M.network(city)
   local file = CITY_FILES[city]
   if not file then return nil end
@@ -54,29 +68,65 @@ function M.network(city)
   return net or nil
 end
 
+--- 拆分方向键为两个方向分量
+---@param key string 键名
+---@return any 处理结果
 local function dir_parts(key)
   local line, start_, end_ = tostring(key or ''):match('^([^|]+)|([^|]+)|(.+)$')
   return line, start_, end_
 end
+--- 拆分站点标识
+---@param node string 节点
+---@return any 处理结果
 local function node_parts(node)
   return tostring(node or ''):match('^(.*)|([^|]+)$')
 end
+--- 构造站点节点
+---@param dir string 方向
+---@param station string 站点
+---@return any 处理结果
 local function node(dir, station) return dir .. '|' .. station end
+--- 生成虚拟按键标识
+---@param a any 对象 A
+---@param b any 对象 B
+---@return any 处理结果
 local function virtual_key(a, b)
   return a < b and (a .. '|' .. b) or (b .. '|' .. a)
 end
+--- 向列表追加元素，已存在则不重复添加
+---@param list table 列表
+---@param value any 值
+---@return table 更新后的列表
 local function add_unique(list, value)
   for _, item in ipairs(list) do if item == value then return end end
   list[#list + 1] = value
 end
+--- 设置成对方向的映射值
+---@param tbl table 数据表
+---@param dir string 方向
+---@param from string|table 起点
+---@param to string|table 终点
+---@param value any 值
+---@return nil 无返回值
 local function set_pair(tbl, dir, from, to, value)
   tbl[dir] = tbl[dir] or {}
   tbl[dir][from] = tbl[dir][from] or {}
   tbl[dir][from][to] = value
 end
+--- 安全读取嵌套表字段
+---@param tbl table 数据表
+---@param a any 对象 A
+---@param b any 对象 B
+---@return any 查询结果，失败返回 nil
 local function get_nested(tbl, a, b)
   return tbl[a] and tbl[a][b] or nil
 end
+--- 向邻接表添加一条边
+---@param adj table 邻接表
+---@param from string|table 起点
+---@param to string|table 终点
+---@param kind string 类型
+---@return nil 无返回值
 local function add_edge(adj, from, to, kind)
   adj[from] = adj[from] or {}
   adj[from][#adj[from] + 1] = { node = to, kind = kind }
@@ -89,6 +139,9 @@ M.virtual_key = virtual_key
 M.add_unique = add_unique
 M.get_nested = get_nested
 
+--- 构建站点图
+---@param net table 线路网络
+---@return table 站点图
 function M.build_graph(net)
   if graph_cache[net.city] then return graph_cache[net.city] end
   local g = {
@@ -195,6 +248,9 @@ end
 local DAY_ABBR = { [0] = 'sat', [1] = 'sun', [2] = 'mon', [3] = 'tue',
   [4] = 'wed', [5] = 'thu', [6] = 'fri' }
 
+--- 把日期文本转换为星期描述
+---@param date_text any 日期文本
+---@return any 处理结果
 local function weekday(date_text)
   local y, m, d = tostring(date_text or ''):match('^(%d+)-(%d+)-(%d+)')
   y, m, d = tonumber(y) or 2026, tonumber(m) or 1, tonumber(d) or 1
@@ -205,11 +261,17 @@ local function weekday(date_text)
   return DAY_ABBR[h] or 'mon'
 end
 
+--- 把时钟文本转换为分钟数
+---@param text string 文本
+---@return any 处理结果
 local function clock_minutes(text)
   local h, m = tostring(text or '00:00'):match('^(%d+):(%d+)')
   return (tonumber(h) or 0) * 60 + (tonumber(m) or 0)
 end
 
+--- 估算行程耗时
+---@param args table 参数表
+---@return number 耗时（秒）
 function M.travel_time(args)
   local date_text = host_today()
   local time_text = host_time()
@@ -219,12 +281,21 @@ function M.travel_time(args)
     date = date_text, time = time_text }
 end
 
+--- 判断某天是否命中星期掩码
+---@param days number 星期掩码
+---@param day number|string 星期
+---@return any 处理结果
 local function day_matches(days, day)
   if not days or days == '' then return true end
   for token in tostring(days):gmatch('[^,]+') do if token == day then return true end end
   return false
 end
 
+--- 按时间计算发车间隔（秒）
+---@param g table 图
+---@param line_id string 线路标识
+---@param t number 时间
+---@return any 处理结果
 local function headway_seconds(g, line_id, t)
   for _, row in ipairs(g.headway) do
     if row[1] == line_id and day_matches(row[4], t.day) then
@@ -235,6 +306,11 @@ local function headway_seconds(g, line_id, t)
   return 120
 end
 
+--- 按时间计算拥挤系数
+---@param g table 图
+---@param dir_key string 方向键
+---@param t number 时间
+---@return any 处理结果
 local function crowd_factor(g, dir_key, t)
   for _, row in ipairs(g.crowd) do
     if row[1] == dir_key and day_matches(row[4], t.day) then
@@ -245,6 +321,11 @@ local function crowd_factor(g, dir_key, t)
   return 1
 end
 
+--- 估算候车等待时间
+---@param g table 图
+---@param dir_key string 方向键
+---@param t number 时间
+---@return number 等待秒数
 function M.boarding_wait(g, dir_key, t)
   local line_id = dir_parts(dir_key)
   local headway = headway_seconds(g, line_id, t)
@@ -252,6 +333,12 @@ function M.boarding_wait(g, dir_key, t)
   return headway / 2 + M.number(g.op.board, 3) + (factor - 1) * headway
 end
 
+--- 查询两方向间的换乘状态
+---@param g table 图
+---@param station string 站点
+---@param dir_a any 方向 A
+---@param dir_b any 方向 B
+---@return any 处理结果
 local function transfer_status(g, station, dir_a, dir_b)
   local a, b = dir_parts(dir_a), dir_parts(dir_b)
   local map = g.transfers[station]
@@ -260,12 +347,21 @@ local function transfer_status(g, station, dir_a, dir_b)
 end
 M.transfer_status = transfer_status
 
+--- 判断状态是否已关闭
+---@param status string|table 状态
+---@return boolean 是否已关闭
 local function is_closed(status)
   if not status or status == '' then return false end
   return status ~= 'operating' and status ~= 'out_station'
 end
 M.is_closed = is_closed
 
+--- 计算换乘耗时
+---@param g table 图
+---@param station string 站点
+---@param dir_a any 方向 A
+---@param dir_b any 方向 B
+---@return number 换乘秒数
 function M.transfer_seconds(g, station, dir_a, dir_b)
   local a, b = dir_parts(dir_a), dir_parts(dir_b)
   local key1, key2 = station .. '|' .. a .. '|' .. b, station .. '|' .. b .. '|' .. a
@@ -277,6 +373,9 @@ function M.transfer_seconds(g, station, dir_a, dir_b)
   return M.number(g.op.inner, 120)
 end
 
+--- 按偏好返回权重表
+---@param prefer string 偏好
+---@return table 权重表
 function M.weights_for(prefer)
   if prefer == '换乘最少' then
     return { time = 1, distance = 0, transfer = 900, station = 30, crowd = 0 }
@@ -286,6 +385,14 @@ function M.weights_for(prefer)
   return { time = 1, distance = 0, transfer = 0, station = 0, crowd = 2 }
 end
 
+--- 计算边的通行代价
+---@param g table 图
+---@param from string|table 起点
+---@param to string|table 终点
+---@param w string|number 权重
+---@param t number 时间
+---@param exclude_special any 是否排除特殊边
+---@return number 通行代价
 function M.edge_cost(g, from, to, w, t, exclude_special)
   local fd, fs = node_parts(from)
   local td, ts = node_parts(to)
@@ -320,6 +427,11 @@ function M.edge_cost(g, from, to, w, t, exclude_special)
   return cost
 end
 
+--- 向堆中插入元素
+---@param heap table 堆
+---@param id string|number 标识
+---@param cost number 代价
+---@return nil 无返回值
 -- ---------- 二叉堆与区间查询 ----------
 function M.heap_push(heap, id, cost)
   heap[#heap + 1] = { id = id, cost = cost }
@@ -332,6 +444,9 @@ function M.heap_push(heap, id, cost)
   end
 end
 
+--- 从堆中弹出元素
+---@param heap table 堆
+---@return any 堆顶元素
 function M.heap_pop(heap)
   local top = heap[1]
   local last = table.remove(heap)
@@ -350,6 +465,12 @@ function M.heap_pop(heap)
   return top
 end
 
+--- 按方向连续统计
+---@param g table 图
+---@param dir_key string 方向键
+---@param from string|table 起点
+---@param to string|table 终点
+---@return number 连续长度
 function M.run_for(g, dir_key, from, to)
   local run_map = get_nested(g.run, dir_key, from)
   if run_map and run_map[to] then return M.number(run_map[to], 60) end
@@ -360,6 +481,10 @@ function M.run_for(g, dir_key, from, to)
   return M.number(km, 1) * 45
 end
 
+--- 计算路径距离
+---@param g table 图
+---@param path table 路径
+---@return number 路径距离
 function M.path_distance(g, path)
   local total = 0
   for i = 1, #path - 1 do
@@ -373,6 +498,12 @@ function M.path_distance(g, path)
   return total
 end
 
+--- 计算球面距离（米）
+---@param lat1 number 起点纬度
+---@param lon1 number 起点经度
+---@param lat2 number 终点纬度
+---@param lon2 number 终点经度
+---@return number 距离（米）
 -- ---------- 地理与站名 ----------
 function M.haversine_m(lat1, lon1, lat2, lon2)
   local radius = 6371000.0
@@ -382,6 +513,12 @@ function M.haversine_m(lat1, lon1, lat2, lon2)
   return 2 * radius * math.asin(math.min(1, math.sqrt(a)))
 end
 
+--- 查找最近的地铁站
+---@param g table 图
+---@param lat number 纬度
+---@param lon number 经度
+---@param radius_m number 半径（米）
+---@return table|nil 站点信息或 nil
 function M.nearest_station(g, lat, lon, radius_m)
   local best, best_m = nil, math.huge
   for name, row in pairs(g.stations) do
@@ -402,6 +539,11 @@ local CITY_ORDER = {
   '北京', '上海', '广州', '深圳', '南京', '合肥', '天津', '徐州', '成都', '苏州', '郑州', '重庆',
 }
 
+--- 判断点是否落在多边形内
+---@param x number 横坐标
+---@param y number 纵坐标
+---@param hull table 多边形边界
+---@return boolean 是否在多边形内
 -- 射线法：点 (x, y) 是否在多边形内。hull 顶点为 [lon, lat]，故 x=lon、y=lat。
 local function point_in_polygon(x, y, hull)
   local inside = false
@@ -419,6 +561,12 @@ local function point_in_polygon(x, y, hull)
   return inside
 end
 
+--- 计算点到线段的距离（米）
+---@param lat number 纬度
+---@param lon number 经度
+---@param a any 对象 A
+---@param b any 对象 B
+---@return any 处理结果
 -- 点到线段的最短距离（米，Haversine 近似）。凸包顶点 [lon, lat]。
 local function point_to_segment_m(lat, lon, a, b)
   local alat, alon = a[2], a[1]
@@ -431,6 +579,11 @@ local function point_to_segment_m(lat, lon, a, b)
   return M.haversine_m(lat, lon, alat + t * dlat, alon + t * dlon)
 end
 
+--- 计算点到城市边界的距离（米）
+---@param lat number 纬度
+---@param lon number 经度
+---@param hull table 多边形边界
+---@return number 距离（米）
 -- 点到凸包边界的最短距离（米）；点已在凸包内时返回 0。
 local function distance_to_hull_m(lat, lon, hull)
   if point_in_polygon(lon, lat, hull) then return 0 end
@@ -444,6 +597,9 @@ local function distance_to_hull_m(lat, lon, hull)
 end
 
 --- 按位置快照自动识别城市。
+--- 按位置自动识别城市
+---@param loc any 位置
+---@return string|nil 城市名或 nil
 -- loc 来自宿主位置缓存：{ has_location, lat, lon, city, description }。
 -- 优先用 GPS 坐标 + 各城站点凸包：落在某城凸包内直接命中；否则取到凸包边界最近的城市
 -- （限 50km 内，避免把远离任何地铁城的位置硬套到最近的城市）。坐标不可用时用城市名文本兜底。
@@ -475,6 +631,8 @@ function M.detect_city(loc)
 end
 
 --- 城市参数是否表示「自动识别」。
+---@param value string|nil 待判断的城市参数
+---@return boolean 是否表示自动识别
 function M.is_auto_city(value)
   local raw = tostring(value or ''):lower():gsub('%s', '')
   if raw == '' then return true end
@@ -482,6 +640,10 @@ function M.is_auto_city(value)
     raw == 'automatic' or raw == '根据位置' or raw == 'gps' or raw == '定位'
 end
 
+--- 生成候选着法列表
+---@param g table 图
+---@param query string 查询内容
+---@return table 候选列表
 function M.candidates(g, query)
   local exact, partial = {}, {}
   local needle = tostring(query or '')

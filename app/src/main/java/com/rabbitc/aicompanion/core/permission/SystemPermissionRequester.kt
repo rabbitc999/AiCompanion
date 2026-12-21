@@ -34,6 +34,7 @@ object SystemPermissionRequester {
         launcher = launch
     }
 
+    /** 注销监听。 */
     fun unregister() {
         launcher = null
         pending.values.forEach { it.complete(false) }

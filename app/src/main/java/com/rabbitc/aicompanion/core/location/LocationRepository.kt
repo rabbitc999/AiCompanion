@@ -32,9 +32,18 @@ object LocationRepository {
     private const val KEY_LON = "lon"
     private const val KEY_ACCURACY = "accuracy"
 
+    /**
+     * 是否启用。
+     * @param context 上下文
+     */
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
+    /**
+     * 设置启用状态。
+     * @param context 上下文
+     * @param enabled 是否启用
+     */
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_ENABLED, enabled).apply()
@@ -74,6 +83,10 @@ object LocationRepository {
         }.toString()
     }
 
+    /**
+     * 读取缓存的更新时间。
+     * @param context 上下文
+     */
     fun cachedUpdatedAt(context: Context): Long =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_UPDATED_AT, 0L)
 
@@ -116,6 +129,10 @@ object LocationRepository {
         return Result.success(Unit)
     }
 
+    /**
+     * 生成提示文案。
+     * @param context 上下文
+     */
     fun hint(context: Context): String {
         if (!isEnabled(context)) return "已关闭定位权限"
         val updatedAt = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -127,6 +144,10 @@ object LocationRepository {
         }
     }
 
+    /**
+     * 清空。
+     * @param context 上下文
+     */
     private fun clear(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .remove(KEY_UPDATED_AT)

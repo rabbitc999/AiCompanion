@@ -9,27 +9,42 @@
 
 local M = {}
 
+--- 把输入安全地转换为文本
+---@param value any 值
+---@return string 文本
 local function text(value)
   if value == nil then return '' end
   return tostring(value)
 end
 
+--- 去除字符串首尾空白
+---@param value any 值
+---@return string 去空白后的字符串
 local function trim(value)
   return text(value):gsub('^%s+', ''):gsub('%s+$', '')
 end
 
+--- 对字符串做 URL 百分号编码
+---@param value any 值
+---@return string 编码后的字符串
 local function urlencode(value)
   return (text(value):gsub('[^%w%-_%.~]', function(ch)
     return string.format('%%%02X', string.byte(ch))
   end))
 end
 
+--- 按指定小数位四舍五入
+---@param value any 值
+---@return number 四舍五入后的数值
 local function round(value)
   local n = tonumber(value)
   if n == nil then return nil end
   return math.floor(n + 0.5)
 end
 
+--- 保留一位小数
+---@param value any 值
+---@return number 保留一位小数后的数值
 local function round1(value)
   local n = tonumber(value)
   if n == nil then return nil end
@@ -68,12 +83,18 @@ local WEATHER_TEXT = {
   [99] = '雷阵雨伴大冰雹',
 }
 
+--- 把天气代码翻译成中文名称
+---@param code string|number 状态码
+---@return string 天气名称
 local function weather_name(code)
   local n = tonumber(code)
   if n == nil then return '未知天气' end
   return WEATHER_TEXT[n] or string.format('未知天气（代码 %d）', n)
 end
 
+--- 请求 URL 并把响应解析为 JSON
+---@param url string 请求地址
+---@return table|nil 解析后的 JSON 或 nil
 local function get_json(url)
   local raw = host_http(json.encode({
     url = url,
@@ -96,6 +117,9 @@ local function get_json(url)
   return body, nil
 end
 
+--- 按名称或拼音搜索城市
+---@param city string 城市名
+---@return any 查询结果，失败返回 nil
 local function search_city(city)
   local query = trim(city)
   if query == '' then return nil, '缺少城市名 city' end
@@ -124,6 +148,9 @@ local function search_city(city)
   return first, nil
 end
 
+--- 格式化地点名称
+---@param place any 地点
+---@return any 处理结果
 local function place_name(place)
   local name = text(place.name)
   if name == '' then name = '这个城市' end
@@ -136,6 +163,11 @@ local function place_name(place)
   return name .. '（' .. table.concat(extras, '，') .. '）'
 end
 
+--- 从天气服务拉取指定城市的预报
+---@param lat number 纬度
+---@param lon number 经度
+---@param days number 星期掩码
+---@return any 查询结果，失败返回 nil
 local function fetch_weather(lat, lon, days)
   local url = string.format(
     'https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f' ..
@@ -152,6 +184,9 @@ local function fetch_weather(lat, lon, days)
   return body, nil
 end
 
+--- 按日期与主题生成运势结果
+---@param args table 参数表
+---@return any 处理结果
 local function build(args)
   local place, place_err = search_city(args.city)
   if place == nil then
@@ -248,10 +283,15 @@ local SPEC = {
   }, required = { 'city' } },
 }
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 function M.spec()
   return json.encode(SPEC)
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function M.handle(args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then

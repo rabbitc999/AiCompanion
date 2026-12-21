@@ -79,6 +79,7 @@ end
 
 
 def run(steps: list[dict], tmp: Path) -> list[dict]:
+    """用桌面 Lua 解释器执行猜拳插件的测试步骤序列，返回每步 STEP 结果列表。"""
     json_lib = tmp / "json_lib.lua"
     json_lib.write_text(JSON_LIB.read_text(encoding="utf-8"), encoding="utf-8")
     harness = tmp / "rps_harness.lua"
@@ -101,11 +102,13 @@ def run(steps: list[dict], tmp: Path) -> list[dict]:
 
 
 def expect(failures: list[str], ok: bool, message: str) -> None:
+    """断言 ok 为真，否则把 message 追加到 failures 列表。"""
     if not ok:
         failures.append(message)
 
 
 def main() -> int:
+    """运行猜拳插件回归测试，全部通过返回 0，缺解释器返回 2，否则返回 1。"""
     if not LUA_EXE.is_file():
         print(f"缺少 Lua 解释器：{LUA_EXE}", file=sys.stderr)
         return 2

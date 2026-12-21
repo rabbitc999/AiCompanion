@@ -11,8 +11,18 @@ local K_STATE = 'rps.state'         -- idle / await_user / await_ai（空串视�
 local K_USER = 'rps.user'           -- 用户出的拳（规范名）
 local K_INCONSISTENT = 'rps.inconsistent' -- '1' 表示矛盾文案
 
+--- 从会话隔离缓存读取数据
+---@param k string 键名
+---@return string 缓存数据或空串
 local function chat_get(k) return type(host_chat_get) == 'function' and host_chat_get(k) or '' end
+--- 向会话隔离缓存写入数据
+---@param k string 键名
+---@param v any 数值
+---@return table|any 处理结果
 local function chat_set(k, v) if type(host_chat_set) == 'function' then host_chat_set(k, v) end end
+--- 删除会话隔离缓存中的数据
+---@param k string 键名
+---@return table|any 处理结果
 local function chat_del(k) chat_set(k, '') end
 
 -- 用户主动结束：三款游戏插件共用同一组口语判定。只在 in_game 时检查，
@@ -22,6 +32,9 @@ local STOP_WORDS = {
   '不想玩', '不想猜', '不想下',
   '停', '停止', '停下', '停了', '结束', '退出', '不来了', '算了',
 }
+--- 判断文本是否表达停止意图
+---@param text string 文本
+---@return boolean 是否表达停止意图
 local function wants_stop(text)
   text = tostring(text or '')
   for _, w in ipairs(STOP_WORDS) do
@@ -34,11 +47,17 @@ end
 -- 去标点是为了接住「我想和你玩石头，剪刀，布」这种带中文逗号的说法；
 -- 「我今天被石头绊倒了」不含完整拳名组合，不会命中。
 local CN_PUNCT = { '，', '、', '。', '；', '：', '！', '？', '～', '—', '（', '）', '《', '》' }
+--- 规范化意图文本
+---@param text string 文本
+---@return table|any 处理结果
 local function normalize_intent(text)
   local t = (tostring(text or ''):gsub("[%s,.;!?~%-_'\"()]", ""))
   for _, p in ipairs(CN_PUNCT) do t = t:gsub(p, '') end
   return t
 end
+--- 判断文本是否表达开始意图
+---@param text string 文本
+---@return boolean 是否表达开始意图
 local function wants_start(text)
   if wants_stop(text) then return false end
   local t = normalize_intent(text)
@@ -48,19 +67,29 @@ local function wants_start(text)
   return false
 end
 
+--- 返回当前对局状态
+---@return table 对局状态
 local function state()
   local s = chat_get(K_STATE)
   return (s == R.AWAIT_USER or s == R.AWAIT_AI) and s or R.IDLE
 end
 
+--- 设置对局状态
+---@param s string 字符串
+---@return table|any 处理结果
 local function setState(s) chat_set(K_STATE, s) end
 
+--- 重置对局状态
+---@return table|any 处理结果
 local function reset()
   chat_del(K_USER)
   chat_del(K_INCONSISTENT)
   setState(R.IDLE)
 end
 
+--- on_outbound hook：在消息发出前做轻量处理
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 处理后的上下文 JSON
 -- 出站改写：只在 await_user（对局中等用户出拳）时接管。
 -- idle 时返回空串 = 不接管，用户消息原样发，插件完全隐形。
 function on_outbound(ctx_json)
@@ -93,6 +122,9 @@ function on_outbound(ctx_json)
   return ''
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 -- 提示词增强：严格按状态机返回，idle 一律空。
 function on_prompt(ctx_json)
   local st = state()
@@ -134,6 +166,8 @@ function on_prompt(ctx_json)
   })
 end
 
+--- 声明本插件提供的全部工具规格 JSON 数组
+---@return string 工具规格 JSON 数组
 function specs()
   return json.encode({
     {
@@ -179,6 +213,8 @@ local CANVAS_ICONS = {
   paper = 'M20 22 H80 V78 H20 Z',
 }
 
+--- 画布模式：让 AI 从候选中选择
+---@return any 处理结果
 -- 画布 AI 出拳：用会话内递增序号 + 毫秒做种子，纯 Lua LCG，避免平台 math.random 差异。
 local function canvas_ai_pick()
   local seqKey = 'rps.canvas.seq'
@@ -192,6 +228,8 @@ local function canvas_ai_pick()
   return CANVAS_MOVES[(r % 3) + 1]
 end
 
+--- 画布模式：生成可选着法的 JSON
+---@return any 处理结果
 local function canvas_choices()
   local buttons = {}
   for _, move in ipairs(CANVAS_MOVES) do
@@ -212,6 +250,9 @@ local function canvas_choices()
   })
 end
 
+--- 画布模式：执行用户点击的着法
+---@param user string|table 用户着法
+---@return any 处理结果
 local function canvas_play(user)
   local ai = canvas_ai_pick()
   local result = R.judge(ai, user)
@@ -229,6 +270,10 @@ local function canvas_play(user)
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -347,5 +392,8 @@ function handle_tool(name, args_json)
   return json.encode({ ok = false, error = '未知工具：' .. tostring(name) })
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 -- 老协议兼容：单工具回退时默认当作 rps_play（rps_start 走 specs 多工具通道）
 function handle(args_json) return handle_tool('rps_play', args_json) end

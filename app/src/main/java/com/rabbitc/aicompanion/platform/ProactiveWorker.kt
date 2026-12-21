@@ -34,6 +34,10 @@ import java.util.concurrent.TimeUnit
  */
 class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
 
+    /**
+     * 执行后台任务。
+     * @return Result
+     */
     override suspend fun doWork(): Result {
         val db = AppDatabase.get(applicationContext)
         val settings = db.appSettingsDao()
@@ -74,6 +78,11 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         return Result.success()
     }
 
+    /**
+     * 是否处于免打扰时段。
+     * @param quietStart 输入参数 quietStart
+     * @param quietEnd 输入参数 quietEnd
+     */
     private fun inQuietHours(quietStart: Int, quietEnd: Int): Boolean {
         if (quietStart == quietEnd) return false
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -110,6 +119,10 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }.getOrDefault("")
     }
 
+    /**
+     * 生成空闲状态描述。
+     * @param seconds 输入参数 seconds
+     */
     private fun describeIdle(seconds: Long): String = when {
         seconds < 60 -> "${seconds} 秒"
         seconds < 3600 -> "${seconds / 60} 分钟"

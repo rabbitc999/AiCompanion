@@ -9,13 +9,25 @@ local K_HISTORY = 'dice.history'
 local K_SEQ = 'dice.seq'
 local MAX_HISTORY = 20
 
+--- 从会话隔离缓存读取数据
+---@param k string 键名
+---@return string 缓存数据或空串
 local function chat_get(k) return type(host_chat_get) == 'function' and host_chat_get(k) or '' end
+--- 向会话隔离缓存写入数据
+---@param k string 键名
+---@param v any 数值
+---@return table|any 处理结果
 local function chat_set(k, v) if type(host_chat_set) == 'function' then host_chat_set(k, v) end end
+--- 把时间描述转换为毫秒数
+---@return number 毫秒数
 local function millis()
   if type(host_millis) == 'function' then return tonumber(host_millis()) or 0 end
   return 0
 end
 
+--- 构造可复现的伪随机数生成器
+---@param seed number 种子
+---@return function 随机数生成器
 -- 乘法同余（Park-Miller），纯 Lua、跨版本一致，避免平台 math.random 差异。
 local function make_rng(seed)
   local s = math.floor(tonumber(seed) or 1) % 2147483647
@@ -26,6 +38,9 @@ local function make_rng(seed)
   end
 end
 
+--- 为下一次抽取生成新种子
+---@param args table 参数表
+---@return any 处理结果
 local function next_seed(args)
   if args.seed ~= nil then return tonumber(args.seed) or 1 end
   local seq = (tonumber(chat_get(K_SEQ)) or 0) + 1
@@ -33,6 +48,9 @@ local function next_seed(args)
   return millis() + seq * 104729
 end
 
+--- 解析notation
+---@param raw string 原始字符串
+---@return any 处理结果
 -- 解析骰式：NdM / dM，后缀支持 +K / -K、khN（取高 N）/ klN（取低 N）、adv / dis。
 -- 返回 {count, sides, mod, keep, keepMode}；无法解析返回 nil。
 local function parse_notation(raw)
@@ -65,6 +83,10 @@ local function parse_notation(raw)
   return { count = count, sides = sides, mod = mod, keep = keep, keepMode = keepMode, label = s }
 end
 
+--- 按骰子面数生成一次投掷结果
+---@param parsed any 解析结果
+---@param rng function 随机数生成器
+---@return any 处理结果
 local function roll(parsed, rng)
   local rolls = {}
   for _ = 1, parsed.count do
@@ -97,6 +119,9 @@ local PIPS = {
   [6] = { {-1, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {1, 1} },
 }
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   -- 绝大多数文本不含 XML 特殊字符：先一次 find 判断，命中才走四次 gsub。
@@ -105,6 +130,12 @@ local function esc(s)
   return s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;'):gsub('"', '&quot;')
 end
 
+--- 生成骰子面的 SVG 片段
+---@param value any 值
+---@param sides any 面数
+---@param index number 索引
+---@param total any 总数
+---@return any 处理结果
 local function die_svg(value, sides, index, total)
   local size, gap, r = 64, 12, 28
   local x = 12 + (index - 1) * (size + gap)
@@ -128,6 +159,13 @@ local function die_svg(value, sides, index, total)
   return table.concat(L)
 end
 
+--- 把棋盘渲染为 SVG
+---@param parsed any 解析结果
+---@param rolls table 投掷结果列表
+---@param kept any 保留项
+---@param total any 总数
+---@param reason any 原因
+---@return string SVG 文本
 local function render_svg(parsed, rolls, kept, total, reason)
   local dieCount = math.min(#rolls, 8)
   local width = math.max(240, 24 + dieCount * (64 + 12))
@@ -152,6 +190,8 @@ local function render_svg(parsed, rolls, kept, total, reason)
   return table.concat(L)
 end
 
+--- 加载历史记录
+---@return table 历史记录列表
 local function load_history()
   local raw = chat_get(K_HISTORY)
   if raw == '' then return {} end
@@ -160,6 +200,9 @@ local function load_history()
   return {}
 end
 
+--- 保存历史记录
+---@param list table 列表
+---@return any 处理结果
 local function save_history(list)
   while #list > MAX_HISTORY do table.remove(list) end
   chat_set(K_HISTORY, json.encode(list))
@@ -176,6 +219,8 @@ local PANEL_CHOICES = {
   { label = '2d6', notation = '2d6', icon = 'M12 24 H44 V56 H12 Z M56 24 H88 V56 H56 Z' },
 }
 
+--- 生成结果面板的 SVG
+---@return any 处理结果
 -- 选骰式页的 SVG：一列骰子轮廓 + 提示，主要交互交给 panel.buttons。
 local function panel_svg()
   local L = {}
@@ -186,6 +231,8 @@ local function panel_svg()
   return table.concat(L)
 end
 
+--- 生成结果面板
+---@return string 结果 JSON
 -- 画布选择页入口：产出骰式按钮（自定义 args）+ 历史 / 退出。
 local function do_panel()
   local buttons = {}
@@ -208,6 +255,9 @@ local function do_panel()
   })
 end
 
+--- 执行掷骰逻辑并返回结果
+---@param args table 参数表
+---@return string 结果 JSON
 local function do_roll(args)
   local parsed = parse_notation(args.notation or args.expression or args.dice or '')
   if not parsed then
@@ -258,6 +308,8 @@ local function do_roll(args)
   })
 end
 
+--- 查看历史记录
+---@return string 结果 JSON
 local function do_history()
   local history = load_history()
   if #history == 0 then
@@ -279,12 +331,16 @@ local function do_history()
   })
 end
 
+--- 执行clear
+---@return string 结果 JSON
 local function do_clear()
   save_history({})
   chat_set(K_SEQ, '')
   return json.encode({ ok = true, tool = 'dice_clear', cleared = true, content = '已清空本会话的掷骰记录。' })
 end
 
+--- 声明本插件提供的全部工具规格 JSON 数组
+---@return string 工具规格 JSON 数组
 function specs()
   return json.encode({
     {
@@ -304,6 +360,10 @@ function specs()
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -322,4 +382,7 @@ function handle_tool(name, args_json)
   return do_roll(args)
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json) return handle_tool('roll_dice', args_json) end

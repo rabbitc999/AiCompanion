@@ -70,8 +70,10 @@ pub struct Dependency {
 pub const HOST_API_VERSION: u32 = 1;
 
 /// 语义化版本比较：只比数字段，忽略 v 前缀与预发布后缀。无法解析返回 false（保守）。
+/// `actual` 为实际版本，`required` 为最低要求；返回实际版本是否 ≥ 要求。
 pub fn version_at_least(actual: &str, required: &str) -> bool {
     if required.trim().is_empty() { return true; }
+    /// 解析版本号为数字段数组，去 v 前缀与 -/+ 后缀，任一段非数字返回 None。
     fn parse(v: &str) -> Option<Vec<u64>> {
         let core = v.trim().to_ascii_lowercase();
         let core = core.trim_start_matches('v');
@@ -100,7 +102,9 @@ impl Manifest {
     }
 }
 
+/// 清单的默认值实现：作者、版本、入口等采用通用缺省。
 impl Default for Manifest {
+    /// 用默认作者/版本 1.0.0/入口 main.lua 等填充清单。
     fn default() -> Self {
         Self {
             id: String::new(), name: String::new(), author: "小兔糖糖_OvO".into(),
@@ -138,9 +142,12 @@ pub struct SettingDef {
     #[serde(default)]
     pub multiple: bool,
 }
+/// serde 默认值：设置项类型缺省为 string。
 fn default_setting_type() -> String { "string".into() }
 
+/// 清单的加载与校验相关方法。
 impl Manifest {
+    /// 从插件目录读取并解析 manifest.json，随后校验字段合法性。
     pub fn load(dir: &Path) -> Result<Self> {
         let path = dir.join("manifest.json");
         let text = std::fs::read_to_string(&path)
@@ -152,6 +159,7 @@ impl Manifest {
         Ok(m)
     }
 
+    /// 校验 id 合法（字母数字/-/_）、entry 为包内单文件名、API 版本兼容。
     pub fn validate(&self) -> Result<()> {
         if self.id.trim().is_empty() { anyhow::bail!("插件 id 不能为空"); }
         if !self.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -171,16 +179,21 @@ impl Manifest {
         Ok(())
     }
 
+    /// 是否实现了指定 hook。
     pub fn has_hook(&self, name: &str) -> bool { self.hooks.iter().any(|h| h == name) }
+    /// 是否为工具型插件（注册函数调用）。
     #[allow(dead_code)]
     pub fn is_tool(&self) -> bool { self.kinds.iter().any(|k| k == "tool") }
+    /// 是否为提示词型插件（只注入上下文）。
     #[allow(dead_code)]
     pub fn is_prompt(&self) -> bool { self.kinds.iter().any(|k| k == "prompt") }
+    /// 是否声明了指定权限。
     pub fn has_permission(&self, p: &str) -> bool { self.permissions.iter().any(|x| x == p) }
 
     /// 把嵌套 settings（section/items）扁平化成 key → default，供 host_setting 读取。
     /// 与 ai-companion 的扁平设置视图一致：标题节点没有 key，只有 items 里的叶子才是设置。
     pub fn setting_defaults(&self) -> HashMap<String, String> {
+        /// 递归遍历设置树，把每个有 key 的叶子默认值写入 out（标题节点无 key 自动跳过）。
         fn walk(defs: &[SettingDef], out: &mut HashMap<String, String>) {
             for d in defs {
                 if !d.key.is_empty() {
@@ -231,8 +244,10 @@ pub fn host_allowed(patterns: &[String], host: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// 由 JSON 文本构造清单，供测试使用。
     fn manifest(json: &str) -> Manifest { serde_json::from_str(json).unwrap() }
 
+    /// 验证完整清单能被解析出 hook/工具/权限/设置等字段。
     #[test]
     fn parse_full_manifest() {
         let m = manifest(r#"{
@@ -250,6 +265,7 @@ mod tests {
         assert_eq!(m.api_version, 1);
     }
 
+    /// 验证嵌套 section/items 设置被扁平化为 key → default。
     #[test]
     fn nested_setting_defaults_are_flattened() {
         let m = manifest(r#"{
@@ -271,6 +287,7 @@ mod tests {
         assert!(defaults.get("风格").is_none(), "标题节点不该成为设置");
     }
 
+    /// 验证缺省字段被默认值填充。
     #[test]
     fn defaults_fill_when_fields_missing() {
         let m = manifest(r#"{"id":"x","name":"X"}"#);
@@ -279,6 +296,7 @@ mod tests {
         assert!(m.hooks.is_empty());
     }
 
+    /// 验证非法 id 与越界 entry 被拒绝。
     #[test]
     fn reject_bad_id_and_entry() {
         let mut m = manifest(r#"{"id":"bad id"}"#);
@@ -290,6 +308,7 @@ mod tests {
         assert!(m.validate().is_ok());
     }
 
+    /// 验证版本比较与 API 兼容区间判定。
     #[test]
     fn version_at_least_and_api_compatibility() {
         assert!(version_at_least("1.10.0", "1.9.0"));
@@ -311,6 +330,7 @@ mod tests {
         assert_eq!(with_dep.depends_on[0].min_version, "1.2.0");
     }
 
+    /// 验证域名白名单的精确与一级子域通配符匹配。
     #[test]
     fn host_whitelist() {
         let p = vec!["api.openai.com".into(), "*.example.com".into()];

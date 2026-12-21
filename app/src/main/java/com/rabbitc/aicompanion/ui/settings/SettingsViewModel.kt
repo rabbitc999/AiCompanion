@@ -37,11 +37,21 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    /**
+     * 设置主动。
+     *
+     * @param enabled 是否启用
+     */
     fun setProactive(enabled: Boolean) {
         proactiveEnabled.value = enabled
         viewModelScope.launch { db.appSettingsDao().setBool("proactive_enabled", enabled) }
     }
 
+    /**
+     * 设置IdleMinutes。
+     *
+     * @param minutes minutes
+     */
     fun setIdleMinutes(minutes: Int) {
         idleMinutes.value = minutes
         viewModelScope.launch {
@@ -51,11 +61,21 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    /**
+     * 设置QuietStart。
+     *
+     * @param h 高度
+     */
     fun setQuietStart(h: Int) {
         quietStart.value = h
         viewModelScope.launch { db.appSettingsDao().setInt("quiet_start_hour", h) }
     }
 
+    /**
+     * 设置QuietEnd。
+     *
+     * @param h 高度
+     */
     fun setQuietEnd(h: Int) {
         quietEnd.value = h
         viewModelScope.launch { db.appSettingsDao().setInt("quiet_end_hour", h) }
@@ -70,6 +90,12 @@ class SettingsViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     companion object {
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         */
         fun factory(context: Context) = DbViewModelFactory(context) { SettingsViewModel(it) }
     }
 }

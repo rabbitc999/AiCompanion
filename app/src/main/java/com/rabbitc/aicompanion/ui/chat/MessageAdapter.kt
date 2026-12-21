@@ -54,12 +54,22 @@ class MessageAdapter(
 
     var onToggleSelect: ((MessageEntity) -> Unit)? = null
 
+    /**
+     * 设置SelectMode。
+     *
+     * @param enabled 是否启用
+     */
     fun setSelectMode(enabled: Boolean) {
         if (selectMode == enabled) return
         selectMode = enabled
         notifyDataSetChanged()
     }
 
+    /**
+     * 设置选中项Ids。
+     *
+     * @param ids ids
+     */
     fun setSelectedIds(ids: Set<Long>) {
         if (selectedIds == ids) return
         selectedIds = ids
@@ -107,6 +117,9 @@ class MessageAdapter(
     /** 批量应用显示偏好期间抑制逐个 setter 的重绑，最后统一刷一次（见 [applyDisplayPrefs]）。 */
     private var batchingDisplayPrefs = false
 
+    /**
+     * onDisplayPrefsChanged相关处理。
+     */
     private fun onDisplayPrefsChanged() {
         if (!batchingDisplayPrefs) notifyItemRangeChanged(0, itemCount)
     }
@@ -158,17 +171,37 @@ class MessageAdapter(
         notifyItemRangeChanged(0, itemCount)
     }
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemMessageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
     }
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) {
         // 传上一条的时间进来：这一条要不要加时间分隔，取决于和上一条的间隔
         val previousAt = if (position > 0) getItem(position - 1).createdAt else null
         holder.bind(getItem(position), previousAt)
     }
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     * @param payloads payloads
+     */
     override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
         if (payloads.contains(PAYLOAD_AVATAR)) {
             holder.bindAvatar(getItem(position))
@@ -177,20 +210,40 @@ class MessageAdapter(
         }
     }
 
+    /**
+     * 列表项被回收时清理视图上的临时状态。
+     * 复用前必须还原，否则错位显示。
+     *
+     * @param holder 视图持有者
+     */
     override fun onViewRecycled(holder: VH) {
         // WebView 持有 Context，列表滚出屏幕不销毁会一直占内存
         HtmlPreview.destroyChildren(holder.b.codeContainer)
         super.onViewRecycled(holder)
     }
 
+    /**
+     * VH 类。
+     */
     inner class VH(val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root) {
 
+        /**
+         * 绑定头像。
+         *
+         * @param msg 消息
+         */
         fun bindAvatar(msg: MessageEntity) {
             AvatarLoader.bind(b.avatarAi, companionId, companionAvatarRef)
             // 「我」的头像支持用户在设置页自定义，没有自定义时回落默认矢量人像
             UserAvatarStore.bind(b.avatarUser, b.root.context)
         }
 
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param msg 消息
+         * @param previousAt previousAt
+         */
         fun bind(msg: MessageEntity, previousAt: Long?) {
             val isUser = msg.role == "user"
             bindAvatar(msg)
@@ -489,6 +542,12 @@ class MessageAdapter(
         }
     }
 
+    /**
+     * 引用标题栏相关处理。
+     *
+     * @param msg 消息
+     * @return String 类型结果
+     */
     private fun quoteHeader(msg: MessageEntity): String {
         val time = if (msg.quoteTime > 0) {
             java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -503,9 +562,23 @@ class MessageAdapter(
         const val PAYLOAD_AVATAR = "avatar"
 
         val DIFF = object : DiffUtil.ItemCallback<MessageEntity>() {
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areItemsTheSame(oldItem: MessageEntity, newItem: MessageEntity) =
                 oldItem.id == newItem.id && oldItem.role == newItem.role
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areContentsTheSame(oldItem: MessageEntity, newItem: MessageEntity) =
                 oldItem.content == newItem.content &&
                     oldItem.attachmentIds == newItem.attachmentIds &&

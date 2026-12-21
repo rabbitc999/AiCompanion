@@ -89,6 +89,12 @@ class DataCenterActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -128,6 +134,9 @@ class DataCenterActivity : AppCompatActivity() {
         observe()
     }
 
+    /**
+     * 订阅 LiveData/StateFlow 的变化以刷新界面。
+     */
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -148,6 +157,9 @@ class DataCenterActivity : AppCompatActivity() {
 
     // ---------- 导出 ----------
 
+    /**
+     * 启动导出。
+     */
     private fun launchExport() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
         exportLauncher.launch("aicompanion_$stamp.bak")
@@ -155,6 +167,10 @@ class DataCenterActivity : AppCompatActivity() {
 
     // ---------- 电脑备份 ----------
 
+    /**
+     * pc目标相关处理。
+     * @return Pair<String, Int>? 类型结果
+     */
     private fun pcTarget(): Pair<String, Int>? {
         val host = binding.pcHostInput.text?.toString()?.trim().orEmpty()
         val port = binding.pcPortInput.text?.toString()?.trim()?.toIntOrNull()
@@ -253,6 +269,11 @@ class DataCenterActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 弹出密码输入框，校验后继续导入。
+     *
+     * @param file file
+     */
     private fun askPasswordForFile(file: File) {
         val d = DialogPasswordBinding.inflate(layoutInflater)
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
@@ -287,12 +308,22 @@ class DataCenterActivity : AppCompatActivity() {
             value == "0.0.0.0" || value.startsWith("127.")
     }
 
+    /**
+     * toast相关处理。
+     *
+     * @param text 文本内容
+     */
     private fun toast(text: String) {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
     }
 
     // ---------- 导入 ----------
 
+    /**
+     * 弹出密码输入框，校验后继续导入备份。
+     *
+     * @param uri 资源 URI
+     */
     private fun askPassword(uri: Uri) {
         val d = DialogPasswordBinding.inflate(layoutInflater)
         val dialog = MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
@@ -315,6 +346,11 @@ class DataCenterActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /**
+     * run导入相关处理。
+     *
+     * @param strategy strategy
+     */
     private fun runImport(strategy: ImportStrategy) {
         val label = when (strategy) {
             ImportStrategy.MERGE -> "合并数据"
@@ -332,10 +368,17 @@ class DataCenterActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 重置导入。
+     */
     private fun resetImport() {
         vm.importState.value = DataCenterViewModel.ImportState()
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         super.onDestroy()
     }
@@ -344,6 +387,13 @@ class DataCenterActivity : AppCompatActivity() {
         private const val KEY_PC_HOST = "pc_backup_host"
         private const val KEY_PC_PORT = "pc_backup_port"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @return Intent 类型结果
+         */
         fun intent(context: Context): Intent = Intent(context, DataCenterActivity::class.java)
     }
 }

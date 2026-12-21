@@ -198,6 +198,12 @@ class ChatActivity : AppCompatActivity() {
             if (id > 0) sendFavorite(id)
         }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -243,6 +249,10 @@ class ChatActivity : AppCompatActivity() {
             else if (selectMode) exitSelectMode() else goBack()
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            /**
+             * 处理系统返回键。
+             * 在返回前先退出多选/输入等中间态，避免直接退出页面。
+             */
             override fun handleOnBackPressed() {
                 // 展开的「更多」面板先收起；再多选时系统返回先退出多选，不要直接离开聊天页
                 if (binding.morePanel.isVisible) closeMorePanel()
@@ -356,6 +366,10 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 页面重新回到前台时刷新数据或状态。
+     * 回到前台时数据可能已被其他页面改动，需重新读取。
+     */
     override fun onResume() {
         super.onResume()
         ConversationPresence.enterSingle(companionId)
@@ -376,6 +390,9 @@ class ChatActivity : AppCompatActivity() {
             // 四项偏好一次读完：原来三次 withContext(IO) 要做三次主↔IO 往返，
             // 每次往返都会推迟下面的 setter / renderHeader。这里合并成一次 IO 连续查完，
             // 再按整理好的顺序回到主线程依次赋值——读取无依赖，顺序不变、结果不变。
+            /**
+             * Prefs 类。
+             */
             data class Prefs(
                 val hideAffinity: Boolean,
                 val hideMood: Boolean,
@@ -418,6 +435,10 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 页面失去焦点时暂停进行中的工作。
+     * 避免页面不可见后仍占用资源。
+     */
     override fun onPause() {
         // 只要切出去就落一次草稿：输入中 / 选了图还没发，回来要能接着写。
         // doAfterTextChanged 已经实时存文字，这里兜底再存一次 + 补上附件。
@@ -590,6 +611,9 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 渲染语音图标。
+     */
     private fun renderVoiceIcon() {
         val on = VoiceSettings.isTtsEnabled(this)
         binding.btnVoice.setImageResource(if (on) R.drawable.ic_volume_on else R.drawable.ic_volume_off)
@@ -700,6 +724,11 @@ class ChatActivity : AppCompatActivity() {
         HtmlPreview.showFullScreen(this, block)
     }
 
+    /**
+     * 播报回复相关处理。
+     *
+     * @param text 文本内容
+     */
     private fun speakReply(text: String) {
         if (!VoiceSettings.isTtsEnabled(this)) return
         // 正文里可能混着画图的 svg 源码（image 数组会被还原成 ```svg 围栏存进 content），
@@ -711,6 +740,9 @@ class ChatActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 订阅 LiveData/StateFlow 的变化以刷新界面。
+     */
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -844,6 +876,9 @@ class ChatActivity : AppCompatActivity() {
         return "$type | $sizeText$pageText"
     }
 
+    /**
+     * 渲染标题栏。
+     */
     private fun renderHeader() {
         val c = active
         // 生成期间标题栏的「名字」让位给输入中提示，像真人聊天一样告诉用户对方正在打字；
@@ -897,10 +932,24 @@ class ChatActivity : AppCompatActivity() {
      */
     private fun setupLoadOlder() {
         binding.messageList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            /**
+             * 列表滚动时回调。
+             * 用于判断是否滚动到底部加载下一页。
+             *
+             * @param rv rv
+             * @param dx 水平位移
+             * @param dy 垂直位移
+             */
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (dy < 0) tryLoadOlder(rv)
             }
 
+            /**
+             * 滚动状态变化时回调。
+             *
+             * @param rv rv
+             * @param newState 新的滚动状态
+             */
             override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
                 if (newState == RecyclerView.SCROLL_STATE_IDLE) tryLoadOlder(rv)
             }
@@ -946,6 +995,9 @@ class ChatActivity : AppCompatActivity() {
         if (stick && items.isNotEmpty()) binding.messageList.scrollToPosition(items.size - 1)
     }
 
+    /**
+     * 渲染消息。
+     */
     private fun renderMessages() {
         // 沉默在 UI 上只表现为「已读」：占位消息连空行都不占，直接不进列表。
         val items = messages.filter {
@@ -1018,6 +1070,9 @@ class ChatActivity : AppCompatActivity() {
         border.setState(state)
     }
 
+    /**
+     * 渲染生成状态。
+     */
     private fun renderGeneration() {
         binding.errorRow.isVisible = generation.error.isNotEmpty()
         binding.errorText.text = generation.error
@@ -1028,6 +1083,9 @@ class ChatActivity : AppCompatActivity() {
         updateSendState()
     }
 
+    /**
+     * 发送Or选择图片。
+     */
     private fun sendOrPickImage() {
         photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
@@ -1111,6 +1169,12 @@ class ChatActivity : AppCompatActivity() {
         val gap = (3 * density).toInt()
         val cells = mutableListOf<android.widget.TextView>()
 
+        /**
+         * newCell相关处理。
+         *
+         * @param emoji emoji
+         * @return android.widget.TextView 类型结果
+         */
         fun newCell(emoji: String): android.widget.TextView =
             android.widget.TextView(this).apply {
                 text = emoji
@@ -1225,6 +1289,9 @@ class ChatActivity : AppCompatActivity() {
         binding.inputBox.requestFocus()
     }
 
+    /**
+     * 清空引用。
+     */
     private fun clearQuote() {
         pendingQuote = null
         binding.quotePreview.isVisible = false
@@ -1287,6 +1354,11 @@ class ChatActivity : AppCompatActivity() {
         else -> active?.name ?: msg.senderName.ifBlank { "Ta" }
     }
 
+    /**
+     * 复制To剪贴板。
+     *
+     * @param text 文本内容
+     */
     private fun copyToClipboard(text: String) {
         getSystemService(ClipboardManager::class.java)
             ?.setPrimaryClip(ClipData.newPlainText("message", text))
@@ -1294,6 +1366,11 @@ class ChatActivity : AppCompatActivity() {
 
     // ---------- 收藏 ----------
 
+    /**
+     * 收藏相关处理。
+     *
+     * @param msg 消息
+     */
     private fun favorite(msg: MessageEntity) {
         val content = displayText(msg)
         if (content.isBlank()) {
@@ -1351,6 +1428,11 @@ class ChatActivity : AppCompatActivity() {
 
     // ---------- 多选 ----------
 
+    /**
+     * 进入SelectMode。
+     *
+     * @param initialId 初始选中项标识
+     */
     private fun enterSelectMode(initialId: Long) {
         if (selectMode) return
         closeMorePanel()
@@ -1366,6 +1448,9 @@ class ChatActivity : AppCompatActivity() {
         syncSelection()
     }
 
+    /**
+     * 退出SelectMode。
+     */
     private fun exitSelectMode() {
         if (!selectMode) return
         selectMode = false
@@ -1376,6 +1461,11 @@ class ChatActivity : AppCompatActivity() {
         syncSelection()
     }
 
+    /**
+     * 切换Select。
+     *
+     * @param msg 消息
+     */
     private fun toggleSelect(msg: MessageEntity) {
         if (!selectMode || msg.id <= 0) return
         if (!selectedIds.remove(msg.id)) selectedIds.add(msg.id)
@@ -1388,6 +1478,9 @@ class ChatActivity : AppCompatActivity() {
         if (selectedIds.retainAll(valid)) syncSelection()
     }
 
+    /**
+     * 同步选中态。
+     */
     private fun syncSelection() {
         val ids = selectedIds.toSet()
         adapter.setSelectedIds(ids)
@@ -1415,6 +1508,9 @@ class ChatActivity : AppCompatActivity() {
         syncSelection()
     }
 
+    /**
+     * 复制选中项消息。
+     */
     private fun copySelectedMessages() {
         val picked = messages.filter {
             it.id in selectedIds && it.role != "system" &&
@@ -1430,6 +1526,9 @@ class ChatActivity : AppCompatActivity() {
         exitSelectMode()
     }
 
+    /**
+     * 确认Delete选中项。
+     */
     private fun confirmDeleteSelected() {
         val ids = selectedIds.toList()
         if (ids.isEmpty()) {
@@ -1510,6 +1609,10 @@ class ChatActivity : AppCompatActivity() {
         startActivity(FilePreviewActivity.intent(this, path))
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         SystemPermissionRequester.unregister()
         // 先摘掉庆祝回调：stop() 会 cancel 动画，别让它反过来再改已销毁页面的背景。

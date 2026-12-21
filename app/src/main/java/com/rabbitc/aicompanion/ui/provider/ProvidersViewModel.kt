@@ -63,6 +63,21 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         viewModelScope.launch { onLoaded(db.aiProviderDao().getById(id)) }
     }
 
+    /**
+     * 保存数据到持久层。
+     *
+     * @param existing existing
+     * @param name name
+     * @param baseUrl baseUrl
+     * @param model model
+     * @param apiKey 服务商密钥（留空表示沿用已有配置）
+     * @param temperature temperature
+     * @param maxTokens maxTokens
+     * @param streaming streaming
+     * @param vision vision
+     * @param webSearch web搜索
+     * @param fileParsing 文件Parsing
+     */
     fun save(
         existing: AiProviderEntity?,
         name: String,
@@ -123,6 +138,15 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         return runCatching { ProviderApiClient.listModels(baseUrl, key) }
     }
 
+    /**
+     * 加载Balance。
+     *
+     * @param baseUrl baseUrl
+     * @param apiKeyInput 用户填写的密钥（留空表示沿用已有配置）
+     * @param existing existing
+     * @param balanceUrl balanceUrl
+     * @return Result<BalanceInfo> 类型结果
+     */
     suspend fun loadBalance(
         baseUrl: String,
         apiKeyInput: String,
@@ -137,6 +161,13 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         return runCatching { ProviderApiClient.fetchBalance(baseUrl, key, balanceUrl) }
     }
 
+    /**
+     * 解析Key。
+     *
+     * @param apiKeyInput 用户填写的密钥（留空表示沿用已有配置）
+     * @param existing existing
+     * @return String? 类型结果
+     */
     private fun resolveKey(apiKeyInput: String, existing: AiProviderEntity?): String? {
         if (apiKeyInput.isNotBlank()) return apiKeyInput.trim()
         val ref = existing?.apiKeyRef.orEmpty()
@@ -144,6 +175,11 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         return vault.decrypt(ref)?.takeIf { it.isNotBlank() }
     }
 
+    /**
+     * 删除数据。
+     *
+     * @param provider provider
+     */
     fun delete(provider: AiProviderEntity) {
         viewModelScope.launch {
             if (provider.apiKeyRef.isNotBlank()) vault.remove(provider.apiKeyRef)
@@ -151,6 +187,11 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    /**
+     * 设置Default。
+     *
+     * @param id 标识
+     */
     fun setDefault(id: Long) {
         viewModelScope.launch { db.aiProviderDao().setDefault(id) }
     }
@@ -204,6 +245,12 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     companion object {
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         */
         fun factory(context: Context) = DbViewModelFactory(context) { ProvidersViewModel(it) }
     }
 }

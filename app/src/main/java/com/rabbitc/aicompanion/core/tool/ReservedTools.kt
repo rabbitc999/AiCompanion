@@ -59,6 +59,7 @@ object ReservedTools {
         }
     }
 
+    /** 生成规格。 */
     private fun spec(
         name: String,
         description: String,

@@ -20,6 +20,11 @@ object RichComponentSvg {
         val subText: String,
     )
 
+    /**
+     * 渲染。
+     * @param component 输入参数 component
+     * @param palette 输入参数 palette
+     */
     fun render(component: RichComponent, palette: Palette): String = when (component) {
         is RichComponent.Progress -> progress(component, palette)
         is RichComponent.Countdown -> countdown(component, palette)
@@ -30,10 +35,19 @@ object RichComponentSvg {
     fun renderAll(components: List<RichComponent>, palette: Palette): List<String> =
         components.map { render(it, palette) }
 
+    /**
+     * 转义。
+     * @param s 字符串
+     */
     private fun escape(s: String): String = s
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&apos;")
 
+    /**
+     * 进度。
+     * @param c 输入参数 c
+     * @param p 输入参数 p
+     */
     private fun progress(c: RichComponent.Progress, p: Palette): String {
         val pct = (c.value * 100f / c.max).coerceIn(0f, 100f)
         val label = escape(c.label)
@@ -47,6 +61,11 @@ object RichComponentSvg {
 </svg>""".trimIndent()
     }
 
+    /**
+     * 倒计时。
+     * @param c 输入参数 c
+     * @param p 输入参数 p
+     */
     private fun countdown(c: RichComponent.Countdown, p: Palette): String {
         val label = escape(c.label)
         val caption = escape(c.text.ifBlank { c.deadline })
@@ -60,6 +79,11 @@ object RichComponentSvg {
 </svg>""".trimIndent()
     }
 
+    /**
+     * 生成表单。
+     * @param c 输入参数 c
+     * @param p 输入参数 p
+     */
     private fun form(c: RichComponent.Form, p: Palette): String {
         val title = escape(c.title.ifBlank { c.id })
         val lines = c.fields.take(4).joinToString("\n") { f ->

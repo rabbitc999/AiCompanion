@@ -37,6 +37,12 @@ class TraitConflictsActivity : AppCompatActivity() {
     /** 非空表示这次只改原因，目标标签锁死为它，方向不能动。 */
     private var lockedTarget: String? = null
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -93,6 +99,11 @@ class TraitConflictsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 保存数据到持久层。
+     *
+     * @param ownLabel own标签
+     */
     private fun save(ownLabel: String) {
         val target = lockedTarget ?: run {
             val checkedId = binding.targetGroup.checkedChipId
@@ -122,12 +133,20 @@ class TraitConflictsActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 删除数据。
+     */
     private fun delete() {
         if (index !in conflicts.indices) return
         conflicts.removeAt(index)
         finishWith(conflicts)
     }
 
+    /**
+     * finishWith相关处理。
+     *
+     * @param list 列表
+     */
     private fun finishWith(list: List<CustomConflict>) {
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(list)))
         finish()
@@ -156,6 +175,12 @@ class TraitConflictsActivity : AppCompatActivity() {
             if (lockedTarget != null) putExtra(EXTRA_LOCKED_TARGET, lockedTarget)
         }
 
+        /**
+         * 读取结果。
+         *
+         * @param data data
+         * @return List<CustomConflict> 类型结果
+         */
         fun readResult(data: Intent?): List<CustomConflict> =
             CustomTraits.decodeConflicts(data?.getStringExtra(EXTRA_CONFLICTS))
     }

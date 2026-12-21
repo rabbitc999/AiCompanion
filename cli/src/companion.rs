@@ -56,6 +56,7 @@ pub mod mbti {
     pub fn is_none(raw: &str) -> bool { raw.trim().is_empty() }
 
     /// 自定义类型的正文；不是自定义就是空串。
+    /// 参数 `raw` 为存储值；返回去掉 CUSTOM: 前缀后的文本。
     pub fn custom_text(raw: &str) -> String {
         let t = raw.trim();
         if let Some(rest) = t.strip_prefix(CUSTOM_PREFIX) {
@@ -69,9 +70,11 @@ pub mod mbti {
     pub fn is_custom(raw: &str) -> bool { !custom_text(raw).is_empty() }
 
     /// 落在哪一档。未知字符串当自定义处理，不吞掉用户数据。
+    /// 人格类型档位：无、标准型、自定义。未知字符串当自定义处理，不吞掉用户数据。
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum Kind { None, Standard, Custom }
 
+    /// 判定存储值落在哪一档。
     pub fn kind_of(raw: &str) -> Kind {
         if is_none(raw) { Kind::None }
         else if is_custom(raw) { Kind::Custom }
@@ -88,6 +91,7 @@ pub mod mbti {
 
     /// 「选项 + 自定义文本」→ 要落库的那串值。
     /// 命中 16 型存标准大写；空 / "无" 清空；其余（含 3w5 / INTP 5w4）加前缀并截断。
+    /// 把用户输入编码为存储值：16 型存标准大写，"无"清空，其余加前缀并截断。
     pub fn encode(input: &str) -> String {
         let value = input.trim();
         if value.is_empty() || value == "无" { return NONE.into(); }
@@ -99,6 +103,7 @@ pub mod mbti {
     }
 
     /// prompt 稳定区的值：无 → 空串（模板据此整行略过）；其余 → 可直接读的标签。
+    /// 参数 `raw` 为存储值；返回注入提示词的文本。
     pub fn prompt_value(raw: &str) -> String {
         let c = custom_text(raw);
         if !c.is_empty() { c }
@@ -132,10 +137,15 @@ pub fn personality_to_prompt(p: &Personality) -> String {
 
 /// 内置标签库（与手机端 SystemTraits 逐字一致）。
 pub mod builtin {
+    /// 内置互动风格标签。
     pub const STYLES: &[&str] = &["傲娇", "腹黑", "直球", "黏人", "高冷", "慢热", "贫嘴", "撒娇", "毒舌", "温柔", "活泼", "理性", "神秘", "独立感强"];
+    /// 内置互动倾向标签。
     pub const DYNAMICS: &[&str] = &["主动型", "被动型", "占有欲", "容易吃醋", "保护欲", "支配型", "反差型", "朋友式陪伴", "恋人式陪伴"];
+    /// 内置情绪特质标签。
     pub const EMOTIONS: &[&str] = &["情绪稳定", "敏感", "细腻", "乐观", "浪漫", "容易害羞", "安慰型", "鼓励型", "共情强", "现实主义", "戏剧化表达"];
+    /// 内置表达方式标签。
     pub const EXPRESSIONS: &[&str] = &["短句", "长篇陪伴", "频繁提问", "使用昵称", "使用表情", "偶尔暧昧", "轻松玩笑", "文艺表达", "直白表达", "口语化", "正式克制"];
+    /// 内置强度滑块名称。
     pub const SLIDERS: &[&str] = &["主动程度", "黏人程度", "占有强度", "毒舌程度", "服从倾向"];
 }
 
@@ -153,13 +163,16 @@ pub struct CustomTraitDef {
     pub examples: String,
 }
 
+/// 自定义标签的默认值实现。
 impl Default for CustomTraitDef {
+    /// 用空标签与空解释构造默认项。
     fn default() -> Self {
         Self { label: String::new(), category: String::new(), explanation: String::new(), examples: String::new() }
     }
 }
 
 /// 把角色选中的自定义标签的解释/示例折成稳定区说明（手机端 CustomTraits.guide）。
+/// `selected` 为选中标签名，`catalog` 为标签目录；返回带 1200 字预算的说明串。
 pub fn trait_guide(selected: &[String], catalog: &[CustomTraitDef]) -> String {
     let selected_set: std::collections::HashSet<&str> = selected.iter().map(|s| s.as_str()).collect();
     let mut lines = Vec::new();
@@ -190,6 +203,8 @@ fn gender_key(raw: &str) -> &str {
     if v.is_empty() || v.eq_ignore_ascii_case("OTHER") { "SECRET" } else { v }
 }
 
+/// 角色自称/第三人称说明（按性别），用于稳定区提示词。
+/// `raw` 为性别存储值；返回中文人称说明串。
 pub fn describe_self(raw: &str) -> &'static str {
     match gender_key(raw) {
         "MALE" => "男（自称「我」，第三人称用「他」）",
@@ -199,6 +214,8 @@ pub fn describe_self(raw: &str) -> &'static str {
     }
 }
 
+/// 对对方性别的第三人称说明，用于稳定区提示词。
+/// `raw` 为性别存储值；返回中文人称说明串。
 pub fn describe_other(raw: &str) -> &'static str {
     match gender_key(raw) {
         "MALE" => "男（第三人称用「他」）",
@@ -217,8 +234,10 @@ pub enum RelationKind {
 }
 
 impl RelationKind {
+    /// 自定义关系类型的存储前缀。
     pub const CUSTOM_PREFIX: &'static str = "CUSTOM:";
 
+    /// 从存储字符串解析关系类型，未知值回落 STRANGER。
     pub fn from_key(raw: &str) -> Self {
         let v = raw.trim();
         if v.starts_with(Self::CUSTOM_PREFIX) { return RelationKind::CUSTOM; }
@@ -230,6 +249,7 @@ impl RelationKind {
         RelationKind::STRANGER
     }
 
+    /// 关系的中文标签（如「情侣」「陌生人」）。
     pub fn label(self) -> &'static str {
         use RelationKind::*;
         match self {
@@ -239,6 +259,7 @@ impl RelationKind {
         }
     }
 
+    /// 关系在提示词中的相处分寸说明。
     pub fn hint(self) -> &'static str {
         use RelationKind::*;
         match self {
@@ -256,6 +277,7 @@ impl RelationKind {
         }
     }
 
+    /// 把关系类型编码为存储值：自定义加前缀并截断到 10 字，其余存枚举名。
     pub fn encode(kind: RelationKind, custom_label: &str) -> String {
         if kind == RelationKind::CUSTOM {
             format!("{}{}", Self::CUSTOM_PREFIX, custom_label.trim().chars().take(10).collect::<String>())
@@ -264,6 +286,7 @@ impl RelationKind {
         }
     }
 
+    /// 取自定义关系的标签正文，非自定义返回空串。
     pub fn custom_text(raw: &str) -> String {
         let v = raw.trim();
         if let Some(rest) = v.strip_prefix(Self::CUSTOM_PREFIX) { rest.trim().to_string() } else { String::new() }
@@ -275,15 +298,23 @@ impl RelationKind {
     }
 }
 
+/// 好感度下限。
 pub const AFFINITY_MIN: i32 = -100;
+/// 好感度上限。
 pub const AFFINITY_MAX: i32 = 100;
+/// 好感度初始值。
 pub const AFFINITY_DEFAULT: i32 = 30;
+/// AI 单次可改好感度的最大幅度。
 pub const AI_MAX_STEP: i32 = 25;
+/// 达到该好感度后开始引入稳定度。
 pub const STABILITY_START: i32 = 45;
+/// 稳定度上限。
 pub const STABILITY_MAX: i32 = 100;
 
+/// 把整数限制在 min..=max 区间。
 fn clamp(value: i32, min: i32, max: i32) -> i32 { value.clamp(min, max) }
 
+/// 按好感度算出档位名与七个语气布尔位（hostile/cold/stranger/acquainted/close/intimate/devoted）。
 fn tier_of(value: i32) -> (&'static str, bool, bool, bool, bool, bool, bool, bool) {
     // 返回 (档位名, hostile, cold, stranger, acquainted, close, intimate, devoted)
     match value.clamp(AFFINITY_MIN, AFFINITY_MAX) {
@@ -324,7 +355,9 @@ pub struct RelationProfile {
     pub custom_label: String,
 }
 
+/// 关系档案的默认值实现。
 impl Default for RelationProfile {
+    /// 默认陌生人关系，初始好感度 AFFINITY_DEFAULT，稳定度 0。
     fn default() -> Self {
         Self {
             kind: RelationKind::STRANGER, affinity: AFFINITY_DEFAULT, stability: 0,
@@ -335,6 +368,7 @@ impl Default for RelationProfile {
 }
 
 impl RelationProfile {
+    /// 展示用关系类型标签，自定义关系显示用户写的标签。
     pub fn display_kind_label(&self) -> String {
         if self.kind == RelationKind::CUSTOM && !self.custom_label.is_empty() {
             self.custom_label.clone()
@@ -343,6 +377,7 @@ impl RelationProfile {
         }
     }
 
+    /// 展示用好感度档位（满档非情侣叫「至交」）。
     pub fn display_tier_label(&self) -> &'static str { display_tier(self.affinity, self.kind) }
 
     /// 好感度到顶后正向增量转稳定度；负数先扣稳定度再扣好感度（手机端 withGrowth）。
@@ -360,6 +395,7 @@ impl RelationProfile {
     }
 
     /// 稳定区片段（relation_stable.tmpl）。
+    /// 稳定区片段（relation_stable.tmpl）：性别、关系类型与分寸。
     pub fn stable_prompt(&self) -> String {
         let hint = if self.kind == RelationKind::CUSTOM {
             "（这是你自己设定的关系，具体分寸按你写的来）".to_string()
@@ -375,12 +411,14 @@ impl RelationProfile {
     }
 
     /// 扮演资料片段（relation_roleplay.tmpl）。
+    /// 扮演资料片段（relation_roleplay.tmpl），无资料时为空串。
     pub fn roleplay_prompt(&self) -> String {
         if self.roleplay.trim().is_empty() { return String::new(); }
         crate::template::render("relation_roleplay", &json!({"roleplay": self.roleplay}))
     }
 
     /// 可变区：好感度数值 + 档位语气 + relation 字段说明（手机端 volatilePartOfPrompt）。
+    /// `locked` 为关系锁定开关；返回渲染后的动态提示词。
     pub fn volatile_prompt(&self, locked: bool) -> String {
         let (_, hostile, cold, stranger, acquainted, close, intimate, devoted) = tier_of(self.affinity);
         let head = crate::template::render("relation_volatile", &json!({
@@ -477,12 +515,16 @@ impl RelationProfile {
     }
 }
 
+/// 关系亲密度序号（用于判断升格/降格），仇人最低、情侣最高。
 fn closeness(kind: RelationKind) -> i32 {
     use RelationKind::*;
     match kind { ENEMY=>0, STRANGER=>1, RIVAL=>2, MENTOR=>3, FRIEND=>4, BUDDY=>5, BRO=>6, BESTIE=>7, FAMILY=>8, LOVER=>9, CUSTOM=>4 }
 }
+/// 判断是否升格（目标亲密度高于当前）。
 fn is_escalation(from: RelationKind, to: RelationKind) -> bool { closeness(to) > closeness(from) }
+/// 判断是否降格（目标亲密度低于当前）。
 fn is_downgrade(from: RelationKind, to: RelationKind) -> bool { closeness(to) < closeness(from) }
+/// 判断是否在同一亲密圈（情侣/闺蜜/死党/基友）内互相转换。
 fn is_close_group_conversion(from: RelationKind, to: RelationKind) -> bool {
     use RelationKind::*;
     let in_group = |k| matches!(k, LOVER | BESTIE | BRO | BUDDY);
@@ -493,21 +535,27 @@ fn is_close_group_conversion(from: RelationKind, to: RelationKind) -> bool {
 pub fn has_commitment(text: &str) -> bool {
     WORDS_COMMIT.iter().any(|w| text.contains(w))
 }
+/// 升格表态关键词表。
 const WORDS_COMMIT: &[&str] = &["在一起吧", "我们在一起", "做我朋友", "做男朋友", "做女朋友", "当我朋友", "交往吧", "我们交往", "确定关系", "我喜欢你", "我爱你", "爱你", "喜欢你", "想和你在一起", "不想只做朋友", "不想只做闺蜜", "不想只做兄弟", "不只是朋友", "做我对象", "当我对象", "我们试试", "处对象"];
 
+/// 用户明确表达分手/绝交的关键词判定。
 pub fn wants_breakup(text: &str) -> bool {
     WORDS_BREAKUP.iter().any(|w| text.contains(w))
 }
+/// 分手/绝交关键词表。
 const WORDS_BREAKUP: &[&str] = &["分手", "绝交", "分开吧", "不想做朋友", "不当朋友", "别联系了", "以后当陌生人", "当仇人", "拉黑", "删除好友", "我们算了", "就这么算了", "到此为止", "再也不见", "离我远点"];
 
 // ---------- 情绪档案（手机端 MoodProfile.from） ----------
 
+/// 气质类型：冷淡、中性、敏感，决定情绪稳态与波动幅度。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Temperament { Cold, Neutral, Sensitive }
 
+/// 依恋类型：焦虑、回避、安全，影响情绪提示词口径。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Attachment { Anxious, Avoidant, Secure }
 
+/// 情绪档案：从人格推导出的稳态、波动、衰减与依恋参数。
 #[derive(Debug, Clone)]
 pub struct MoodProfile {
     pub home_v: f64,
@@ -522,6 +570,7 @@ pub struct MoodProfile {
 
 impl MoodProfile {
     /// 从人格 JSON 推导情绪参数（不新增字段，与手机端一致）。
+    /// `p` 为角色人格；返回按气质/依恋设定的情绪档案。
     pub fn from_personality(p: &Personality) -> Self {
         let text = [&p.styles[..], &p.emotions[..], &p.expressions[..]].concat().join(" ") + " " + &p.custom_note;
         let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
@@ -645,6 +694,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 验证关系类型的解析、编码与自定义标签往返一致。
     #[test]
     fn relation_kind_roundtrip() {
         assert_eq!(RelationKind::from_key("LOVER"), RelationKind::LOVER);
@@ -653,6 +703,7 @@ mod tests {
         assert_eq!(RelationKind::encode(RelationKind::CUSTOM, "师徒"), "CUSTOM:师徒");
     }
 
+    /// 验证好感度满档后增量转稳定度、负增量先扣稳定度。
     #[test]
     fn affinity_growth_overflow_to_stability() {
         let mut p = RelationProfile { affinity: 100, ..Default::default() };
@@ -664,6 +715,7 @@ mod tests {
         assert_eq!(p.affinity, 97);
     }
 
+    /// 验证自定义关系类型 AI 无权改，但好感度仍可变化。
     #[test]
     fn custom_relation_ai_cannot_change_kind_but_can_change_affinity() {
         let p = RelationProfile { kind: RelationKind::CUSTOM, custom_label: "师徒".into(), affinity: 40, ..Default::default() };
@@ -674,6 +726,7 @@ mod tests {
         assert!(note.contains("自定义"));
     }
 
+    /// 验证关系写回 JSON 时保留其它无关字段。
     #[test]
     fn parse_write_relation_preserves_other_fields() {
         let mut obj = json!({"styles": ["温柔"], "relationKind": "FRIEND", "affinity": 50}).as_object().unwrap().clone();
@@ -684,6 +737,7 @@ mod tests {
         assert_eq!(obj["styles"][0], "温柔");
     }
 
+    /// 验证滑块档位标签的边界值。
     #[test]
     fn slider_label_boundaries() {
         assert_eq!(slider_label(20), "较低");
@@ -693,6 +747,7 @@ mod tests {
 
     // ---------- MBTI（对齐手机端 MbtiTest 口径） ----------
 
+    /// 验证 MBTI 对无/标准/自定义输入的编码。
     #[test]
     fn mbti_encode_none_standard_custom() {
         use crate::companion::mbti;
@@ -705,6 +760,7 @@ mod tests {
         assert_eq!(mbti::encode("INTP 5w4"), "CUSTOM:INTP 5w4");
     }
 
+    /// 验证 MBTI 自定义正文与展示标签的提取。
     #[test]
     fn mbti_custom_text_and_label() {
         use crate::companion::mbti;
@@ -715,6 +771,7 @@ mod tests {
         assert_eq!(mbti::label_of("intp"), "INTP");
     }
 
+    /// 验证 MBTI 提示词值对「无」返回空串、其余去前缀。
     #[test]
     fn mbti_prompt_value_skips_none() {
         use crate::companion::mbti;
@@ -723,6 +780,7 @@ mod tests {
         assert_eq!(mbti::prompt_value("CUSTOM:INTP 5w4"), "INTP 5w4"); // 去前缀
     }
 
+    /// 验证 MBTI 档位分类（无/标准/自定义）。
     #[test]
     fn mbti_kind_classification() {
         use crate::companion::mbti::{self, Kind};
@@ -732,6 +790,7 @@ mod tests {
         assert_eq!(mbti::kind_of("未知值"), Kind::Standard); // 无前缀但非空 → 标准
     }
 
+    /// 验证 MBTI 自定义文本长度被截断到上限。
     #[test]
     fn mbti_custom_length_capped() {
         use crate::companion::mbti;
@@ -739,6 +798,7 @@ mod tests {
         assert_eq!(mbti::custom_text(&encoded).chars().count(), mbti::CUSTOM_MAX);
     }
 
+    /// 验证人格解析能读出 MBTI，旧档案缺省为空。
     #[test]
     fn parse_personality_reads_mbti() {
         let obj = json!({"styles": ["温柔"], "mbti": "CUSTOM:3w5"}).as_object().unwrap().clone();

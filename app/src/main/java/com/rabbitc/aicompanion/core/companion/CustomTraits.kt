@@ -84,6 +84,10 @@ object SystemTraits {
     val EXPRESSIONS = listOf("短句", "长篇陪伴", "频繁提问", "使用昵称", "使用表情", "偶尔暧昧", "轻松玩笑", "文艺表达", "直白表达", "口语化", "正式克制")
     val SLIDERS = listOf("主动程度", "黏人程度", "占有强度", "毒舌程度", "服从倾向")
 
+    /**
+     * 解析选项列表。
+     * @param category 分类
+     */
     fun options(category: CustomTraitCategory): List<String> = when (category) {
         CustomTraitCategory.STYLE -> STYLES
         CustomTraitCategory.DYNAMICS -> DYNAMICS
@@ -255,11 +259,20 @@ object CustomTraits {
     fun encodeConflicts(list: List<CustomConflict>): String =
         conflictJson.encodeToString(ListSerializer(CustomConflict.serializer()), list)
 
+    /**
+     * 解析矛盾规则配置。
+     * @param raw 原始输入
+     */
     fun decodeConflicts(raw: String?): List<CustomConflict> = runCatching {
         if (raw.isNullOrBlank()) emptyList()
         else conflictJson.decodeFromString(ListSerializer(CustomConflict.serializer()), raw)
     }.getOrDefault(emptyList())
 
+    /**
+     * 解析选项列表。
+     * @param catalog 选项目录
+     * @param category 分类
+     */
     fun options(catalog: CustomTraitCatalog, category: CustomTraitCategory): List<String> =
         (SystemTraits.options(category) + catalog.traits
             .filter { it.category == category }

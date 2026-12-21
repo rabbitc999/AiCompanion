@@ -25,6 +25,7 @@ object MetroInsets {
      * 根布局吸收系统栏（含手势条）高度：内容停在手势条上方，长页面也能滚到真正底部。
      * 插件详情这类根布局本身就是 ScrollView 时尤其需要，否则最后一张卡片会被手势条挡住、
      * 看起来像“拉不到底”。
+     * @param root 页面根布局 View
      */
     fun padRoot(root: View) {
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -35,7 +36,13 @@ object MetroInsets {
         root.requestApplyInsets()
     }
 
-    /** 标题栏吸收状态栏高度（底色随 padding 一起延伸）。 */
+    /**
+     * 标题栏吸收状态栏高度，底色随 padding 一起延伸，让标题栏与状态栏连成一片无色差。
+     *
+     * 先记下原有四边 padding，监听器里只把 statusBars 高度叠加到 top，避免多次 inset 回调
+     * 导致高度被反复累加。
+     * @param head 二级页标题栏根 View
+     */
     fun padHead(head: View) {
         val left = head.paddingLeft
         val top = head.paddingTop
@@ -52,6 +59,8 @@ object MetroInsets {
     /**
      * 输入区避让输入法：把「输入法高度 - 导航栏高度」作为底部内边距，
      * 键盘弹起时输入框正好贴在键盘上方（底栏此时由 Activity 隐藏）。
+     * @param view 需要避让键盘的输入区 View
+     * @param baseBottom 无键盘时的底部内边距，默认取当前值
      */
     fun padForIme(view: View, baseBottom: Int = view.paddingBottom) {
         val left = view.paddingLeft
@@ -76,6 +85,7 @@ object MetroInsets {
      * 白色 qq_card 底栏，其余二级页面直接是 mcPageBg 页面底色。写死一个颜色会让另外两类
      * 页面在底栏和手势条之间出现一条色差线。这里取最靠下的可见子 View 的纯色背景，
      * 取不到就回退到 root 原背景色，绘制时实时探测，底栏可见性变化也能跟上。
+     * @param root 页面根布局 View，其背景会被替换为 [BottomBarTintDrawable]
      */
     fun paintBottomBar(root: View) {
         if (root.background is BottomBarTintDrawable) return
@@ -95,6 +105,11 @@ private class BottomBarTintDrawable(
         host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> invalidateSelf() }
     }
 
+    /**
+     * 先绘制原背景，再在底部 padding 区覆盖一条探测出来的底栏同色矩形，
+     * 使手势条区域与紧邻其上的底栏视觉连成一体。
+     * @param canvas 宿主 View 的绘制画布
+     */
     override fun draw(canvas: Canvas) {
         val b = bounds
         if (base != null) {
@@ -123,24 +138,42 @@ private class BottomBarTintDrawable(
         return solidColorOf(base) ?: Color.TRANSPARENT
     }
 
+    /**
+     * 从 Drawable 中取纯色值：只认纯色和单色 GradientDrawable，其余（图片 / 复杂 drawable）返回 null。
+     * 这样底栏取色只会取到确定的纯色，不会把渐变/图片的某个像素误当底色。
+     * @param d 待取色的 Drawable，可为 null
+     * @return 纯色 ARGB 值，取不到返回 null
+     */
     private fun solidColorOf(d: Drawable?): Int? = when (d) {
         is ColorDrawable -> d.color
         is GradientDrawable -> d.color?.defaultColor
         else -> null
     }
 
+    /**
+     * 同步透明度到底层与原背景，保持整体绘制一致。
+     * @param alpha 0..255 的透明度
+     */
     override fun setAlpha(alpha: Int) {
         paint.alpha = alpha
         base?.alpha = alpha
         invalidateSelf()
     }
 
+    /**
+     * 同步颜色滤镜到底层与原背景，保持整体着色一致。
+     * @param colorFilter 颜色滤镜，null 表示清除
+     */
     override fun setColorFilter(colorFilter: ColorFilter?) {
         paint.colorFilter = colorFilter
         base?.colorFilter = colorFilter
         invalidateSelf()
     }
 
+    /**
+     * 本 Drawable 底部着色、其余区域透传，含半透明像素，故返回 TRANSLUCENT，不做不透明优化。
+     * @return [PixelFormat.TRANSLUCENT]
+     */
     @Suppress("DeprecatedCallableAddReplaceWith")
     @Deprecated("No opacity optimization needed")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT

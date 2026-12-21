@@ -50,10 +50,12 @@ COORDS = {
 
 
 def adb(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    """执行一条 adb 命令并返回结果；check 为 True 时非零退出码抛异常。"""
     return subprocess.run(["adb", *args], capture_output=True, text=True, check=check)
 
 
 def open_activity(name: str) -> None:
+    """通过 debug receiver 广播打开指定 Activity（含未导出的），并打印返回信息。"""
     # 未导出的 Activity 用 debug receiver 打开（只在 debug 包生效）
     cls = name if name.startswith(PKG) else f"{PKG}.{name.lstrip('.')}"
     result = adb(
@@ -67,15 +69,18 @@ def open_activity(name: str) -> None:
 
 
 def tap(x: int, y: int) -> None:
+    """用 adb shell input 点击屏幕绝对坐标 (x, y)。"""
     adb("shell", "input", "tap", str(x), str(y))
     print(f"tapped {x},{y}")
 
 
 def usage() -> None:
+    """打印模块文档字符串作为命令行用法说明。"""
     print(__doc__)
 
 
 def main() -> None:
+    """按 sys.argv[1] 分派到各验收子命令（open/tap/screenshot/text/install 等）。"""
     if len(sys.argv) < 2:
         usage()
         return

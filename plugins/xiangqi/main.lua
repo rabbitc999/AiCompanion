@@ -7,6 +7,10 @@ local RED, BLACK = R.RED, R.BLACK
 
 local STATE_KEY = 'xiangqi.state'
 
+--- 读取插件设置，空值回落到默认值
+---@param key string 键名
+---@param fallback any 缺省值
+---@return string 设置值或默认值
 -- 设置读取：AI 引擎（classic=手写权重 / rl=训练权重）、难度、复盘开关。
 local function setting(key, fallback)
   local v = type(host_setting) == 'function' and host_setting(key) or ''
@@ -27,6 +31,9 @@ local STOP_WORDS = {
   '停', '停止', '停下', '停了', '结束', '退出', '不玩', '别玩',
   '不下', '别下', '不想玩', '不想下', '不来了', '算了',
 }
+--- 判断文本是否表达停止意图
+---@param text string 文本
+---@return boolean 是否表达停止意图
 local function wants_stop(text)
   text = tostring(text or '')
   for _, w in ipairs(STOP_WORDS) do
@@ -38,6 +45,9 @@ end
 -- 未开局时只在 Prompt 里提醒模型「用户明确想下棋」，不自己建棋局。
 -- 状态始终由 AI 调 xiangqi(new) 才进入；走子文本对 AI 可见。
 local CN_PUNCT = { '，', '、', '。', '；', '：', '！', '？', '～', '—', '（', '）', '《', '》' }
+--- 判断文本是否表达开始意图
+---@param text string 文本
+---@return boolean 是否表达开始意图
 local function wants_start(text)
   if wants_stop(text) then return false end
   local t = (tostring(text or ''):gsub("[%s,.;!?~%-_'\"()]", ""))
@@ -52,6 +62,11 @@ end
 
 -- 子力价值（兵=1 归一化到整数，参考程序 material ×100）
 local VALUE = { [1]=10000, [2]=200, [3]=200, [4]=450, [5]=900, [6]=450, [7]=100 }
+--- 返回指定棋子的位置分值表
+---@param t number 时间
+---@param row number 行号
+---@param col number 列号
+---@return any 处理结果
 -- 位置奖励表（红方视角，黑方镜像行 9-row）；参考程序 PST 简化版
 local function pst(t, row, col)
   local center = 4 - math.abs(col - 4)
@@ -63,6 +78,10 @@ local function pst(t, row, col)
   return 0
 end
 
+--- 评估局面分值
+---@param board table 棋盘
+---@param engine string|table 引擎
+---@return any 处理结果
 -- 红方视角局面分；black 视角取负。engine=rl 时用训练权重，否则用手写权重。
 local function evaluate(board, engine)
   if engine == 'rl' then return rl.evaluate(board, RED) end
@@ -82,12 +101,19 @@ local function evaluate(board, engine)
   return score
 end
 
+--- 复制棋盘
+---@param board table 棋盘
+---@return table 棋盘副本
 local function clone(board)
   local b = {}
   for i = 1, 90 do b[i] = board[i] end
   return b
 end
 
+--- 对着法排序以提升剪枝效率
+---@param board table 棋盘
+---@param moves table 着法序列
+---@return table|any 处理结果
 -- 走法排序：吃子价值高的优先，提升 alpha-beta 剪枝效果
 local function order_moves(board, moves)
   local scored = {}
@@ -104,6 +130,16 @@ end
 
 local NEG_INF, POS_INF = -1e9, 1e9
 
+--- 在博弈树中搜索最佳着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param rootColor any 根方颜色
+---@param depth number 搜索深度
+---@param alpha number Alpha 值
+---@param beta number Beta 值
+---@param ply number 搜索层数
+---@param engine string|table 引擎
+---@return any 处理结果
 -- 极小化极大 + alpha-beta。side 为当前要走的一方；rootColor 是 AI 视角。
 local function search(board, side, rootColor, depth, alpha, beta, ply, engine)
   if depth <= 0 then
@@ -140,6 +176,12 @@ local function search(board, side, rootColor, depth, alpha, beta, ply, engine)
   end
 end
 
+--- 按难度选择着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param difficulty number|string 难度
+---@param engine string|table 引擎
+---@return any 处理结果
 local function ai_choose(board, side, difficulty, engine)
   local depth = difficulty == 'hard' and 3 or (difficulty == 'easy' and 1 or 2)
   local work = clone(board)
@@ -159,6 +201,8 @@ local function ai_choose(board, side, difficulty, engine)
   return bestMove
 end
 
+--- 读取模型调用相关设置
+---@return table|any 处理结果
 -- 引擎/难度/复盘开关：从设置页读取，开局时固化进棋局状态。
 local function ai_settings()
   local engine = setting('ai_engine', 'classic')
@@ -171,6 +215,9 @@ end
 
 -- ---------- SVG 棋面（带坐标）----------
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   s = s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;')
@@ -179,6 +226,10 @@ end
 
 local FILES = { 'a','b','c','d','e','f','g','h','i' }
 
+--- 把点击坐标转换为棋盘格
+---@param nx number 新横坐标
+---@param ny number 新纵坐标
+---@return any 处理结果
 -- 原生全屏对弈页点击的 0~1 相对坐标 → 格号（1..90）。
 -- 用 render_svg 同一套 margin/cell/viewBox 几何，点击位置才和棋子对齐。
 local function tap_to_sq(nx, ny)
@@ -190,6 +241,14 @@ local function tap_to_sq(nx, ny)
   return R.sq(row, col)
 end
 
+--- 把棋盘渲染为 SVG
+---@param board table 棋盘
+---@param lastFrom any 上一手起点
+---@param lastTo any 上一手终点
+---@param status string|table 状态
+---@param player_side string 玩家视角
+---@param selected table 选中位置
+---@return string SVG 文本
 local function render_svg(board, lastFrom, lastTo, status, player_side, selected)
   local cell, m = CELL_PX, MARGIN_PX
   local w, h = SVG_W, SVG_H
@@ -274,6 +333,8 @@ end
 
 -- ---------- 状态存取 ----------
 
+--- 从缓存加载对局状态
+---@return table 对局状态
 local function load_state()
   local raw = type(host_chat_get) == 'function' and host_chat_get(STATE_KEY) or ''
   if raw == '' then return nil end
@@ -282,10 +343,16 @@ local function load_state()
   return st
 end
 
+--- 把对局状态写入缓存
+---@param st table 对局状态
+---@return table|any 处理结果
 local function save_state(st)
   if type(host_chat_set) == 'function' then host_chat_set(STATE_KEY, json.encode(st)) end
 end
 
+--- 解析格位文本
+---@param v any 数值
+---@return any 处理结果
 -- 坐标解析：接受 "e3" / "E3" / "e,3" / 数字 sq
 local function parse_square(v)
   if type(v) == 'number' then
@@ -307,10 +374,16 @@ local function parse_square(v)
   return nil
 end
 
+--- 格式化格位文本
+---@param s string 字符串
+---@return string 格式化文本
 local function fmt_sq(s)
   return FILES[R.col_of(s)+1] .. R.row_of(s)
 end
 
+--- 返回当前对局状态
+---@param st table 对局状态
+---@return any 处理结果
 -- 人为终局（求和 / 认输）无法从棋盘局面推导，单独记在 st.result 里。
 -- current_status 优先返回它，好让终局落库 / 复盘 / 按钮禁用全部复用既有逻辑。
 -- result='draw' 双方和棋；'resign' 表示玩家认输、AI 获胜。
@@ -324,6 +397,9 @@ local function current_status(st)
   return R.game_status(st.board, st.turn, st.halfmove or 0)
 end
 
+--- 判断是否记录了上一手
+---@param st table 对局状态
+---@return boolean 判断结果
 local function has_last(st)
   return type(st.last_to) == 'number' and st.last_to >= 1
 end
@@ -338,6 +414,9 @@ local REVIEW_GUIDE = '\n————\n先认准上面「本局结果」写明的
   .. '- 挑两三个最关键的转折点说透就行，别从头到尾报一遍；夸到点子上，也点出一两个能改进的地方。\n'
   .. '- 保持你平时的语气，像陪对方复盘，不要变成教练讲解或战术报告。'
 
+--- 把对局记录格式化为文本
+---@param st table 对局状态
+---@return any 处理结果
 -- 完整棋谱文本：对局结束后回传宿主，让 AI 能评价全局。
 -- history 逐手存 {from, to, side}，用坐标记谱（列 a-i / 行 0-9），简明且无歧义。
 local function record_text(st)
@@ -371,6 +450,11 @@ local function record_text(st)
   return head .. table.concat(parts, '；') .. result .. REVIEW_GUIDE
 end
 
+--- 按对局结果生成回复
+---@param st table 对局状态
+---@param status string|table 状态
+---@param extra string|table 附加内容
+---@return nil 无返回值
 local function reply(st, status, extra)
   local selected = (type(st.selected) == 'number' and st.selected >= 1) and st.selected or 0
   local svg = render_svg(st.board, has_last(st) and st.last_from or 0,
@@ -448,6 +532,9 @@ end
 
 -- ---------- 钩子：有棋局才生效，未开局完全静默 ----------
 
+--- on_outbound hook：在消息发出前做轻量处理
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 处理后的上下文 JSON
 function on_outbound(ctx_json)
   if not load_state() then return '' end
   local ok, ctx = pcall(json.decode, ctx_json or '{}')
@@ -460,6 +547,9 @@ function on_outbound(ctx_json)
   return ''
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 function on_prompt(ctx_json)
   if not load_state() then
     local ok, ctx = pcall(json.decode, ctx_json or '{}')
@@ -483,6 +573,8 @@ end
 
 -- ---------- 入口 ----------
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 function spec()
   return json.encode({
     name = 'xiangqi',
@@ -499,6 +591,10 @@ function spec()
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -710,4 +806,7 @@ function handle_tool(name, args_json)
   return json.encode({ ok = false, error = '未知操作：' .. action })
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json) return handle_tool('xiangqi', args_json) end

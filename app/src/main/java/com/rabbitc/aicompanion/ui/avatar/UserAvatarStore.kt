@@ -21,9 +21,19 @@ object UserAvatarStore {
     private var cachedBitmap: Bitmap? = null
     private var cachedStamp: String? = null
 
+    /**
+     * prefs相关处理。
+     *
+     * @param context 上下文
+     */
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * 文件相关处理。
+     *
+     * @param context 上下文
+     */
     private fun file(context: Context) = File(File(context.filesDir, "avatar"), FILE_NAME)
 
     /** 存图路径；文件不存在时返回 null（视为使用默认头像）。 */
@@ -32,6 +42,12 @@ object UserAvatarStore {
         return path.takeIf { File(it).exists() }
     }
 
+    /**
+     * 是否包含Custom。
+     *
+     * @param context 上下文
+     * @return Boolean 类型结果
+     */
     fun hasCustom(context: Context): Boolean = currentPath(context) != null
 
     /**
@@ -63,6 +79,9 @@ object UserAvatarStore {
     /** 清除全部本地数据时顺带删掉头像文件。 */
     fun clear(context: Context) = reset(context)
 
+    /**
+     * invalidate相关处理。
+     */
     fun invalidate() {
         cachedBitmap = null
         cachedStamp = null
@@ -74,6 +93,12 @@ object UserAvatarStore {
         if (bitmap != null) view.setImageBitmap(bitmap) else view.setImageResource(AvatarPresets.user)
     }
 
+    /**
+     * 位图相关处理。
+     *
+     * @param context 上下文
+     * @return Bitmap? 类型结果
+     */
     private fun bitmap(context: Context): Bitmap? {
         val path = currentPath(context) ?: return null
         val stamp = "$path@${File(path).lastModified()}"

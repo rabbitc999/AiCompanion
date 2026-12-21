@@ -80,6 +80,7 @@ def district_name(name: str, path: list[str]) -> str:
 
 
 def make_row(x: dict, levels: set[int], kind: str):
+    """把原始行政区节点转换为紧凑数据行，不符合条件时返回 None。"""
     if x.get("level") not in levels:
         return None
     lat, lon = x.get("lat"), x.get("lon")
@@ -93,6 +94,7 @@ def make_row(x: dict, levels: set[int], kind: str):
 
 
 def main() -> int:
+    """读取行政区划 JSON，生成城市表与区县反查表；成功返回 0，输入非法返回 1。"""
     src = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_INPUT
     if not src.exists():
         print(f"输入文件不存在：{src}", file=sys.stderr)

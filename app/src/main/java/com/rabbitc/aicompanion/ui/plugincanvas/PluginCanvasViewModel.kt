@@ -87,6 +87,9 @@ class PluginCanvasViewModel(
         val style: String = "normal",
     )
 
+    /**
+     * CanvasState 类。
+     */
     data class CanvasState(
         val svg: String = "",
         val text: String = "",
@@ -268,10 +271,16 @@ class PluginCanvasViewModel(
         }
     }
 
+    /**
+     * consumeEvent相关处理。
+     */
     fun consumeEvent() {
         _event.value = null
     }
 
+    /**
+     * Parsed 类。
+     */
     private data class Parsed(
         val ok: Boolean,
         val svg: String,
@@ -306,6 +315,12 @@ class PluginCanvasViewModel(
         )
     }.getOrNull()
 
+    /**
+     * 解析Buttons。
+     *
+     * @param el el
+     * @return List<Button> 类型结果
+     */
     private fun parseButtons(el: JsonElement): List<Button> {
         val arr = el as? JsonArray ?: return emptyList()
         return arr.mapNotNull { item ->
@@ -348,6 +363,16 @@ class PluginCanvasViewModel(
     }.getOrNull()
 
     companion object {
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         * @param companionId 角色标识
+         * @param tool tool
+         * @param startArgs startArgs
+         * @return ViewModelProvider.Factory 类型结果
+         */
         fun factory(
             context: Context,
             companionId: Long,
@@ -355,6 +380,13 @@ class PluginCanvasViewModel(
             startArgs: String,
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
+            /**
+             * 创建 ViewModel 实例并注入依赖。
+             * 把数据库等共享依赖集中注入，避免各 ViewModel 自行获取。
+             *
+             * @param modelClass ViewModel 类型
+             * @return T 类型结果
+             */
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val app = context.applicationContext as CompanionApp
                 return PluginCanvasViewModel(

@@ -28,6 +28,9 @@ import com.rabbitc.aicompanion.R
  */
 object ConversationActionPopup {
 
+    /**
+     * Item 类。
+     */
     data class Item(val label: String, val action: () -> Unit)
 
     private const val ARROW_W_DP = 14
@@ -42,6 +45,13 @@ object ConversationActionPopup {
         if (items.isEmpty()) return
 
         val density = activity.resources.displayMetrics.density
+        /**
+         * dp 转 px。
+         * 布局代码里需按屏幕密度换算。
+         *
+         * @param value 值
+         * @return Int 类型结果
+         */
         fun dp(value: Int): Int = (value * density).toInt()
 
         val arrowW = dp(ARROW_W_DP)
@@ -130,6 +140,14 @@ object ConversationActionPopup {
             inputMethodMode = PopupWindow.INPUT_METHOD_NOT_NEEDED
         }
         val onScroll = object : RecyclerView.OnScrollListener() {
+            /**
+             * 列表滚动时回调。
+             * 用于判断是否滚动到底部加载下一页。
+             *
+             * @param recyclerView recyclerView
+             * @param dx 水平位移
+             * @param dy 垂直位移
+             */
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 popup.dismiss()
             }

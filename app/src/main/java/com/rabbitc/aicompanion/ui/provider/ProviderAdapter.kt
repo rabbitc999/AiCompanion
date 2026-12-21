@@ -53,14 +53,35 @@ class ProviderAdapter(
             }
         }
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH {
         val binding = ItemProviderBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return VH(binding)
     }
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
+    /**
+     * VH 类。
+     */
     inner class VH(private val b: ItemProviderBinding) : RecyclerView.ViewHolder(b.root) {
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param item 条目
+         */
         fun bind(item: AiProviderEntity) {
             b.name.text = item.name
             b.defaultTag.isVisible = item.isDefault
@@ -99,9 +120,23 @@ class ProviderAdapter(
 
     private companion object {
         val DIFF = object : DiffUtil.ItemCallback<AiProviderEntity>() {
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areItemsTheSame(oldItem: AiProviderEntity, newItem: AiProviderEntity) =
                 oldItem.id == newItem.id
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areContentsTheSame(oldItem: AiProviderEntity, newItem: AiProviderEntity) =
                 oldItem == newItem
         }

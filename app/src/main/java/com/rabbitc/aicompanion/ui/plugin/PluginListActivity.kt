@@ -92,6 +92,10 @@ class PluginListActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 是否包含LocationPermission。
+     * @return Boolean 类型结果
+     */
     private fun hasLocationPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED ||
@@ -116,6 +120,12 @@ class PluginListActivity : AppCompatActivity() {
     private fun anyLocationPluginEnabled(): Boolean =
         manager.allManifests().any { m -> "location" in m.permissions && manager.isEnabled(m.id) }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -128,8 +138,29 @@ class PluginListActivity : AppCompatActivity() {
         binding.btnImport.setOnClickListener { showImportDialog() }
         binding.btnAuditAll.setOnClickListener { startActivity(PluginAuditActivity.intent(this)) }
         binding.pluginSearch.addTextChangedListener(object : TextWatcher {
+            /**
+             * 文本变化前记录现场。
+             *
+             * @param s s
+             * @param start start
+             * @param count count
+             * @param after after
+             */
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            /**
+             * 文本变化过程中处理。
+             *
+             * @param s s
+             * @param start start
+             * @param before before
+             * @param count count
+             */
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            /**
+             * 文本变化后处理。
+             *
+             * @param s s
+             */
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString()?.trim().orEmpty()
                 page = 0
@@ -198,6 +229,10 @@ class PluginListActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         lifecycleScope.launch {
             allManifests = runCatching { manager.scan() }
@@ -236,6 +271,11 @@ class PluginListActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * add行相关处理。
+     *
+     * @param manifest manifest
+     */
     private fun addRow(manifest: PluginManifest) {
         val row = ItemPluginRowBinding.inflate(LayoutInflater.from(this), binding.pluginList, false)
         row.pluginName.text = manifest.name

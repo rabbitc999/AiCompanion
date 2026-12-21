@@ -111,6 +111,10 @@ class ForwardSummarizer(
                 json.parseToJsonElement(raw.substring(start, end + 1)) as? JsonObject
             }.getOrNull() ?: return null
 
+            /**
+             * 读取字段值。
+             * @param key 键名
+             */
             fun field(key: String) = obj[key]?.jsonPrimitive?.content?.trim().orEmpty()
             val digest = Digest(
                 people = field("people"),

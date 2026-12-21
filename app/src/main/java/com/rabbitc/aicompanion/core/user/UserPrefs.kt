@@ -34,6 +34,10 @@ object UserPrefs {
      */
     private var app: Context? = null
 
+    /**
+     * 初始化。
+     * @param context 上下文
+     */
     fun init(context: Context) {
         app = context.applicationContext
     }
@@ -66,6 +70,10 @@ object UserPrefs {
     fun sanitize(value: String): String =
         value.replace(Regex("[\\s\\u3000]+"), " ").trim().take(NICKNAME_MAX)
 
+    /**
+     * 读取偏好设置。
+     * @param context 上下文
+     */
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

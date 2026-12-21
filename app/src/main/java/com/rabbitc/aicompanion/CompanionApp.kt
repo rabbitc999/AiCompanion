@@ -96,6 +96,7 @@ class CompanionApp : Application() {
         }
     }
 
+    /** 应用启动时初始化。 */
     override fun onCreate() {
         super.onCreate()
         UserPrefs.init(this)

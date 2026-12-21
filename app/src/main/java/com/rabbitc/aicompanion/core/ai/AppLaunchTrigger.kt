@@ -21,6 +21,10 @@ object AppLaunchTrigger {
     /** 只用「用」字还不够——「用某应用导航/付款/扫码」才算跳转意图。 */
     private val USE_INTENTS = listOf("导航", "付款", "支付", "扫码", "打车")
 
+    /**
+     * matches。
+     * @param text 文本
+     */
     fun matches(text: String): Boolean {
         val normalized = text.replace(Regex("\\s+"), "").lowercase()
         if (normalized.isBlank()) return false

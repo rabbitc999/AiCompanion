@@ -7,6 +7,12 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
+/**
+ * 应用数据库：单实例，集中登记全部实体与版本迁移。
+ *
+ * 用应用上下文构建，进程内只保留一份；实体清单与 [get] 里注册的迁移一一对应，
+ * 任一端改动都要同步，否则启动时 Room 的 schema 校验会失败。
+ */
 @Database(
     entities = [
         CompanionEntity::class,
@@ -28,20 +34,73 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
+    /** 获取角色 DAO。 */
     abstract fun companionDao(): CompanionDao
 
+    /**
+     * 获取好感度 DAO。
+     * @return RelationPointDao
+     */
     abstract fun relationPointDao(): RelationPointDao
+    /**
+     * 获取情绪事件 DAO。
+     * @return MoodEventDao
+     */
     abstract fun moodEventDao(): MoodEventDao
+    /**
+     * 获取会话 DAO。
+     * @return ConversationDao
+     */
     abstract fun conversationDao(): ConversationDao
+    /**
+     * 获取消息 DAO。
+     * @return MessageDao
+     */
     abstract fun messageDao(): MessageDao
+    /**
+     * 获取收藏 DAO。
+     * @return FavoriteDao
+     */
     abstract fun favoriteDao(): FavoriteDao
+    /**
+     * 获取记忆 DAO。
+     * @return MemoryDao
+     */
     abstract fun memoryDao(): MemoryDao
+    /**
+     * 获取画像 DAO。
+     * @return SoulInsightDao
+     */
     abstract fun soulInsightDao(): SoulInsightDao
+    /**
+     * 获取画像历史 DAO。
+     * @return InsightHistoryDao
+     */
     abstract fun insightHistoryDao(): InsightHistoryDao
+    /**
+     * 获取附件 DAO。
+     * @return AttachmentDao
+     */
     abstract fun attachmentDao(): AttachmentDao
+    /**
+     * 获取 AI 服务 DAO。
+     * @return AiProviderDao
+     */
     abstract fun aiProviderDao(): AiProviderDao
+    /**
+     * 获取设置 DAO。
+     * @return AppSettingsDao
+     */
     abstract fun appSettingsDao(): AppSettingsDao
+    /**
+     * 获取插件设置 DAO。
+     * @return com.rabbitc.aicompanion.core.plugin.PluginSettingDao
+     */
     abstract fun pluginSettingDao(): com.rabbitc.aicompanion.core.plugin.PluginSettingDao
+    /**
+     * 获取插件状态 DAO。
+     * @return com.rabbitc.aicompanion.core.plugin.PluginStateDao
+     */
     abstract fun pluginStateDao(): com.rabbitc.aicompanion.core.plugin.PluginStateDao
 
     companion object {
@@ -50,6 +109,10 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** v1 -> v2：消息收藏列 + 画像历史表 + 设置表。 */
         private val MIGRATION_1_2 = object : Migration(1, 2) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE messages ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
                 db.execSQL(
@@ -69,6 +132,10 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** v2 -> v3：AI 服务新增思考模式开关。 */
         private val MIGRATION_2_3 = object : Migration(2, 3) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE ai_providers ADD COLUMN thinkingMode INTEGER NOT NULL DEFAULT 0")
             }
@@ -81,6 +148,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 老数据落到 `type='single'` / `senderId=0` / `turnIndex=0`，单聊行为完全不变。
          */
         private val MIGRATION_3_4 = object : Migration(3, 4) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN type TEXT NOT NULL DEFAULT 'single'")
                 db.execSQL("ALTER TABLE conversations ADD COLUMN topic TEXT NOT NULL DEFAULT ''")
@@ -123,6 +194,10 @@ abstract class AppDatabase : RoomDatabase() {
      * 索引名必须和 Room 自动生成的一致（`index_<表>_<列>`），否则 schema 校验会在启动时崩。
      */
     private val MIGRATION_5_6 = object : Migration(5, 6) {
+        /**
+         * 执行数据库迁移。
+         * @param db db
+         */
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -152,6 +227,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 索引名必须和 Room 生成的一致（`index_<表>_<列>`）。
          */
         private val MIGRATION_6_7 = object : Migration(6, 7) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -188,6 +267,10 @@ abstract class AppDatabase : RoomDatabase() {
      * 全部带默认值，老数据保持不置顶、无未读。
      */
     private val MIGRATION_7_8 = object : Migration(7, 8) {
+        /**
+         * 执行数据库迁移。
+         * @param db db
+         */
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `companions` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE `companions` ADD COLUMN `unreadCount` INTEGER NOT NULL DEFAULT 0")
@@ -205,6 +288,10 @@ abstract class AppDatabase : RoomDatabase() {
      * `remoteFileId` 只有开启模型文件解析并上传成功后才有值。
      */
     private val MIGRATION_8_9 = object : Migration(8, 9) {
+        /**
+         * 执行数据库迁移。
+         * @param db db
+         */
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `ai_providers` ADD COLUMN `supportsWebSearch` INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE `ai_providers` ADD COLUMN `supportsFileParsing` INTEGER NOT NULL DEFAULT 0")
@@ -219,6 +306,10 @@ abstract class AppDatabase : RoomDatabase() {
      * 默认空串，老消息不会凭空多出一行「情绪」。
      */
     private val MIGRATION_9_10 = object : Migration(9, 10) {
+        /**
+         * 执行数据库迁移。
+         * @param db db
+         */
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE `messages` ADD COLUMN `moodHint` TEXT NOT NULL DEFAULT ''")
         }
@@ -229,6 +320,10 @@ abstract class AppDatabase : RoomDatabase() {
      * 索引名必须和 Room 自动生成的一致，否则启动时会做 schema 校验失败。
      */
     private val MIGRATION_10_11 = object : Migration(10, 11) {
+        /**
+         * 执行数据库迁移。
+         * @param db db
+         */
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
                 """
@@ -255,6 +350,10 @@ abstract class AppDatabase : RoomDatabase() {
     }
 
     private val MIGRATION_4_5 = object : Migration(4, 5) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE conversations ADD COLUMN setting TEXT NOT NULL DEFAULT ''")
             }
@@ -268,6 +367,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 这些都是客户端生成的卡片，不含用户输入，删掉不丢内容。
          */
         private val MIGRATION_11_12 = object : Migration(11, 12) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP TABLE IF EXISTS `call_sessions`")
                 db.execSQL("DELETE FROM `messages` WHERE `content` LIKE '[[CALL:%'")
@@ -282,6 +385,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 索引名必须和 Room 生成的一致（`index_<表>_<列>`），否则启动时 schema 校验失败。
          */
         private val MIGRATION_12_13 = object : Migration(12, 13) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteId` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `messages` ADD COLUMN `quoteSender` TEXT NOT NULL DEFAULT ''")
@@ -305,6 +412,10 @@ abstract class AppDatabase : RoomDatabase() {
 
         /** v13 -> v14：插件系统。只建两张新表，不动任何老数据。 */
         private val MIGRATION_13_14 = object : Migration(13, 14) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     "CREATE TABLE IF NOT EXISTS `plugin_settings` (" +
@@ -333,6 +444,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 只加两列，老数据一行不动。
          */
         private val MIGRATION_14_15 = object : Migration(14, 15) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `memories` ADD COLUMN `supersedesId` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `memories` ADD COLUMN `supersededBy` INTEGER NOT NULL DEFAULT 0")
@@ -348,6 +463,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 拆过的消息不再含空行，重跑天然幂等。
          */
         private val MIGRATION_15_16 = object : Migration(15, 16) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 com.rabbitc.aicompanion.core.data.AssistantBubbleMigrator.migrate(db)
             }
@@ -361,6 +480,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 图片原样保留。迁移只在这一刻跑一次，拆出的逻辑见 [AvatarMigrator]。
          */
         private val MIGRATION_16_17 = object : Migration(16, 17) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 com.rabbitc.aicompanion.core.data.AvatarMigrator.migrate(db)
             }
@@ -372,6 +495,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 温度用 -1 表示跟随（Double 列不适合 nullable + 默认），思考 / 文件解析同理。
          */
         private val MIGRATION_17_18 = object : Migration(17, 18) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiOverrideEnabled` INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE `companions` ADD COLUMN `aiTemperature` REAL NOT NULL DEFAULT -1.0")
@@ -391,6 +518,10 @@ abstract class AppDatabase : RoomDatabase() {
          * 这一套；索引名必须和 Room 生成的一致，否则启动时的 schema 校验会失败。
          */
         private val MIGRATION_18_19 = object : Migration(18, 19) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("DROP TABLE IF EXISTS `group_members`")
 
@@ -463,6 +594,10 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 读取键值。
+         * @param context 上下文
+         */
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(

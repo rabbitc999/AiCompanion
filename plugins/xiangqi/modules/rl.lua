@@ -13,6 +13,8 @@ local KING, ADVISOR, ELEPHANT, HORSE, ROOK, CANNON, SOLDIER = 1, 2, 3, 4, 5, 6, 
 local FALLBACK_MATERIAL = { 0.0000, 0.2000, 0.0984, 0.1296, 0.1696, 0.1892, 0.1615, 0.1123 }
 local FALLBACK_PST_W    = { 0.0000, 0.0000, 0.0000, 0.0000, -0.0238, 0.0827, 0.1194, 0.7107 }
 
+--- 加载 AI 评估权重
+---@return table 权重表
 local function load_weights()
   local raw = type(host_read_asset) == 'function' and host_read_asset('data/rl-weights.json') or nil
   if not raw or raw == '' then return FALLBACK_MATERIAL, FALLBACK_PST_W end
@@ -32,7 +34,13 @@ end
 
 local MATERIAL, PST_W = load_weights()
 
+--- 返回棋子类型
+---@param p table 棋子或位置对象
+---@return any 处理结果
 local function type_of(p) return p % 8 end
+--- 返回棋子颜色
+---@param p table 棋子或位置对象
+---@return any 处理结果
 local function color_of(p) return p == 0 and RED or math.floor(p / 8) end
 
 -- 红方视角位置表（与 Chess/chess/src/evaluation.ts buildPst 一致）
@@ -56,6 +64,9 @@ local PST = (function()
   return tables
 end)()
 
+--- 提取局面特征
+---@param board table 棋盘
+---@return table 特征表
 -- 14 维特征（红方视角）：0~6 子力差/16，7~13 位置差/100
 function M.features(board)
   local f = {}
@@ -76,6 +87,9 @@ function M.features(board)
   return f
 end
 
+--- 评估red
+---@param board table 棋盘
+---@return table|any 处理结果
 -- 红方视角局面价值
 local function evaluate_red(board)
   local f = M.features(board)
@@ -86,6 +100,10 @@ local function evaluate_red(board)
   return value
 end
 
+--- 评估局面分值
+---@param board table 棋盘
+---@param side string 行棋方
+---@return number 局面分值
 -- 指定方视角的整数分，量级与经典引擎一致（将死分 -100000 远大于任何局面分）
 function M.evaluate(board, side)
   local v = evaluate_red(board)

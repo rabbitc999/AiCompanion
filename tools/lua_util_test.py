@@ -16,6 +16,7 @@ LUA_EXE = ROOT / "android-lua/target/release/lua54.exe"
 
 
 def main() -> int:
+    """调用桌面 Lua 解释器运行公共工具库单测；返回进程退出码，缺解释器返回 2。"""
     if not LUA_EXE.is_file():
         print(f"缺少 Lua 解释器：{LUA_EXE}", file=sys.stderr)
         return 2

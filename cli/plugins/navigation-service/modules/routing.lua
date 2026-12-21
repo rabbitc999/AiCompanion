@@ -3,6 +3,14 @@
 local C = require('modules.common')
 local M = {}
 
+--- 在站点图上求最短路径
+---@param g table 图
+---@param start string|table 起点
+---@param finish string|table 终点
+---@param w string|number 权重
+---@param t number 时间
+---@param exclude_special any 是否排除特殊边
+---@return any 处理结果
 local function dijkstra(g, start, finish, w, t, exclude_special)
   local starts = g.stationLines[start] or {}
   local dist, prev, heap = {}, {}, {}
@@ -55,12 +63,23 @@ local function dijkstra(g, start, finish, w, t, exclude_special)
   return path
 end
 
+--- 在图中查找路径
+---@param g table 图
+---@param start string|table 起点
+---@param finish string|table 终点
+---@param prefer string 偏好
+---@param t number 时间
+---@return table|nil 路径或 nil
 function M.find_path(g, start, finish, prefer, t)
   local w = C.weights_for(prefer)
   return dijkstra(g, start, finish, w, t, true) or
     dijkstra(g, start, finish, w, t, false)
 end
 
+--- 统计换乘次数
+---@param g table 图
+---@param path table 路径
+---@return number 换乘次数
 function M.count_transfers(g, path)
   local total = 0
   for i = 1, #path - 1 do
@@ -74,6 +93,12 @@ function M.count_transfers(g, path)
   return total
 end
 
+--- 统计路径信息
+---@param g table 图
+---@param path table 路径
+---@param t number 时间
+---@param start_dir string 起始方向
+---@return table 路径统计
 function M.path_stats(g, path, t, start_dir)
   local train, stop, transfer, entry, wait = 0, 0, 0, 0, 0
   local has_ride = false
@@ -103,6 +128,10 @@ function M.path_stats(g, path, t, start_dir)
     total = train + stop + transfer + entry + wait }
 end
 
+--- 把路径转换为分步指引
+---@param g table 图
+---@param path table 路径
+---@return table 分步指引
 function M.get_steps(g, path)
   local raw = {}
   local current_dir, current_stations = nil, {}
@@ -195,6 +224,9 @@ function M.get_steps(g, path)
   return merged
 end
 
+--- 把分步指引格式化为文本
+---@param steps table 分步指引列表
+---@return string 指引文本
 function M.format_guide(steps)
   local parts = {}
   for i, step in ipairs(steps) do

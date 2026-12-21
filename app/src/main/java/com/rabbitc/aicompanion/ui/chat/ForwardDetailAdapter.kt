@@ -22,15 +22,37 @@ import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
  */
 class ForwardDetailAdapter : ListAdapter<ForwardItem, ForwardDetailAdapter.VH>(DIFF) {
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(ItemForwardBubbleBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) {
         val previousAt = if (position > 0) getItem(position - 1).at else null
         holder.bind(getItem(position), previousAt)
     }
 
+    /**
+     * VH 类。
+     */
     inner class VH(private val b: ItemForwardBubbleBinding) : RecyclerView.ViewHolder(b.root) {
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param item 条目
+         * @param previousAt previousAt
+         */
         fun bind(item: ForwardItem, previousAt: Long?) {
             val showTime = ChatTimeLabels.startsGroup(previousAt, item.at)
             b.timeHeader.isVisible = showTime
@@ -65,9 +87,23 @@ class ForwardDetailAdapter : ListAdapter<ForwardItem, ForwardDetailAdapter.VH>(D
         val DIFF = object : DiffUtil.ItemCallback<ForwardItem>() {
             // 同一会话里可能有多条内容一样、时间一样的消息（虽然少见），用位置无法区分；
             // 转发详情是一次性快照、不刷新，直接全量替换即可。
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areItemsTheSame(oldItem: ForwardItem, newItem: ForwardItem) =
                 oldItem === newItem
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areContentsTheSame(oldItem: ForwardItem, newItem: ForwardItem) =
                 oldItem == newItem
         }

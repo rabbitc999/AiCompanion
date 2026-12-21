@@ -22,13 +22,34 @@ class HiddenConversationAdapter(
     private val onLongPress: (ConversationRow, android.view.View) -> Unit,
 ) : ListAdapter<ConversationRow, HiddenConversationAdapter.VH>(DIFF) {
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(ItemChatListBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
+    /**
+     * VH 类。
+     */
     inner class VH(private val b: ItemChatListBinding) : RecyclerView.ViewHolder(b.root) {
 
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param item 条目
+         */
         fun bind(item: ConversationRow) {
             when (item) {
                 is ConversationRow.Single -> {
@@ -73,10 +94,26 @@ class HiddenConversationAdapter(
         private val DATE = SimpleDateFormat("MM-dd", Locale.getDefault())
 
         private val DIFF = object : DiffUtil.ItemCallback<ConversationRow>() {
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             * @return Boolean 类型结果
+             */
             override fun areItemsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
                 oldItem is ConversationRow.Single && newItem is ConversationRow.Single &&
                     oldItem.row.companionId == newItem.row.companionId
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             * @return Boolean 类型结果
+             */
             override fun areContentsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
                 oldItem == newItem
         }

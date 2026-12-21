@@ -18,6 +18,12 @@ class UpdateActivity : AppCompatActivity() {
     private lateinit var binding: ActivityUpdateBinding
     private var checkingUpdate = false
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -38,6 +44,11 @@ class UpdateActivity : AppCompatActivity() {
         binding.btnCheckUpdate.setOnClickListener { checkUpdate(manual = true) }
     }
 
+    /**
+     * 检查更新。
+     *
+     * @param manual manual
+     */
     private fun checkUpdate(manual: Boolean) {
         if (checkingUpdate) return
         checkingUpdate = true

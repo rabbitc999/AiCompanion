@@ -26,6 +26,11 @@ class TemplateEngine(private val loader: (String) -> String) {
         return out.toString()
     }
 
+    /**
+     * 切分模板节点并缓存。
+     * @param name 模板名
+     * @return 解析后的节点列表；同一模板只解析一次，避免每次渲染都重新分词
+     */
     private fun nodesOf(name: String): List<Node> =
         parsed.getOrPut(name) { Parser(tokenize(loader(name))).parseAll() }
 
@@ -37,6 +42,11 @@ class TemplateEngine(private val loader: (String) -> String) {
         data class Tag(val name: String, val arg: String) : Token
     }
 
+    /**
+     * 把模板源码切成文本 / 变量 / 标签 token。
+     * @param source 模板源码
+     * @return token 序列；`{# ... #}` 注释直接丢弃
+     */
     private fun tokenize(source: String): List<Token> {
         val tokens = mutableListOf<Token>()
         val text = StringBuilder()
@@ -45,6 +55,7 @@ class TemplateEngine(private val loader: (String) -> String) {
             val varAt = source.indexOf("{{", i)
             val tagAt = source.indexOf("{%", i)
             val commentAt = source.indexOf("{#", i)
+            // 三种标记里取最靠前的那个，先出现的先处理，保证替换顺序与书写顺序一致。
             val next = listOf(varAt, tagAt, commentAt).filter { it >= 0 }.minOrNull()
             if (next == null) {
                 text.append(source, i, source.length)
@@ -79,6 +90,11 @@ class TemplateEngine(private val loader: (String) -> String) {
         return tokens
     }
 
+    /**
+     * 把标签内容拆成「标签名 + 参数」。
+     * @param body 标签体内文本（如 `if moodEnabled`）
+     * @return 标签 token；无空格时参数为空串（如 `endif`）
+     */
     private fun tokenTag(body: String): Token.Tag {
         val space = body.indexOfFirst { it.isWhitespace() }
         return if (space < 0) {
@@ -101,8 +117,17 @@ class TemplateEngine(private val loader: (String) -> String) {
     private inner class Parser(private val tokens: List<Token>) {
         private var pos = 0
 
+        /**
+         * 解析全部 token。
+         * @return 完整的节点列表
+         */
         fun parseAll(): List<Node> = parseUntil(emptySet()).first
 
+        /**
+         * 顺序解析 token，直到遇到 [stops] 里的结束标签之一。
+         * @param stops 作为停止信号的标签名集合（如 `endif`、`else`）
+         * @return 节点列表 + 触发停止的标签名；到文件末尾则停止名为 null
+         */
         private fun parseUntil(stops: Set<String>): Pair<List<Node>, String?> {
             val out = mutableListOf<Node>()
             while (pos < tokens.size) {
@@ -138,10 +163,16 @@ class TemplateEngine(private val loader: (String) -> String) {
             return out to null
         }
 
+        /**
+         * 解析一个 if 块（含可选 else）。
+         * @param cond 条件变量名（真值由 [isTruthy] 判定）
+         * @return 条件节点；缺 `endif` 会直接报错，避免模板静默渲染错内容
+         */
         private fun parseIf(cond: String): Node.If {
             val (thenNodes, stop) = parseUntil(setOf("else", "endif"))
             val otherwise = mutableListOf<Node>()
             var terminator = stop
+            // else 分支存在才继续解析，否则 terminator 已是 endif。
             if (terminator == "else") {
                 pos++
                 val (elseNodes, stop2) = parseUntil(setOf("endif"))
@@ -153,6 +184,10 @@ class TemplateEngine(private val loader: (String) -> String) {
             return Node.If(cond, thenNodes, otherwise)
         }
 
+        /**
+         * 解析循环。
+         * @param arg 输入参数 arg
+         */
         private fun parseFor(arg: String): Node.For {
             val match = Regex("""^(\w+)\s+in\s+(.+)$""").find(arg)
                 ?: error("for 语法应为：for item in list（当前：$arg）")
@@ -163,17 +198,34 @@ class TemplateEngine(private val loader: (String) -> String) {
         }
     }
 
+    /**
+     * 去除引号。
+     * @param value 值
+     */
     private fun unquote(value: String): String =
         value.removeSurrounding("\"").removeSurrounding("'")
 
     // ---------- 渲染 ----------
 
     private class Scope(val parent: Scope?, val vars: Map<String, Any?>) {
+        /**
+         * 沿作用域链由内向外查找变量。
+         * @param name 变量名
+         * @return 最近一层命中的值；全链都没有返回 null（循环内可覆盖外层同名变量）
+         */
         fun lookup(name: String): Any? =
             if (vars.containsKey(name)) vars[name] else parent?.lookup(name)
     }
 
+    /**
+     * 递归渲染节点到 [out]。
+     * @param nodes 待渲染节点
+     * @param scope 当前变量作用域（含父链）
+     * @param out 输出缓冲区
+     * @param depth 当前 include 层数，用于防止无限递归
+     */
     private fun renderNodes(nodes: List<Node>, scope: Scope, out: StringBuilder, depth: Int) {
+        // include 可能自引用，限制层数防止栈溢出；8 层足够覆盖真实模板的嵌套。
         require(depth <= MAX_INCLUDE_DEPTH) { "模板 include 层数过深" }
         for (node in nodes) {
             when (node) {
@@ -187,6 +239,7 @@ class TemplateEngine(private val loader: (String) -> String) {
                 is Node.For -> {
                     val list = valueOf(scope, node.listPath) as? List<*> ?: emptyList<Any?>()
                     list.forEachIndexed { index, item ->
+                        // 每轮循环套一层子 Scope：loop_* 只对当前轮可见，退出即失效。
                         val vars = HashMap<String, Any?>()
                         vars[node.item] = item
                         vars["loop_index"] = index
@@ -196,11 +249,18 @@ class TemplateEngine(private val loader: (String) -> String) {
                         renderNodes(node.body, Scope(scope, vars), out, depth)
                     }
                 }
+                // include 共享当前 scope 但 depth+1，子模板能读到外层变量。
                 is Node.Include -> renderNodes(nodesOf(node.name), scope, out, depth + 1)
             }
         }
     }
 
+    /**
+     * 按点号路径取值（如 `mood.badge`）。
+     * @param scope 当前作用域
+     * @param path 点号分隔的变量路径
+     * @return 命中的值；任一级缺失返回 null，不抛错（模板缺值当空串处理）
+     */
     private fun valueOf(scope: Scope, path: String): Any? {
         val parts = path.split('.')
         var current = scope.lookup(parts.first())
@@ -211,6 +271,11 @@ class TemplateEngine(private val loader: (String) -> String) {
         return current
     }
 
+    /**
+     * 按模板口径判定真值：非空串、true、非 0、非空集合都为真。
+     * @param value 待判定值
+     * @return 是否为真；未知类型一律按真处理
+     */
     private fun isTruthy(value: Any?): Boolean = when (value) {
         null -> false
         is Boolean -> value
@@ -221,6 +286,11 @@ class TemplateEngine(private val loader: (String) -> String) {
         else -> true
     }
 
+    /**
+     * 把变量值转成给模型的纯文本。
+     * @param value 变量值
+     * @return 文本表示；null 输出空串，布尔输出 true/false
+     */
     private fun asText(value: Any?): String = when (value) {
         null -> ""
         is String -> value

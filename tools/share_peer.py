@@ -69,6 +69,7 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 # ==================== 帧收发 ====================
 
 def recv_exact(sock, n):
+    """从 socket 精确读取 n 字节；对端提前断开返回 None。"""
     buf = b""
     while len(buf) < n:
         chunk = sock.recv(n - len(buf))
@@ -90,34 +91,40 @@ def read_frame(sock):
 
 
 def send_frame(sock, payload):
+    """按 4 字节小端长度前缀 + payload 的格式发送一帧。"""
     sock.sendall(struct.pack("<i", len(payload)) + payload)
 
 
 # ==================== 组包 ====================
 
 def pack_hello(name, share_id):
+    """组 HELLO 帧：类型字节 + 名字长度/名字 + 分享 id 长度/id。"""
     n = name.encode("utf-8")
     i = share_id.encode("utf-8")
     return bytes([MSG_HELLO]) + struct.pack("<H", len(n)) + n + struct.pack("<H", len(i)) + i
 
 
 def pack_push(package_dict):
+    """把分享包字典序列化为 JSON 并组 PUSH_PACKAGE 帧。"""
     raw = json.dumps(package_dict, ensure_ascii=False).encode("utf-8")
     return bytes([MSG_PUSH_PACKAGE]) + struct.pack("<i", len(raw)) + raw
 
 
 def pack_result(ok, message):
+    """组 RESULT 帧：类型字节 + 成功标志 + 消息长度/消息。"""
     raw = message.encode("utf-8")
     return bytes([MSG_RESULT, 1 if ok else 0]) + struct.pack("<H", len(raw)) + raw
 
 
 def discovery_packet(port, name, share_id):
+    """生成 UDP 发现广播报文：前缀|端口|名字|分享 id。"""
     return ("%s|%d|%s|%s" % (DISCOVER_PREFIX, port, name, share_id)).encode("utf-8")
 
 
 # ==================== 解包 ====================
 
 def read_short_string(body, offset):
+    """从 offset 读取 2 字节长度前缀的 UTF-8 字符串；越界或非法返回空串。"""
     if len(body) < offset + 2:
         return ""
     (n,) = struct.unpack("<H", body[offset:offset + 2])
@@ -128,6 +135,7 @@ def read_short_string(body, offset):
 
 
 def read_sized_string(body, offset):
+    """从 offset 读取 4 字节长度前缀的 UTF-8 字符串；越界或非法返回 None。"""
     if len(body) < offset + 4:
         return None
     (n,) = struct.unpack("<i", body[offset:offset + 4])
@@ -138,12 +146,14 @@ def read_sized_string(body, offset):
 
 
 def parse_hello(body):
+    """解析 HELLO 帧负载，返回 (名字, 分享 id)。"""
     name = read_short_string(body, 1)
     offset = 1 + 2 + len(name.encode("utf-8"))
     return name, read_short_string(body, offset)
 
 
 def parse_discovery(text):
+    """解析 UDP 发现报文；格式不符返回 None，否则返回含 port/name/id 的字典。"""
     if not text.startswith(DISCOVER_PREFIX + "|"):
         return None
     parts = text.split("|")
@@ -157,6 +167,7 @@ def parse_discovery(text):
 
 
 def describe(payload):
+    """把一帧负载解读为 (消息名, 附加说明) 供日志打印。"""
     t = payload[0]
     name = MSG_NAMES.get(t, "0x%02x" % t)
     extra = ""
@@ -199,6 +210,7 @@ def audit(package):
 # ==================== 三种模式 ====================
 
 def run_listen():
+    """监听模式：接收手机推送的分享包，安全自检后写入 OUT_DIR 并回 RESULT。"""
     os.makedirs(OUT_DIR, exist_ok=True)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -275,6 +287,7 @@ def run_listen():
 
 
 def run_discover(timeout=10):
+    """发现模式：UDP 广播探测局域网内的设备，timeout 秒后汇总结果。"""
     """广播发现请求，列出同一局域网里开着分享页的设备。"""
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -334,6 +347,7 @@ def run_discover(timeout=10):
 
 
 def demo_package():
+    """构造一个用于测试的最小示例分享包字典。"""
     return {
         "version": 1,
         "senderName": "电脑端演示",
@@ -374,6 +388,7 @@ def demo_package():
 
 
 def run_push(host, port=TCP_PORT):
+    """推送模式：把 demo 包通过 TCP 发送给指定主机，完成握手与结果确认。"""
     sock = socket.create_connection((host, port), timeout=10)
     sock.settimeout(30)
     print("[push] 已连接 %s:%d" % (host, port))

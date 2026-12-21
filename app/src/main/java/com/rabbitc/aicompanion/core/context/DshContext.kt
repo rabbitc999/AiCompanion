@@ -266,6 +266,7 @@ object DshContext {
         var user: MessageEntity? = null
         var replies = ArrayList<MessageEntity>()
 
+        /** 刷新。 */
         fun flush() {
             val u = user
             if (u != null && replies.isNotEmpty()) out += Turn(u, replies.toList())
@@ -313,6 +314,10 @@ object DshContext {
         return picked.asReversed()
     }
 
+    /**
+     * 轮次大小。
+     * @param turn 输入参数 turn
+     */
     private fun turnSize(turn: Turn): Int =
         withMarkers(turn.user, emptyMap()).length + 32 +
             turn.replies.sumOf { withMarkers(it, emptyMap()).length + 32 }
@@ -416,6 +421,10 @@ object DshContext {
         return if (base.isBlank()) all else base + "\n\n" + all
     }
 
+    /**
+     * 计算摘要哈希。
+     * @param text 文本
+     */
     private fun hash(text: String): String {
         if (text.isEmpty()) return "empty"
         val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))

@@ -78,6 +78,11 @@ class PluginCanvasView @JvmOverloads constructor(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    /**
+     * 设置Svg。
+     *
+     * @param svg svg
+     */
     fun setSvg(svg: String) {
         VIEW_BOX.find(svg)?.let { m ->
             val w = m.groupValues[3].toFloatOrNull()
@@ -111,6 +116,15 @@ class PluginCanvasView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * 布局子视图。
+     *
+     * @param changed changed
+     * @param left 左边距
+     * @param top 上边距
+     * @param right right
+     * @param bottom bottom
+     */
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         for (i in 0 until childCount) getChildAt(i).layout(0, 0, width, height)
     }
@@ -119,10 +133,18 @@ class PluginCanvasView @JvmOverloads constructor(
         private val VIEW_BOX = Regex("""viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)""")
     }
 
+    /**
+     * 设置OnTapListener。
+     *
+     * @param l l
+     */
     fun setOnTapListener(l: OnTapListener) {
         listener = l
     }
 
+    /**
+     * 视图从窗口移除时停止动画或释放资源。
+     */
     override fun onDetachedFromWindow() {
         runCatching { web.destroy() }
         super.onDetachedFromWindow()
@@ -138,5 +160,12 @@ class PluginCanvasView @JvmOverloads constructor(
         </style></head><body>$svg</body></html>
     """.trimIndent()
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param value 值
+     * @return Float 类型结果
+     */
     private fun dp(value: Int): Float = value * context.resources.displayMetrics.density
 }

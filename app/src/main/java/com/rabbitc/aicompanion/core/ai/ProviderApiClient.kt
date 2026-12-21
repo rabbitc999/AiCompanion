@@ -41,6 +41,10 @@ data class RemoteModel(
         if (effortLevels.isNotEmpty()) append(" · effort ").append(effortLevels.joinToString("/"))
     }
 
+    /**
+     * 把 token 数格式化为 k/M 单位。
+     * @param n 数量
+     */
     private fun tokens(n: Int): String = when {
         n >= 1024 * 1024 -> "${"%.1f".format(n / 1024.0 / 1024.0).trimEnd('0').trimEnd('.')}M"
         n >= 1024 -> "${n / 1024}k"
@@ -60,6 +64,10 @@ data class BalanceInfo(
         val toppedUp: String,
     )
 
+    /**
+     * 生成一行摘要。
+     * @return 字符串
+     */
     fun summary(): String = if (items.isEmpty()) {
         if (available) "账户余额：可用" else "账户余额：不可用"
     } else {
@@ -75,6 +83,10 @@ data class BalanceInfo(
         items.joinToString(" / ") { "${it.symbol()}${it.total}" }
     }
 
+    /**
+     * symbol。
+     * @return 字符串
+     */
     private fun BalanceItem.symbol(): String = when (currency) {
         "CNY" -> "¥"
         "USD" -> "\$"
@@ -98,6 +110,11 @@ object ProviderApiClient {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    /**
+     * 拉取服务商模型列表。
+     * @param baseUrl 服务根地址
+     * @param apiKey 接口密钥（仅内存，绝不落盘）
+     */
     suspend fun listModels(baseUrl: String, apiKey: String): List<RemoteModel> = withContext(Dispatchers.IO) {
         val body = get(modelsUrl(baseUrl), apiKey)
         val dto = runCatching { json.decodeFromString(ModelListResponse.serializer(), body) }
@@ -153,8 +170,17 @@ object ProviderApiClient {
         }
     }
 
+    /**
+     * 格式化金额。
+     * @param value 值
+     */
     private fun money(value: Double?): String = "%.2f".format(value ?: 0.0)
 
+    /**
+     * 读取指定项。
+     * @param url 请求地址
+     * @param apiKey 接口密钥（仅内存，绝不落盘）
+     */
     private fun get(url: String, apiKey: String): String {
         val request = Request.Builder()
             .url(url)
@@ -178,11 +204,19 @@ object ProviderApiClient {
         }
     }
 
+    /**
+     * 拼接模型列表接口地址。
+     * @param baseUrl 服务根地址
+     */
     fun modelsUrl(baseUrl: String): String {
         val base = root(baseUrl)
         return if (base.endsWith("/models")) base else "$base/models"
     }
 
+    /**
+     * 拼接余额接口地址。
+     * @param baseUrl 服务根地址
+     */
     fun balanceUrl(baseUrl: String): String {
         val base = root(baseUrl)
         return if (base.endsWith("/user/balance")) base else "$base/user/balance"
@@ -203,6 +237,10 @@ private data class ModelDto(
     val effort: EffortDto? = null,
     @SerialName("api_capabilities") val apiCapabilities: CapabilitiesDto? = null,
 ) {
+    /**
+     * 把 DTO 转换为对外可见的远程模型元数据。
+     * @return RemoteModel；id 为空（脏数据）时返回 null
+     */
     fun toRemote(): RemoteModel? = id.takeIf { it.isNotBlank() }?.let {
         RemoteModel(
             id = it,

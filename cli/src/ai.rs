@@ -11,10 +11,12 @@ use std::time::Duration;
 
 // ---------- 协议数据模型 ----------
 
+/// 消息角色，序列化为小写以匹配 OpenAI 协议。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Role { System, User, Assistant, Tool }
 
+/// 一条对话消息，字段与 OpenAI chat/completions 协议对齐。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
@@ -31,23 +33,30 @@ pub struct Message {
 }
 
 impl Message {
+    /// 构造一条用户消息。参数 `text` 为用户输入正文。
     pub fn user(text: impl Into<String>) -> Self {
         Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
     }
+    /// 构造一条系统消息，用于设定人格与规则。参数 `text` 为系统提示词。
     pub fn system(text: impl Into<String>) -> Self {
         Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
     }
+    /// 构造一条助手消息。参数 `text` 为助手正文。
     pub fn assistant(text: impl Into<String>) -> Self {
         Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
     }
+    /// 构造一条工具结果消息，回传某次工具调用的输出。
+    /// `call_id` 为对应 tool_call 的 id，`text` 为执行结果正文。
     pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
         Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None }
     }
     /// 正文（没有正文时为空串），便于展示与历史估算。
     pub fn text(&self) -> &str { self.content.as_deref().unwrap_or("") }
+    /// 是否带有非空正文，用于判断消息是否只有工具调用。
     pub fn has_content(&self) -> bool { self.content.as_ref().map(|s| !s.is_empty()).unwrap_or(false) }
 }
 
+/// 模型发起的一次工具调用，含 id、类型和函数名/参数。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolCall {
     pub id: String,
@@ -55,8 +64,10 @@ pub struct ToolCall {
     pub kind: String,
     pub function: FunctionCall,
 }
+/// serde 默认值：工具类型缺省为 "function"。
 fn default_tool_type() -> String { "function".into() }
 
+/// 工具调用的函数名与 JSON 字符串参数。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionCall {
     pub name: String,
@@ -72,6 +83,7 @@ pub struct ToolDef {
     pub function: FunctionDef,
 }
 
+/// 工具定义中的函数描述：名称、说明与参数 JSON Schema。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FunctionDef {
     pub name: String,
@@ -81,6 +93,8 @@ pub struct FunctionDef {
 }
 
 impl ToolDef {
+    /// 构造一个 function 类型的工具定义。
+    /// `name` 工具名，`description` 用途说明，`parameters` 为参数的 JSON Schema。
     pub fn new(name: impl Into<String>, description: impl Into<String>, parameters: serde_json::Value) -> Self {
         Self { kind: "function".into(), function: FunctionDef { name: name.into(), description: description.into(), parameters } }
     }
@@ -96,6 +110,7 @@ pub struct Reply {
 
 // ---------- 请求体 ----------
 
+/// 发往 chat/completions 的请求体，按协议字段序列化。
 #[derive(Serialize)]
 struct ChatRequest<'a> {
     model: String,
@@ -108,10 +123,12 @@ struct ChatRequest<'a> {
     stream: bool,
 }
 
+/// 响应体：只取 choices，其余字段忽略。
 #[derive(Deserialize)]
 struct ChatResponse {
     choices: Vec<Choice>,
 }
+/// 单个候选结果，含消息与结束原因。
 #[derive(Deserialize)]
 struct Choice {
     message: Option<Message>,
@@ -120,6 +137,7 @@ struct Choice {
 
 // ---------- 客户端 ----------
 
+/// OpenAI 兼容的异步 AI 客户端，持有 HTTP 连接与可热切换的模型配置。
 pub struct AiClient {
     http: reqwest::Client,
     base_url: String,
@@ -133,6 +151,8 @@ pub struct AiClient {
 }
 
 impl AiClient {
+    /// 由 API 配置构造客户端，超时至少 1 秒并对 temperature 做区间约束。
+    /// 失败原因：HTTP 客户端构建失败。
     pub fn new(cfg: &crate::config::ApiConfig) -> Result<Self> {
         let timeout = Duration::from_secs(cfg.timeout_secs.max(1));
         Ok(Self {
@@ -146,9 +166,11 @@ impl AiClient {
         })
     }
 
+    /// 读取当前模型名；锁被占用时返回空串。
     pub fn model(&self) -> String {
         self.model.read().map(|m| m.clone()).unwrap_or_default()
     }
+    /// 热切换模型名（运行中会话无需重建 engine）。参数 `model` 为新模型名。
     pub fn set_model(&self, model: impl Into<String>) {
         if let Ok(mut m) = self.model.write() { *m = model.into(); }
     }
@@ -180,6 +202,7 @@ impl AiClient {
         self.chat_once(messages, tools, on_delta).await
     }
 
+    /// 组装请求体：工具为空时省略 tools 字段，max_tokens 为 0 时省略。
     fn request_body<'a>(&'a self, messages: &'a [Message], tools: &'a [ToolDef], stream: bool) -> ChatRequest<'a> {
         ChatRequest {
             model: self.model(),
@@ -212,8 +235,11 @@ impl AiClient {
         Ok(choice.message.map(|m| m.content.unwrap_or_default()).unwrap_or_default())
     }
 
+    /// 拼出 chat/completions 完整端点地址。
     fn url(&self) -> String { format!("{}/chat/completions", self.base_url) }
 
+    /// 一次性（非流式）补全请求，成功后一次性回调完整正文。
+    /// 失败原因：网络错误、HTTP 非 2xx、响应无 choices 或 JSON 解析失败。
     async fn chat_once<F>(&self, messages: &[Message], tools: &[ToolDef], mut on_delta: F) -> Result<Reply>
     where F: FnMut(&str) {
         let resp = self.http.post(self.url())
@@ -233,6 +259,8 @@ impl AiClient {
         Ok(reply)
     }
 
+    /// 流式（SSE）补全请求：逐段回调正文并按 index 累积工具调用分片。
+    /// 失败原因：网络错误、HTTP 非 2xx、读取流失败。
     async fn chat_stream<F>(
         &self,
         messages: &[Message],
@@ -297,6 +325,7 @@ impl AiClient {
     }
 }
 
+/// 检查 HTTP 响应状态：非 2xx 时读取最多 800 字节错误体并报错。
 async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
     let status = resp.status();
     if status.is_success() { return Ok(resp); }
@@ -307,24 +336,29 @@ async fn check_status(resp: reqwest::Response) -> Result<reqwest::Response> {
 
 // ---------- 流式事件（只解析需要的字段，多余字段忽略） ----------
 
+/// 流式 SSE 事件：只解析 choices，多余字段忽略。
 #[derive(Deserialize)]
 struct StreamEvent { choices: Vec<StreamChoice> }
+/// 流式单个候选：增量 delta 与结束原因。
 #[derive(Deserialize)]
 struct StreamChoice {
     delta: Option<StreamDelta>,
     finish_reason: Option<String>,
 }
+/// 增量内容：正文片段或工具调用分片。
 #[derive(Deserialize)]
 struct StreamDelta {
     content: Option<String>,
     tool_calls: Option<Vec<StreamToolCall>>,
 }
+/// 工具调用分片：用 index 对齐同一调用的多次增量。
 #[derive(Deserialize)]
 struct StreamToolCall {
     index: Option<u32>,
     id: Option<String>,
     function: Option<StreamFunction>,
 }
+/// 工具调用分片的函数名片段与参数片段。
 #[derive(Deserialize)]
 struct StreamFunction {
     name: Option<String>,
@@ -351,6 +385,7 @@ pub fn estimate_tokens(text: &str) -> usize {
 mod tests {
     use super::*;
 
+    /// 验证各消息构造助手与正文读取符合预期。
     #[test]
     fn message_helpers() {
         assert_eq!(Message::user("hi").role, Role::User);
@@ -359,6 +394,7 @@ mod tests {
         assert!(!Message::assistant("").has_content());
     }
 
+    /// 验证工具定义序列化后符合 OpenAI function 协议形状。
     #[test]
     fn tool_def_serializes_to_openai_shape() {
         let t = ToolDef::new("clock", "现在几点", serde_json::json!({"type":"object"}));
@@ -368,6 +404,7 @@ mod tests {
         assert_eq!(v["function"]["parameters"]["type"], "object");
     }
 
+    /// 验证非流式响应能被正确解析出助手正文。
     #[test]
     fn parse_non_stream_response() {
         let raw = r#"{"choices":[{"message":{"role":"assistant","content":"你好"},"finish_reason":"stop"}]}"#;
@@ -375,6 +412,7 @@ mod tests {
         assert_eq!(body.choices[0].message.as_ref().unwrap().text(), "你好");
     }
 
+    /// 验证带工具调用的响应能被正确解析出函数名与调用 id。
     #[test]
     fn parse_tool_call_response() {
         let raw = r#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"clock","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
@@ -384,6 +422,7 @@ mod tests {
         assert_eq!(calls[0].id, "call_1");
     }
 
+    /// 验证 base_url 末尾的 chat/completions 与斜杠被正确归一。
     #[test]
     fn base_url_normalization() {
         let cfg = crate::config::ApiConfig { base_url: "https://x.com/v1/chat/completions/".into(), api_key: "k".into(), ..Default::default() };
@@ -391,6 +430,7 @@ mod tests {
         assert_eq!(c.url(), "https://x.com/v1/chat/completions");
     }
 
+    /// 验证 Token 估算对中文、英文与空串均返回合理值。
     #[test]
     fn estimate_tokens_basic() {
         assert!(estimate_tokens("你好世界") > 0);

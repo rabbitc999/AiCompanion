@@ -9,13 +9,20 @@ use crate::context::{complete_turns, MAX_TURNS};
 use crate::template;
 use serde_json::json;
 
+/// 摘要 Token 上限。
 pub const SUMMARY_LIMIT: usize = 1200;
+/// 超过该 Token 数触发压缩（上限的 80%）。
 pub const COMPRESS_TRIGGER: usize = SUMMARY_LIMIT * 80 / 100;
+/// 建议的滚动步长：每溢出 8 轮更新一次摘要。
 pub const RECOMMENDED_STEP: usize = 8;
+/// 摘要中「核心信息点」固定标签。
 pub const CORE_LABEL: &str = "核心信息点：";
+/// 压缩用转录文本的总字符上限。
 const TRANSCRIPT_LIMIT: usize = 6000;
+/// 单条消息进入转录时的字符上限。
 const PER_MESSAGE_LIMIT: usize = 200;
 
+/// 估算文本的 Token 数（复用 ai 模块的粗估口径）。
 pub fn token_count(text: &str) -> usize { estimate_tokens(text) }
 
 /// 是否该滚动：只统计已经掉出最近窗口的用户发言（手机端 shouldRoll）。
@@ -25,6 +32,7 @@ pub fn should_roll(user_count: usize, cursor: usize, step: usize) -> bool {
 }
 
 /// 把原文压成一段摘要（手机端 sanitize）：去换行、去列表、去前缀、按 Token 截断。
+/// 参数 `raw` 为模型返回的原始摘要；返回单行的规范化摘要。
 pub fn sanitize(raw: &str) -> String {
     let mut text = raw.trim().to_string();
     for prefix in ["摘要：", "摘要:"] {
@@ -44,6 +52,7 @@ pub fn sanitize(raw: &str) -> String {
 }
 
 /// 按 Token 预算截断（中文 1 字 ≈ 1 token 的粗估，与 ai::estimate_tokens 同口径）。
+/// `text` 为待截断文本，`max_tokens` 为 Token 预算；返回截断后的字符串。
 pub fn truncate(text: &str, max_tokens: usize) -> String {
     let budget = max_tokens.max(1) * 2; // 中文为主时字符数约为 token 的 1~2 倍，保守截断
     if text.chars().count() <= budget { return text.to_string(); }
@@ -51,6 +60,7 @@ pub fn truncate(text: &str, max_tokens: usize) -> String {
 }
 
 /// 把整轮消息拼成 "Ta：… / 你：…"（手机端 transcript）。
+/// 参数 `messages` 为消息列表；返回拼接后的转录文本。
 pub fn transcript(messages: &[Message]) -> String {
     let mut sb = String::new();
     for msg in messages {
@@ -67,6 +77,7 @@ pub fn transcript(messages: &[Message]) -> String {
 }
 
 /// 窗口内最近 N 个完整轮的纯文本（压缩判据）。
+/// `messages` 为消息列表，`turns` 为取的轮数；返回最近轮的转录。
 pub fn recent_transcript(messages: &[Message], turns: usize) -> String {
     let turns_vec = complete_turns(messages);
     let recent: Vec<Message> = turns_vec.iter().rev().take(turns).flat_map(|t| {
@@ -78,6 +89,7 @@ pub fn recent_transcript(messages: &[Message], turns: usize) -> String {
 }
 
 /// 取出要摘要的轮次（游标到 cutoff 的整轮，半截轮不算）。
+/// `cursor` 为已摘要游标，`cutoff` 为截止用户发言序号；返回待摘要消息。
 pub fn slice_turns(messages: &[Message], cursor: usize, cutoff: usize) -> Vec<Message> {
     if cutoff <= cursor { return Vec::new(); }
     let mut out = Vec::new();
@@ -98,6 +110,7 @@ pub fn slice_turns(messages: &[Message], cursor: usize, cutoff: usize) -> Vec<Me
 }
 
 /// 构建滚动摘要请求（手机端 buildMessages 的 CLI 等价）。
+/// `existing` 为现有摘要，`transcript` 为待摘要转录，`recent` 为最近窗口；返回消息列表。
 pub fn build_roll_messages(existing: &str, transcript: &str, recent: &str) -> Vec<Message> {
     let compress = needs_compression(existing);
     let target = compress_target(token_count(existing));
@@ -127,10 +140,13 @@ pub fn build_roll_messages(existing: &str, transcript: &str, recent: &str) -> Ve
     vec![Message::system(&system), Message::user(&user)]
 }
 
+/// 判断摘要是否已达压缩触发阈值。
 pub fn needs_compression(summary: &str) -> bool { token_count(summary) >= COMPRESS_TRIGGER }
+/// 计算压缩目标 Token 数（当前的 3/5，最少 1）。
 pub fn compress_target(tokens: usize) -> usize { (tokens * 3 / 5).max(1) }
 
 /// 手动改写摘要的请求（手机端 buildRewriteMessages）。
+/// `existing` 为现有摘要，`recent` 为最近窗口；返回消息列表。
 pub fn build_rewrite_messages(existing: &str, recent: &str) -> Vec<Message> {
     let target = (token_count(existing) * 3 / 5).clamp(1, 600);
     let common = json!({"coreLabel": CORE_LABEL, "turns": MAX_TURNS, "hasRecent": !recent.trim().is_empty(), "target": target});
@@ -146,6 +162,7 @@ pub fn build_rewrite_messages(existing: &str, recent: &str) -> Vec<Message> {
 mod tests {
     use super::*;
 
+    /// 验证仅在溢出轮数达到步长时才滚动摘要。
     #[test]
     fn should_roll_only_after_overflow() {
         assert!(!should_roll(25, 0, 8)); // 溢出 5 轮 < 8
@@ -153,6 +170,7 @@ mod tests {
         assert!(!should_roll(30, 25, 8)); // 游标已推进
     }
 
+    /// 验证摘要会被规整成单行且去掉列表符号与前缀。
     #[test]
     fn sanitize_collapses_to_one_line() {
         let raw = "摘要：\n- 喜欢猫\n* 怕打雷\n\n核心信息点：猫、雷";
@@ -162,6 +180,7 @@ mod tests {
         assert!(s.contains("核心信息点"));
     }
 
+    /// 验证转录使用 Ta/你 标注说话人。
     #[test]
     fn transcript_labels() {
         let mut messages = vec![Message::user("你好"), Message::assistant("你好呀")];
@@ -169,6 +188,7 @@ mod tests {
         assert!(transcript(&messages).starts_with("Ta：你好\n你：你好呀"));
     }
 
+    /// 验证滚动摘要请求携带核心信息点标签与转录内容。
     #[test]
     fn roll_messages_carry_core_label() {
         let msgs = build_roll_messages("旧摘要", "Ta：聊了猫", "");

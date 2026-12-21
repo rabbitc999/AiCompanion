@@ -3,12 +3,18 @@
 local MAX_ROWS = 20
 local MAX_COLS = 8
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   s = s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;'):gsub('"', '&quot;')
   return s
 end
 
+--- 把输入安全地转换为字符串
+---@param v any 数值
+---@return string 字符串
 local function str(v)
   if v == nil then return '' end
   if type(v) == 'table' then return json.encode(v) end
@@ -22,6 +28,9 @@ local THEMES = {
   ['糖果'] = { bg = '#FFF9FC', head = '#FCE4EC', head_fg = '#7A2B4D', fg = '#5B3A4B', line = '#F2CFDD', odd = '#FFF9FC', even = '#FEF0F5' },
 }
 
+--- 转义 CSV 单元格中的特殊字符
+---@param v any 数值
+---@return any 处理结果
 local function csv_cell(v)
   local s = str(v)
   if s:find('[",\n\r]') then
@@ -30,6 +39,8 @@ local function csv_cell(v)
   return s
 end
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 function spec()
   return json.encode({
     name = 'table_show',
@@ -44,6 +55,9 @@ function spec()
   })
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json)
   local ok, args = pcall(json.decode, args_json)
   if not ok or type(args) ~= 'table' then

@@ -47,8 +47,18 @@ object ChatBackgrounds {
     /** 预设档数；测试用它保证 [LABELS] 没漏项。 */
     fun presetCount(): Int = PRESETS.size
 
+    /**
+     * 取Of。
+     *
+     * @param index 索引
+     * @return String 类型结果
+     */
     fun labelOf(index: Int): String = LABELS.getOrElse(index) { LABELS[0] }
 
+    /**
+     * 标签相关处理。
+     * @return Array<String> 类型结果
+     */
     fun labels(): Array<String> = LABELS.copyOf()
 
     /** 越界的下标一律回落默认，避免旧版本存的脏值把页面刷成透明。 */
@@ -97,6 +107,12 @@ object ChatBackgrounds {
         runCatching { view.setBackgroundResource(resourceAt(index)) }
     }
 
+    /**
+     * 文件相关处理。
+     *
+     * @param context 上下文
+     * @return File 类型结果
+     */
     private fun file(context: Context): File = File(File(context.filesDir, "backgrounds"), "chat_bg.jpg")
 
     /**
@@ -125,6 +141,12 @@ object ChatBackgrounds {
         true
     }.getOrDefault(false)
 
+    /**
+     * 从数据源加载数据。
+     *
+     * @param context 上下文
+     * @return Bitmap? 类型结果
+     */
     fun load(context: Context): Bitmap? {
         val file = file(context)
         if (!file.exists()) return null

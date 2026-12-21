@@ -105,8 +105,16 @@ data class ForwardSnapshot(
         private const val PREFIX = "[[FORWARD]]"
         private val json = Json { ignoreUnknownKeys = true }
 
+        /**
+         * 是否为转发。
+         * @param content 正文
+         */
         fun isForward(content: String): Boolean = content.startsWith(PREFIX)
 
+        /**
+         * 编码。
+         * @param snapshot 输入参数 snapshot
+         */
         fun encode(snapshot: ForwardSnapshot): String =
             PREFIX + json.encodeToString(ForwardSnapshot.serializer(), snapshot)
 

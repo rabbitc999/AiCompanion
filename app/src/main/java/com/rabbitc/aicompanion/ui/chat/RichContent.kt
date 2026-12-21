@@ -13,13 +13,25 @@ import com.rabbitc.aicompanion.core.voice.SpeechText
  */
 object RichContent {
 
+    /**
+     * Block 类。
+     */
     data class Block(val lang: String, val code: String)
 
+    /**
+     * Parsed 类。
+     */
     data class Parsed(val text: String, val blocks: List<Block>)
 
     /** 能渲染成图的语言标记；`xml` 也算（很多模型写 SVG 时标 xml）。 */
     private val RENDERABLE = setOf("svg", "html", "htm", "xml")
 
+    /**
+     * 解析相关处理。
+     *
+     * @param raw raw
+     * @return Parsed 类型结果
+     */
     fun parse(raw: String): Parsed {
         // 老消息里存过裸的 {"type":"svg","content":"..."}：渲染时同样当图，别把 JSON 摊出来
         BareImageJson.parse(raw)?.let {

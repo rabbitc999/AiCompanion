@@ -48,10 +48,12 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("placeholder_retry", include_str!("../prompts/placeholder_retry.tmpl")),
 ];
 
+/// 按名字取嵌入的模板源码，找不到返回空串。
 fn source(name: &str) -> &'static str {
     TEMPLATES.iter().find(|(n, _)| *n == name).map(|(_, s)| *s).unwrap_or("")
 }
 
+/// 词法分析产出的 token：文本、变量或标签（名称+参数）。
 #[derive(Debug, Clone)]
 enum Token {
     Text(String),
@@ -59,6 +61,7 @@ enum Token {
     Tag(String, String),
 }
 
+/// 解析后的模板节点：文本、变量、条件、循环或包含。
 #[derive(Debug, Clone)]
 enum Node {
     Text(String),
@@ -68,6 +71,7 @@ enum Node {
     Include(String),
 }
 
+/// 把模板源码切成 token 序列，遇未闭合的 {{ / {% / {# 时报错。
 fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     let mut out = Vec::new();
     let mut text = String::new();
@@ -114,12 +118,14 @@ fn tokenize(input: &str) -> Result<Vec<Token>, String> {
     Ok(out)
 }
 
+/// 模板语法分析器，按 token 位置顺序构建节点树。
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
 }
 
 impl Parser {
+    /// 解析节点直到遇到 stops 中的任一结束标签，返回（节点列表，命中的结束标签）。
     fn parse_until(&mut self, stops: &[&str]) -> Result<(Vec<Node>, Option<String>), String> {
         let mut out = Vec::new();
         while self.pos < self.tokens.len() {
@@ -146,10 +152,12 @@ impl Parser {
         Ok((out, None))
     }
 
+    /// 解析全部 token 为节点列表（无结束标签）。
     fn parse_all(&mut self) -> Result<Vec<Node>, String> {
         self.parse_until(&[]).map(|(nodes, _)| nodes)
     }
 
+    /// 解析 if/else/endif 块为条件节点。
     fn parse_if(&mut self, cond: &str) -> Result<Node, String> {
         let (then_nodes, stop) = self.parse_until(&["else", "endif"])?;
         let mut otherwise = Vec::new();
@@ -167,6 +175,7 @@ impl Parser {
         Ok(Node::If { cond: cond.to_string(), then: then_nodes, otherwise })
     }
 
+    /// 解析 for/endfor 块为循环节点，`arg` 形如 "item in list"。
     fn parse_for(&mut self, arg: &str) -> Result<Node, String> {
         let parts: Vec<&str> = arg.splitn(2, " in ").collect();
         if parts.len() != 2 {
@@ -183,6 +192,7 @@ impl Parser {
     }
 }
 
+/// 去掉字符串首尾的引号与空白。
 fn unquote(value: &str) -> String {
     value.trim().trim_start_matches(['"', '\'']).trim_end_matches(['"', '\'']).to_string()
 }
@@ -199,6 +209,7 @@ fn lookup_scoped<'a>(model: &'a Value, locals: &'a serde_json::Map<String, Value
     Some(current)
 }
 
+/// 按模板真值规则判断 Value：非 null/false/0/空串/空集合为真。
 fn truthy(value: Option<&Value>) -> bool {
     match value {
         None | Some(Value::Null) => false,
@@ -210,6 +221,7 @@ fn truthy(value: Option<&Value>) -> bool {
     }
 }
 
+/// 把 Value 转成模板输出文本；数组/对象防御性输出空串。
 fn as_text(value: Option<&Value>) -> String {
     match value {
         None | Some(Value::Null) => String::new(),
@@ -221,6 +233,7 @@ fn as_text(value: Option<&Value>) -> String {
     }
 }
 
+/// 递归渲染节点列表到 `out`；`depth` 用于限制 include 嵌套层数（最多 8 层）。
 fn render_nodes(
     nodes: &[Node],
     model: &Value,
@@ -272,6 +285,7 @@ fn parse(name: &str) -> Result<Vec<Node>, String> {
 }
 
 /// 渲染一个模板；model 用 serde_json::Value 对象承载（等价于 Kotlin 的 Map<String, Any?>）。
+/// `name` 为模板名，`model` 为变量对象；返回渲染文本，失败时打印错误并返回空串。
 pub fn render(name: &str, model: &Value) -> String {
     let mut out = String::new();
     match parse(name).and_then(|nodes| render_nodes(&nodes, model, &serde_json::Map::new(), &mut out, 0)) {
@@ -288,6 +302,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 验证变量替换与空值处理。
     #[test]
     fn variable_and_if() {
         let out = render("custom_note", &json!({"note": "喜欢猫"}));
@@ -296,6 +311,7 @@ mod tests {
         assert!(render("custom_note", &json!({})).contains("补充设定："));
     }
 
+    /// 验证 include 链完整展开且与手机端一致。
     #[test]
     fn include_chain_matches_phone() {
         // system_single 里 include 了 custom_traits / rules_expression / rules_json 等，
@@ -313,6 +329,7 @@ mod tests {
         assert!(!out.contains("{{"));
     }
 
+    /// 验证关系指令模板渲染出步长与可选关系类型。
     #[test]
     fn volatile_relation_directive() {
         let out = render("relation_directive", &json!({
@@ -323,6 +340,7 @@ mod tests {
         assert!(out.contains("LOVER"));
     }
 
+    /// 验证 for 循环渲染多天天气。
     #[test]
     fn for_loop_weather_days() {
         let out = render("weather_block", &json!({

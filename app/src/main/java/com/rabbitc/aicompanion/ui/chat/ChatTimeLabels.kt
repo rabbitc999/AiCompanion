@@ -52,6 +52,12 @@ object ChatTimeLabels {
     fun startsGroup(previous: Long?, current: Long): Boolean =
         previous == null || current - previous > GROUP_GAP_MS
 
+    /**
+     * weekday相关处理。
+     *
+     * @param date date
+     * @return String 类型结果
+     */
     private fun weekday(date: LocalDate): String {
         val names = "一二三四五六日"
         return "周" + names[date.dayOfWeek.value - 1]

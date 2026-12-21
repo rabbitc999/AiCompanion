@@ -10,11 +10,13 @@
 use mlua::{ChunkMode, Lua, MultiValue, Value};
 use std::{env, fs, process};
 
+/// 打印带前缀的错误信息并以退出码 1 结束进程（不会返回）。
 fn fail(msg: &str) -> ! {
     eprintln!("lua54: {msg}");
     process::exit(1);
 }
 
+/// 程序入口：读取脚本文件、注入 `arg` 表与变长参数后执行。
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() {

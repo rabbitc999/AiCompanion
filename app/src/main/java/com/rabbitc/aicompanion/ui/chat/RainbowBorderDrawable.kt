@@ -43,6 +43,9 @@ class RainbowBorderDrawable(
     /** 庆祝闪光跑完一周期时回调宿主，让宿主还原输入框普通背景。 */
     var onCelebrateEnd: (() -> Unit)? = null
 
+    /**
+     * State 类。
+     */
     enum class State(val periodMs: Long) {
         IDLE(4000L),
         GENERATING(1200L),
@@ -79,6 +82,11 @@ class RainbowBorderDrawable(
         }.getOrDefault(false)
     }
 
+    /**
+     * onBoundsChange相关处理。
+     *
+     * @param bounds bounds
+     */
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
         base.bounds = bounds
@@ -107,6 +115,9 @@ class RainbowBorderDrawable(
         invalidateSelf()
     }
 
+    /**
+     * restartAnimator相关处理。
+     */
     private fun restartAnimator() {
         animator?.cancel()
         animator = null
@@ -132,6 +143,11 @@ class RainbowBorderDrawable(
             }
             if (state == State.CELEBRATE) {
                 addListener(object : AnimatorListenerAdapter() {
+                    /**
+                     * onAnimationEnd相关处理。
+                     *
+                     * @param animation animation
+                     */
                     override fun onAnimationEnd(animation: android.animation.Animator) {
                         finishCelebrate()
                     }
@@ -151,6 +167,12 @@ class RainbowBorderDrawable(
         onCelebrateEnd?.invoke()
     }
 
+    /**
+     * 颜色At相关处理。
+     *
+     * @param t t
+     * @return Int 类型结果
+     */
     private fun colorAt(t: Float): Int {
         val alpha = when (state) {
             State.IDLE -> (210 * 0.42f).toInt()
@@ -173,6 +195,11 @@ class RainbowBorderDrawable(
         )
     }
 
+    /**
+     * 绘制相关处理。
+     *
+     * @param canvas 画布
+     */
     override fun draw(canvas: Canvas) {
         base.draw(canvas)
         // 静止状态只画底，不画彩带。
@@ -201,15 +228,29 @@ class RainbowBorderDrawable(
         invalidateSelf()
     }
 
+    /**
+     * 设置透明度。
+     *
+     * @param alpha 透明度
+     */
     override fun setAlpha(alpha: Int) {
         borderPaint.alpha = alpha
     }
 
+    /**
+     * 设置颜色Filter。
+     *
+     * @param colorFilter 颜色滤镜
+     */
     override fun setColorFilter(colorFilter: ColorFilter?) {
         borderPaint.colorFilter = colorFilter
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION") // Drawable.getOpacity 在 compileSdk 35 已废弃，但接口仍要求实现
+    /**
+     * 获取Opacity。
+     * @return Int 类型结果
+     */
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 
     private companion object {

@@ -92,6 +92,10 @@ object UpdateChecker {
         return false
     }
 
+    /**
+     * 本地版本。
+     * @param context 上下文
+     */
     fun localVersion(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty().ifBlank { "1.0.0" }
@@ -118,6 +122,11 @@ object UpdateChecker {
         }
     }
 
+    /**
+     * 解析。
+     * @param body 输入参数 body
+     * @param context 上下文
+     */
     private fun parse(body: String, context: Context): Result {
         val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: return Result.Failed("返回不是 JSON")
@@ -145,28 +154,67 @@ object UpdateChecker {
         return null
     }
 
+    /**
+     * string。
+     * @param key 键名
+     */
     private fun JsonObject.string(key: String): String? =
         runCatching { (this[key] as? JsonPrimitive)?.contentOrNull }.getOrNull()
 
     // ==================== 开关与限频 ====================
 
+    /**
+     * 读取偏好设置。
+     * @param context 上下文
+     */
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * 是否启用。
+     * @param context 上下文
+     */
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
 
+    /**
+     * 设置启用状态。
+     * @param context 上下文
+     * @param enabled 是否启用
+     */
     fun setEnabled(context: Context, enabled: Boolean) = prefs(context).edit { putBoolean(KEY_ENABLED, enabled) }
 
+    /**
+     * 读取上次检查时间。
+     * @param context 上下文
+     */
     fun lastCheckedAt(context: Context): Long = prefs(context).getLong(KEY_LAST_AT, 0L)
 
+    /**
+     * 标记已检查。
+     * @param context 上下文
+     */
     fun markChecked(context: Context) = prefs(context).edit { putLong(KEY_LAST_AT, System.currentTimeMillis()) }
 
+    /**
+     * 是否已经提示过。
+     * @param context 上下文
+     * @param version 输入参数 version
+     */
     private fun alreadyPrompted(context: Context, version: String): Boolean =
         prefs(context).getString(KEY_PROMPTED, null) == version
 
+    /**
+     * 标记为已提示。
+     * @param context 上下文
+     * @param version 输入参数 version
+     */
     private fun markPrompted(context: Context, version: String) =
         prefs(context).edit { putString(KEY_PROMPTED, version) }
 
+    /**
+     * 是否应在启动时检查。
+     * @param context 上下文
+     */
     private fun shouldCheckOnLaunch(context: Context): Boolean {
         if (!isEnabled(context)) return false
         return System.currentTimeMillis() - lastCheckedAt(context) >= LAUNCH_INTERVAL_MS
@@ -195,6 +243,11 @@ object UpdateChecker {
 
     // ==================== 提示 ====================
 
+    /**
+     * 显示弹窗。
+     * @param context 上下文
+     * @param info 输入参数 info
+     */
     fun showDialog(context: Context, info: Result.Newer) {
         if (context is Activity && (context.isFinishing || context.isDestroyed)) return
         runCatching {
@@ -210,6 +263,11 @@ object UpdateChecker {
         }
     }
 
+    /**
+     * 打开链接。
+     * @param context 上下文
+     * @param url 请求地址
+     */
     fun open(context: Context, url: String) {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))

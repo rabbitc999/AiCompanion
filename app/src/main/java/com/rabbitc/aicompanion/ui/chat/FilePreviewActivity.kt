@@ -73,6 +73,12 @@ class FilePreviewActivity : AppCompatActivity() {
             writePending(uri)
         }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -93,6 +99,9 @@ class FilePreviewActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             val file = File(path)
@@ -204,6 +213,11 @@ class FilePreviewActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 显示文本。
+     *
+     * @param text 文本内容
+     */
     private fun showText(text: String) {
         binding.scrollBox.isVisible = true
         binding.pdfBox.isVisible = false
@@ -212,12 +226,19 @@ class FilePreviewActivity : AppCompatActivity() {
         binding.textContent.text = text
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         pageBitmaps.forEach { if (!it.isRecycled) it.recycle() }
         pageBitmaps.clear()
         super.onDestroy()
     }
 
+    /**
+     * 保存As。
+     */
     private fun saveAs() {
         val bytes = fileBytes
         if (bytes == null) {
@@ -228,6 +249,11 @@ class FilePreviewActivity : AppCompatActivity() {
         saver.launch(fileName)
     }
 
+    /**
+     * 写入Pending。
+     *
+     * @param uri 资源 URI
+     */
     private fun writePending(uri: Uri?) {
         val name = pendingSaveAs
         pendingSaveAs = null
@@ -250,6 +276,14 @@ class FilePreviewActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_PATH = "path"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param path 路径
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, path: String): Intent =
             Intent(context, FilePreviewActivity::class.java).putExtra(EXTRA_PATH, path)
     }

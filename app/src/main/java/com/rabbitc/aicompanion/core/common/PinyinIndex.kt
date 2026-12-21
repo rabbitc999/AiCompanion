@@ -67,6 +67,10 @@ object PinyinIndex {
     /** 通讯录右侧索引条：A-Z + #。 */
     val letters: List<String> = ('A'..'Z').map { it.toString() } + OTHER
 
+    /**
+     * 排序。
+     * @param section 输入参数 section
+     */
     private fun rank(section: String): Int =
         if (section == OTHER) 26 else section[0] - 'A'
 

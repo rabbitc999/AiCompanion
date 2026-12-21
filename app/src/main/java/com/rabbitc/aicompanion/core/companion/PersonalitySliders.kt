@@ -13,6 +13,11 @@ object PersonalitySliders {
     const val DOMINANCE = "支配倾向"
     const val LEGACY_CONTROL = "掌控感"
 
+    /**
+     * 归一化处理。
+     * @param raw 原始输入
+     * @param Int>) 输入参数 Int>)
+     */
     fun normalize(raw: Map<String, Int>): Map<String, Int> {
         if (DOMINANCE !in raw) return raw
         val dominance = (raw[DOMINANCE] ?: 0).coerceIn(0, 100)

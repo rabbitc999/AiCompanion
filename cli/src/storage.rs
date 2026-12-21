@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 // ---------- 角色档案 ----------
 
+/// 角色档案：名称、人格 JSON、AI 参数覆盖开关与创建时间。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CompanionProfile {
@@ -35,7 +36,9 @@ pub struct CompanionProfile {
     pub created_at: String,
 }
 
+/// 角色档案的默认值实现。
 impl Default for CompanionProfile {
+    /// 用空人格与当前时间构造默认档案，ai_temperature 为 -1 表示未覆盖。
     fn default() -> Self {
         Self {
             name: String::new(), personality: Map::new(), ai_override_enabled: false,
@@ -46,6 +49,7 @@ impl Default for CompanionProfile {
 
 // ---------- 会话 ----------
 
+/// 会话数据：消息列表、滚动摘要及其游标。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChatSession {
@@ -60,7 +64,9 @@ pub struct ChatSession {
     pub created_at: String,
 }
 
+/// 会话数据的默认值实现。
 impl Default for ChatSession {
+    /// 用版本号 1、空消息与当前时间构造默认会话。
     fn default() -> Self {
         Self { version: 1, model: String::new(), messages: Vec::new(), summary: String::new(), summary_cursor: 0, created_at: chrono::Local::now().to_rfc3339() }
     }
@@ -68,6 +74,7 @@ impl Default for ChatSession {
 
 // ---------- 全局设置 ----------
 
+/// 全局设置：用户昵称性别、关系锁定、各类开关与自定义标签目录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlobalSettings {
@@ -87,7 +94,9 @@ pub struct GlobalSettings {
     pub custom_traits: Vec<crate::companion::CustomTraitDef>,
 }
 
+/// 全局设置的默认值实现。
 impl Default for GlobalSettings {
+    /// 默认允许改关系类型、开启情绪与摘要，沉默与语音关闭。
     fn default() -> Self {
         Self {
             user_nickname: String::new(), user_gender: String::new(), relation_locked: false,
@@ -100,6 +109,7 @@ impl Default for GlobalSettings {
 
 // ---------- 关系历史点 ----------
 
+/// 关系历史中的一个数据点：时间戳、好感度值、变化量与备注。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RelationPoint {
     pub at: i64,
@@ -111,28 +121,37 @@ pub struct RelationPoint {
 
 // ---------- Store ----------
 
+/// 基于文件系统的持久化存储，根目录下一个角色一个子目录。
 pub struct Store {
     root: PathBuf,
 }
 
 impl Store {
+    /// 以给定根目录构造存储。
     pub fn new(root: PathBuf) -> Self { Self { root } }
 
+    /// 把角色名清洗成安全的目录名：非字母数字与 -_ 一律替换为下划线。
     fn chars(&self, name: &str) -> String {
         name.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect()
     }
 
+    /// 返回所有角色所在目录。
     pub fn characters_dir(&self) -> PathBuf { self.root.join("characters") }
+    /// 返回指定角色的目录（角色名经清洗）。
     pub fn char_dir(&self, name: &str) -> PathBuf { self.characters_dir().join(self.chars(name)) }
+    /// 返回指定角色的图片目录。
     pub fn image_dir(&self, name: &str) -> PathBuf { self.char_dir(name).join("images") }
+    /// 图片目录的内部别名。
     fn images_dir(&self, name: &str) -> PathBuf { self.image_dir(name) }
 
+    /// 读取 JSON 文件并反序列化；文件不存在时返回类型默认值。
     fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T> {
         if !path.exists() { return Ok(T::default()); }
         let text = std::fs::read_to_string(path).with_context(|| format!("读取失败：{}", path.display()))?;
         serde_json::from_str(&text).with_context(|| format!("解析失败：{}", path.display()))
     }
 
+    /// 将值序列化为格式化 JSON 写入文件，自动创建父目录。
     fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
         if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
         let text = serde_json::to_string_pretty(value)?;
@@ -140,6 +159,7 @@ impl Store {
     }
 
     // --- 角色 ---
+    /// 列出所有已存在的角色名（以 profile.json 为准），按名称排序。
     pub fn list_characters(&self) -> Result<Vec<String>> {
         let dir = self.characters_dir();
         if !dir.exists() { return Ok(Vec::new()); }
@@ -156,6 +176,7 @@ impl Store {
         Ok(names)
     }
 
+    /// 读取指定角色的档案；角色不存在时报错。
     pub fn load_companion(&self, name: &str) -> Result<CompanionProfile> {
         let path = self.char_dir(name).join("profile.json");
         let profile: CompanionProfile = Self::read_json(&path)?;
@@ -165,10 +186,12 @@ impl Store {
         Ok(profile)
     }
 
+    /// 保存角色档案到其目录的 profile.json。
     pub fn save_companion(&self, profile: &CompanionProfile) -> Result<()> {
         Self::write_json(&self.char_dir(&profile.name).join("profile.json"), profile)
     }
 
+    /// 删除整个角色目录（含会话、情绪、图片等所有数据）。
     pub fn delete_character(&self, name: &str) -> Result<()> {
         let dir = self.char_dir(name);
         if dir.exists() { std::fs::remove_dir_all(&dir)?; }
@@ -176,25 +199,31 @@ impl Store {
     }
 
     // --- 会话 ---
+    /// 读取指定角色的会话数据。
     pub fn load_session(&self, name: &str) -> Result<ChatSession> {
         Self::read_json(&self.char_dir(name).join("session.json"))
     }
+    /// 保存指定角色的会话数据。
     pub fn save_session(&self, name: &str, session: &ChatSession) -> Result<()> {
         Self::write_json(&self.char_dir(name).join("session.json"), session)
     }
 
     // --- 情绪事件 ---
+    /// 读取指定角色的情绪事件列表。
     pub fn load_mood_events(&self, name: &str) -> Result<Vec<crate::mood::MoodEvent>> {
         Self::read_json(&self.char_dir(name).join("mood_events.json"))
     }
+    /// 覆盖保存指定角色的情绪事件列表。
     pub fn save_mood_events(&self, name: &str, events: &[crate::mood::MoodEvent]) -> Result<()> {
         Self::write_json(&self.char_dir(name).join("mood_events.json"), &events.to_vec())
     }
 
     // --- 关系历史 ---
+    /// 读取指定角色的好感度变化曲线。
     pub fn load_relation_history(&self, name: &str) -> Result<Vec<RelationPoint>> {
         Self::read_json(&self.char_dir(name).join("relation_history.json"))
     }
+    /// 向关系历史追加一个数据点后写回。
     pub fn append_relation_point(&self, name: &str, point: RelationPoint) -> Result<()> {
         let mut history = self.load_relation_history(name)?;
         history.push(point);
@@ -202,9 +231,11 @@ impl Store {
     }
 
     // --- 全局设置 ---
+    /// 读取根目录 settings.json 中的全局设置。
     pub fn load_settings(&self) -> Result<GlobalSettings> {
         Self::read_json(&self.root.join("settings.json"))
     }
+    /// 保存全局设置到根目录 settings.json。
     pub fn save_settings(&self, settings: &GlobalSettings) -> Result<()> {
         Self::write_json(&self.root.join("settings.json"), settings)
     }
@@ -233,6 +264,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// 验证角色档案的保存与读取往返一致。
     #[test]
     fn companion_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
@@ -247,6 +279,7 @@ mod tests {
         assert_eq!(store.list_characters().unwrap(), vec!["小雪"]);
     }
 
+    /// 验证会话数据的保存与读取往返一致。
     #[test]
     fn session_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
@@ -260,6 +293,7 @@ mod tests {
         assert_eq!(loaded.summary_cursor, 8);
     }
 
+    /// 验证图片被保存到角色目录且围栏被剥除。
     #[test]
     fn saves_images_to_char_dir() {
         let dir = tempfile::tempdir().unwrap();

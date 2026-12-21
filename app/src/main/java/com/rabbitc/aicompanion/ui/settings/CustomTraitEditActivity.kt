@@ -86,6 +86,12 @@ class CustomTraitEditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -259,6 +265,9 @@ class CustomTraitEditActivity : AppCompatActivity() {
         conflictEditor.launch(intent)
     }
 
+    /**
+     * 保存数据到持久层。
+     */
     private fun save() {
         if (readOnly) return
         val label = binding.labelInput.text.toString().trim()
@@ -297,6 +306,9 @@ class CustomTraitEditActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 删除数据。
+     */
     private fun delete() {
         val id = editingId ?: return
         CustomTraitsStore.delete(this, id)

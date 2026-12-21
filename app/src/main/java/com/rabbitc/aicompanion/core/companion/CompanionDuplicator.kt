@@ -145,6 +145,12 @@ object CompanionDuplicator {
         }
     }
 
+    /**
+     * 替换 id。
+     * @param value 值
+     * @param map 映射表
+     * @param Long>) 输入参数 Long>)
+     */
     private fun replaceId(value: Long, map: Map<Long, Long>): Long =
         if (value == 0L) 0L else map[value] ?: 0L
 

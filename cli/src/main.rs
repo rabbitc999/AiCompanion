@@ -41,6 +41,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use storage::{CompanionProfile, GlobalSettings, Store};
 
+/// 命令行参数：配置文件、单次提问、模型、插件开关、角色操作与同步服务参数。
 #[derive(Parser, Debug)]
 #[command(name = "ai-reply-cli", version, about = "CLI AI companion — 单聊完整移植 + Lua 插件")]
 struct Cli {
@@ -72,6 +73,7 @@ struct Cli {
     sync_dir: Option<PathBuf>,
 }
 
+/// 程序入口：运行主流程，出错时打印并退出码 1。
 #[tokio::main]
 async fn main() {
     if let Err(e) = run().await {
@@ -80,6 +82,8 @@ async fn main() {
     }
 }
 
+/// 按配置发现并加载插件：收集启用开关、自定义设置与宿主环境。
+/// `no_plugins` 为 true 时指向空目录，等价于禁用插件。
 fn build_plugins(cfg: &Config, no_plugins: bool) -> Result<PluginManager> {
     if no_plugins {
         eprintln!("[plugins] 已通过 --no-plugins 禁用");
@@ -99,6 +103,8 @@ fn build_plugins(cfg: &Config, no_plugins: bool) -> Result<PluginManager> {
 }
 
 /// 挑一个默认角色：优先 --character；否则用设置里记的上次角色；否则列第一个；否则建默认。
+/// 挑一个默认角色：优先 --character；否则用已有角色里的第一个；否则建默认「小雪」。
+/// `store` 用于列角色，`cli` 提供 --character 覆盖；返回选定的角色名。
 fn pick_character(store: &Store, _settings: &GlobalSettings, cli: &Cli) -> Result<String> {
     let existing = store.list_characters()?;
     if let Some(name) = &cli.character {
@@ -113,6 +119,7 @@ fn pick_character(store: &Store, _settings: &GlobalSettings, cli: &Cli) -> Resul
     Ok("小雪".to_string())
 }
 
+/// 主流程：解析参数与配置 → 同步服务分流 → 初始化 AI/插件/存储 → 单次问答或 REPL。
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     // 同步服务只解析配置、跳过 AI Key 校验（它压根不用模型）。
@@ -259,10 +266,12 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
+/// 是否需要在正文之外附加一行状态播报（关系/心情/记忆/图片任一有更新）。
 fn engine_should_report(o: &chat::TurnOutcome) -> bool {
     !o.relation_note.is_empty() || !o.mood_label.is_empty() || o.summary_updated || !o.image_paths.is_empty()
 }
 
+/// 构造一套内置默认人格（温柔细腻、朋友关系、好感度 30），供新建角色使用。
 pub(crate) fn default_companion(name: &str) -> CompanionProfile {
     let mut personality = serde_json::Map::new();
     personality.insert("styles".into(), serde_json::json!(["温柔", "细腻"]));
@@ -275,6 +284,8 @@ pub(crate) fn default_companion(name: &str) -> CompanionProfile {
     CompanionProfile { name: name.to_string(), personality, ..Default::default() }
 }
 
+/// 处理 REPL 中的一条斜杠命令，按命令名分派到角色/人格/关系/状态等处理分支。
+/// 参数 `input` 为整行命令；返回是否应退出 REPL。
 fn handle_command(
     input: &str,
     companion: &mut CompanionProfile,
@@ -283,6 +294,7 @@ fn handle_command(
     ai: &AiClient,
     plugins: &PluginManager,
 ) -> Result<bool> {
+    // 命令分派：拆出命令名与参数，下面按 cmd 匹配到各子命令。
     let mut it = input.split_whitespace();
     let cmd = it.next().unwrap_or("");
     let rest = it.collect::<Vec<_>>().join(" ");
@@ -546,6 +558,7 @@ fn handle_command(
     Ok(false)
 }
 
+/// 解析 on/off 等布尔开关文本，兼容 true/false、1/0、开/关。
 fn parse_bool(s: &str) -> Result<bool> {
     match s.trim().to_lowercase().as_str() {
         "on" | "true" | "1" | "yes" | "开" => Ok(true),
@@ -554,6 +567,7 @@ fn parse_bool(s: &str) -> Result<bool> {
     }
 }
 
+/// 把中文/自定义性别输入归一成存储值（MALE/FEMALE/SECRET/CUSTOM:…）。
 fn normalize_gender(raw: &str) -> String {
     match raw.trim() {
         "男" => "MALE".into(),
@@ -566,6 +580,7 @@ fn normalize_gender(raw: &str) -> String {
     }
 }
 
+/// 打印当前角色的人格、关系、数值与好感度变化概览。
 fn show_companion(
     companion: &CompanionProfile,
     settings: &GlobalSettings,
@@ -595,6 +610,7 @@ fn show_companion(
     Ok(())
 }
 
+/// 打印各类可选的内置标签与滑块，供 /tag /slider 命令参考。
 fn show_available_tags() {
     use companion::builtin::*;
     println!("互动风格(style)：{}", STYLES.join("、"));

@@ -43,22 +43,48 @@ class ConversationListAdapter(
     /** 同一时刻只允许一行处于侧滑打开状态。 */
     private var openFront: View? = null
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(ItemChatListBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
+    /**
+     * 列表项被回收时清理视图上的临时状态。
+     * 复用前必须还原，否则错位显示。
+     *
+     * @param holder 视图持有者
+     */
     override fun onViewRecycled(holder: VH) {
         holder.resetSwipe()
         if (openFront === holder.front) openFront = null
         super.onViewRecycled(holder)
     }
 
+    /**
+     * 关闭除 [except] 外其它已侧滑打开的行，保证同一时刻只露出一行操作按钮。
+     * @param except 当前正在打开、需要保持的行
+     */
     private fun closeOthers(except: View) {
         openFront?.takeIf { it !== except }?.animate()?.translationX(0f)?.setDuration(160)?.start()
         openFront = except
     }
 
+    /**
+     * VH 类。
+     */
     inner class VH(private val b: ItemChatListBinding) : RecyclerView.ViewHolder(b.root) {
 
         val front: View get() = b.front
@@ -84,6 +110,8 @@ class ConversationListAdapter(
                     MotionEvent.ACTION_MOVE -> {
                         val dx = event.x - downX
                         val dy = event.y - downY
+                        // 仅当横向位移超过系统阈值且明显大于纵向位移时才判定为侧滑，
+                        // 避免误伤纵向滚动；一旦确认侧滑就拦截父容器，防止列表跟着滚
                         if (!swiping && abs(dx) > touchSlop && abs(dx) > abs(dy)) {
                             swiping = true
                             v.parent.requestDisallowInterceptTouchEvent(true)
@@ -121,6 +149,11 @@ class ConversationListAdapter(
             b.actionHide.setOnClickListener { act { onHide(it) } }
         }
 
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param item 条目
+         */
         fun bind(item: ConversationRow) {
             b.front.translationX = 0f
             when (item) {
@@ -162,6 +195,9 @@ class ConversationListAdapter(
             bindUnread(item.unreadCount)
         }
 
+        /**
+         * 重置Swipe。
+         */
         fun resetSwipe() {
             swiping = false
             b.front.translationX = 0f
@@ -183,11 +219,21 @@ class ConversationListAdapter(
             }
         }
 
+        /**
+         * 绑定Unread。
+         *
+         * @param count count
+         */
         private fun bindUnread(count: Int) {
             b.unreadBadge.isVisible = count > 0
             if (count > 0) b.unreadBadge.text = if (count > 99) "99+" else count.toString()
         }
 
+        /**
+         * settle相关处理。
+         *
+         * @param v v
+         */
         private fun settle(v: View) {
             val open = v.translationX < -actionsWidth * 0.45f
             v.animate()
@@ -197,12 +243,22 @@ class ConversationListAdapter(
             if (open) closeOthers(v) else if (openFront === v) openFront = null
         }
 
+        /**
+         * act相关处理。
+         *
+         * @param action action
+         */
         private fun act(action: (ConversationRow) -> Unit) {
             val item = bindingAdapterPosition.takeIf { it >= 0 }?.let(::getItem) ?: return
             action(item)
             close(b.front)
         }
 
+        /**
+         * close相关处理。
+         *
+         * @param v v
+         */
         private fun close(v: View) {
             v.animate().translationX(0f).setDuration(160).start()
             if (openFront === v) openFront = null
@@ -241,6 +297,14 @@ class ConversationListAdapter(
 
     private companion object {
         val DIFF = object : DiffUtil.ItemCallback<ConversationRow>() {
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             * @return Boolean 类型结果
+             */
             override fun areItemsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
                 when {
                     oldItem is ConversationRow.Single && newItem is ConversationRow.Single ->
@@ -249,6 +313,14 @@ class ConversationListAdapter(
                     else -> false
                 }
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             * @return Boolean 类型结果
+             */
             override fun areContentsTheSame(oldItem: ConversationRow, newItem: ConversationRow): Boolean =
                 oldItem == newItem
         }

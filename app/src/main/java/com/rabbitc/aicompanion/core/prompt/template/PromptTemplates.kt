@@ -18,6 +18,10 @@ object PromptTemplates {
     /** 取一段模板原文（给不想走渲染的兼容入口用）。 */
     fun snippet(name: String): String = load(name)
 
+    /**
+     * 加载。
+     * @param name 名称
+     */
     private fun load(name: String): String = cache.getOrPut(name) {
         val path = "prompts/$name.tmpl"
         val stream = PromptTemplates::class.java.classLoader?.getResourceAsStream(path)

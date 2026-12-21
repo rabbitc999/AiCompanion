@@ -23,6 +23,10 @@ object BareImageJson {
         isLenient = true
     }
 
+    /**
+     * 解析。
+     * @param raw 原始输入
+     */
     fun parse(raw: String): Image? {
         val text = raw.trim()
         if (text.isEmpty() || (text[0] != '{' && text[0] != '[')) return null

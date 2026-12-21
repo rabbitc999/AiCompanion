@@ -54,6 +54,12 @@ class ThemeStyleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 必须先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了。
         ThemeStyle.applyTo(this)
@@ -69,6 +75,9 @@ class ThemeStyleActivity : AppCompatActivity() {
         loadBackground()
     }
 
+    /**
+     * 加载背景。
+     */
     private fun loadBackground() {
         lifecycleScope.launch {
             currentBg = withContext(Dispatchers.IO) {
@@ -94,6 +103,12 @@ class ThemeStyleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 背景行相关处理。
+     *
+     * @param index 索引
+     * @param label label
+     */
     private fun backgroundRow(index: Int, label: String) =
         ItemChatBackgroundBinding.inflate(layoutInflater, binding.bgList, false).also { row ->
             row.root.background = null
@@ -108,6 +123,11 @@ class ThemeStyleActivity : AppCompatActivity() {
             row.root.setOnClickListener { chooseBackground(index) }
         }.root
 
+    /**
+     * choose背景相关处理。
+     *
+     * @param index 索引
+     */
     private fun chooseBackground(index: Int) {
         if (index == ChatBackgrounds.CUSTOM_INDEX) {
             bgPicker.launch(
@@ -118,6 +138,11 @@ class ThemeStyleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * persist背景相关处理。
+     *
+     * @param index 索引
+     */
     private fun persistBackground(index: Int) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -130,6 +155,10 @@ class ThemeStyleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         binding.styleList.removeAllViews()
         val current = ThemeStyle.current(this)
@@ -146,6 +175,12 @@ class ThemeStyleActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 行相关处理。
+     *
+     * @param palette palette
+     * @param selected selected
+     */
     private fun row(palette: ThemeStyle.Palette, selected: Boolean) =
         ItemThemeStyleBinding.inflate(layoutInflater, binding.styleList, false).also { row ->
             row.dotAccent.backgroundTintList = tint(palette.swatchAccent)
@@ -156,9 +191,19 @@ class ThemeStyleActivity : AppCompatActivity() {
             row.styleRow.setOnClickListener { choose(palette) }
         }.root
 
+    /**
+     * tint相关处理。
+     *
+     * @param colorRes 颜色Res
+     */
     private fun tint(colorRes: Int) =
         ColorStateList.valueOf(ContextCompat.getColor(this, colorRes))
 
+    /**
+     * choose相关处理。
+     *
+     * @param palette palette
+     */
     private fun choose(palette: ThemeStyle.Palette) {
         if (palette == ThemeStyle.current(this)) return
         ThemeStyle.save(this, palette)

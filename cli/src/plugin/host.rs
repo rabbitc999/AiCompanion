@@ -40,6 +40,7 @@ pub struct KvStore {
 }
 
 impl KvStore {
+    /// 以落盘根目录与插件 id 构造 KV 存储，并从磁盘载入已有数据。
     pub fn new(root: &Path, plugin_id: &str) -> Self {
         let file = root.join(".plugin-data").join(format!("{plugin_id}.json"));
         let data = std::fs::read_to_string(&file).ok()
@@ -48,15 +49,19 @@ impl KvStore {
         Self { root: root.to_path_buf(), plugin_id: plugin_id.to_string(), data: Arc::new(Mutex::new(data)) }
     }
 
+    /// 返回该插件 KV 落盘文件路径（<root>/.plugin-data/<id>.json）。
     fn file(&self) -> PathBuf {
         self.root.join(".plugin-data").join(format!("{}.json", self.plugin_id))
     }
 
+    /// 读取一个 key 的值，不存在返回空串。
     pub fn get(&self, key: &str) -> String {
         self.data.lock().map(|d| d.get(key).cloned().unwrap_or_default()).unwrap_or_default()
     }
 
+    /// 写入一个 key（值截断到 8000 字节）并立即落盘，失败返回 Lua 错误。
     pub fn set(&self, key: &str, value: String) -> LuaResult<()> {
+        /// 单值最大字节数，防止插件写入过大内容。
         const MAX: usize = 8000;
         let value = if value.len() > MAX { value[..MAX].to_string() } else { value };
         {
@@ -342,6 +347,7 @@ pub fn register(
 }
 
 /// 用系统默认程序打开 URL / scheme。Windows 用 rundll32 的 URL 打开，避免阻塞。
+/// 用系统默认程序打开 URL / scheme（Windows 用 cmd start，避免阻塞）。
 #[cfg(windows)]
 fn open_with_default(uri: &str) -> bool {
     use std::process::Command;
@@ -350,6 +356,7 @@ fn open_with_default(uri: &str) -> bool {
         .spawn().is_ok()
 }
 
+/// 用系统默认程序打开 URL / scheme（非 Windows 用 xdg-open）。
 #[cfg(not(windows))]
 fn open_with_default(uri: &str) -> bool {
     use std::process::Command;
@@ -427,6 +434,7 @@ fn decode_bing_url(url: &str) -> String {
     String::from_utf8(out).unwrap_or_else(|_| url.to_string())
 }
 
+/// 剥掉 HTML 标签并还原常见实体（&amp; &quot; 等）。
 fn strip_tags(s: &str) -> String {
     let mut out = String::new();
     let mut inside = false;
@@ -441,6 +449,7 @@ fn strip_tags(s: &str) -> String {
     out.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
 
+/// URL 百分号编码：仅保留字母数字与 -_.~，其余按字节转 %XX。
 fn url_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.as_bytes() {
@@ -461,6 +470,8 @@ fn parse_host(url: &str) -> Option<String> {
     if host.is_empty() { None } else { Some(host.to_string()) }
 }
 
+/// 同步执行 HTTP 请求（在独立线程建 runtime，避免与主 tokio runtime 冲突）。
+/// 返回 {ok,status,body} 或 {ok:false,error} 的 JSON。
 fn blocking_http(method: &str, url: &str, body: &str, headers: &HashMap<String, String>) -> serde_json::Value {
     // mlua 的回调是同步的；在独立线程上建 runtime，避免和主 tokio runtime 冲突。
     let method = method.to_string(); let url = url.to_string(); let body = body.to_string();
@@ -501,6 +512,7 @@ fn blocking_http(method: &str, url: &str, body: &str, headers: &HashMap<String, 
 mod tests {
     use super::*;
 
+    /// 验证从 URL 解析 host 的各种形态。
     #[test]
     fn parse_host_variants() {
         assert_eq!(parse_host("https://api.openai.com/v1/chat"), Some("api.openai.com".into()));
@@ -508,6 +520,7 @@ mod tests {
         assert_eq!(parse_host("not a url"), None);
     }
 
+    /// 验证插件资源路径拒绝 .. 与绝对路径，防止越权读取。
     #[test]
     fn safe_asset_rejects_escape() {
         let dir = Path::new("/plugins/demo");
@@ -517,12 +530,14 @@ mod tests {
         assert!(safe_asset_path(dir, "a/../../b").is_none());
     }
 
+    /// 验证会话隔离 KV key 的拼装规则。
     #[test]
     fn chat_storage_key_isolates_conversations() {
         assert_eq!(chat_storage_key("12", "rps.state"), "chat.12.rps.state");
         assert_eq!(chat_storage_key("", "rps.state"), "chat.none.rps.state");
     }
 
+    /// 验证 host_chat_get/set 按会话分区，不同角色互不串。
     #[test]
     fn host_chat_storage_is_session_scoped() -> LuaResult<()> {
         let lua = Lua::new();
@@ -548,6 +563,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证 KV 存储的写入、读取与重新载入往返一致。
     #[test]
     fn kv_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
@@ -559,6 +575,7 @@ mod tests {
         assert_eq!(reloaded.get("k"), "v");
     }
 
+    /// 验证 Bing 结果解析与 URL 编码。
     #[test]
     fn bing_result_parse_and_url_encode() {
         let html = r#"<li class="b_algo"><h2><a href="https://example.com/a">标题 <b>加粗</b></a></h2><p>摘要 &amp; 更多</p></li>"#;
@@ -570,6 +587,7 @@ mod tests {
         assert_eq!(url_encode("a b&c"), "a%20b%26c");
     }
 
+    /// 验证 location/secret 权限对应的 API 按声明注册，未声明的 web_search 不存在。
     #[test]
     fn location_and_secret_api_by_permission() -> LuaResult<()> {
         let lua = Lua::new();
@@ -598,6 +616,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证 host_emit 受 events 权限门控，且空 topic 被拒、payload 被截断。
     #[test]
     fn host_emit_gated_by_events_permission() -> LuaResult<()> {
         // 未声明 events：host_emit 根本不存在，脚本调用直接 nil。
@@ -637,6 +656,7 @@ mod tests {
         Ok(())
     }
 
+    /// 验证无权限时对应 API 不存在，而基础 API 与 json 模块无条件可用。
     #[test]
     fn unregistered_api_absent_without_permission() -> LuaResult<()> {
         let lua = Lua::new();

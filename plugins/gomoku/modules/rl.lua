@@ -10,9 +10,23 @@ local CELLS = N * N
 local EMPTY, BLACK, WHITE = 0, 1, 2
 local DIRS = { {0,1}, {1,0}, {1,1}, {1,-1} }
 
+--- 把行列转换为线性索引
+---@param r number 半径
+---@param c number 列号
+---@return any 处理结果
 local function idx(r, c) return r * N + c + 1 end
+--- 把位置拆成行列
+---@param p table 棋子或位置对象
+---@return any 处理结果
 local function rc(p) local i = p - 1; return math.floor(i / N), i % N end
+--- 返回相反颜色或方向
+---@param c number 列号
+---@return string|number 相反颜色或方向
 local function opposite(c) return c == BLACK and WHITE or BLACK end
+--- 判断坐标是否在棋盘内
+---@param r number 半径
+---@param c number 列号
+---@return boolean 是否在棋盘内
 local function inboard(r, c) return r >= 0 and r < N and c >= 0 and c < N end
 
 -- 训练权重：真相源是本插件 data/rl-weights.json（Chess/gomoku 的训练产物），
@@ -25,6 +39,8 @@ local FALLBACK_WEIGHTS = {
   -306.725085, -331.016670, 579.944983, 60.976017,
 }
 
+--- 加载 AI 评估权重
+---@return table 权重表
 local function load_weights()
   local raw = type(host_read_asset) == 'function' and host_read_asset('data/rl-weights.json') or nil
   if not raw or raw == '' then return FALLBACK_WEIGHTS end
@@ -80,6 +96,14 @@ local LINES = (function()
   return out
 end)()
 
+--- 统计某方向上的连续棋子数
+---@param board table 棋盘
+---@param r number 半径
+---@param c number 列号
+---@param color string 棋子颜色
+---@param dr number 行方向增量
+---@param dc number 列方向增量
+---@return table|any 处理结果
 local function stone_count(board, r, c, color, dr, dc)
   local n, rr, cc = 0, r + dr, c + dc
   while inboard(rr, cc) and board[idx(rr, cc)] == color do
@@ -88,10 +112,20 @@ local function stone_count(board, r, c, color, dr, dc)
   return n
 end
 
+--- 展开指定位置的区域
+---@param board table 棋盘
+---@param r number 半径
+---@param c number 列号
+---@return any 处理结果
 local function open_at(board, r, c)
   return inboard(r, c) and board[idx(r, c)] == EMPTY
 end
 
+--- 判断winningmove
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@return boolean 判断结果
 -- 落在 pos 是否成五（长连算赢）
 local function is_winning_move(board, pos, color)
   if board[pos] ~= EMPTY then return false end
@@ -105,6 +139,9 @@ local function is_winning_move(board, pos, color)
   return false
 end
 
+--- 列出目标位置附近的格子
+---@param board table 棋盘
+---@return table|any 处理结果
 local function nearby_cells(board)
   local marked, any = {}, false
   for p = 1, CELLS do
@@ -127,6 +164,11 @@ local function nearby_cells(board)
   return out
 end
 
+--- 计算局部分值
+---@param board table 棋盘
+---@param pos table 位置
+---@param color string 棋子颜色
+---@return table|any 处理结果
 -- 单点启发式评分（用于候选点排序，非最终评估）
 local function local_score(board, pos, color)
   local r, c = rc(pos)
@@ -169,6 +211,11 @@ local function local_score(board, pos, color)
   return score
 end
 
+--- 生成候选着法列表
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@param limit number 上限
+---@return table|any 处理结果
 local function candidates(board, color, limit)
   local cells = nearby_cells(board)
   local opp = opposite(color)
@@ -189,6 +236,10 @@ local function candidates(board, color, limit)
   return out
 end
 
+--- 从棋盘中提取一个棋块
+---@param board table 棋盘
+---@param color string 棋子颜色
+---@return table|any 处理结果
 -- 抽单方 8 维特征：五 / 活四 / 四 / 活三 / 三 / 活二 / 二 / 中心度
 local function extract_one(board, color)
   local f = { 0, 0, 0, 0, 0, 0, 0, 0 }
@@ -225,6 +276,10 @@ local function extract_one(board, color)
   return f
 end
 
+--- 评估局面分值
+---@param board table 棋盘
+---@param side string 行棋方
+---@return table|any 处理结果
 local function evaluate(board, side)
   local own = extract_one(board, side)
   local opp = extract_one(board, opposite(side))
@@ -233,6 +288,9 @@ local function evaluate(board, side)
   return s
 end
 
+--- 构造可复现的伪随机数生成器
+---@param seed number 种子
+---@return function 随机数生成器
 local function make_rng(seed)
   local x = (seed or 1) % 4294967296
   return function()
@@ -241,6 +299,12 @@ local function make_rng(seed)
   end
 end
 
+--- 按难度选择着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param difficulty number|string 难度
+---@param seed number 种子
+---@return table 选中着法
 -- 选点：先赢 → 再堵 → negamax 排序 → 噪声抽样
 function M.choose(board, side, difficulty, seed)
   local cfg = M.LEVELS[difficulty] or M.LEVELS.medium
@@ -250,6 +314,12 @@ function M.choose(board, side, difficulty, seed)
   local MATE = 1e8
   local rand = make_rng(seed)
 
+  --- 用负极大值算法搜索
+  ---@param player string 当前玩家
+  ---@param d number 深度
+  ---@param alpha0 any 初始 Alpha 值
+  ---@param beta number Beta 值
+  ---@return any 处理结果
   local function negamax(player, d, alpha0, beta)
     if d <= 0 then return evaluate(work, player) end
     local moves = candidates(work, player, 10)
@@ -316,6 +386,10 @@ function M.choose(board, side, difficulty, seed)
   return pairs[pick].pos
 end
 
+--- 提取局面特征
+---@param board table 棋盘
+---@param side string 行棋方
+---@return table 特征表
 -- 暴露给测试：抽取的特征向量与评估分（调试/验证用）
 function M.features(board, side)
   local own = extract_one(board, side)
@@ -324,6 +398,10 @@ function M.features(board, side)
   for i = 1, 8 do f[i] = own[i]; f[8 + i] = opp[i] end
   return f
 end
+--- 评估局面分值
+---@param board table 棋盘
+---@param side string 行棋方
+---@return number 局面分值
 function M.evaluate(board, side) return evaluate(board, side) end
 
 return M

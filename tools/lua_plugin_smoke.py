@@ -211,11 +211,13 @@ end
 
 
 def extract_json_lib() -> str:
+    """返回 App 注入的同一份 JSON 库 Lua 源码（直接从 assets 读取）。"""
     # 源码就在 assets 里，App 注入的也是这一份，不再从 Kotlin 字符串里抠。
     return JSON_LIB_LUA.read_text(encoding="utf-8")
 
 
 def main() -> int:
+    """对所有内置插件逐个跑冒烟测试；全部通过返回 0，否则返回 1，缺解释器返回 2。"""
     if not LUA_EXE.is_file():
         print(f"缺少 Lua 解释器：{LUA_EXE}", file=sys.stderr)
         return 2

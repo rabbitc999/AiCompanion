@@ -49,6 +49,12 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         if (granted) vm.setProactive(true)
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -139,6 +145,10 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         observe()
     }
 
+    /**
+     * 页面重新回到前台时刷新数据或状态。
+     * 回到前台时数据可能已被其他页面改动，需重新读取。
+     */
     override fun onResume() {
         super.onResume()
         // 关系页改过同样的开关，回到这里要同步勾选状态
@@ -160,6 +170,9 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 加载Display设置。
+     */
     private fun loadDisplaySettings() {
         lifecycleScope.launch {
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -211,6 +224,9 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * DisplaySettings 类。
+     */
     private data class DisplaySettings(
         val affinity: Boolean,
         val mood: Boolean,
@@ -224,6 +240,9 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val summaryThinking: Boolean,
     )
 
+    /**
+     * 订阅 LiveData/StateFlow 的变化以刷新界面。
+     */
     private fun observe() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -261,6 +280,14 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * warnTokenUsage相关处理。
+     *
+     * @param title 标题
+     * @param message 消息
+     * @param onConfirm onConfirm
+     * @param onCancel onCancel
+     */
     private fun warnTokenUsage(title: String, message: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle(title)
@@ -270,6 +297,12 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * idle文本相关处理。
+     *
+     * @param minutes minutes
+     * @return String 类型结果
+     */
     private fun idleText(minutes: Int): String = when {
         minutes < 60 -> "安静 $minutes 分钟后主动发消息"
         minutes % 60 == 0 -> "安静 ${minutes / 60} 小时后主动发消息"

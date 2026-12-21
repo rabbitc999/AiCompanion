@@ -90,6 +90,12 @@ object HtmlPreview {
                 val minPx = ImageMessages.dp(context, 80)
                 val maxPx = ImageMessages.dp(context, MAX_HTML_HEIGHT_DP)
                 web.webViewClient = object : WebViewClient() {
+                    /**
+                     * on页Finished相关处理。
+                     *
+                     * @param view 目标视图
+                     * @param url 链接
+                     */
                     override fun onPageFinished(view: WebView, url: String?) {
                         view.evaluateJavascript(MEASURE_JS) { value ->
                             val css = value?.trim()?.toFloatOrNull() ?: return@evaluateJavascript
@@ -137,6 +143,12 @@ object HtmlPreview {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
+    /**
+     * 创建WebView。
+     *
+     * @param context 上下文
+     * @return WebView 类型结果
+     */
     private fun createWebView(context: Context): WebView =
         WebView(context).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -257,6 +269,13 @@ object HtmlPreview {
         return h / w
     }
 
+    /**
+     * 构建Html。
+     *
+     * @param block block
+     * @param fullScreen fullScreen
+     * @return String 类型结果
+     */
     private fun buildHtml(block: RichContent.Block, fullScreen: Boolean = false): String {
         // 预览保留模型写的 <script>（CSS/JS 动图要它），否则动图不会动
         val code = block.code
@@ -315,6 +334,12 @@ object HtmlPreview {
             "if(s>0.2&&Math.abs(s-1)>0.02){w.style.zoom=s;}}" +
             "setTimeout(fit,50);setTimeout(fit,300);window.addEventListener('resize',function(){done=false;fit();});})()"
 
+    /**
+     * injectViewport相关处理。
+     *
+     * @param html html
+     * @return String 类型结果
+     */
     private fun injectViewport(html: String): String {
         val meta = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
         return when {

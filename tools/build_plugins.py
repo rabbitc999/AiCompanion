@@ -51,6 +51,7 @@ BYTECODE_MAGIC = b"\x1bLuaT"
 
 
 def find_luac(explicit: str | None) -> Path | None:
+    """查找 luac54 编译器：显式路径 → LUAC 环境变量 → 候选路径 → PATH；找不到返回 None。"""
     if explicit:
         p = Path(explicit)
         return p if p.is_file() else None
@@ -67,6 +68,7 @@ def find_luac(explicit: str | None) -> Path | None:
 
 
 def ensure_source() -> list[Path]:
+    """校验插件源码目录存在且含 manifest，返回按名称排序的插件目录列表。"""
     if not SRC.is_dir():
         raise SystemExit(f"插件源码目录不存在: {SRC}")
     plugins = sorted(p for p in SRC.iterdir() if p.is_dir() and (p / "manifest.json").is_file())
@@ -76,12 +78,14 @@ def ensure_source() -> list[Path]:
 
 
 def clean_dest() -> None:
+    """清空并重建 assets 插件目标目录，避免残留旧插件文件。"""
     if DST.exists():
         shutil.rmtree(DST)
     DST.mkdir(parents=True, exist_ok=True)
 
 
 def read_manifest(path: Path) -> dict:
+    """读取并解析 manifest.json；文件缺失或 JSON 非法时退出并报错。"""
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
@@ -89,6 +93,7 @@ def read_manifest(path: Path) -> dict:
 
 
 def write_manifest(path: Path, data: dict) -> None:
+    """以格式化 UTF-8 JSON 写回 manifest（保留中文、末尾补换行）。"""
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
@@ -123,6 +128,7 @@ def compile_entry(luac: Path, lua_file: Path, out_file: Path, staging: Path) -> 
 
 
 def build(mode: str, luac_explicit: str | None) -> None:
+    """按 mode（debug/release）把源码插件构建到 assets；release 下编译入口并改写 manifest。"""
     plugins = ensure_source()
     luac = None
     if mode == "release":
@@ -177,6 +183,7 @@ def build(mode: str, luac_explicit: str | None) -> None:
 
 
 def main() -> int:
+    """解析命令行模式与 luac 路径，执行构建并返回退出码。"""
     parser = argparse.ArgumentParser(description="构建内置插件到 assets（debug 源码 / release 字节码）")
     parser.add_argument("mode", nargs="?", choices=["debug", "release"], default="debug",
                         help="构建模式：debug（默认，源码）或 release（字节码）")

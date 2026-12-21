@@ -19,12 +19,24 @@ object Appraisal {
         Regex("你根本|你就是个|谁理你|别烦我|关你什么事"),
     )
 
+    /**
+     * 评估并给出结论。
+     * @param text 文本
+     */
     fun evaluate(text: String): Move = when {
         SOOTHING.any { it.containsMatchIn(text) } -> Move.SOOTHING
         HURTFUL.any { it.containsMatchIn(text) } -> Move.HURTFUL
         else -> Move.NEUTRAL
     }
 
+    /**
+     * 是否为安抚类话语。
+     * @param text 文本
+     */
     fun isSoothing(text: String): Boolean = evaluate(text) == Move.SOOTHING
+    /**
+     * 是否为伤害类话语。
+     * @param text 文本
+     */
     fun isHurtful(text: String): Boolean = evaluate(text) == Move.HURTFUL
 }

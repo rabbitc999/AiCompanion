@@ -90,9 +90,19 @@ sealed class RichComponent {
                 .take(MAX_COMPONENTS)
         }
 
+        /**
+         * 转换为字符串。
+         * @param o 输入参数 o
+         * @param key 键名
+         * @param cap 输入参数 cap
+         */
         private fun str(o: JsonObject, key: String, cap: Int = MAX_TEXT): String =
             o[key]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().take(cap)
 
+        /**
+         * 解析单条。
+         * @param o 输入参数 o
+         */
         private fun parseOne(o: JsonObject): RichComponent? {
             val type = str(o, "type", 20)
             val id = str(o, "id", MAX_KEY).ifBlank { type }
@@ -117,6 +127,10 @@ sealed class RichComponent {
             }
         }
 
+        /**
+         * 解析单个字段。
+         * @param o 输入参数 o
+         */
         private fun parseField(o: JsonObject): Field? {
             val key = str(o, "key", MAX_KEY)
             if (key.isBlank()) return null

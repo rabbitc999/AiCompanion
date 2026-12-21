@@ -94,6 +94,14 @@ object CanvasFormRenderer {
         })
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param context 上下文
+     * @param value 值
+     * @return Int 类型结果
+     */
     private fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).toInt()
 }

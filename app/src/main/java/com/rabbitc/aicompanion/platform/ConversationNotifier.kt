@@ -24,6 +24,7 @@ object ConversationNotifier {
 
     private const val CHANNEL_ID = "chat_messages"
 
+    /** 通知单条。 */
     fun notifySingle(
         context: Context,
         companionId: Long,
@@ -39,6 +40,7 @@ object ConversationNotifier {
         intent = ChatActivity.intent(context, companionId),
     )
 
+    /** 发送通知。 */
     private fun notify(
         context: Context,
         notificationId: Int,

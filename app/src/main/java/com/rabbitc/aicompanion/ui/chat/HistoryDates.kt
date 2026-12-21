@@ -15,9 +15,23 @@ object HistoryDates {
 
     private val TIME = DateTimeFormatter.ofPattern("HH:mm")
 
+    /**
+     * day相关处理。
+     *
+     * @param timestamp timestamp
+     * @param zone zone
+     * @return LocalDate 类型结果
+     */
     fun day(timestamp: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
         Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
 
+    /**
+     * 取相关处理。
+     *
+     * @param date date
+     * @param today today
+     * @return String 类型结果
+     */
     fun label(date: LocalDate, today: LocalDate = LocalDate.now()): String = when (date) {
         today -> "今天"
         today.minusDays(1) -> "昨天"
@@ -28,6 +42,13 @@ object HistoryDates {
         }
     }
 
+    /**
+     * 时间相关处理。
+     *
+     * @param timestamp timestamp
+     * @param zone zone
+     * @return String 类型结果
+     */
     fun time(timestamp: Long, zone: ZoneId = ZoneId.systemDefault()): String =
         Instant.ofEpochMilli(timestamp).atZone(zone).format(TIME)
 }

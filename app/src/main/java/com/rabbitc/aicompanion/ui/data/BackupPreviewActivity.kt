@@ -53,6 +53,12 @@ class BackupPreviewActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -73,6 +79,10 @@ class BackupPreviewActivity : AppCompatActivity() {
         render()
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         binding.previewMeta.text = buildString {
             appendLine("格式 v${preview.formatVersion} · 备份版本 ${preview.appVersion.ifEmpty { "未知" }}")
@@ -96,6 +106,9 @@ class BackupPreviewActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 确认导入。
+     */
     private fun confirmImport() {
         val strategy = when (binding.strategyGroup.checkedRadioButtonId) {
             R.id.optionCopy -> ImportStrategy.COPY
@@ -116,15 +129,32 @@ class BackupPreviewActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * finishWithStrategy相关处理。
+     *
+     * @param strategy strategy
+     */
     private fun finishWithStrategy(strategy: ImportStrategy) {
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_STRATEGY, strategy.name))
         finish()
     }
 
+    /**
+     * 格式化时间。
+     *
+     * @param timestamp timestamp
+     * @return String 类型结果
+     */
     private fun formatTime(timestamp: Long): String =
         if (timestamp <= 0L) "未知"
         else SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
 
+    /**
+     * 格式化Size。
+     *
+     * @param bytes 字节数
+     * @return String 类型结果
+     */
     private fun formatSize(bytes: Long): String =
         if (bytes <= 0L) "0 KB" else "${bytes / 1024} KB"
 
@@ -147,6 +177,14 @@ class BackupPreviewActivity : AppCompatActivity() {
         private const val EXTRA_FAVORITES = "favorites"
         private const val EXTRA_CUSTOM_TRAITS = "customTraits"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param preview preview
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, preview: ImportPreview): Intent =
             Intent(context, BackupPreviewActivity::class.java)
                 .putExtra(EXTRA_COMPANIONS, preview.companions)

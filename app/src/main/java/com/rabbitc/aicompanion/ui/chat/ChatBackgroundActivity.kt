@@ -52,6 +52,12 @@ class ChatBackgroundActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -74,6 +80,9 @@ class ChatBackgroundActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             current = withContext(Dispatchers.IO) {
@@ -83,12 +92,22 @@ class ChatBackgroundActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         binding.bgList.removeAllViews()
         val labels = ChatBackgrounds.labels()
         labels.indices.forEach { index -> binding.bgList.addView(row(index, labels[index])) }
     }
 
+    /**
+     * 行相关处理。
+     *
+     * @param index 索引
+     * @param label label
+     */
     private fun row(index: Int, label: String) =
         ItemChatBackgroundBinding.inflate(layoutInflater, binding.bgList, false).also { row ->
             // 自定义项没有预设图可预览，直接给当前自定义图；没选过就留空底
@@ -114,6 +133,11 @@ class ChatBackgroundActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 把数据写入持久层。
+     *
+     * @param index 索引
+     */
     private fun persist(index: Int) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -127,6 +151,13 @@ class ChatBackgroundActivity : AppCompatActivity() {
     }
 
     companion object {
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @return Intent 类型结果
+         */
         fun intent(context: Context): Intent =
             Intent(context, ChatBackgroundActivity::class.java)
     }

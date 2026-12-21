@@ -21,6 +21,7 @@ object TextBigrams {
         val out = mutableSetOf<String>()
         val ascii = StringBuilder()
         val cjk = mutableListOf<Char>()
+        /** 刷新CJK片段。 */
         fun flushCjk() {
             val filtered = cjk.filterNot { it in FILLER_CHARS }
             for (i in 0 until filtered.size - 1) out += "${filtered[i]}${filtered[i + 1]}"
@@ -54,12 +55,22 @@ object TextBigrams {
         return out
     }
 
+    /**
+     * 计算 Jaccard 相似度。
+     * @param a 输入参数 a
+     * @param b 输入参数 b
+     */
     fun jaccard(a: String, b: String): Double {
         val sa = of(a)
         val sb = of(b)
         return jaccard(sa, sb)
     }
 
+    /**
+     * 计算 Jaccard 相似度。
+     * @param a 输入参数 a
+     * @param b 输入参数 b
+     */
     fun jaccard(a: Set<String>, b: Set<String>): Double {
         if (a.isEmpty() || b.isEmpty()) return 0.0
         val intersection = a.count { it in b }

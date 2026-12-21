@@ -24,6 +24,9 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
 
     private val manager get() = BackupManager(db)
 
+    /**
+     * UiState 类。
+     */
     data class UiState(
         val busy: Boolean = false,
         val message: String = "",
@@ -44,6 +47,9 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
         }
     }
 
+    /**
+     * ImportState 类。
+     */
     data class ImportState(
         val envelope: BackupEnvelope? = null,
         val preview: ImportPreview? = null,
@@ -51,6 +57,13 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
 
     val importState = MutableStateFlow(ImportState())
 
+    /**
+     * collectAndEncrypt相关处理。
+     *
+     * @param password password
+     * @param target 目标
+     * @return String 类型结果
+     */
     suspend fun collectAndEncrypt(password: String, target: Uri): String =
         withContext(Dispatchers.IO) {
             val traits = CustomTraitsStore.load(context)
@@ -61,6 +74,14 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
             } ?: throw BackupException("无法写入目标文件")
         }
 
+    /**
+     * 读取预览。
+     *
+     * @param source source
+     * @param password password
+     * @param context 上下文
+     * @return ImportPreview 类型结果
+     */
     suspend fun readPreview(source: Uri, password: String, context: Context): ImportPreview = withContext(Dispatchers.IO) {
         val envelope = context.contentResolver.openInputStream(source)?.use { manager.readEncrypted(it, password) }
             ?: throw BackupException("无法读取文件")
@@ -88,6 +109,11 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
         preview
     }
 
+    /**
+     * run导入相关处理。
+     *
+     * @param strategy strategy
+     */
     suspend fun runImport(strategy: ImportStrategy) {
         val envelope = importState.value.envelope ?: throw BackupException("没有待导入的备份")
         manager.import(envelope, strategy)
@@ -106,6 +132,12 @@ class DataCenterViewModel(private val db: AppDatabase, private val context: Cont
     }
 
     companion object {
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         */
         fun factory(context: Context) = DbViewModelFactory(context) {
             DataCenterViewModel(it, context.applicationContext)
         }

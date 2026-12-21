@@ -20,6 +20,10 @@ object WebSearchTrigger {
         "帮我搜索", "帮忙搜索", "搜索一下", "搜一下", "搜搜看", "帮我搜", "帮忙搜",
     )
 
+    /**
+     * matches。
+     * @param text 文本
+     */
     fun matches(text: String): Boolean {
         val normalized = text.replace(Regex("\\s+"), "").lowercase()
         if (normalized.isBlank()) return false

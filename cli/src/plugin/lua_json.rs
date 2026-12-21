@@ -208,6 +208,7 @@ mod tests {
     use super::*;
     use mlua::Lua;
 
+    /// 验证注入的 json 模块在 Lua 侧编解码往返正确，含空对象与 null 标记。
     #[test]
     fn json_module_roundtrip() -> mlua::Result<()> {
         let lua = Lua::new();

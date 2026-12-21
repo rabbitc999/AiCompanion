@@ -26,9 +26,19 @@ object RelationEscalation {
         RelationKind.LOVER to 9,
     )
 
+    /**
+     * 是否为升格。
+     * @param from 起始 id 列表
+     * @param to 目标 id
+     */
     fun isEscalation(from: RelationKind, to: RelationKind): Boolean =
         (CLOSENESS[to] ?: 0) > (CLOSENESS[from] ?: 0)
 
+    /**
+     * 是否为降格。
+     * @param from 起始 id 列表
+     * @param to 目标 id
+     */
     fun isDowngrade(from: RelationKind, to: RelationKind): Boolean =
         (CLOSENESS[to] ?: 0) < (CLOSENESS[from] ?: 0)
 
@@ -45,9 +55,18 @@ object RelationEscalation {
     /** 组内互转所需的最低稳定度。 */
     const val STABILITY_FOR_CONVERSION = 30
 
+    /**
+     * 是否为亲近组互转。
+     * @param from 起始 id 列表
+     * @param to 目标 id
+     */
     fun isCloseGroupConversion(from: RelationKind, to: RelationKind): Boolean =
         from != to && from in CLOSE_GROUP && to in CLOSE_GROUP
 
+    /**
+     * 稳定度是否达标。
+     * @param stability 输入参数 stability
+     */
     fun hasEnoughStability(stability: Int): Boolean = stability >= STABILITY_FOR_CONVERSION
 
     /** 用户明确想结束/降级的说法，命中就绕过冷静期立即照办。 */
@@ -55,6 +74,10 @@ object RelationEscalation {
         Regex("分手|绝交|分开吧|不想做朋友|不当朋友|别联系了|以后当陌生人|当仇人|拉黑|删除好友"),
         Regex("我们算了|就这么算了|到此为止|再也不见|滚|离我远点"),
     )
+    /**
+     * 用户是否明确要求分手。
+     * @param text 文本
+     */
     fun userWantsBreakup(text: String): Boolean = BREAKUP.any { it.containsMatchIn(text) }
 
     /** 用户明确表达想升级/确认关系。升格必须有这样的表态，否则不真改。 */
@@ -63,6 +86,10 @@ object RelationEscalation {
         Regex("我喜欢你|我爱你|爱你|喜欢你|想和你在一起|不想只做(朋友|闺蜜|兄弟)|不只是朋友"),
         Regex("做我对象|当我对象|当我(男|女)朋友|我们试试|处对象"),
     )
+    /**
+     * 用户近期是否有表态。
+     * @param text 文本
+     */
     fun hasUserCommitment(text: String): Boolean = COMMIT.any { it.containsMatchIn(text) }
 
     /** 近期用户消息里有没有明确表态（任一命中即可）。 */

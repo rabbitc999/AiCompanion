@@ -64,6 +64,12 @@ object HtmlExport {
         web.translationX = -20000f
 
         var finished = false
+        /**
+         * finish相关处理。
+         *
+         * @param ok ok
+         * @param message 消息
+         */
         fun finish(ok: Boolean, message: String) {
             if (finished) return
             finished = true
@@ -73,11 +79,25 @@ object HtmlExport {
         }
 
         web.webViewClient = object : WebViewClient() {
+            /**
+             * on页Finished相关处理。
+             *
+             * @param view 目标视图
+             * @param url 链接
+             */
             override fun onPageFinished(view: WebView, url: String?) {
                 // 等一帧排版稳定（zoom 放大发生在脚本里，渐变与字体度量也要重算）
                 main.postDelayed({ measureAndSave(context, view, block) { ok, msg -> finish(ok, msg) } }, 260)
             }
 
+            /**
+             * onReceived错误相关处理。
+             *
+             * @param view 目标视图
+             * @param errorCode 错误Code
+             * @param description description
+             * @param failingUrl failingUrl
+             */
             override fun onReceivedError(
                 view: WebView,
                 errorCode: Int,
@@ -122,6 +142,13 @@ object HtmlExport {
         }
     }
 
+    /**
+     * layout相关处理。
+     *
+     * @param web web
+     * @param width width
+     * @param height height
+     */
     private fun layout(web: WebView, width: Int, height: Int) {
         val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
         val heightSpec = View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
@@ -201,6 +228,15 @@ object HtmlExport {
         )
     }
 
+    /**
+     * 写入文件。
+     *
+     * @param context 上下文
+     * @param name name
+     * @param mime mime
+     * @param bytes 字节数
+     * @return Boolean 类型结果
+     */
     private fun writeFile(context: Context, name: String, mime: String, bytes: ByteArray): Boolean {
         val resolver = context.contentResolver
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -229,6 +265,13 @@ object HtmlExport {
         return true
     }
 
+    /**
+     * 写入ToGallery。
+     *
+     * @param context 上下文
+     * @param bitmap bitmap
+     * @return Boolean 类型结果
+     */
     private fun writeToGallery(context: Context, bitmap: Bitmap): Boolean {
         val name = fileName()
         val resolver = context.contentResolver

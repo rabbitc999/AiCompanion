@@ -25,30 +25,45 @@ local KV_AT = 'wx_at'
 local KV_LAT = 'wx_lat'
 local KV_LON = 'wx_lon'
 
+--- 把输入安全地转换为文本
+---@param v any 数值
+---@return string 文本
 local function text(v)
   if v == nil then return '' end
   return tostring(v)
 end
 
+--- 声明工具规格
+---@return string 工具规格 JSON
 -- 工具入口：city_weather（指定城市天气），实现在 modules/city_weather.lua。
 function spec()
   return city_weather.spec()
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json)
   return city_weather.handle(args_json)
 end
 
+--- 把输入安全地转换为数值
+---@param v any 数值
+---@return number 数值
 local function num(v)
   if v == nil or v == '' then return nil end
   return tonumber(v)
 end
 
+--- 返回当前毫秒时间戳
+---@return number 毫秒时间戳
 local function now_ms()
   local n = tonumber(host_millis and host_millis() or '')
   return n or 0
 end
 
+--- 读取并缓存当前位置快照
+---@return table|nil 位置快照或 nil
 -- 读宿主位置快照：{ has_location, lat, lon, city, description, ... }。
 local function location_snapshot()
   if type(host_location_json) ~= 'function' then
@@ -60,10 +75,17 @@ local function location_snapshot()
   return { has_location = false }
 end
 
+--- 向键值缓存写入数据
+---@param key string 键名
+---@param value any 值
+---@return nil 无返回值
 local function kv_set(key, value)
   host_kv_set(key, text(value))
 end
 
+--- on_timer hook：定时触发时执行周期性任务
+---@param timer_id string 定时器标识
+---@return string 动作指令 JSON
 -- 后台刷新：由 manifest 的 timer 触发。返回 PluginAction（空表即无操作）。
 function on_timer(timer_id)
   if timer_id ~= 'weather' then return {} end
@@ -100,6 +122,9 @@ function on_timer(timer_id)
   return {}
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 function on_prompt(ctx_json)
   local parts = {}
 

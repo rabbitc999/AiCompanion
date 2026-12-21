@@ -54,6 +54,15 @@ class ZoomableImageView @JvmOverloads constructor(
         resetZoom()
     }
 
+    /**
+     * 视图尺寸变化时重算内部几何参数。
+     * 裁剪框等几何量依赖实际尺寸，尺寸变化必须同步更新。
+     *
+     * @param w 宽度
+     * @param h 高度
+     * @param oldw 变化前宽度
+     * @param oldh 变化前高度
+     */
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         resetZoom()
@@ -113,6 +122,12 @@ class ZoomableImageView @JvmOverloads constructor(
     }
 
     @SuppressLint("ClickableViewAccessibility")
+    /**
+     * 处理触摸事件实现拖拽/手势。
+     *
+     * @param event 触摸事件
+     * @return Boolean 类型结果
+     */
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val scaleHandled = scaleDetector.onTouchEvent(event)
         val tapHandled = tapDetector.onTouchEvent(event)
@@ -138,7 +153,16 @@ class ZoomableImageView @JvmOverloads constructor(
         return scaleHandled || tapHandled || true
     }
 
+    /**
+     * ScaleListener 类。
+     */
     private inner class ScaleListener : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        /**
+         * onScale相关处理。
+         *
+         * @param detector detector
+         * @return Boolean 类型结果
+         */
         override fun onScale(detector: ScaleGestureDetector): Boolean {
             val cur = totalScale()
             val wanted = (cur * detector.scaleFactor).coerceIn(baseScale, baseScale * MAX_USER_SCALE)
@@ -151,7 +175,16 @@ class ZoomableImageView @JvmOverloads constructor(
         }
     }
 
+    /**
+     * TapListener 类。
+     */
     private inner class TapListener : GestureDetector.SimpleOnGestureListener() {
+        /**
+         * onDoubleTap相关处理。
+         *
+         * @param e e
+         * @return Boolean 类型结果
+         */
         override fun onDoubleTap(e: MotionEvent): Boolean {
             // 双击在「整页」与「2.5x 放大」之间切换，以点击点为锚点
             val cur = totalScale()

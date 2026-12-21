@@ -15,8 +15,11 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+/// 同步服务默认监听端口。
 const DEFAULT_PORT: u16 = 28302;
+/// 单次上传大小上限：4 GiB。
 const MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+/// Socket 读写超时：2 分钟，防止半开连接长期占用线程。
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// 同步服务配置。默认绑所有网卡、端口 28302、备份落在当前目录 `backups/`。
@@ -27,7 +30,9 @@ pub struct BackupConfig {
     pub dir: PathBuf,
 }
 
+/// 同步服务配置的默认值实现。
 impl Default for BackupConfig {
+    /// 默认绑所有网卡、端口 28302、备份落在当前目录 backups/。
     fn default() -> Self {
         Self {
             bind: "0.0.0.0".into(),
@@ -38,6 +43,7 @@ impl Default for BackupConfig {
 }
 
 /// 启动同步服务并阻塞处理连接，直到进程结束。
+/// 参数 `config` 为监听与目录配置；失败原因：目录创建或端口绑定失败。
 pub fn run(config: &BackupConfig) -> Result<()> {
     fs::create_dir_all(&config.dir)
         .with_context(|| format!("无法创建备份目录：{}", config.dir.display()))?;
@@ -67,6 +73,8 @@ pub fn run(config: &BackupConfig) -> Result<()> {
     Ok(())
 }
 
+/// 处理单个手机连接：读一行请求头并按命令分派到上传/下载处理。
+/// `stream` 为已接入的 TCP 连接，`dir` 为备份根目录。
 fn handle_client(mut stream: TcpStream, dir: &Path) -> io::Result<()> {
     stream.set_read_timeout(Some(IO_TIMEOUT))?;
     stream.set_write_timeout(Some(IO_TIMEOUT))?;
@@ -87,6 +95,7 @@ fn handle_client(mut stream: TcpStream, dir: &Path) -> io::Result<()> {
     let line = header.trim_end_matches(['\r', '\n']);
     println!("[{peer}] {line}");
 
+    // 命令分派：UPLOAD 后跟大小与文件名；DOWNLOAD 无参数；其余一律回错误。
     if line.starts_with("UPLOAD\t") {
         handle_upload(&mut reader, &mut stream, dir, line, &peer)?;
     } else if line == "DOWNLOAD" {
@@ -97,6 +106,8 @@ fn handle_client(mut stream: TcpStream, dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// 处理 UPLOAD：校验大小后写入临时文件，收齐后原子改名到唯一目标路径。
+/// `header` 形如 "UPLOAD\t大小\t文件名"；`peer` 仅用于日志。
 fn handle_upload<R: BufRead>(
     reader: &mut R,
     stream: &mut TcpStream,
@@ -120,6 +131,7 @@ fn handle_upload<R: BufRead>(
         return Ok(());
     }
 
+    // 先写临时文件再 rename：中途断线不会留下半截备份，也不会覆盖已有文件。
     let name = safe_name(raw_name);
     let temp = dir.join(".incoming.tmp");
     let file = File::create(&temp)?;
@@ -172,6 +184,7 @@ fn handle_upload<R: BufRead>(
     Ok(())
 }
 
+/// 处理 DOWNLOAD：挑最新 .bak，先回 OK 头再原样发送文件字节。
 fn handle_download(stream: &mut TcpStream, dir: &Path, peer: &str) -> io::Result<()> {
     let Some(path) = latest_backup(dir) else {
         send_line(stream, "ERR\t电脑上还没有 .bak 备份")?;
@@ -190,6 +203,7 @@ fn handle_download(stream: &mut TcpStream, dir: &Path, peer: &str) -> io::Result
     Ok(())
 }
 
+/// 按行协议发送一条响应（内容 + 换行 + 刷新）。
 fn send_line(stream: &mut TcpStream, line: &str) -> io::Result<()> {
     stream.write_all(line.as_bytes())?;
     stream.write_all(b"\n")?;
@@ -287,6 +301,7 @@ mod tests {
     use std::net::TcpStream;
     use std::time::Duration;
 
+    /// 验证文件名清洗会过滤危险字符并强制 .bak 后缀。
     #[test]
     fn safe_name_sanitizes_and_forces_bak() {
         assert_eq!(safe_name("../../etc/passwd"), "passwd.bak");
@@ -295,6 +310,7 @@ mod tests {
         assert_eq!(safe_name("中文名"), "___.bak");
     }
 
+    /// 验证同名备份会自动加序号，避免覆盖已有文件。
     #[test]
     fn unique_path_avoids_overwrite() {
         let tmp = tempfile::tempdir().unwrap();
@@ -306,6 +322,7 @@ mod tests {
         assert_eq!(unique_path(dir, "b.bak").file_name().unwrap(), "b.bak");
     }
 
+    /// 验证只挑最新的 .bak，忽略非备份文件。
     #[test]
     fn latest_backup_picks_newest_bak_only() {
         let tmp = tempfile::tempdir().unwrap();

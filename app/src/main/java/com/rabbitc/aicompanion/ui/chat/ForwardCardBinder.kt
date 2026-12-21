@@ -11,6 +11,15 @@ import com.rabbitc.aicompanion.databinding.ForwardChatCardBinding
  * 只负责转发卡片的文字和点击；气泡左右 / 多选勾选由 adapter 管。
  */
 object ForwardCardBinder {
+    /**
+     * 把数据绑定到视图或控件。
+     *
+     * @param card card
+     * @param snapshot snapshot
+     * @param onClick onClick
+     * @param selectable selectable
+     * @param onToggleSelect onToggleSelect
+     */
     fun bind(
         card: ForwardChatCardBinding,
         snapshot: ForwardSnapshot,
@@ -31,6 +40,11 @@ object ForwardCardBinder {
         }
     }
 
+    /**
+     * 隐藏界面。
+     *
+     * @param card card
+     */
     fun hide(card: ForwardChatCardBinding) {
         card.root.isVisible = false
         card.root.setOnClickListener(null)

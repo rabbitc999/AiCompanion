@@ -255,6 +255,11 @@ class OpenAiCompatibleClient(
         webSearch: Boolean,
     ): Boolean = allowTools && jsonOutput && !webSearch
 
+    /**
+     * 计算第 N 次重试的退避时长（指数退避）。
+     * @param attempt 第几次重试（从 1 起）：500ms → 1s → 2s → 封顶 4s
+     * @return 退避毫秒数，上限 4 秒，避免一次失败等太久
+     */
     private fun backoff(attempt: Int) = (500L shl attempt).coerceAtMost(4000L)
 
     /**
@@ -313,6 +318,10 @@ class OpenAiCompatibleClient(
         runCatching { Log.d(TAG, message) }
     }
 
+    /**
+     * 输出错误日志，包一层避免单测里 Log 是 stub 时抛异常。
+     * @param message 错误文本
+     */
     private fun loge(message: String) {
         runCatching { Log.e(TAG, message) }
     }
@@ -323,6 +332,10 @@ class OpenAiCompatibleClient(
         private const val FREQUENCY_PENALTY = 0.3
         private const val PRESENCE_PENALTY = 0.2
 
+        /**
+         * 构造默认 HTTP 客户端。
+         * @return OkHttpClient
+         */
         private fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)

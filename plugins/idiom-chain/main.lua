@@ -11,9 +11,18 @@ local K_LAST = 'idiom.last'         -- 上一次接上的成语（用于校验�
 local K_CHAIN = 'idiom.chain'       -- JSON 数组：接龙链
 local K_USED = 'idiom.used'         -- JSON 数组：已用成语（防重复）
 
+--- 从会话隔离缓存读取数据
+---@param k string 键名
+---@return string 缓存数据或空串
 local function chat_get(k) return type(host_chat_get) == 'function' and host_chat_get(k) or '' end
+--- 向会话隔离缓存写入数据
+---@param k string 键名
+---@param v any 数值
+---@return table|any 处理结果
 local function chat_set(k, v) if type(host_chat_set) == 'function' then host_chat_set(k, v) end end
 
+--- 加载牌堆
+---@return table 牌堆列表
 local function load_deck()
   if type(host_read_asset) == 'function' then
     local raw = host_read_asset('data/idioms.json')
@@ -29,12 +38,20 @@ local function load_deck()
 end
 C.set_deck(load_deck())
 
+--- 返回当前对局状态
+---@return table 对局状态
 local function state()
   local s = chat_get(K_STATE)
   return (s == C.AWAIT_USER or s == C.AWAIT_AI) and s or C.IDLE
 end
+--- 设置对局状态
+---@param s string 字符串
+---@return table|any 处理结果
 local function set_state(s) chat_set(K_STATE, s) end
 
+--- 从缓存加载数组
+---@param k string 键名
+---@return table 数组
 local function load_arr(k)
   local raw = chat_get(k)
   if raw == '' then return {} end
@@ -43,12 +60,16 @@ local function load_arr(k)
   return {}
 end
 
+--- 构造已用词语查找表
+---@return table|any 处理结果
 local function used_map()
   local m = {}
   for _, w in ipairs(load_arr(K_USED)) do m[w] = true end
   return m
 end
 
+--- 重置对局状态
+---@return table|any 处理结果
 local function reset()
   chat_set(K_USER, '')
   chat_set(K_LAST, '')
@@ -61,6 +82,9 @@ local STOP_WORDS = {
   '不玩', '别玩', '不接', '别接', '不下', '别下', '不想玩', '不想接', '不想下',
   '停', '停止', '停下', '停了', '结束', '退出', '不来了', '算了',
 }
+--- 判断文本是否表达停止意图
+---@param text string 文本
+---@return boolean 是否表达停止意图
 local function wants_stop(text)
   text = tostring(text or '')
   for _, w in ipairs(STOP_WORDS) do
@@ -70,11 +94,17 @@ local function wants_stop(text)
 end
 
 local CN_PUNCT = { '，', '、', '。', '；', '：', '！', '？', '～', '—', '（', '）', '《', '》' }
+--- 规范化意图文本
+---@param text string 文本
+---@return table|any 处理结果
 local function normalize_intent(text)
   local t = (tostring(text or ''):gsub("[%s,.;!?~%-_'\"()]", ""))
   for _, p in ipairs(CN_PUNCT) do t = t:gsub(p, '') end
   return t
 end
+--- 判断文本是否表达开始意图
+---@param text string 文本
+---@return boolean 是否表达开始意图
 local function wants_start(text)
   if wants_stop(text) then return false end
   local t = normalize_intent(text)
@@ -84,6 +114,9 @@ local function wants_start(text)
   return false
 end
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   -- 绝大多数文本不含 XML 特殊字符：先一次 find 判断，命中才走四次 gsub。
@@ -92,6 +125,10 @@ local function esc(s)
   return s:gsub('&', '&amp;'):gsub('<', '&lt;'):gsub('>', '&gt;'):gsub('"', '&quot;')
 end
 
+--- 生成成语接龙链条的 SVG
+---@param chain any 链条
+---@param invalidNext any 非法后继
+---@return table|any 处理结果
 -- 接龙链 SVG：最多显示最近 8 条，竖向排列。
 local function chain_svg(chain, invalidNext)
   local w = 300
@@ -118,6 +155,9 @@ local function chain_svg(chain, invalidNext)
   return table.concat(L)
 end
 
+--- on_outbound hook：在消息发出前做轻量处理
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 处理后的上下文 JSON
 -- 出站：await_user 时从用户文本抽成语暂存；不改写原文（AI 需要看到成语）。
 function on_outbound(ctx_json)
   local st = state()
@@ -153,6 +193,9 @@ function on_outbound(ctx_json)
     .. '」相同，然后调用 idiom_play 工具把你接的成语传给我。'
 end
 
+--- on_prompt hook：按上下文决定注入的提示词片段
+---@param ctx_json string 上下文 JSON 字符串
+---@return string 含 inject_skill/fragment 的 JSON
 -- 提示词：idle 明确意图时加载 SKILL 并引导开局；对局中给出状态提示。
 function on_prompt(ctx_json)
   local st = state()
@@ -188,6 +231,8 @@ function on_prompt(ctx_json)
   })
 end
 
+--- 声明本插件提供的全部工具规格 JSON 数组
+---@return string 工具规格 JSON 数组
 function specs()
   return json.encode({
     {
@@ -220,6 +265,10 @@ function specs()
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -340,4 +389,7 @@ function handle_tool(name, args_json)
   return json.encode({ ok = false, error = '未知工具：' .. tostring(name) })
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json) return handle_tool('idiom_play', args_json) end

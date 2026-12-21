@@ -23,6 +23,7 @@ use crate::storage::{ChatSession, CompanionProfile, GlobalSettings, RelationPoin
 use crate::summary;
 use anyhow::Result;
 
+/// 单轮内最多允许的工具调用轮数，防止工具互相触发导致死循环。
 pub const MAX_TOOL_ROUNDS: usize = 8;
 
 /// 一次 turn 的结果，包含给 UI 展示所需的信息。
@@ -49,6 +50,7 @@ fn stored_message(message: Message, at: i64) -> Result<serde_json::Value> {
 }
 
 /// 把插件的 direct_reply 转成普通回复结构，后面的落盘 / 图片保存 / 摘要链路原样复用。
+/// 参数 `d` 为插件直接回复；返回等价的 ChatReply。
 fn direct_chat_reply(d: crate::plugin::DirectReply) -> ChatReply {
     ChatReply {
         text: d.text,
@@ -70,6 +72,7 @@ pub struct CompanionEngine<'a> {
 
 impl<'a> CompanionEngine<'a> {
     /// 构造引擎。每轮从 store 读会话，避免跨角色污染。
+    /// `ai`/`plugins`/`store` 为共享依赖，`settings` 全局设置，`companion` 为当前角色档案。
     pub fn new(
         ai: &'a AiClient,
         plugins: &'a PluginManager,
@@ -82,6 +85,8 @@ impl<'a> CompanionEngine<'a> {
     }
 
     /// 执行一轮用户输入（完整单聊链路）。
+    /// 执行一轮用户输入（完整单聊链路）：组装上下文 → 工具循环 → 解析 → afterReply → 落库。
+    /// `user_input` 为用户输入，`on_delta` 为流式文本回调；返回本轮展示所需的结果。
     pub async fn turn<F>(&mut self, user_input: &str, mut on_delta: F) -> Result<TurnOutcome>
     where
         F: FnMut(&str),
@@ -348,12 +353,14 @@ impl<'a> CompanionEngine<'a> {
         Ok(outcome)
     }
 
+    /// 把角色档案与会话一起写回存储。
     fn persist(&self, name: &str) -> Result<()> {
         self.store.save_companion(&self.companion)?;
         self.store.save_session(name, &self.session)
     }
 }
 
+/// 本轮情绪演化的结果：情绪标签与是否触发沉默。
 #[derive(Debug, Default)]
 struct MoodOutcome {
     label: String,
@@ -364,6 +371,7 @@ struct MoodOutcome {
 mod tests {
     use super::*;
 
+    /// 验证 TurnOutcome 的默认值符合预期。
     #[test]
     fn outcome_defaults() {
         let o = TurnOutcome::default();

@@ -107,6 +107,10 @@ data class ToolDirectReply(
     }
 
     companion object {
+        /**
+         * 解析。
+         * @param raw 原始输入
+         */
         fun parse(raw: String): ToolDirectReply? = runCatching {
             val obj = Json.parseToJsonElement(raw).jsonObject
             if (obj["ok"]?.jsonPrimitive?.content == "false") return null
@@ -134,12 +138,21 @@ data class ToolDirectReply(
             ).takeIf { it.hasContent }
         }.getOrNull()
 
+        /**
+         * 组件摘要。
+         * @param c 输入参数 c
+         */
         private fun componentSummary(c: RichComponent): String = when (c) {
             is RichComponent.Progress -> "[进度] ${c.label} ${c.text.ifBlank { "${c.value}/${c.max}" }}"
             is RichComponent.Countdown -> "[倒计时] ${c.label} ${c.text.ifBlank { c.deadline }}"
             is RichComponent.Form -> "[表单] ${c.title.ifBlank { c.id }}（${c.fields.size} 项）"
         }
 
+        /**
+         * 代码围栏。
+         * @param type 输入参数 type
+         * @param content 正文
+         */
         private fun fence(type: String, content: String): String {
             val body = content.trim()
                 .removePrefix("```$type").removePrefix("```").removeSuffix("```").trim()
@@ -167,6 +180,12 @@ data class ToolResult(
     val directReply: ToolDirectReply? = null,
 ) {
     companion object {
+        /**
+         * 失败结果。
+         * @param callId 输入参数 callId
+         * @param name 名称
+         * @param reason 输入参数 reason
+         */
         fun failure(callId: String, name: String, reason: String) =
             ToolResult(callId, name, "工具执行失败：$reason", ok = false, systemError = true)
     }
@@ -179,11 +198,19 @@ data class ToolResult(
  * 实现这个接口并注册到 [ToolRegistry] 即可。
  */
 fun interface ToolHandler {
+    /**
+     * 处理。
+     * @param call 输入参数 call
+     */
     suspend fun handle(call: ToolCall): ToolResult
 }
 
 /** 所有工具都还没实现时的占位处理器：明确回一句「未开放」，不伪造数据。 */
 object UnimplementedHandler : ToolHandler {
+    /**
+     * 处理。
+     * @param call 输入参数 call
+     */
     override suspend fun handle(call: ToolCall): ToolResult =
         ToolResult.failure(call.id, call.name, "该工具尚未开放")
 }
@@ -269,6 +296,10 @@ class ToolRegistry {
         specs[name]?.let { it.brief.ifBlank { shortBrief(it.description) } }.orEmpty()
     }
 
+    /**
+     * 生成规格。
+     * @param name 名称
+     */
     fun specOf(name: String): ToolSpec? = synchronized(lock) { specs[name] }
 
     /**
@@ -358,5 +389,9 @@ private fun shortBrief(description: String): String {
 object ChatToolGate {
     const val ENABLED = true
 
+    /**
+     * 是否声明。
+     * @param registry 输入参数 registry
+     */
     fun shouldDeclare(registry: ToolRegistry): Boolean = ENABLED && registry.toolsJson() != null
 }

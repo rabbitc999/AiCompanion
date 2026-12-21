@@ -50,11 +50,22 @@ class MoodCurveView @JvmOverloads constructor(
     private val bottomPad = dp(14f)
     private val topPad = dp(8f)
 
+    /**
+     * 设置数据。
+     *
+     * @param curve curve
+     */
     fun setData(curve: MoodCurve) {
         points = curve.downsampled(maxPoints = 60)
         invalidate()
     }
 
+    /**
+     * 自定义绘制视图内容。
+     * 继承 View 自绘以实现原生控件无法表达的效果。
+     *
+     * @param canvas 画布
+     */
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val chartLeft = leftPad
@@ -64,6 +75,12 @@ class MoodCurveView @JvmOverloads constructor(
         val chartH = chartBottom - chartTop
         if (chartH <= 0 || chartRight <= chartLeft) return
 
+        /**
+         * y相关处理。
+         *
+         * @param v v
+         * @return Float 类型结果
+         */
         fun y(v: Double): Float = chartBottom - ((v.coerceIn(-1.0, 1.0) + 1) / 2).toFloat() * chartH
 
         canvas.drawLine(chartLeft, y(0.0), chartRight, y(0.0), zeroPaint)
@@ -99,5 +116,12 @@ class MoodCurveView @JvmOverloads constructor(
         canvas.drawCircle(chartRight, y(points.last().v), dp(4f), dotPaint)
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Float 类型结果
+     */
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 }

@@ -48,6 +48,12 @@ class AboutStoryActivity : AppCompatActivity() {
     private val mutedColor: Int by lazy { ContextCompat.getColor(this, R.color.qq_muted) }
     private val fieldColor: Int by lazy { ContextCompat.getColor(this, R.color.qq_field) }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -81,6 +87,10 @@ class AboutStoryActivity : AppCompatActivity() {
         if (saved > 0) binding.storyScroll.post { binding.storyScroll.scrollTo(0, saved) }
     }
 
+    /**
+     * 页面失去焦点时暂停进行中的工作。
+     * 避免页面不可见后仍占用资源。
+     */
     override fun onPause() {
         super.onPause()
         if (::binding.isInitialized) {
@@ -90,6 +100,12 @@ class AboutStoryActivity : AppCompatActivity() {
 
     // ==================== 渲染 ====================
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     *
+     * @param blocks blocks
+     */
     private fun render(blocks: List<AboutStory.Block>) {
         val box = binding.storyBox
         box.removeAllViews()
@@ -173,6 +189,9 @@ class AboutStoryActivity : AppCompatActivity() {
         return (12f * avail / widest).coerceAtLeast(9f)
     }
 
+    /**
+     * rule相关处理。
+     */
     private fun rule() = View(this).apply {
         setBackgroundColor(lineColor)
         layoutParams = LinearLayout.LayoutParams(MATCH, dp(1)).apply {
@@ -229,6 +248,18 @@ class AboutStoryActivity : AppCompatActivity() {
         return sb
     }
 
+    /**
+     * 文本相关处理。
+     *
+     * @param content content
+     * @param size 尺寸
+     * @param color 颜色
+     * @param bold 是否粗体
+     * @param top 上边距
+     * @param bottom bottom
+     * @param left 左边距
+     * @param gravity 对齐方式
+     */
     private fun text(
         content: CharSequence,
         size: Float,
@@ -252,6 +283,13 @@ class AboutStoryActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Int 类型结果
+     */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private companion object {

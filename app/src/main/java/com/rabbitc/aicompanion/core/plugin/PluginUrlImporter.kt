@@ -29,6 +29,10 @@ object PluginUrlImporter {
     /** 与插件运行时 HTTP 超时保持一致（能力上限表里的 20 秒）。 */
     private const val READ_TIMEOUT_SECONDS = 20L
 
+    /**
+     * 构造默认 HTTP 客户端。
+     * @return OkHttpClient
+     */
     private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -84,6 +88,10 @@ object PluginUrlImporter {
         }
     }
 
+    /**
+     * 大小错误。
+     * @param maxBytes 输入参数 maxBytes
+     */
     private fun sizeError(maxBytes: Long): IOException {
         val mb = maxBytes / 1024 / 1024
         return IOException(if (mb > 0) "插件包超过 ${mb}MB" else "插件包超过 $maxBytes 字节")

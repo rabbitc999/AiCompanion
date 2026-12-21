@@ -12,6 +12,10 @@ import kotlinx.serialization.json.put
 class PluginTimerWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
 
+    /**
+     * 执行后台任务。
+     * @return Result
+     */
     override suspend fun doWork(): Result {
         val pluginId = inputData.getString(KEY_PLUGIN_ID) ?: return Result.success()
         val timerId = inputData.getString(KEY_TIMER_ID) ?: return Result.success()

@@ -8,6 +8,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+/// 根配置：聚合 API、应用、宿主桥、同步与插件设置。
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     #[serde(default)]
@@ -56,7 +57,9 @@ pub struct SyncConfig {
     pub dir: String,
 }
 
+/// 同步配置的默认值实现。
 impl Default for SyncConfig {
+    /// 用各字段的默认函数填充同步配置。
     fn default() -> Self {
         Self { bind: default_sync_bind(), port: default_sync_port(), dir: default_sync_dir() }
     }
@@ -81,6 +84,7 @@ impl HostConfig {
     }
 }
 
+/// AI 接口配置：端点、密钥、模型、采样参数与超时。
 #[derive(Debug, Clone, Deserialize)]
 pub struct ApiConfig {
     #[serde(default = "default_base_url")]
@@ -99,6 +103,7 @@ pub struct ApiConfig {
     pub timeout_secs: u64,
 }
 
+/// 应用行为配置：系统提示词、历史上限、会话与插件目录。
 #[derive(Debug, Clone, Deserialize)]
 pub struct AppConfig {
     #[serde(default = "default_system_prompt")]
@@ -132,22 +137,38 @@ pub struct PluginConfig {
     pub settings: HashMap<String, String>,
 }
 
+/// 默认 API 端点。
 fn default_base_url() -> String { "https://api.openai.com/v1".into() }
+/// 默认模型名。
 fn default_model() -> String { "gpt-4o-mini".into() }
+/// 默认采样温度。
 fn default_temperature() -> f32 { 0.7 }
+/// 默认开启流式输出。
 fn default_stream() -> bool { true }
+/// 默认请求超时（秒）。
 fn default_timeout() -> u64 { 120 }
+/// 默认系统提示词。
 fn default_system_prompt() -> String { "你是一个简洁、友善的助手。".into() }
+/// 默认历史上限条数。
 fn default_history_limit() -> usize { 40 }
+/// 默认会话目录。
 fn default_sessions_dir() -> String { ".sessions".into() }
+/// 默认插件目录（项目根 plugins/）。
 fn default_plugins_dir() -> String { "plugins".into() }
+/// 默认伴侣数据目录。
 fn default_data_dir() -> String { ".data".into() }
+/// 插件默认启用。
 fn default_enabled() -> bool { true }
+/// 同步服务默认监听地址。
 fn default_sync_bind() -> String { "0.0.0.0".into() }
+/// 同步服务默认端口。
 fn default_sync_port() -> u16 { 28302 }
+/// 同步默认备份目录。
 fn default_sync_dir() -> String { "backups".into() }
 
+/// 根配置的默认值实现。
 impl Default for Config {
+    /// 用各子配置的默认值构造完整配置。
     fn default() -> Self {
         Self {
             api: ApiConfig {
@@ -163,7 +184,9 @@ impl Default for Config {
     }
 }
 
+/// 应用配置的默认值实现。
 impl Default for AppConfig {
+    /// 用默认提示词、目录等填充应用配置。
     fn default() -> Self {
         Self {
             system_prompt: default_system_prompt(),
@@ -176,7 +199,9 @@ impl Default for AppConfig {
     }
 }
 
+/// API 配置的默认值实现。
 impl Default for ApiConfig {
+    /// 用默认端点、模型与采样参数填充 API 配置。
     fn default() -> Self {
         Self {
             base_url: default_base_url(), api_key: String::new(), model: default_model(),
@@ -273,6 +298,7 @@ impl Config {
         rels.iter().map(|r| self.resolve_path(r)).collect()
     }
 
+    /// 取指定插件的配置，未配置时返回默认（启用且无自定义设置）。
     pub fn plugin_config(&self, id: &str) -> PluginConfig {
         self.plugins.get(id).cloned().unwrap_or_default()
     }
@@ -282,6 +308,7 @@ impl Config {
 mod tests {
     use super::*;
 
+    /// 验证默认配置各字段齐全且合理。
     #[test]
     fn default_config_is_complete() {
         let c = Config::default();
@@ -290,6 +317,7 @@ mod tests {
         assert_eq!(c.app.history_limit, 40);
     }
 
+    /// 验证最小 TOML 能解析且缺省字段走默认值。
     #[test]
     fn parse_minimal_toml() {
         let c: Config = toml::from_str(r#"
@@ -308,12 +336,14 @@ mod tests {
         assert!(!c.app.plugins_dir.is_empty());
     }
 
+    /// 验证缺少 API Key 时校验失败。
     #[test]
     fn validate_requires_key() {
         let c = Config::default();
         assert!(c.validate().is_err());
     }
 
+    /// 验证 plugin_paths 会覆盖旧的 plugins_dir 单目录配置。
     #[test]
     fn plugin_paths_override_legacy_dir() {
         let c: Config = toml::from_str(r#"
@@ -330,6 +360,7 @@ mod tests {
         assert!(roots[1].ends_with("my-custom-plugins"));
     }
 
+    /// 验证插件的启用开关与自定义设置能被解析。
     #[test]
     fn plugin_settings_parse() {
         let c: Config = toml::from_str(r#"

@@ -127,6 +127,10 @@ data class ChatReply(
         private fun clean(raw: String): String =
             if (raw.isBlank()) "" else RelationDirective.parseAndStrip(raw).first.trim()
 
+        /**
+         * 解析。
+         * @param raw 原始输入
+         */
         fun parse(raw: String): ChatReply {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return ChatReply("")
@@ -205,6 +209,10 @@ data class ChatReply(
             return if (PlaceholderEcho.isEchoOrPending(preview)) "" else preview
         }
 
+        /**
+         * 解析 JSON。
+         * @param raw 原始输入
+         */
         private fun parseJson(raw: String): ChatReply? {
             val body = stripFence(raw)
             val dto = decode(body) ?: decode(span(body))
@@ -244,6 +252,10 @@ data class ChatReply(
             )
         }
 
+        /**
+         * 解码。
+         * @param raw 原始输入
+         */
         private fun decode(raw: String): JsonReply? =
             runCatching { json.decodeFromString(JsonReply.serializer(), raw) }.getOrNull()
 
@@ -289,6 +301,10 @@ data class ChatReply(
             return if (start >= 0 && end > start) raw.substring(start, end + 1) else raw
         }
 
+        /**
+         * 去除 Markdown 代码围栏。
+         * @param raw 原始输入
+         */
         private fun stripFence(raw: String): String {
             var s = raw.trim()
             if (s.startsWith("```")) {
@@ -370,6 +386,10 @@ private data class JsonToolCall(
     val name: String = "",
     val arguments: JsonElement? = null,
 ) {
+    /**
+     * 解析为工具意图。
+     * @return ToolIntent，找不到时为 null
+     */
     fun toIntent(): ToolIntent? {
         val action = action.trim().ifBlank { return null }
         val name = name.trim().ifBlank { return null }
@@ -388,6 +408,10 @@ private data class JsonImage(
     val type: String = "",
     val content: String = "",
 ) {
+    /**
+     * 解析为图片回复。
+     * @return ReplyImage，找不到时为 null
+     */
     fun toReplyImage(): ReplyImage? {
         val t = type.trim().lowercase()
         if (t != "svg" && t != "html") return null
@@ -402,6 +426,10 @@ private data class JsonFile(
     val name: String = "",
     val content: String = "",
 ) {
+    /**
+     * 解析为文件回复。
+     * @return ReplyFile，找不到时为 null
+     */
     fun toReplyFile(): ReplyFile? {
         val safe = name.trim().ifBlank { "输出.txt" }.take(60)
         if (content.isBlank()) return null
@@ -424,6 +452,10 @@ private data class JsonMood(
     val cause: String = "",
     val why: String = "",
 ) {
+    /**
+     * 解析为情绪/关系指令。
+     * @return MoodDirective，找不到时为 null
+     */
     fun toDirective(): MoodDirective? {
         val vv = v ?: return null
         val aa = a ?: return null
@@ -437,6 +469,10 @@ private data class JsonMood(
     }
 }
 
+/**
+ * 解析为情绪/关系指令。
+ * @return RelationDirective，找不到时为 null
+ */
 private fun JsonRelation.toDirective(): RelationDirective? {
     val kindValue = kind?.trim().orEmpty()
     val resolved = RelationKind.entries.firstOrNull {

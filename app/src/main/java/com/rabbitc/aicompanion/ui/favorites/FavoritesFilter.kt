@@ -19,6 +19,16 @@ object FavoritesFilter {
 
     val TIME_LABELS = listOf("全部", "今天", "近 7 天", "近 30 天")
 
+    /**
+     * 应用相关处理。
+     *
+     * @param all all
+     * @param query 查询词
+     * @param time time
+     * @param now now
+     * @param zone zone
+     * @return List<FavoriteEntity> 类型结果
+     */
     fun apply(
         all: List<FavoriteEntity>,
         query: String,
@@ -36,6 +46,14 @@ object FavoritesFilter {
         }
     }
 
+    /**
+     * 启动OfDay。
+     *
+     * @param now now
+     * @param zone zone
+     * @param time time
+     * @return Long 类型结果
+     */
     private fun startOfDay(now: Long, zone: ZoneId, time: Int): Long {
         val daysBack = when (time) {
             TIME_TODAY -> 0L

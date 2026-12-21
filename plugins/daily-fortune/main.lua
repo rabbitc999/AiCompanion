@@ -6,8 +6,17 @@
 local K_CACHE = 'fortune.cache'       -- JSON: { [date] = { [theme] = result } }
 local K_CHECKIN = 'fortune.checkin'   -- JSON: { last = 'YYYY-MM-DD', streak = n }
 
+--- 从会话隔离缓存读取数据
+---@param k string 键名
+---@return string 缓存数据或空串
 local function chat_get(k) return type(host_chat_get) == 'function' and host_chat_get(k) or '' end
+--- 向会话隔离缓存写入数据
+---@param k string 键名
+---@param v any 数值
+---@return table|any 处理结果
 local function chat_set(k, v) if type(host_chat_set) == 'function' then host_chat_set(k, v) end end
+--- 获取宿主的当天日期，缺失时回落到固定日期
+---@return string 日期文本
 local function today()
   if type(host_today) == 'function' then
     local t = host_today()
@@ -16,6 +25,9 @@ local function today()
   return '1970-01-01'
 end
 
+--- 构造可复现的伪随机数生成器
+---@param seed number 种子
+---@return function 随机数生成器
 -- Park-Miller LCG，纯 Lua 可复现。
 local function make_rng(seed)
   local s = math.floor(seed) % 2147483647
@@ -26,6 +38,9 @@ local function make_rng(seed)
   end
 end
 
+--- djb2 字符串哈希，把文本变成稳定数值
+---@param str string 字符串
+---@return number 哈希值
 -- djb2 字符串哈希（32 位无符号取模），把日期变成稳定种子。
 local function hash(str)
   local h = 5381
@@ -37,10 +52,18 @@ end
 
 -- 主题相关的二次种子，避免同一天三个主题抽到同一个随机数。
 local THEME_SALT = { general = 11, tarot = 29, checkin = 47 }
+--- 按日期与主题计算二次种子
+---@param date string 日期文本
+---@param theme string 主题
+---@return any 处理结果
 local function seed_for(date, theme)
   return (hash(date) + (THEME_SALT[theme] or 0) * 7919) % 2147483647 + 1
 end
 
+--- 从缓存加载并解析 JSON，失败时返回默认值
+---@param key string 键名
+---@param fallback any 缺省值
+---@return table 缓存数据或默认值
 local function load_json(key, fallback)
   local raw = chat_get(key)
   if raw == '' then return fallback end
@@ -49,6 +72,9 @@ local function load_json(key, fallback)
   return fallback
 end
 
+--- 转义 XML/HTML 特殊字符
+---@param s string 字符串
+---@return string 转义后的字符串
 local function esc(s)
   s = tostring(s or '')
   -- 绝大多数文本不含 XML 特殊字符：先一次 find 判断，命中才走四次 gsub。
@@ -75,6 +101,10 @@ local ADVICE = {
   '适合开口表达，别把话都憋在心里。',
 }
 
+--- 生成综合运势结果
+---@param rng function 随机数生成器
+---@param date string 日期文本
+---@return any 处理结果
 local function general_fortune(rng, date)
   local stars = math.floor(rng() * 5) + 1
   local color = COLORS[math.floor(rng() * #COLORS) + 1]
@@ -87,6 +117,8 @@ local function general_fortune(rng, date)
   }
 end
 
+--- 加载塔罗牌资源列表
+---@return table|nil 塔罗牌列表或 nil
 local function load_tarot()
   if type(host_read_asset) ~= 'function' then return nil end
   local raw = host_read_asset('data/tarot.json')
@@ -96,6 +128,10 @@ local function load_tarot()
   return nil
 end
 
+--- 抽取塔罗单牌并生成解读
+---@param rng function 随机数生成器
+---@param date string 日期文本
+---@return any 处理结果
 local function tarot_fortune(rng, date)
   local deck = load_tarot()
   if not deck then return nil end
@@ -109,6 +145,10 @@ local function tarot_fortune(rng, date)
   }
 end
 
+--- 生成每日签到结果并维护连续天数
+---@param rng function 随机数生成器
+---@param date string 日期文本
+---@return table|any 处理结果
 local function checkin_fortune(rng, date)
   local checked = load_json(K_CHECKIN, {})
   local streak = 1
@@ -142,6 +182,9 @@ local function checkin_fortune(rng, date)
   }
 end
 
+--- 把棋盘渲染为 SVG
+---@param res table 结果
+---@return string SVG 文本
 local function render_svg(res)
   local w, h = 320, 210
   local L = {}
@@ -176,6 +219,9 @@ local function render_svg(res)
   return table.concat(L)
 end
 
+--- 格式化结果文本
+---@param res table 结果
+---@return any 处理结果
 local function result_text(res)
   if res.theme == 'general' then
     return '今日运势 ' .. res.starText .. '，幸运色' .. res.color .. '，幸运数字' .. res.number .. '。' .. res.advice
@@ -185,6 +231,10 @@ local function result_text(res)
   return '签到成功，已连续 ' .. res.streak .. ' 天。' .. res.message
 end
 
+--- 按日期与主题生成运势结果
+---@param date string 日期文本
+---@param theme string 主题
+---@return any 处理结果
 local function build(date, theme)
   local rng = make_rng(seed_for(date, theme))
   if theme == 'tarot' then return tarot_fortune(rng, date) end
@@ -192,6 +242,9 @@ local function build(date, theme)
   return general_fortune(rng, date)
 end
 
+--- 执行运势查询并回填结果
+---@param args table 参数表
+---@return string 结果 JSON
 local function do_fortune(args)
   local theme = tostring(args.theme or 'general')
   if theme ~= 'general' and theme ~= 'tarot' and theme ~= 'checkin' then
@@ -228,6 +281,8 @@ local function do_fortune(args)
   })
 end
 
+--- 声明本插件提供的全部工具规格 JSON 数组
+---@return string 工具规格 JSON 数组
 function specs()
   return json.encode({
     {
@@ -245,6 +300,10 @@ function specs()
   })
 end
 
+--- 按工具名分发到对应处理函数
+---@param name string 名称
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle_tool(name, args_json)
   local ok, args = pcall(json.decode, args_json or '{}')
   if not ok or type(args) ~= 'table' then
@@ -256,4 +315,7 @@ function handle_tool(name, args_json)
   return do_fortune(args)
 end
 
+--- 处理工具调用
+---@param args_json string 参数 JSON 字符串
+---@return string 结果 JSON
 function handle(args_json) return handle_tool('daily_fortune', args_json) end

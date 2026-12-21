@@ -143,6 +143,15 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
 
     // ---------- 导入 ----------
 
+    /**
+     * 把备份信封导入本机库。
+     *
+     * MERGE 不覆盖本机同名角色 / 已存在的设置；OVERWRITE 先清空再导入。
+     * 所有 id 都重新分配并用 map 关联（角色→会话→消息→附件），保证外键不乱。
+     *
+     * @param envelope 待导入的备份数据
+     * @param strategy 导入策略（合并 / 覆盖）
+     */
     suspend fun import(envelope: BackupEnvelope, strategy: ImportStrategy) {
         if (strategy == ImportStrategy.OVERWRITE) {
             clearAll()
@@ -269,6 +278,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         }
     }
 
+    /** 全部清空。 */
     private suspend fun clearAll() {
         // 收藏是消息快照，覆盖式导入时一起清掉，免得旧库的收藏混进新库
         db.favoriteDao().deleteAll()
@@ -296,12 +306,25 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         const val FORMAT_VERSION = 1
         private const val PBKDF2_ITERATIONS = 150_000
 
+        /**
+         * 用 PBKDF2 把用户密码派生为 256 位 AES 密钥。
+         * @param password 用户密码（仅内存，不落盘）
+         * @param salt 随文件保存的盐，防止彩虹表
+         * @return 派生出的 AES 密钥
+         */
         private fun deriveKey(password: String, salt: ByteArray): SecretKeySpec {
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            // 15 万次迭代是安全性与导出耗时的折中：拖慢暴力破解，又不至于让用户等太久。
             val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, 256)
             return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
         }
 
+        /**
+         * 尽量读满 [buffer]；流提前结束返回实际读到的字节数。
+         * @param input 输入流
+         * @param buffer 目标缓冲区
+         * @return 读到的字节数，等于 buffer.size 才算读满
+         */
         private fun readFully(input: InputStream, buffer: ByteArray): Int {
             var read = 0
             while (read < buffer.size) {

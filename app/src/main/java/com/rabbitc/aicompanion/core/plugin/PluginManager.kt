@@ -219,6 +219,10 @@ class PluginManager(
         return null
     }
 
+    /**
+     * 校验输入。
+     * @param manifest 输入参数 manifest
+     */
     private fun validate(manifest: PluginManifest) {
         require(manifest.id.matches(Regex("[a-zA-Z0-9._-]+"))) { "invalid plugin id" }
         require(manifest.authorId.matches(Regex("[a-zA-Z0-9_-]+"))) { "invalid author id" }
@@ -392,6 +396,11 @@ class PluginManager(
         return Result.success(Unit)
     }
 
+    /**
+     * 加载插件设置。
+     * @param pluginId 输入参数 pluginId
+     * @param manifest 输入参数 manifest
+     */
     private suspend fun loadSettings(pluginId: String, manifest: PluginManifest): MutableMap<String, String> {
         val stored = db.pluginSettingDao().allFor(pluginId).associate { it.key to it.value }
         val out = mutableMapOf<String, String>()
@@ -474,6 +483,11 @@ class PluginManager(
     /** 定时器事件。 */
     suspend fun onTimer(id: String): PluginAction? = firstAction("on_timer", id)
 
+    /**
+     * 首个动作。
+     * @param hook 输入参数 hook
+     * @param args 输入参数 args
+     */
     private suspend fun firstAction(hook: String, vararg args: Any?): PluginAction? {
         val enabled = synchronized(lock) { runtimes.toSortedMap() }
         enabled.forEach { (id, runtime) ->
@@ -537,6 +551,11 @@ class PluginManager(
         }
     }
 
+    /**
+     * 分发事件到对应处理器。
+     * @param hook 输入参数 hook
+     * @param args 输入参数 args
+     */
     private suspend fun dispatch(hook: String, vararg args: Any?) {
         val enabled = synchronized(lock) { runtimes.toSortedMap() }
         enabled.forEach { (id, runtime) ->
@@ -546,6 +565,12 @@ class PluginManager(
         }
     }
 
+    /**
+     * 调用插件钩子。
+     * @param pluginId 输入参数 pluginId
+     * @param hook 输入参数 hook
+     * @param args 输入参数 args
+     */
     private suspend fun callHook(pluginId: String, hook: String, vararg args: Any?) {
         val runtime = synchronized(lock) { runtimes[pluginId] }
         if (runtime != null && runtime.hasHook(hook)) {
@@ -554,6 +579,7 @@ class PluginManager(
         }
     }
 
+    /** 调用插件钩子（内部）。 */
     private suspend fun callHookInternal(
         pluginId: String, runtime: PluginRuntime, hook: String, vararg args: Any?
     ) {
@@ -563,6 +589,11 @@ class PluginManager(
         }
     }
 
+    /**
+     * 记录失败。
+     * @param pluginId 输入参数 pluginId
+     * @param error 输入参数 error
+     */
     private suspend fun noteFailure(pluginId: String, error: Throwable) {
         audit.log("[$pluginId] hook failed: ${error.message}")
         val count = synchronized(lock) { runtimes[pluginId]?.consecutiveFailures ?: 0 }
@@ -572,6 +603,10 @@ class PluginManager(
         }
     }
 
+    /**
+     * 构建上下文。
+     * @param pluginId 输入参数 pluginId
+     */
     private fun buildContext(pluginId: String): JsonObject = buildJsonObject {
         put("plugin_id", pluginId)
         put("enabled", true)
@@ -644,6 +679,10 @@ class PluginManager(
         private val runtime: PluginRuntime,
         private val toolName: String,
     ) : ToolHandler {
+        /**
+         * 处理。
+         * @param call 输入参数 call
+         */
         override suspend fun handle(call: ToolCall): ToolResult {
             // 工具调用前投递上一轮攒下的事件（安全点）；再处理本工具。
             drainEvents()
@@ -679,14 +718,35 @@ class PluginManager(
         }
     }
 
+    /**
+     * 读取审计日志。
+     * @return 字符串列表
+     */
     fun auditLog(): List<String> = audit.read()
+    /** 清空审计日志。 */
     fun clearAudit() = audit.clear()
+    /**
+     * 读取插件清单。
+     * @param pluginId 输入参数 pluginId
+     */
     fun manifestOf(pluginId: String): PluginManifest? =
         synchronized(lock) { manifests[canonical(pluginId)] }
+    /**
+     * 读取插件说明。
+     * @param pluginId 输入参数 pluginId
+     */
     fun readmeOf(pluginId: String): String =
         synchronized(lock) { readmes[canonical(pluginId)].orEmpty() }
+    /**
+     * 是否启用。
+     * @param pluginId 输入参数 pluginId
+     */
     fun isEnabled(pluginId: String): Boolean =
         synchronized(lock) { canonical(pluginId) in runtimes }
+    /**
+     * 列出全部插件清单。
+     * @return PluginManifest列表
+     */
     fun allManifests(): List<PluginManifest> = synchronized(lock) { manifests.values.sortedBy { it.id } }
 
     /**
@@ -706,11 +766,20 @@ class PluginManager(
         return runCatching { file.readText(Charsets.UTF_8) }.getOrNull()
     }
 
+    /**
+     * 读取清单条目。
+     * @param pluginId 输入参数 pluginId
+     * @param entry 设置项
+     */
     private fun readEntry(pluginId: String, entry: String): String? {
         val dir = synchronized(lock) { sourceDirs[pluginId] } ?: return null
         return File(dir, entry).takeIf { it.isFile }?.readText(Charsets.UTF_8)
     }
 
+    /**
+     * 列出插件目录。
+     * @param root 输入参数 root
+     */
     private fun listDirs(root: File): List<File> =
         root.takeIf { it.isDirectory }?.listFiles()?.filter { it.isDirectory }.orEmpty()
 
@@ -723,6 +792,10 @@ class PluginManager(
         ids.forEach { id ->
             val dest = File(builtinRoot, id)
             dest.mkdirs()
+            /**
+             * 遍历。
+             * @param prefix 输入参数 prefix
+             */
             fun walk(prefix: String) {
                 val children = assets.list(prefix) ?: return
                 children.forEach { name ->
@@ -753,6 +826,12 @@ data class PluginPromptFragment(
     companion object {
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+        /**
+         * 解析。
+         * @param pluginId 输入参数 pluginId
+         * @param raw 原始输入
+         * @param skill 输入参数 skill
+         */
         fun parse(pluginId: String, raw: String, skill: String = ""): PluginPromptFragment? {
             val trimmed = raw.trim()
             if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null
@@ -811,6 +890,11 @@ data class PluginAction(
     }.getOrDefault("")
 
     companion object {
+        /**
+         * 解析。
+         * @param pluginId 输入参数 pluginId
+         * @param raw 原始输入
+         */
         fun parse(pluginId: String, raw: String): PluginAction? {
             val trimmed = raw.trim()
             if (!trimmed.startsWith("{")) return null
@@ -828,6 +912,10 @@ data class PluginAction(
 /** 把扁平 / 两级分组的 manifest 设置摊平，便于读取与校验。 */
 fun PluginManifest.flattenSettings(): List<PluginSettingDef> {
     val out = mutableListOf<PluginSettingDef>()
+    /**
+     * 遍历。
+     * @param items 条目列表
+     */
     fun walk(items: List<PluginSettingDef>) {
         items.forEach { item ->
             if (item.isSection || item.isGroup) walk(item.items)

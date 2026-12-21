@@ -9,11 +9,13 @@
 use mlua::{ChunkMode, Lua};
 use std::{env, fs, process};
 
+/// 打印带前缀的错误信息并以退出码 1 结束进程（不会返回）。
 fn fail(msg: &str) -> ! {
     eprintln!("luac54: {msg}");
     process::exit(1);
 }
 
+/// 程序入口：解析 -o/-s/-v 参数，把输入脚本编译为 Lua 5.4 字节码写出。
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let mut output: Option<String> = None;

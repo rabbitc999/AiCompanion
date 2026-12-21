@@ -94,11 +94,13 @@ print('AUTO_KIND', json.encode({ kind=auto.kind }))
 
 
 def check(cond: bool, msg: str, failures: list[str]) -> None:
+    """条件不满足时把失败信息追加到 failures 列表。"""
     if not cond:
         failures.append(msg)
 
 
 def main() -> int:
+    """运行 HARNESS 校验地铁工具输出，全部通过返回 0，否则打印失败并返回 1。"""
     failures: list[str] = []
     with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False, encoding="utf-8") as f:
         f.write(HARNESS)

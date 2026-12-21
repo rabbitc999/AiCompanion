@@ -55,6 +55,10 @@ data class PluginManifest(
 ) {
     val isPrompt: Boolean get() = "prompt" in kind
     val isTool: Boolean get() = "tool" in kind
+    /**
+     * 是否注册了钩子。
+     * @param name 名称
+     */
     fun hasHook(name: String): Boolean = name in hooks
 
     /** API 兼容区间是否覆盖当前宿主版本；min/max 为 0 表示该侧不限。 */
@@ -72,6 +76,10 @@ data class PluginManifest(
             coerceInputValues = true
         }
 
+        /**
+         * 解析。
+         * @param text 文本
+         */
         fun parse(text: String): PluginManifest = json.decodeFromString(serializer(), text)
 
         /** 序列化回 JSON：导入期改写 entry（源码→字节码）后落盘用，保留全部字段。 */
@@ -92,6 +100,10 @@ data class PluginDependency(
  */
 fun versionAtLeast(actual: String, required: String): Boolean {
     if (required.isBlank()) return true
+    /**
+     * 解析。
+     * @param v 输入参数 v
+     */
     fun parse(v: String): List<Int>? {
         val core = v.trim().lowercase().removePrefix("v").split('-', '+').first()
         if (core.isEmpty()) return null

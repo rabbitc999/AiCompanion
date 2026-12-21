@@ -36,17 +36,37 @@ class MorePanelAdapter(
     /** 纯分页函数：每页最多 8 个入口；空列表也保留一页空面板。 */
     private val pages: List<List<MoreEntry>> = paginate(entries)
 
+    /**
+     * 返回列表项总数。
+     * @return Int 类型结果
+     */
     override fun getItemCount(): Int = pages.size
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return PageViewHolder 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageViewHolder {
         val binding = ItemMorePageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return PageViewHolder(binding)
     }
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: PageViewHolder, position: Int) {
         holder.bind(pages[position])
     }
 
+    /**
+     * PageViewHolder 类。
+     */
     class PageViewHolder(
         private val binding: ItemMorePageBinding,
     ) : RecyclerView.ViewHolder(binding.root) {

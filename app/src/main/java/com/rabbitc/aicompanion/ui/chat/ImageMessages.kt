@@ -39,9 +39,24 @@ object ImageMessages {
     private const val CACHE_BYTES = 16 * 1024 * 1024
 
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
+        /**
+         * sizeOf相关处理。
+         *
+         * @param key 键
+         * @param value 值
+         * @return Int 类型结果
+         */
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param context 上下文
+     * @param value 值
+     * @return Int 类型结果
+     */
     fun dp(context: Context, value: Int): Int =
         (value * context.resources.displayMetrics.density).roundToInt()
 
@@ -101,6 +116,18 @@ object ImageMessages {
         }
     }
 
+    /**
+     * 图片View相关处理。
+     *
+     * @param context 上下文
+     * @param path 路径
+     * @param width width
+     * @param height height
+     * @param corner corner
+     * @param onOpen onOpen
+     * @param onLongPress onLongPress
+     * @return ShapeableImageView 类型结果
+     */
     private fun imageView(
         context: Context,
         path: String,
@@ -180,6 +207,14 @@ object ImageMessages {
         return bitmap
     }
 
+    /**
+     * sampleSize相关处理。
+     *
+     * @param width width
+     * @param height height
+     * @param target 目标
+     * @return Int 类型结果
+     */
     private fun sampleSize(width: Int, height: Int, target: Int): Int {
         var sample = 1
         var w = width
@@ -200,6 +235,12 @@ object ImageMessages {
  */
 object ImagePreviewDialog {
 
+    /**
+     * 显示界面或提示。
+     *
+     * @param context 上下文
+     * @param path 路径
+     */
     fun show(context: Context, path: String) {
         val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val image = ImageView(context).apply {

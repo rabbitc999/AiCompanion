@@ -28,10 +28,23 @@ class PluginAuditActivity : AppCompatActivity() {
     companion object {
         const val PAGE_SIZE = 100
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @return Intent 类型结果
+         */
         fun intent(context: Context): Intent =
             Intent(context, PluginAuditActivity::class.java)
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -78,6 +91,9 @@ class PluginAuditActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 确认Clear。
+     */
     private fun confirmClear() {
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle("清空审计日志")

@@ -20,6 +20,10 @@ data class ChatMessage(
     /** 服务商 Files API 的 file_id；非空时按 Chat Completions 的 file 块发送。 */
     val fileIds: List<String> = emptyList(),
 ) {
+    /**
+     * 转为JSONObject。
+     * @return JsonObject
+     */
     fun toJsonObject(): JsonObject = buildJsonObject {
         put("role", role)
         if (images.isEmpty() && fileIds.isEmpty()) {

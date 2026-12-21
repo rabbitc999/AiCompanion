@@ -28,6 +28,10 @@ data class MoodBadge(
         const val GOOD_MIN = 0.2
         const val BAD_MAX = -0.2
 
+        /**
+         * 构造实例。
+         * @param state 状态
+         */
         fun of(state: MoodState?): MoodBadge {
             if (state == null) return MoodBadge(MoodGrade.CALM, "平静")
             val grade = when {

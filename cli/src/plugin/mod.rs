@@ -10,6 +10,8 @@ pub mod lua_json;
 pub mod manifest;
 pub mod rich_component;
 
+/// 对外统一暴露引擎侧的插件管理器、直接回复类型与识别函数。
 pub use engine::{direct_reply, DirectReply, PluginManager};
+/// 对外暴露插件清单类型（当前仅保留 API，故临时允许未使用告警）。
 #[allow(unused_imports)]
 pub use manifest::Manifest;

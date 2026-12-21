@@ -71,6 +71,12 @@ class ChatSettingsActivity : AppCompatActivity() {
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri -> writePending(uri) }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -113,6 +119,10 @@ class ChatSettingsActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 页面重新回到前台时刷新数据或状态。
+     * 回到前台时数据可能已被其他页面改动，需重新读取。
+     */
     override fun onResume() {
         super.onResume()
         // 从相册选完图 / 导出完回来，状态可能已经变了，统一在这里刷一次
@@ -121,6 +131,9 @@ class ChatSettingsActivity : AppCompatActivity() {
 
     // ---------- 读取与渲染 ----------
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             val snap = withContext(Dispatchers.IO) {
@@ -143,6 +156,10 @@ class ChatSettingsActivity : AppCompatActivity() {
         val moodEvents: List<MoodEventEntity>,
     )
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         binding.rowCompanionEdit.root.isVisible = true
         binding.rowRelation.root.isVisible = true
@@ -245,6 +262,11 @@ class ChatSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 删除Companion。
+     *
+     * @param id 标识
+     */
     private fun deleteCompanion(id: Long) {
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
@@ -293,8 +315,17 @@ class ChatSettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Export 类。
+     */
     private class Export(val text: String, val fileName: String)
 
+    /**
+     * 构建导出。
+     *
+     * @param asMarkdown 是否导出为 Markdown
+     * @return Export? 类型结果
+     */
     private suspend fun buildExport(asMarkdown: Boolean): Export? {
         val target = conversation?.id ?: 0L
         if (target <= 0L) return null
@@ -312,6 +343,11 @@ class ChatSettingsActivity : AppCompatActivity() {
         return Export(text, ConversationExporter.fileName(name, ext = if (asMarkdown) "md" else "txt"))
     }
 
+    /**
+     * 写入Pending。
+     *
+     * @param uri 资源 URI
+     */
     private fun writePending(uri: Uri?) {
         val text = pendingExport
         pendingExport = null
@@ -354,6 +390,11 @@ class ChatSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 清空消息。
+     *
+     * @param target 目标
+     */
     private fun clearMessages(target: Long) {
         lifecycleScope.launch {
             val deleted = withContext(Dispatchers.IO) {

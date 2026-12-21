@@ -166,6 +166,11 @@ object WebSearchClient {
 
     // ---------- 内部 ----------
 
+    /**
+     * 构建结果。
+     * @param hits 输入参数 hits
+     * @param backend 输入参数 backend
+     */
     private fun buildResults(hits: List<SearchHit>, backend: String): String = buildJsonObject {
         put("ok", true)
         put("backend", backend)
@@ -180,6 +185,10 @@ object WebSearchClient {
         })
     }.toString()
 
+    /**
+     * 生成错误。
+     * @param reason 输入参数 reason
+     */
     private fun error(reason: String): String = buildJsonObject {
         put("ok", false)
         put("error", reason.take(120))
@@ -187,6 +196,11 @@ object WebSearchClient {
 
     private val ITEM_REGEX = Regex("<item[\\s>](.*?)</item>", RegexOption.DOT_MATCHES_ALL)
 
+    /**
+     * 生成标签。
+     * @param xml 输入参数 xml
+     * @param name 名称
+     */
     private fun tag(xml: String, name: String): String? =
         Regex("<$name(?:\\s[^>]*)?>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?</$name>", RegexOption.DOT_MATCHES_ALL)
             .find(xml)?.groupValues?.get(1)?.trim()
@@ -197,6 +211,10 @@ object WebSearchClient {
         .replace("&quot;", "\"").replace("&apos;", "'")
         .replace("&#39;", "'").replace("&amp;", "&")
 
+    /**
+     * 编码。
+     * @param query 查询
+     */
     private fun encode(query: String): String = query.trim().let { q ->
         val digits = "0123456789ABCDEF"
         buildString {

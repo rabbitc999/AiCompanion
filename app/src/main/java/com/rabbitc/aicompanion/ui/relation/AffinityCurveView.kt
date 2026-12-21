@@ -59,12 +59,23 @@ class AffinityCurveView @JvmOverloads constructor(
     private val bottomPad = dp(16f)
     private val topPad = dp(8f)
 
+    /**
+     * 设置数据。
+     *
+     * @param value 值
+     */
     fun setData(value: AffinityCurve) {
         curve = value
         points = value.downsampled(maxPoints = 80)
         invalidate()
     }
 
+    /**
+     * 自定义绘制视图内容。
+     * 继承 View 自绘以实现原生控件无法表达的效果。
+     *
+     * @param canvas 画布
+     */
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -76,6 +87,12 @@ class AffinityCurveView @JvmOverloads constructor(
         val chartH = chartBottom - chartTop
         if (chartH <= 0 || chartRight <= chartLeft) return
 
+        /**
+         * y相关处理。
+         *
+         * @param value 值
+         * @return Float 类型结果
+         */
         fun y(value: Int): Float {
             val t = (Affinity.clamp(value) - Affinity.MIN).toFloat() / (Affinity.MAX - Affinity.MIN)
             return chartBottom - t * chartH
@@ -159,6 +176,13 @@ class AffinityCurveView @JvmOverloads constructor(
         canvas.drawCircle(endX, endY, dp(4f), dotPaint)
     }
 
+    /**
+     * tier颜色相关处理。
+     *
+     * @param tier tier
+     * @param alpha 透明度
+     * @return Int 类型结果
+     */
     private fun tierColor(tier: AffinityTier, alpha: Int): Int {
         // 敌意 / 冷淡走警示色、陌生走灰，其余档位跟主色走：换配色时曲线也跟着变
         val base = when (tier) {
@@ -169,8 +193,22 @@ class AffinityCurveView @JvmOverloads constructor(
         return withAlpha(base, alpha)
     }
 
+    /**
+     * with透明度相关处理。
+     *
+     * @param color 颜色
+     * @param alpha 透明度
+     * @return Int 类型结果
+     */
     private fun withAlpha(color: Int, alpha: Int): Int =
         (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 
+    /**
+     * dp 转 px。
+     * 布局代码里需按屏幕密度换算。
+     *
+     * @param v v
+     * @return Float 类型结果
+     */
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
 }

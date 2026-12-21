@@ -8,16 +8,24 @@ use crate::companion::{Attachment, MoodProfile};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+/// 记录情绪变化的最小幅度，小于此值视为无变化。
 pub const MIN_RECORDED_DELTA: f64 = 0.15;
+/// 单次情绪变化的步长上限，防止一次跳变过大。
 pub const MAX_STEP: f64 = 0.5;
+/// 相同评价的重复检测窗口：6 小时。
 pub const REPEAT_WINDOW_MS: i64 = 6 * 60 * 60 * 1000;
+/// 沉默结束后的恢复窗口：30 分钟。
 pub const RECOVERY_WINDOW_MS: i64 = 30 * 60 * 1000;
+/// 两次沉默之间的冷却时间：24 小时。
 pub const COOLDOWN_MS: i64 = 24 * 60 * 60 * 1000;
 /// 沉默已读占位（手机端 MoodDirective.SILENCE_MARKER），不进模型上下文。
 pub const SILENCE_MARKER: &str = "[[SILENCE]]";
 
+/// 事件类型：情绪评价。
 pub const KIND_APPRAISAL: &str = "appraisal";
+/// 事件类型：沉默。
 pub const KIND_SILENCE: &str = "silence";
+/// 事件类型：安抚。
 pub const KIND_SOOTHE: &str = "soothe";
 
 /// 一条情绪事件（手机端 MoodEventEntity 的精简，去掉 Android Room 字段）。
@@ -40,14 +48,18 @@ pub struct MoodEvent {
     pub soothe_count: i32,
 }
 
+/// serde 默认值：事件类型缺省为情绪评价。
 fn default_kind() -> String { KIND_APPRAISAL.into() }
 
+/// 情绪事件的默认值实现。
 impl Default for MoodEvent {
+    /// 用零值与空串构造一条默认事件。
     fn default() -> Self {
         Self { at: 0, v: 0.0, a: 0.0, tension: 0.0, why: String::new(), cause: String::new(), kind: default_kind(), duration_min: 0, soothe_count: 0 }
     }
 }
 
+/// 沉默状态：是否生效、起止时间、安抚次数、严重程度与是否处于恢复期。
 #[derive(Debug, Clone)]
 pub struct SilenceState {
     pub active: bool,
@@ -71,6 +83,7 @@ pub struct MoodState {
 }
 
 /// v 分五档、a 分三档，15 个可命名格子（手机端 MoodLabels）。
+/// `v` 效价、`a` 唤醒度、`tension` 张力；返回对应的中文情绪标签。
 pub fn mood_label(v: f64, a: f64, tension: f64) -> &'static str {
     if tension >= 0.7 && v < 0.0 { return "闷住了"; }
     let v_level = if v <= -0.6 { 0 } else if v <= -0.2 { 1 } else if v < 0.2 { 2 } else if v < 0.6 { 3 } else { 4 };
@@ -86,6 +99,7 @@ pub fn mood_label(v: f64, a: f64, tension: f64) -> &'static str {
 }
 
 impl MoodState {
+    /// 生成情绪的文字描述，带原因时附上「因为…」。
     pub fn describe(&self) -> String {
         let base = if self.tension >= 0.7 && self.v < 0.0 { "有点闷，暂时不想提这件事" } else { mood_label(self.v, self.a, self.tension) };
         if self.why.is_empty() { base.to_string() } else { format!("{base}，因为{}", self.why) }
@@ -93,6 +107,7 @@ impl MoodState {
 }
 
 /// 三条档（好/平静/差），UI 与提示词共用（手机端 MoodBadge）。
+/// 参数 `state` 为可选当前情绪；返回（档位，情绪标签）二元组。
 pub fn badge(state: Option<&MoodState>) -> (&'static str, &'static str) {
     match state {
         None => ("平静", "平静"),
@@ -107,6 +122,7 @@ pub fn badge(state: Option<&MoodState>) -> (&'static str, &'static str) {
 }
 
 /// 惰性算出当前情绪（手机端 MoodDynamics.at）。
+/// `events` 为历史事件，`profile` 为情绪档案，`now` 为当前毫秒时间戳；返回衰减后的情绪状态。
 pub fn state_at(events: &[MoodEvent], profile: &MoodProfile, now: i64) -> MoodState {
     let mut ordered = events.to_vec();
     ordered.sort_by_key(|e| e.at);
@@ -160,6 +176,8 @@ pub struct MoodDirective {
 }
 
 /// 把模型声明变成一条事件；变化太小不记，同一评价 6 小时内重复则减半（防刷）。
+/// `current` 当前情绪、`directive` 模型声明、`profile` 档案、`now` 时间戳、`history` 历史事件；
+/// 返回应记录的事件，若变化不足则返回 None。
 pub fn apply_directive(
     current: &MoodState,
     directive: &MoodDirective,
@@ -187,6 +205,7 @@ pub fn apply_directive(
 
 /// 客户端对"用户这句话"的评价兜底：明确伤害/道歉时直接记事件，
 /// 不等模型自愿填 mood（实测模型 246 轮只填 1 次）。命中则跳过 directive 避免双计。
+/// `user_input` 为用户输入，`current` 当前情绪，`profile` 档案，`now` 时间戳；命中返回事件否则 None。
 pub fn appraise_input(current: &MoodState, user_input: &str, profile: &MoodProfile, now: i64) -> Option<MoodEvent> {
     let soothing = ["对不起", "抱歉", "我错了", "原谅我", "别生气", "我哄你", "我来哄你", "我担心你", "我很在意你", "我还在乎你", "你还好吗", "怎么了", "还生气吗", "我们和好吧"];
     let hurtful = ["傻逼", "傻叉", "蠢货", "烦死", "滚开", "闭嘴", "讨厌你", "不要你了", "分手", "删了你", "不在乎你", "随你便", "你根本", "你就是个", "谁理你", "别烦我", "关你什么事"];
@@ -212,6 +231,7 @@ pub fn appraise_input(current: &MoodState, user_input: &str, profile: &MoodProfi
 }
 
 /// 沉默是一条显式事件，时长 3–15 分钟封顶（手机端 startSilence）。
+/// `severity` 决定时长（≥0.5 取 10 分钟否则 4 分钟）；返回沉默事件。
 pub fn start_silence(current: &MoodState, now: i64, severity: f64) -> MoodEvent {
     let minutes = if severity >= 0.5 { 10 } else { 4 };
     MoodEvent {
@@ -225,6 +245,7 @@ pub fn start_silence(current: &MoodState, now: i64, severity: f64) -> MoodEvent 
 }
 
 /// 哄成功：张力清零、情绪往回走；失败只记次数（手机端 soothe）。
+/// `success` 表示是否哄成功，`soothe_count` 为累计安抚次数；返回安抚事件。
 pub fn soothe(current: &MoodState, now: i64, success: bool, soothe_count: i32) -> MoodEvent {
     if success {
         MoodEvent { at: now, v: (current.v + 0.25).clamp(-1.0, 1.0), a: (current.a * 0.8).clamp(0.0, 1.0), tension: 0.1, why: "对方主动靠近了，我愿意缓下来".into(), cause: "对方".into(), kind: KIND_SOOTHE.into(), ..Default::default() }
@@ -234,6 +255,7 @@ pub fn soothe(current: &MoodState, now: i64, success: bool, soothe_count: i32) -
 }
 
 /// 是否开始沉默：责任在对方 + 明显负向 + 有理由 + 张力过阈值，且 24h 内没沉默过。
+/// `enabled` 为功能开关，`events` 用于冷却检查；返回是否触发沉默。
 pub fn should_start_silence(state: &MoodState, directive: &MoodDirective, profile: &MoodProfile, events: &[MoodEvent], now: i64, enabled: bool) -> bool {
     if !enabled { return false; }
     if directive.cause != "对方" || directive.why.is_empty() { return false; }
@@ -243,9 +265,11 @@ pub fn should_start_silence(state: &MoodState, directive: &MoodDirective, profil
     last.map(|at| now - at >= COOLDOWN_MS).unwrap_or(true)
 }
 
+/// 计算沉默严重程度：取负效价与张力的较大者，限制在 0..1。
 pub fn silence_severity(state: &MoodState) -> f64 { (-state.v).max(state.tension).clamp(0.0, 1.0) }
 
 /// 情绪的动态区提示词（mood_volatile.tmpl）。只进动态区，绝不进稳定 system。
+/// `state` 为当前情绪、`profile` 档案、`enabled` 开关、`kind` 关系类型；返回渲染后的提示词。
 pub fn volatile_prompt(state: Option<&MoodState>, profile: &MoodProfile, enabled: bool, kind: crate::companion::RelationKind) -> String {
     if !enabled { return String::new(); }
     let (badge_label, _) = badge(state);
@@ -286,8 +310,10 @@ mod tests {
     use super::*;
     use crate::companion::{Personality, RelationKind};
 
+    /// 用默认人格构造一份测试用情绪档案。
     fn profile() -> MoodProfile { MoodProfile::from_personality(&Personality::default()) }
 
+    /// 验证情绪随时间衰减回稳态值。
     #[test]
     fn decay_toward_home() {
         let p = profile();
@@ -297,6 +323,7 @@ mod tests {
         assert!(s.tension < 0.5);
     }
 
+    /// 验证情绪档位分为好/平静/差三级。
     #[test]
     fn badge_three_grades() {
         assert_eq!(badge(None).0, "平静");
@@ -306,6 +333,7 @@ mod tests {
         assert_eq!(badge(Some(&bad)).0, "差");
     }
 
+    /// 验证伤害/道歉语句能触发兜底评价，中性语句不触发。
     #[test]
     fn appraise_hurtful_and_soothing() {
         let s = state_at(&[], &profile(), 1000);
@@ -314,6 +342,7 @@ mod tests {
         assert!(appraise_input(&s, "今天天气不错", &profile(), 1000).is_none());
     }
 
+    /// 验证动态提示词含档位，且关闭时为空。
     #[test]
     fn volatile_prompt_has_badge() {
         let out = volatile_prompt(None, &profile(), true, RelationKind::STRANGER);

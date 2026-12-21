@@ -23,12 +23,20 @@ class LocationProvider(context: Context) {
 
     private val appContext = context.applicationContext
 
+    /**
+     * 是否拥有指定权限。
+     * @return 是否成立
+     */
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
 
+    /**
+     * 获取当前值。
+     * @return Location，找不到时为 null
+     */
     suspend fun current(): Location? {
         if (!hasPermission()) return null
         val manager = appContext.getSystemService(LocationManager::class.java) ?: return null
@@ -49,6 +57,10 @@ class LocationProvider(context: Context) {
                 val handler = Handler(Looper.getMainLooper())
                 var finished = false
                 lateinit var listener: LocationListener
+                /**
+                 * 结束并回传结果。
+                 * @param location 输入参数 location
+                 */
                 fun finish(location: Location?) {
                     if (finished) return
                     finished = true
@@ -57,9 +69,27 @@ class LocationProvider(context: Context) {
                     if (cont.isActive) cont.resume(location)
                 }
                 listener = object : LocationListener {
+                    /**
+                     * 位置变化回调。
+                     * @param location 输入参数 location
+                     */
                     override fun onLocationChanged(location: Location) = finish(location)
+                    /**
+                     * 定位提供者被关闭回调。
+                     * @param provider 服务实体
+                     */
                     override fun onProviderDisabled(provider: String) = Unit
+                    /**
+                     * 定位提供者被启用回调。
+                     * @param provider 服务实体
+                     */
                     override fun onProviderEnabled(provider: String) = Unit
+                    /**
+                     * 定位状态变化回调。
+                     * @param provider 服务实体
+                     * @param status 输入参数 status
+                     * @param extras 输入参数 extras
+                     */
                     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
                 }
                 runCatching {

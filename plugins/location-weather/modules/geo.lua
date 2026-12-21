@@ -17,6 +17,9 @@ local DISTRICT_MAX_KM = 80.0
 -- 进程内缓存：文件读一次、json 解一次即可，最近邻是纯计算。
 local cities_cache, districts_cache
 
+--- 从资源文件加载行数据
+---@param rel string 相对路径
+---@return table 数据行列表
 local function load_rows(rel)
   local raw = host_read_asset(rel)
   if not raw or raw == '' then return {} end
@@ -40,18 +43,31 @@ local function load_rows(rel)
   return rows
 end
 
+--- 返回内置城市列表
+---@return table|any 处理结果
 local function cities()
   if not cities_cache then cities_cache = load_rows('data/cities.json') end
   return cities_cache
 end
 
+--- 返回内置区县列表
+---@return table|any 处理结果
 local function districts()
   if not districts_cache then districts_cache = load_rows('data/districts.json') end
   return districts_cache
 end
 
+--- 角度转弧度
+---@param deg number 角度
+---@return any 处理结果
 local function rad(deg) return deg * math.pi / 180 end
 
+--- 计算球面距离
+---@param lat1 number 起点纬度
+---@param lon1 number 起点经度
+---@param lat2 number 终点纬度
+---@param lon2 number 终点经度
+---@return number 距离（公里）
 function M.haversine(lat1, lon1, lat2, lon2)
   local p1, p2 = rad(lat1), rad(lat2)
   local dp = rad(lat2 - lat1)
@@ -60,6 +76,11 @@ function M.haversine(lat1, lon1, lat2, lon2)
   return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(a))
 end
 
+--- 查找最近的地点
+---@param rows table 数据行列表
+---@param lat number 纬度
+---@param lon number 经度
+---@return any 处理结果
 -- 最近邻，返回 (地点, 距离 km)。
 local function nearest(rows, lat, lon)
   local best, best_km
@@ -74,6 +95,10 @@ end
 
 M._nearest = nearest
 
+--- 按经纬度解析位置
+---@param lat number 纬度
+---@param lon number 经度
+---@return string|nil 位置描述或 nil
 -- 主入口：GPS -> 反查结果表。
 -- 返回 { found, city, city_region, district, description, city_lat, city_lon, city_km, district_km }。
 -- found=false 表示城市表里找不到任何点位。

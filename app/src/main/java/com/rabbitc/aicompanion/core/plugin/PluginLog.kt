@@ -14,6 +14,11 @@ object PluginLog {
     const val MAX_BODY_CHARS = 320
     private val LEVELS = setOf("debug", "info", "warn", "error")
 
+    /**
+     * 格式化输出。
+     * @param pluginId 输入参数 pluginId
+     * @param args 输入参数 args
+     */
     fun format(pluginId: String, args: List<Any?>): String {
         val parts = args.map { value ->
             when (value) {

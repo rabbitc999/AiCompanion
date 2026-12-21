@@ -23,9 +23,17 @@ object RelationCodec {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * 读取。
+     * @param personalityJson 输入参数 personalityJson
+     */
     fun read(personalityJson: String): RelationProfile {
         val obj = runCatching { json.parseToJsonElement(personalityJson) as JsonObject }.getOrNull()
             ?: return RelationProfile()
+        /**
+         * 转换为字符串。
+         * @param key 键名
+         */
         fun str(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
         val value = runCatching { obj[RelationProfile.KEY_AFFINITY]?.jsonPrimitive?.intOrNull }
             .getOrNull() ?: Affinity.DEFAULT

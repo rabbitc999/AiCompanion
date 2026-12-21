@@ -10,6 +10,8 @@ local M = {}
 -- 内置兜底权重（Chess/go/src/ai.ts 的 DEFAULT_WEIGHTS）：JSON 读不到时仍能对弈
 local FALLBACK_WEIGHTS = { 10.0, 3.0, 1.5, 4.0, 0.8, -3.0, 0.5, 2.0 }
 
+--- 加载 AI 评估权重
+---@return table 权重表
 local function load_weights()
   local raw = type(host_read_asset) == 'function' and host_read_asset('data/rl-weights.json') or nil
   if not raw or raw == '' then return FALLBACK_WEIGHTS end
@@ -26,6 +28,8 @@ end
 
 local WEIGHTS = load_weights()
 
+--- 返回权重表
+---@return table 权重表
 -- 供测试 / 调试：当前生效的权重
 function M.weights() return WEIGHTS end
 
@@ -39,7 +43,14 @@ M.LEVELS = CONFIG
 
 -- mulberry32：和 TS / Rust 同款可复现伪随机（同种子同落点）
 local MASK = 0xFFFFFFFF
+--- 32 位整数乘法取模
+---@param a any 对象 A
+---@param b any 对象 B
+---@return any 处理结果
 local function imul(a, b) return (a * b) & MASK end
+--- 构造 mulberry32 伪随机数生成器
+---@param seed number 种子
+---@return function 随机数生成器
 local function mulberry32(seed)
   local a = seed & MASK
   return function()
@@ -50,12 +61,23 @@ local function mulberry32(seed)
   end
 end
 
+--- 计算两个点的点积
+---@param a any 对象 A
+---@param b any 对象 B
+---@return table|any 处理结果
 local function dot(a, b)
   local s = 0
   for i = 1, math.min(#a, #b) do s = s + a[i] * b[i] end
   return s
 end
 
+--- 评估局面分值
+---@param board table 棋盘
+---@param side string 行棋方
+---@param pos table 位置
+---@param cfg table 配置表
+---@param rng function 随机数生成器
+---@return any 处理结果
 -- 评估某手：8 维特征点乘权重 + 噪声；hard 档再减去对手最佳应手分（一层预测）
 local function evaluate(board, side, pos, cfg, rng)
   local res = rules.play_move(board, pos, side)
@@ -78,6 +100,12 @@ local function evaluate(board, side, pos, cfg, rng)
   return score
 end
 
+--- 按难度选择着法
+---@param board table 棋盘
+---@param side string 行棋方
+---@param difficulty number|string 难度
+---@param seed number 种子
+---@return table 选中着法
 -- 选点：返回格号（1..361），无合法点返回 rules.PASS(0) 表示虚着。
 function M.choose(board, side, difficulty, seed)
   local cfg = CONFIG[difficulty] or CONFIG.medium
@@ -93,6 +121,11 @@ function M.choose(board, side, difficulty, seed)
   return scored[pick].pos
 end
 
+--- 提取局面特征
+---@param board table 棋盘
+---@param side string 行棋方
+---@param pos table 位置
+---@return table 特征表
 -- 供测试：某手的特征向量与评估分（fixed rng=0.5 去掉噪声）
 function M.features(board, side, pos)
   local res = rules.play_move(board, pos, side)

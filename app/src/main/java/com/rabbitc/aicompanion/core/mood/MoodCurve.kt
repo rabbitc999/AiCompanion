@@ -52,6 +52,7 @@ data class MoodCurve(
     companion object {
         const val WINDOW_MS = 24L * 60 * 60 * 1000
 
+        /** 从字符串构造。 */
         fun from(
             events: List<MoodEventEntity>,
             profile: MoodProfile,

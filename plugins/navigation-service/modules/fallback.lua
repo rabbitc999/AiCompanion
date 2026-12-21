@@ -13,6 +13,9 @@ local ATTRIBUTION = '© OpenStreetMap contributors (ODbL)'
 local USER_AGENT = 'ai-companion/2.0 (location-now fallback; rabbitc)'
 local MIN_INTERVAL_MS = 1100
 
+--- 对字符串做 URL 百分号编码
+---@param s string 字符串
+---@return string 编码后的字符串
 local function urlencode(s)
   s = tostring(s)
   return (s:gsub('[^%w%-_%.~]', function(c)
@@ -20,19 +23,32 @@ local function urlencode(s)
   end))
 end
 
+--- 从键值缓存读取数据
+---@param key string 键名
+---@return string 缓存数据或空串
 local function kv_get(key)
   if type(host_kv_get) ~= 'function' then return '' end
   return host_kv_get(key) or ''
 end
 
+--- 向键值缓存写入数据
+---@param key string 键名
+---@param value any 值
+---@return nil 无返回值
 local function kv_set(key, value)
   if type(host_kv_set) == 'function' then host_kv_set(key, value) end
 end
 
+--- 按经纬度生成缓存键
+---@param lat number 纬度
+---@param lon number 经度
+---@return string 缓存键
 local function cache_key(lat, lon)
   return 'regeo.fallback.' .. tostring(lat) .. ',' .. tostring(lon)
 end
 
+--- 判断当前是否允许发起网络请求
+---@return any 处理结果
 -- 公共 Nominatim 全局限 1 req/s；按本插件维度记时间戳，避免高频调用被封。
 local function allow_request()
   if type(host_millis) ~= 'function' then return true end
@@ -44,6 +60,10 @@ local function allow_request()
 end
 
 --- 返回 address 表或 nil, 错误原因；表结构与 modules/amap.lua 一致。
+---@param lat number 纬度
+---@param lon number 经度
+---@param refresh boolean|nil 是否强制刷新缓存
+---@return table|nil address 表或 nil, 错误原因
 function M.reverse(lat, lon, refresh)
   lat, lon = tonumber(lat), tonumber(lon)
   if not lat or not lon then return nil, '坐标无效' end

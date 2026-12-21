@@ -83,6 +83,12 @@ class SettingsActivity : AppCompatActivity() {
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     @SuppressLint("SetTextI18n")
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         // 先套配色再 super.onCreate()：布局一 inflate，?attr/ 就定型了
         ThemeStyle.applyTo(this)
@@ -195,6 +201,9 @@ class SettingsActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 渲染头像。
+     */
     private fun renderAvatar() {
         val ctx = this
         val custom = UserAvatarStore.hasCustom(ctx)

@@ -102,9 +102,18 @@ object ThemeStyle {
     fun of(id: String?): Palette =
         Palette.entries.firstOrNull { it.id == id } ?: Palette.SKY
 
+    /**
+     * 获取当前值。
+     * @param context 上下文
+     */
     fun current(context: Context): Palette =
         of(prefs(context).getString(KEY_PALETTE, null))
 
+    /**
+     * 保存。
+     * @param context 上下文
+     * @param palette 输入参数 palette
+     */
     fun save(context: Context, palette: Palette) {
         prefs(context).edit().putString(KEY_PALETTE, palette.id).apply()
     }
@@ -131,6 +140,10 @@ object ThemeStyle {
         // 一帧不落地完成着色；执行后立刻摘掉监听，不影响后续绘制。
         val decor = activity.window?.decorView ?: return
         decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            /**
+             * 绘制前回调。
+             * @return 是否成立
+             */
             override fun onPreDraw(): Boolean {
                 decor.viewTreeObserver.removeOnPreDrawListener(this)
                 val content = activity.findViewById<View>(android.R.id.content) as? ViewGroup
@@ -167,6 +180,10 @@ object ThemeStyle {
         context.startActivity(intent)
     }
 
+    /**
+     * 读取偏好设置。
+     * @param context 上下文
+     */
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }

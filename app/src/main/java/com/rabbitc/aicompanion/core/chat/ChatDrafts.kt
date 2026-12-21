@@ -53,9 +53,22 @@ object ChatDrafts {
             }
     }
 
+    /**
+     * 生成单聊会话键。
+     * @param companionId 角色 id
+     */
     fun singleKey(companionId: Long): String = "s_$companionId"
+    /**
+     * 生成群聊会话键。
+     * @param conversationId 会话 id
+     */
     fun groupKey(conversationId: Long): String = "g_$conversationId"
 
+    /**
+     * 加载。
+     * @param context 上下文
+     * @param key 键名
+     */
     fun load(context: Context, key: String): Draft {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val text = prefs.getString(TEXT_PREFIX + key, "").orEmpty()
@@ -66,15 +79,32 @@ object ChatDrafts {
         return Draft(text, items)
     }
 
+    /**
+     * 保存文本内容。
+     * @param context 上下文
+     * @param key 键名
+     * @param text 文本
+     */
     fun saveText(context: Context, key: String, text: String) {
         edit(context).putString(TEXT_PREFIX + key, text).apply()
     }
 
+    /**
+     * 保存条目列表。
+     * @param context 上下文
+     * @param key 键名
+     * @param items 条目列表
+     */
     fun saveItems(context: Context, key: String, items: List<DraftAttachment>) {
         val raw = if (items.isEmpty()) "" else json.encodeToString(ListSerializer(DraftAttachment.serializer()), items)
         edit(context).putString(ITEMS_PREFIX + key, raw).apply()
     }
 
+    /**
+     * 清空。
+     * @param context 上下文
+     * @param key 键名
+     */
     fun clear(context: Context, key: String) {
         edit(context).remove(TEXT_PREFIX + key).remove(ITEMS_PREFIX + key).apply()
     }
@@ -91,6 +121,10 @@ object ChatDrafts {
             .toMap()
     }
 
+    /**
+     * 编辑文本。
+     * @param context 上下文
+     */
     private fun edit(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
 }

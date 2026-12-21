@@ -123,6 +123,7 @@ end
 
 
 def run(plugin_id: str, steps: list[dict], tmp: Path) -> list[dict]:
+    """用桌面 Lua 解释器执行指定插件的测试步骤序列，返回每步 STEP 结果列表。"""
     json_lib = tmp / "json_lib.lua"
     if not json_lib.exists():
         json_lib.write_text(JSON_LIB_LUA.read_text(encoding="utf-8"), encoding="utf-8")
@@ -148,11 +149,13 @@ def run(plugin_id: str, steps: list[dict], tmp: Path) -> list[dict]:
 
 
 def check(cond: bool, msg: str, failures: list[str]) -> None:
+    """条件不满足时把失败信息追加到 failures 列表。"""
     if not cond:
         failures.append(msg)
 
 
 def main() -> int:
+    """运行五子棋/象棋/围棋等棋类插件回归测试，全部通过返回 0，否则返回 1 或 2。"""
     if not LUA_EXE.is_file():
         print(f"缺少 Lua 解释器：{LUA_EXE}", file=sys.stderr)
         return 2
@@ -217,6 +220,7 @@ def main() -> int:
 
         # 原生棋盘点击 tap：0~1 相对坐标换算格点落子（BOARD_PX=616, margin=42, cell=38）
         def g_xy(col: int, row: int):
+            """把棋盘格点 (col,row) 换算成 0~1 相对坐标（棋盘 616px，边距 42，格宽 38）。"""
             return (42 + col * 38) / 616, (42 + row * 38) / 616
 
         gx, gy = g_xy(7, 7)
@@ -309,6 +313,7 @@ def main() -> int:
         # 原生棋盘点击 tap：两段式（先点己方子选中，再点目标落子）。
         # 红方在下（row6 起），中兵 col4 row6 → row5。SVG_W=460 SVG_H=506 margin/cell=46
         def x_xy(col: int, row: int):
+            """把象棋格点 (col,row) 换算成 0~1 相对坐标（画布 460x506，边距/格宽 46）。"""
             return (46 + col * 46) / 460, (46 + row * 46) / 506
 
         sx, sy = x_xy(4, 6)

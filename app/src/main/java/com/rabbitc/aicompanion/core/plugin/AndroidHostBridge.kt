@@ -56,29 +56,73 @@ class AndroidHostBridge(
     private val json = Json { ignoreUnknownKeys = true }
     private var httpCalls = 0
 
+    /**
+     * 读取插件 KV 存储。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     */
     override fun kvGet(pluginId: String, key: String): String =
         settings[KV_PREFIX + key].orEmpty()
 
+    /**
+     * 写入插件 KV 存储。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     * @param value 值
+     */
     override fun kvSet(pluginId: String, key: String, value: String) {
         val fullKey = KV_PREFIX + key
         persist(pluginId, fullKey, value, TYPE_KV)
     }
 
+    /**
+     * 读取会话级 KV。
+     * @param pluginId 输入参数 pluginId
+     * @param conversationId 会话 id
+     * @param key 键名
+     */
     override fun chatGet(pluginId: String, conversationId: Long, key: String): String =
         settings[chatStorageKey(conversationId, key)].orEmpty()
 
+    /**
+     * 写入会话级 KV。
+     * @param pluginId 输入参数 pluginId
+     * @param conversationId 会话 id
+     * @param key 键名
+     * @param value 值
+     */
     override fun chatSet(pluginId: String, conversationId: Long, key: String, value: String) {
         persist(pluginId, chatStorageKey(conversationId, key), value, TYPE_CHAT)
     }
 
+    /**
+     * 发出事件到事件总线。
+     * @param pluginId 输入参数 pluginId
+     * @param topic 输入参数 topic
+     * @param payload 输入参数 payload
+     * @param conversationId 会话 id
+     */
     override fun emit(pluginId: String, topic: String, payload: String, conversationId: Long): Boolean =
         eventSink(PluginEvent(pluginId, topic, payload, conversationId))
 
+    /**
+     * 设置变更回调。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     * @param value 值
+     */
     override fun settingChanged(pluginId: String, key: String, value: String) {
         val type = if (value.startsWith("ks:")) "secret" else "string"
         persist(pluginId, key, value, type)
     }
 
+    /**
+     * 持久化到磁盘。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     * @param value 值
+     * @param type 输入参数 type
+     */
     private fun persist(pluginId: String, key: String, value: String, type: String) {
         settings[key] = value
         scope.launch(Dispatchers.IO) {
@@ -102,6 +146,11 @@ class AndroidHostBridge(
         return runCatching { target.readText(Charsets.UTF_8) }.getOrNull()
     }
 
+    /**
+     * 读取 Lua 模块源码。
+     * @param providerPluginId 输入参数 providerPluginId
+     * @param rel 输入参数 rel
+     */
     override fun readModule(providerPluginId: String, rel: String): String? {
         if (!rel.endsWith(".lua") || rel.startsWith("/") || rel.contains("\\") ||
             rel.split("/").contains("..")
@@ -109,6 +158,11 @@ class AndroidHostBridge(
         return dependencyReader(providerPluginId, rel)
     }
 
+    /**
+     * 插件 HTTP 请求桥接。
+     * @param pluginId 输入参数 pluginId
+     * @param reqJson 输入参数 reqJson
+     */
     override fun http(pluginId: String, reqJson: String): String {
         if (httpCalls >= MAX_HTTP_CALLS) return errorEnvelope("HTTP 调用次数超限")
         val url = pluginHttpRequestUrl(reqJson)
@@ -150,13 +204,25 @@ class AndroidHostBridge(
         }
     }
 
+    /**
+     * 读取缓存位置。
+     * @return 字符串
+     */
     override fun location(): String = LocationRepository.cachedDescription(context)
 
+    /**
+     * 生成位置 JSON。
+     * @return 字符串
+     */
     override fun locationJson(): String = LocationRepository.cachedLocationJson(context)
 
     /** 天气已迁到 location-weather 插件（on_timer 抓、on_prompt 读 KV），宿主不再提供天气缓存。 */
     override fun weather(): String = ""
 
+    /**
+     * 打开网址。
+     * @param url 请求地址
+     */
     override fun openUrl(url: String): Boolean {
         val parsed = runCatching { URI(url) }.getOrNull() ?: return false
         if (parsed.scheme !in setOf("http", "https")) return false
@@ -185,6 +251,10 @@ class AndroidHostBridge(
         }.getOrDefault(false)
     }
 
+    /**
+     * 启动应用。
+     * @param packageName 输入参数 packageName
+     */
     override fun launchApp(packageName: String): Boolean {
         if (!packageName.matches(Regex("[a-zA-Z0-9._]+"))) return false
         // Android 11+ 包可见性：manifest 的 <queries> 已声明白名单应用。
@@ -200,6 +270,7 @@ class AndroidHostBridge(
         }.getOrDefault(false)
     }
 
+    /** 插件联网搜索桥接。 */
     override fun webSearch(
         pluginId: String, query: String, backend: String,
         apiKey: String, deepseekKey: String, limit: Int,
@@ -290,11 +361,19 @@ class AndroidHostBridge(
         }.getOrDefault("")
     }
 
+    /**
+     * 格式化搜索错误。
+     * @param reason 输入参数 reason
+     */
     private fun webSearchError(reason: String): String = buildJsonObject {
         put("ok", false)
         put("error", reason.take(120))
     }.toString()
 
+    /**
+     * 记录插件审计日志。
+     * @param line 输入参数 line
+     */
     override fun audit(line: String) = audit.log(line)
 
     /** 每次事件分发前调用，重置 HTTP 次数预算。 */
@@ -302,6 +381,10 @@ class AndroidHostBridge(
         httpCalls = 0
     }
 
+    /**
+     * 生成错误响应封装。
+     * @param reason 输入参数 reason
+     */
     private fun errorEnvelope(reason: String): String = buildJsonObject {
         put("ok", false)
         put("error", reason.take(120))

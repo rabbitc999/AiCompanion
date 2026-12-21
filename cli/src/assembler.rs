@@ -38,6 +38,7 @@ pub struct PromptInput<'a> {
 }
 
 /// 渲染稳定 system prompt（与手机端 system_single.tmpl 逐字一致）。
+/// 参数 `input` 为组装入参集合；返回渲染后的稳定提示词字符串。
 pub fn stable_system(input: &PromptInput<'_>) -> String {
     let p = input.personality;
     let selected: Vec<String> = {
@@ -68,6 +69,7 @@ pub fn stable_system(input: &PromptInput<'_>) -> String {
 }
 
 /// 渲染动态上下文（与手机端 volatile_single.tmpl 逐字一致）。
+/// 参数 `input` 为组装入参集合；返回关系、情绪、摘要等动态片段拼接结果。
 pub fn volatile_context(input: &PromptInput<'_>) -> String {
     let p = input.personality;
     // 扮演资料主来源是关系档案里的 roleplay，老数据的 longDoc 兜底。
@@ -127,6 +129,7 @@ pub fn volatile_context(input: &PromptInput<'_>) -> String {
 }
 
 /// 从 personalityJson 对象一次性解析人格 + 关系 + 情绪档案。
+/// 参数 `obj` 为原始人格 JSON 对象；返回（人格、关系、情绪档案）三元组。
 pub fn parse_all(obj: &serde_json::Map<String, Value>) -> (Personality, RelationProfile, MoodProfile) {
     let p = companion::parse_personality(obj);
     let r = companion::parse_relation(obj);
@@ -138,6 +141,7 @@ pub fn parse_all(obj: &serde_json::Map<String, Value>) -> (Personality, Relation
 mod tests {
     use super::*;
 
+    /// 构造一份测试用组装入参，`p` 为人格、`r` 为关系档案。
     fn input<'a>(p: &'a Personality, r: &'a RelationProfile) -> PromptInput<'a> {
         PromptInput {
             name: "小雪", personality: p, relation: r, custom_traits: &[],
@@ -147,6 +151,7 @@ mod tests {
         }
     }
 
+    /// 验证稳定提示词不含好感度等动态数值。
     #[test]
     fn stable_has_no_volatile_data() {
         let p = Personality::default();
@@ -159,6 +164,7 @@ mod tests {
         assert!(system.contains("输出格式（必须是合法 json）"));
     }
 
+    /// 验证动态上下文包含好感度与情绪。
     #[test]
     fn volatile_has_affinity_and_mood() {
         let p = Personality::default();
@@ -170,6 +176,7 @@ mod tests {
         assert!(volatile.contains("relation 字段"));
     }
 
+    /// 验证自定义关系会禁止模型修改关系类型。
     #[test]
     fn custom_relation_blocks_kind_change() {
         let p = Personality::default();
@@ -178,6 +185,7 @@ mod tests {
         assert!(volatile.contains("relation 一律填 null"));
     }
 
+    /// 验证人格类型仅在设置时进入稳定区，且读取归一化值。
     #[test]
     fn mbti_enters_stable_only_when_set() {
         let r = RelationProfile::default();

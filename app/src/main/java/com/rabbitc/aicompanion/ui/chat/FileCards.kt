@@ -63,11 +63,27 @@ object FileCards {
     private val DOC_EXT = setOf("doc", "docx")
     private val SHEET_EXT = setOf("xls", "xlsx", "csv")
 
+    /**
+     * 是否为图片。
+     *
+     * @param path 路径
+     * @return Boolean 类型结果
+     */
     fun isImage(path: String): Boolean = ext(path) in IMAGE_EXT
 
+    /**
+     * 取文件名的小写扩展名，没有点号时返回空串。
+     * @param name 文件名
+     * @return 小写扩展名（不含点号）
+     */
     fun ext(name: String): String =
         name.substringAfterLast('.', "").lowercase(Locale.ROOT)
 
+    /**
+     * 按扩展名判定文件卡片类型，决定图标与配色。
+     * @param name 文件名
+     * @return 对应的 [Kind]，未知类型归为文本
+     */
     fun kindOf(name: String): Kind = when (ext(name)) {
         in CODE_EXT -> Kind.CODE
         "pdf" -> Kind.PDF
@@ -76,6 +92,11 @@ object FileCards {
         else -> Kind.TEXT
     }
 
+    /**
+     * 把字节数格式化为 B / KB / MB 的可读文本，按 1024 进制分档。
+     * @param bytes 字节数
+     * @return 带单位的容量文本
+     */
     fun formatSize(bytes: Long): String = when {
         bytes >= 1024L * 1024L ->
             String.format(Locale.getDefault(), "%.2f MB", bytes / (1024.0 * 1024.0))
@@ -84,6 +105,14 @@ object FileCards {
         else -> "$bytes B"
     }
 
+    /**
+     * 把数据绑定到视图或控件。
+     *
+     * @param container container
+     * @param paths paths
+     * @param isUser is用户
+     * @param onOpen onOpen
+     */
     fun bind(
         container: LinearLayout,
         paths: List<String>,
@@ -91,10 +120,12 @@ object FileCards {
         onOpen: (String) -> Unit,
     ) {
         container.removeAllViews()
+        // 图片走 ImageMessages 网格，这里只渲染文档类附件，避免同一张图出现两份卡片
         val files = paths.filterNot(::isImage)
         container.isVisible = files.isNotEmpty()
         if (files.isEmpty()) return
 
+        // 12dp 圆角按当前密度换算，图标底块与卡片圆角视觉对齐
         val radius = (12 * container.resources.displayMetrics.density).roundToInt().toFloat()
         files.forEach { path ->
             val file = File(path)

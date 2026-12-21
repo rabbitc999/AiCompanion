@@ -130,6 +130,13 @@ internal object PluginIconSvg {
 
     // ===== 图元收集：把属性转换成 android.graphics.Path 与颜色 =====
 
+    /**
+     * 绘制Rect。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawRect(p: XmlPullParser, s: DrawState, style: Style) {
         val x = num(p, "x"); val y = num(p, "y")
         val w = num(p, "width"); val h = num(p, "height")
@@ -142,6 +149,13 @@ internal object PluginIconSvg {
         s.emit(path, style)
     }
 
+    /**
+     * 绘制Circle。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawCircle(p: XmlPullParser, s: DrawState, style: Style) {
         val cx = num(p, "cx"); val cy = num(p, "cy"); val r = num(p, "r")
         if (r <= 0) return
@@ -149,6 +163,13 @@ internal object PluginIconSvg {
         s.emit(path, style)
     }
 
+    /**
+     * 绘制Ellipse。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawEllipse(p: XmlPullParser, s: DrawState, style: Style) {
         val cx = num(p, "cx"); val cy = num(p, "cy")
         val rx = num(p, "rx"); val ry = num(p, "ry")
@@ -159,6 +180,13 @@ internal object PluginIconSvg {
         s.emit(path, style)
     }
 
+    /**
+     * 绘制Line。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawLine(p: XmlPullParser, s: DrawState, style: Style) {
         val path = Path().apply {
             moveTo(num(p, "x1"), num(p, "y1"))
@@ -167,6 +195,13 @@ internal object PluginIconSvg {
         s.emit(path, style)
     }
 
+    /**
+     * 绘制Points。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawPoints(p: XmlPullParser, s: DrawState, style: Style) {
         val pts = p.getAttributeValue(null, "points") ?: return
         val nums = SPLIT_NUMBERS.split(pts.trim()).filter { it.isNotBlank() }.mapNotNull { it.toFloatOrNull() }
@@ -182,6 +217,13 @@ internal object PluginIconSvg {
         s.emit(path, style)
     }
 
+    /**
+     * 绘制Path。
+     *
+     * @param p p
+     * @param s s
+     * @param style style
+     */
     private fun drawPath(p: XmlPullParser, s: DrawState, style: Style) {
         val d = p.getAttributeValue(null, "d") ?: return
         val path = runCatching { PathParser.createPathFromPathData(d) }.getOrNull() ?: return
@@ -215,6 +257,9 @@ internal object PluginIconSvg {
             )
         }
 
+        /**
+         * pop相关处理。
+         */
         fun pop() {
             if (groupStyles.isNotEmpty()) groupStyles.removeLast()
         }
@@ -238,6 +283,9 @@ internal object PluginIconSvg {
         val strokeWidth: Float? = null,
     )
 
+    /**
+     * Shape 类。
+     */
     private data class Shape(
         val path: Path?,
         val fill: Int,
@@ -245,8 +293,17 @@ internal object PluginIconSvg {
         val strokeWidth: Float,
     )
 
+    /**
+     * ViewBox 类。
+     */
     private data class ViewBox(val x: Float, val y: Float, val w: Float, val h: Float) {
         companion object {
+            /**
+             * 解析相关处理。
+             *
+             * @param raw raw
+             * @return ViewBox? 类型结果
+             */
             fun parse(raw: String): ViewBox? {
                 val parts = SPLIT_NUMBERS.split(raw.trim()).mapNotNull { it.toFloatOrNull() }
                 return if (parts.size == 4) ViewBox(parts[0], parts[1], parts[2], parts[3]) else null
@@ -254,6 +311,14 @@ internal object PluginIconSvg {
         }
     }
 
+    /**
+     * num相关处理。
+     *
+     * @param p p
+     * @param name name
+     * @param default default
+     * @return Float 类型结果
+     */
     private fun num(p: XmlPullParser, name: String, default: Float = 0f): Float =
         p.getAttributeValue(null, name)?.toFloatOrNull() ?: default
 

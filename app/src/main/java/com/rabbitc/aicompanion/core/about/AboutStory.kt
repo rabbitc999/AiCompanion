@@ -38,6 +38,10 @@ object AboutStory {
 
     private const val FENCE = "```"
 
+    /**
+     * 解析。
+     * @param md Markdown 文本
+     */
     fun parse(md: String): List<Block> {
         val lines = md.lines()
         val out = ArrayList<Block>()
@@ -95,5 +99,9 @@ object AboutStory {
     fun preview(blocks: List<Block>, maxParas: Int = 6): String =
         blocks.filterIsInstance<Block.Para>().take(maxParas).joinToString("") { it.text }
 
+    /**
+     * 统计数量。
+     * @param s 字符串
+     */
     private fun count(s: String): Int = s.count { it in '\u4e00'..'\u9fff' }
 }

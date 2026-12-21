@@ -50,6 +50,12 @@ class ForwardContactsActivity : AppCompatActivity() {
         isSelected = { it in selected },
     )
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -89,6 +95,10 @@ class ForwardContactsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         val sorted = companions
             .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
@@ -108,19 +118,44 @@ class ForwardContactsActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged() // 勾选态变了要重画，submitList 同实例不会触发
     }
 
+    /**
+     * Row 类。
+     */
     private sealed class Row {
+        /**
+         * Section 类。
+         */
         data class Section(val letter: String) : Row()
+        /**
+         * Person 类。
+         */
         data class Person(val companion: CompanionEntity) : Row()
     }
 
+    /**
+     * Adapter 类。
+     */
     private class Adapter(
         private val onToggle: (Long) -> Unit,
         private val isSelected: (Long) -> Boolean,
     ) : ListAdapter<Row, RecyclerView.ViewHolder>(DIFF) {
 
+        /**
+         * 返回指定位置的类型以区分条目布局。
+         *
+         * @param position 列表位置
+         * @return Int 类型结果
+         */
         override fun getItemViewType(position: Int): Int =
             if (getItem(position) is Row.Section) 1 else 2
 
+        /**
+         * 创建列表项 ViewHolder 并加载条目布局。
+         *
+         * @param parent 父布局
+         * @param viewType viewType
+         * @return RecyclerView.ViewHolder 类型结果
+         */
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
             val inflater = LayoutInflater.from(parent.context)
             return if (viewType == 1) {
@@ -130,6 +165,12 @@ class ForwardContactsActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * 把数据绑定到指定位置的列表项。
+         *
+         * @param holder 视图持有者
+         * @param position 列表位置
+         */
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             val row = getItem(position)
             when {
@@ -138,9 +179,20 @@ class ForwardContactsActivity : AppCompatActivity() {
             }
         }
 
+        /**
+         * SectionVH 类。
+         */
         private class SectionVH(val b: ItemContactSectionBinding) : RecyclerView.ViewHolder(b.root)
 
+        /**
+         * PersonVH 类。
+         */
         private inner class PersonVH(private val b: ItemForwardContactBinding) : RecyclerView.ViewHolder(b.root) {
+            /**
+             * 把数据绑定到视图或控件。
+             *
+             * @param c c
+             */
             fun bind(c: CompanionEntity) {
                 AvatarLoader.bind(b.avatar, c.id, c.avatarUri)
                 b.name.text = c.name
@@ -156,12 +208,27 @@ class ForwardContactsActivity : AppCompatActivity() {
 
         companion object {
             val DIFF = object : DiffUtil.ItemCallback<Row>() {
+                /**
+                 * 判断两个条目是否为同一实体。
+                 * DiffUtil 用它决定移动还是刷新。
+                 *
+                 * @param oldItem oldItem
+                 * @param newItem newItem
+                 * @return Boolean 类型结果
+                 */
                 override fun areItemsTheSame(oldItem: Row, newItem: Row): Boolean =
                     when {
                         oldItem is Row.Section && newItem is Row.Section -> oldItem.letter == newItem.letter
                         oldItem is Row.Person && newItem is Row.Person -> oldItem.companion.id == newItem.companion.id
                         else -> false
                     }
+                /**
+                 * 判断同一实体的内容是否变化。
+                 * DiffUtil 用它决定是否触发局部刷新。
+                 *
+                 * @param oldItem oldItem
+                 * @param newItem newItem
+                 */
                 override fun areContentsTheSame(oldItem: Row, newItem: Row) = oldItem == newItem
             }
         }
@@ -171,6 +238,14 @@ class ForwardContactsActivity : AppCompatActivity() {
         const val EXTRA_SELECTED = "selected"
         const val EXTRA_RESULT = "result"
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param selected selected
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, selected: LongArray = emptyArray<Long>().toLongArray()): Intent =
             Intent(context, ForwardContactsActivity::class.java).putExtra(EXTRA_SELECTED, selected)
     }

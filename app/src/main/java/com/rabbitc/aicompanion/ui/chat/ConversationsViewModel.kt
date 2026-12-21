@@ -19,6 +19,9 @@ sealed class ConversationRow {
     abstract val pinned: Boolean
     abstract val unreadCount: Int
 
+    /**
+     * Single 类。
+     */
     data class Single(val row: ChatListRow) : ConversationRow() {
         override val sortTime: Long get() = row.updatedAt
         override val pinned: Boolean get() = row.pinned
@@ -59,6 +62,11 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /**
+     * 切换置顶。
+     *
+     * @param row row
+     */
     fun togglePin(row: ConversationRow) = viewModelScope.launch {
         when (row) {
             is ConversationRow.Single -> db.companionDao().setPinned(row.row.companionId, !row.pinned)
@@ -86,6 +94,12 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
         setHiddenNow(row, hidden)
     }
 
+    /**
+     * 设置隐藏Now。
+     *
+     * @param row row
+     * @param hidden hidden
+     */
     private suspend fun setHiddenNow(row: ConversationRow, hidden: Boolean) {
         when (row) {
             is ConversationRow.Single -> db.companionDao().setHidden(row.row.companionId, hidden)
@@ -93,12 +107,22 @@ class ConversationsViewModel(private val db: AppDatabase) : ViewModel() {
         }
     }
 
+    /**
+     * Conversation行相关处理。
+     * @return Boolean 类型结果
+     */
     private fun ConversationRow.isHidden(): Boolean = when (this) {
         is ConversationRow.Single -> row.hidden
         is ConversationRow.Hidden -> true
     }
 
     companion object {
+        /**
+         * 构造 ViewModelProvider.Factory。
+         * 统一封装依赖注入入口。
+         *
+         * @param context 上下文
+         */
         fun factory(context: Context) = DbViewModelFactory(context) { ConversationsViewModel(it) }
     }
 }

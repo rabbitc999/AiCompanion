@@ -22,24 +22,40 @@ local WMO = {
   [95] = '雷阵雨', [96] = '雷暴伴冰雹', [99] = '雷暴伴冰雹',
 }
 
+--- 按代码返回描述文本
+---@param code string|number 状态码
+---@return any 处理结果
 local function describe(code)
   return WMO[tonumber(code)] or '未知天气'
 end
 
+--- 按指定小数位四舍五入
+---@param n number 数量
+---@return number 四舍五入后的数值
 local function round(n)
   n = tonumber(n)
   if not n then return nil end
   return math.floor(n + 0.5)
 end
 
+--- 把温度值格式化为文本
+---@param v any 数值
+---@return any 处理结果
 local function temperature(v)
   return tostring(round(v)) .. '°C'
 end
 
+--- 生成连续整数区间数组
+---@param lo any 下界
+---@param hi any 上界
+---@return any 处理结果
 local function range(lo, hi)
   return tostring(round(lo)) .. '~' .. tostring(round(hi)) .. '°C'
 end
 
+--- 按角度计算方位名称
+---@param degrees number 角度
+---@return string 方位名称
 local function direction(degrees)
   if degrees == nil then return nil end
   local names = { '北', '东北', '东', '东南', '南', '西南', '西', '西北' }
@@ -48,6 +64,9 @@ local function direction(degrees)
   return names[index + 1] .. '风'
 end
 
+--- 按风速计算蒲福风级
+---@param ms number 风速
+---@return number 蒲福风级
 local function beaufort(ms)
   if ms == nil then return nil end
   ms = tonumber(ms)
@@ -60,6 +79,10 @@ local function beaufort(ms)
   return level
 end
 
+--- 把风向与风速格式化为文本
+---@param dir_deg any 风向角度
+---@param ms number 风速
+---@return any 处理结果
 local function wind(dir_deg, ms)
   local dir, level = direction(dir_deg), beaufort(ms)
   if dir and level then return dir .. ' ' .. level .. ' 级' end
@@ -68,6 +91,10 @@ local function wind(dir_deg, ms)
   return nil
 end
 
+--- 构造高德请求 URL
+---@param lat number 纬度
+---@param lon number 经度
+---@return string 请求地址
 -- 请求 URL：和输出口径一致（ms 风速单位、3 天、自动时区）。
 function M.url(lat, lon)
   return string.format(
@@ -80,6 +107,12 @@ function M.url(lat, lon)
   )
 end
 
+--- 抓取指定城市的天气或位置数据
+---@param lat number 纬度
+---@param lon number 经度
+---@param city string 城市名
+---@param fetched_at string 抓取时间
+---@return table|nil 抓取结果或 nil
 -- 拉一次天气：返回 KV 可存的表 { ok, city, fetched_at, fetched_text, zone, block, lat, lon }。
 -- 网络/解析失败返回 nil，由调用方决定用旧缓存还是「不知道」兜底。
 function M.fetch(lat, lon, city, fetched_at)
@@ -162,6 +195,8 @@ function M.fetch(lat, lon, city, fetched_at)
   }
 end
 
+--- 返回未知项的占位结果
+---@return string 未知占位文本
 -- 「不知道」兜底块，和 Kotlin WeatherPrompt.unknown() 一致。
 function M.unknown()
   return '【天气】这次没有取到实时天气（可能没网、没定位或城市未知）。用户问天气时直说不知道，不要凭印象编。'

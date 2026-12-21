@@ -8,11 +8,17 @@
 -- 3. 文案沿用宿主原来的口径（用户当前所在位置 / WeatherPrompt 渲染块），换插件后模型侧零感知，
 --    不会因措辞突变产生幻觉。
 
+--- 把可能为 nil 的宿主返回值转成字符串。
+---@param value any 待转换值
+---@return string 字符串形式，nil 返回空串
 local function text(value)
   if value == nil then return '' end
   return tostring(value)
 end
 
+--- on_prompt hook：把宿主缓存的位置与天气块注入动态上下文，不联网。
+---@param ctx_json string 宿主上下文 JSON
+---@return string 含 inject_skill/fragment 的 JSON
 function on_prompt(ctx_json)
   local parts = {}
 

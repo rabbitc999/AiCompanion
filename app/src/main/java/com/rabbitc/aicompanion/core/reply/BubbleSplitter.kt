@@ -25,6 +25,7 @@ object BubbleSplitter {
         val current = StringBuilder()
         var inFence = false
 
+        /** 刷新。 */
         fun flush() {
             val part = current.toString().trim()
             if (part.isNotEmpty()) out += part

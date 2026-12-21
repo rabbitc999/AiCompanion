@@ -51,21 +51,25 @@ JAVA_EXE = "java.exe" if os.name == "nt" else "java"
 
 
 def step(title: str) -> None:
+    """打印一个测试步骤标题（立即刷新）。"""
     print(f"\n==> {title}", flush=True)
 
 
 def run(cmd: list[object], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> int:
+    """打印并执行命令，返回退出码；cwd/env 可选。"""
     text = [str(x) for x in cmd]
     print("+ " + " ".join(text), flush=True)
     return subprocess.run(text, cwd=str(cwd) if cwd else None, env=env).returncode
 
 
 def require(ok: bool, message: str) -> None:
+    """前置条件不满足时以 ERROR 退出进程。"""
     if not ok:
         raise SystemExit(f"ERROR: {message}")
 
 
 def has_java(home: Path) -> bool:
+    """判断给定目录是否为含 java 可执行文件的 JDK 根目录。"""
     return (home / "bin" / JAVA_EXE).is_file()
 
 
@@ -119,6 +123,7 @@ def ensure_lua54() -> None:
 
 
 def test_plugins(sample: str | None = None) -> None:
+    """依次运行工具库单测、插件冒烟、棋类/RPS/地铁/位置天气等测试；sample 传给冒烟脚本。"""
     ensure_lua54()
     require(SMOKE.is_file(), f"缺少插件冒烟脚本：{SMOKE}")
     require(UTIL_TEST.is_file(), f"缺少工具库单测：{UTIL_TEST}")
@@ -162,6 +167,7 @@ def test_plugins(sample: str | None = None) -> None:
 
 
 def test_gradle(java_home: Path) -> None:
+    """用指定 JDK 运行 Gradle 的 testDebugUnitTest 单元测试。"""
     step("运行 App 单元测试（manifest / 数据 / Room 迁移）")
     env = os.environ.copy()
     env["JAVA_HOME"] = str(java_home)
@@ -171,6 +177,7 @@ def test_gradle(java_home: Path) -> None:
 
 
 def main() -> int:
+    """解析目标参数，按需运行插件测试与 Gradle 单测，返回退出码。"""
     p = argparse.ArgumentParser(description="本机测试 Lua 插件脚本，不需要模拟器")
     p.add_argument("target", nargs="?", default="all", choices=("all", "plugins", "gradle"))
     p.add_argument("--with-gradle", action="store_true", help="额外跑 Gradle testDebugUnitTest")

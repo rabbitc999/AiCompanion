@@ -15,6 +15,7 @@ pub struct FormField {
     pub default: String,
 }
 
+/// 富组件类型：进度条、倒计时、表单。与 Android RichComponent.kt 同口径。
 #[derive(Debug, Clone, PartialEq)]
 pub enum RichComponent {
     Progress { id: String, label: String, value: i64, max: i64, text: String },
@@ -28,14 +29,19 @@ pub enum RichComponent {
     },
 }
 
+/// 单条回复最多解析的组件数，防止脏数据撑爆上下文。
 const MAX_COMPONENTS: usize = 8;
+/// 表单最多字段数。
 const MAX_FIELDS: usize = 6;
+/// 单选字段最多选项数。
 const MAX_OPTIONS: usize = 12;
 
+/// 从对象取一个字符串字段：trim 后按字符截断到 cap，缺省为空串。
 fn s(obj: &Value, key: &str, cap: usize) -> String {
     obj.get(key).and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(cap).collect()
 }
 
+/// 解析一个表单字段；缺 key 或 choice 无选项时丢弃。
 fn parse_field(obj: &Value) -> Option<FormField> {
     if !obj.is_object() { return None; }
     let key = s(obj, "key", 40);
@@ -52,6 +58,7 @@ fn parse_field(obj: &Value) -> Option<FormField> {
         default: s(obj, "default", 120) })
 }
 
+/// 解析单个组件：按 type 分派到 progress/countdown/form，未知类型返回 None。
 fn parse_one(value: &Value) -> Option<RichComponent> {
     let obj = value;
     let kind = s(obj, "type", 20);
@@ -82,6 +89,7 @@ fn parse_one(value: &Value) -> Option<RichComponent> {
 }
 
 /// 从 union JSON（`{"components":[...]}` 或直接数组）解析组件列表。
+/// `content` 为工具结果 JSON 文本；返回最多 8 个合法组件，解析失败为空。
 pub fn parse_components(content: &str) -> Vec<RichComponent> {
     let v: Value = match serde_json::from_str(content) { Ok(v) => v, Err(_) => return vec![] };
     let arr = v.get("components").and_then(|x| x.as_array())
@@ -97,6 +105,7 @@ pub fn parse_components(content: &str) -> Vec<RichComponent> {
 mod tests {
     use super::*;
 
+    /// 验证三种组件类型都能被解析。
     #[test]
     fn parses_all_three_types() {
         let raw = r#"{"components":[
@@ -113,6 +122,7 @@ mod tests {
         match &list[2] { RichComponent::Form { fields, submit, .. } => { assert_eq!(fields.len(), 2); assert_eq!(submit, "下单"); }, _ => panic!() }
     }
 
+    /// 验证非法数据被安全丢弃、组件数被限制在 8 个。
     #[test]
     fn degrades_safely_and_caps() {
         assert!(parse_components("not json").is_empty());
@@ -129,6 +139,7 @@ mod tests {
         assert_eq!(parse_components(&format!(r#"{{"components":[{}]}}"#, many)).len(), 8);
     }
 
+    /// 验证进度值被 clamp 到 max、选项数被限制在 12 个。
     #[test]
     fn clamps_progress_and_caps_options() {
         let raw = r#"{"components":[{"type":"progress","value":150,"max":100}]}"#;

@@ -69,6 +69,12 @@ class ChatHistorySearchActivity : AppCompatActivity() {
     private var query = ""
     private var selectedDate: LocalDate? = null
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -92,12 +98,27 @@ class ChatHistorySearchActivity : AppCompatActivity() {
 
         listOf("聊天记录", "图片", "文件").forEach { binding.tabs.addTab(binding.tabs.newTab().setText(it)) }
         binding.tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            /**
+             * 切换到某个页签时加载对应内容。
+             *
+             * @param t t
+             */
             override fun onTabSelected(t: TabLayout.Tab) {
                 tab = t.position
                 render()
             }
 
+            /**
+             * 页签取消选中。
+             *
+             * @param t t
+             */
             override fun onTabUnselected(t: TabLayout.Tab) = Unit
+            /**
+             * 重复点击已选页签。
+             *
+             * @param t t
+             */
             override fun onTabReselected(t: TabLayout.Tab) = Unit
         })
 
@@ -114,6 +135,9 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         load()
     }
 
+    /**
+     * 从数据源加载数据。
+     */
     private fun load() {
         lifecycleScope.launch {
             // 首帧加速：先用启动缓存的最近 40 条渲染，随后全量查库覆盖。
@@ -139,6 +163,10 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         binding.searchInput.isVisible = tab == TAB_CHAT
         binding.btnDate.text = selectedDate?.toString() ?: "全部日期"
@@ -151,6 +179,9 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 渲染Chat。
+     */
     private fun renderChat() {
         binding.list.layoutManager = LinearLayoutManager(this)
         binding.list.adapter = messageAdapter
@@ -171,6 +202,11 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 渲染媒体。
+     *
+     * @param images images
+     */
     private fun renderMedia(images: Boolean) {
         val items = ArrayList<HistoryItem>()
         var lastDay: LocalDate? = null
@@ -218,6 +254,13 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         binding.list.layoutManager = if (images) {
             GridLayoutManager(this, 3).also { grid ->
                 grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+                    /**
+                     * 返回网格项占用的列数。
+                     * 用于让日期头独占整行。
+                     *
+                     * @param position 列表位置
+                     * @return Int 类型结果
+                     */
                     override fun getSpanSize(position: Int): Int =
                         if (mediaAdapter.itemAt(position) is HistoryItem.Image) 1 else 3
                 }
@@ -238,6 +281,12 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         )
     }
 
+    /**
+     * 取日期Matches。
+     *
+     * @param message 消息
+     * @return Boolean 类型结果
+     */
     private fun dateMatches(message: MessageEntity): Boolean =
         selectedDate == null || HistoryDates.day(message.createdAt) == selectedDate
 
@@ -245,12 +294,25 @@ class ChatHistorySearchActivity : AppCompatActivity() {
     private fun displayText(message: MessageEntity): String =
         RelationDirective.parseAndStrip(message.content).first
 
+    /**
+     * 附件PathsOf相关处理。
+     *
+     * @param message 消息
+     * @return List<String> 类型结果
+     */
     private fun attachmentPathsOf(message: MessageEntity): List<String> =
         message.attachmentIds.split(",")
             .mapNotNull { it.trim().toLongOrNull() }
             .mapNotNull { attachmentMap[it]?.localPath }
             .filter { it.isNotBlank() }
 
+    /**
+     * 文件元信息相关处理。
+     *
+     * @param message 消息
+     * @param path 路径
+     * @return String 类型结果
+     */
     private fun fileMeta(message: MessageEntity, path: String): String {
         val size = attachmentMap.values.firstOrNull { it.localPath == path }?.sizeBytes ?: 0L
         return listOfNotNull(
@@ -260,6 +322,12 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         ).joinToString(" · ")
     }
 
+    /**
+     * 发送者名称相关处理。
+     *
+     * @param message 消息
+     * @return String 类型结果
+     */
     private fun senderName(message: MessageEntity): String = when {
         message.role == "user" -> "我"
         message.senderName.isNotBlank() -> message.senderName
@@ -267,11 +335,20 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         else -> "AI"
     }
 
+    /**
+     * 显示空态。
+     *
+     * @param empty empty
+     * @param text 文本内容
+     */
     private fun showEmpty(empty: Boolean, text: String) {
         binding.emptyHint.isVisible = empty
         binding.emptyHint.text = text
     }
 
+    /**
+     * 显示日期Picker。
+     */
     private fun showDatePicker() {
         val initial = selectedDate ?: LocalDate.now()
         DatePickerDialog(
@@ -286,15 +363,27 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         ).show()
     }
 
+    /**
+     * 显示文件Hint。
+     *
+     * @param path 路径
+     */
     private fun showFileHint(path: String) {
         startActivity(FilePreviewActivity.intent(this, path))
     }
 
+    /**
+     * 页面或视图销毁时释放资源、解绑监听。
+     * 防止监听器持有引用造成泄漏。
+     */
     override fun onDestroy() {
         binding.list.adapter = null
         super.onDestroy()
     }
 
+    /**
+     * Snapshot 类。
+     */
     private class Snapshot(
         val messages: List<MessageEntity>,
         val attachments: List<AttachmentEntity>,
@@ -308,6 +397,15 @@ class ChatHistorySearchActivity : AppCompatActivity() {
         private const val TAB_IMAGE = 1
         private const val TAB_FILE = 2
 
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @param conversationId 会话标识
+         * @param companionId 角色标识
+         * @return Intent 类型结果
+         */
         fun intent(context: Context, conversationId: Long, companionId: Long): Intent =
             Intent(context, ChatHistorySearchActivity::class.java)
                 .putExtra(EXTRA_CONVERSATION_ID, conversationId)

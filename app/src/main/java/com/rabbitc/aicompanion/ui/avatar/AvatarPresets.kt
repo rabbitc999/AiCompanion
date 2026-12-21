@@ -145,8 +145,20 @@ object AvatarPresets {
     /** 用户自己的头像（APP 图标：抱爱心的兔子）；可在设置页换成相册图片。 */
     val user: Int = R.drawable.avatar_user
 
+    /**
+     * at相关处理。
+     *
+     * @param index 索引
+     * @return Int 类型结果
+     */
     fun at(index: Int): Int = all[((index % size) + size) % size].res
 
+    /**
+     * byKey相关处理。
+     *
+     * @param key 键
+     * @return Preset? 类型结果
+     */
     fun byKey(key: String?): Preset? = all.firstOrNull { it.key == key }
 
     /**

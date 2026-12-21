@@ -30,6 +30,12 @@ data class PluginEvent(
 interface HostBridge {
     /** 插件私有 KV（非敏感），key 在框架里加 `kv.` 前缀后落在 plugin_settings。 */
     fun kvGet(pluginId: String, key: String): String
+    /**
+     * 写入插件 KV 存储。
+     * @param pluginId 输入参数 pluginId
+     * @param key 键名
+     * @param value 值
+     */
     fun kvSet(pluginId: String, key: String, value: String)
 
     /**
@@ -39,6 +45,13 @@ interface HostBridge {
      * 保证调用不崩、又能和真实会话分开。
      */
     fun chatGet(pluginId: String, conversationId: Long, key: String): String
+    /**
+     * 写入会话级 KV。
+     * @param pluginId 输入参数 pluginId
+     * @param conversationId 会话 id
+     * @param key 键名
+     * @param value 值
+     */
     fun chatSet(pluginId: String, conversationId: Long, key: String, value: String)
 
     /** 设置项变更（含 secret 密文引用），写库并同步内存缓存。 */
@@ -78,8 +91,20 @@ interface HostBridge {
      * 位置关闭时返回空串，插件据此决定不注入，避免凭常识编天气。
      */
     fun weather(): String
+    /**
+     * 打开网址。
+     * @param url 请求地址
+     */
     fun openUrl(url: String): Boolean
+    /**
+     * 打开外部 URI。
+     * @param uri 输入参数 uri
+     */
     fun openUri(uri: String): Boolean
+    /**
+     * 启动应用。
+     * @param packageName 输入参数 packageName
+     */
     fun launchApp(packageName: String): Boolean
 
     /** 审计一行；实现方负责截断与落盘。 */
@@ -290,6 +315,11 @@ class HostApi(
     /** manifest 里的 `network:域名` 只要有一条就开放 host_http，具体域名由 bridge 校验。 */
     private fun hasNetworkPermission(): Boolean = permissions.any { it.startsWith("network:") }
 
+    /**
+     * 读取字符串参数。
+     * @param args 输入参数 args
+     * @param index 下标
+     */
     private fun stringArg(args: Array<Any?>, index: Int): String =
         (args.getOrNull(index) as? String).orEmpty()
 

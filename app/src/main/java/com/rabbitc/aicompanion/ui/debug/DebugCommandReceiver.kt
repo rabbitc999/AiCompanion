@@ -21,6 +21,12 @@ import kotlinx.coroutines.launch
  */
 class DebugCommandReceiver : BroadcastReceiver() {
 
+    /**
+     * onReceive相关处理。
+     *
+     * @param context 上下文
+     * @param intent intent
+     */
     override fun onReceive(context: Context, intent: Intent) {
         if (!BuildConfig.DEBUG) return
         val app = context.applicationContext

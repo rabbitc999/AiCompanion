@@ -21,6 +21,7 @@ public final class LuaState implements AutoCloseable {
 
     private long handle;
 
+    /** 新建一个 Lua 状态：调用 nativeCreate 拿到句柄，句柄为 0 说明创建失败。 */
     public LuaState() {
         handle = nativeCreate();
         if (handle == 0L) {
@@ -28,10 +29,12 @@ public final class LuaState implements AutoCloseable {
         }
     }
 
+    /** @return 该状态是否已关闭（底层句柄为 0）。 */
     public synchronized boolean isClosed() {
         return handle == 0L;
     }
 
+    /** 关闭状态并释放 native 句柄；重复关闭是安全的空操作。 */
     @Override
     public synchronized void close() {
         if (handle != 0L) {
@@ -107,10 +110,18 @@ public final class LuaState implements AutoCloseable {
         eval(source, "=java");
     }
 
+    /** 读取一个全局变量的值。
+     * @param name 全局变量名
+     * @return 变量值；不存在时为 null
+     */
     public synchronized Object getGlobal(String name) {
         return nativeGetGlobal(requireHandle(), utf8(name));
     }
 
+    /** 给一个全局变量赋值。
+     * @param name 全局变量名
+     * @param value 要写入的值
+     */
     public synchronized void setGlobal(String name, Object value) {
         nativeSetGlobal(requireHandle(), utf8(name), value);
     }
@@ -132,6 +143,7 @@ public final class LuaState implements AutoCloseable {
         nativeRegister(requireHandle(), utf8(name), function);
     }
 
+    /** 取得底层句柄；状态已关闭时抛 LuaException，防止在失效状态上操作。 */
     private long requireHandle() {
         if (handle == 0L) {
             throw new LuaException("Lua state is closed");
@@ -139,29 +151,41 @@ public final class LuaState implements AutoCloseable {
         return handle;
     }
 
+    /** 把字符串按 UTF-8 编码成字节，供 JNI 传参；null 会抛异常。 */
     private static byte[] utf8(String value) {
         return Objects.requireNonNull(value, "name").getBytes(StandardCharsets.UTF_8);
     }
 
+    /** 创建底层 Lua 状态，返回句柄；0 表示失败。 */
     private static native long nativeCreate();
 
+    /** 释放指定句柄对应的底层状态。 */
     private static native void nativeClose(long handle);
 
+    /** 向指定状态加载标准 Lua 库。 */
     private static native void nativeOpenLibs(long handle);
 
+    /** 向指定状态加载沙箱安全子集。 */
     private static native void nativeOpenSafeLibs(long handle);
 
+    /** 设置指定状态每次执行的墙钟预算。 */
     private static native void nativeSetBudget(long handle, long millis);
 
+    /** 在指定状态执行源码/字节码，返回全部结果的 JNI 入口。 */
     private static native Object[] nativeExec(long handle, byte[] source, byte[] chunkName);
 
+    /** 在指定状态把源码编译为字节码的 JNI 入口。 */
     private static native byte[] nativeCompile(long handle, byte[] source, byte[] chunkName);
 
+    /** 读取指定状态中全局变量值的 JNI 入口。 */
     private static native Object nativeGetGlobal(long handle, byte[] name);
 
+    /** 给指定状态中全局变量赋值的 JNI 入口。 */
     private static native void nativeSetGlobal(long handle, byte[] name, Object value);
 
+    /** 调用指定状态中全局函数的 JNI 入口。 */
     private static native Object[] nativeCall(long handle, byte[] name, Object[] args);
 
+    /** 向指定状态注册 Java 回调的 JNI 入口。 */
     private static native void nativeRegister(long handle, byte[] name, LuaFunction function);
 }

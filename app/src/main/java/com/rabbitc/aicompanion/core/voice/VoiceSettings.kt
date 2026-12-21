@@ -14,9 +14,18 @@ object VoiceSettings {
     private const val KEY_TTS = "tts_enabled"
     private const val DEFAULT_TTS = false
 
+    /**
+     * 是否启用语音播报。
+     * @param context 上下文
+     */
     fun isTtsEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_TTS, DEFAULT_TTS)
 
+    /**
+     * 设置语音播报开关。
+     * @param context 上下文
+     * @param enabled 是否启用
+     */
     fun setTtsEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit().putBoolean(KEY_TTS, enabled).apply()

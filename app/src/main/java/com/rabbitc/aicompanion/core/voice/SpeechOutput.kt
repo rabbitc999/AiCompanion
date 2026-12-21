@@ -13,8 +13,15 @@ import java.util.Locale
  */
 interface SpeechOutput {
     val isSpeaking: Boolean
+    /**
+     * 播报文本。
+     * @param text 文本
+     * @param onDone 输入参数 onDone
+     */
     suspend fun speak(text: String, onDone: () -> Unit)
+    /** 停止播放。 */
     fun stop()
+    /** 释放资源。 */
     fun destroy()
 }
 
@@ -49,6 +56,10 @@ class SystemSpeechOutput(
 
     override val isSpeaking: Boolean get() = tts?.isSpeaking == true
 
+    /**
+     * 初始化回调。
+     * @param status 输入参数 status
+     */
     override fun onInit(status: Int) {
         val engine = tts ?: return
         if (status != TextToSpeech.SUCCESS) {
@@ -67,12 +78,24 @@ class SystemSpeechOutput(
         }
         engine.setSpeechRate(1.0f)
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            /**
+             * 开始回调。
+             * @param utteranceId 输入参数 utteranceId
+             */
             override fun onStart(utteranceId: String?) = Unit
+            /**
+             * 完成回调。
+             * @param utteranceId 输入参数 utteranceId
+             */
             override fun onDone(utteranceId: String?) {
                 val cb = done
                 done = null
                 cb?.invoke()
             }
+            /**
+             * 错误回调。
+             * @param utteranceId 输入参数 utteranceId
+             */
             override fun onError(utteranceId: String?) {
                 val cb = done
                 done = null
@@ -122,6 +145,11 @@ class SystemSpeechOutput(
             .firstOrNull()
     }.getOrNull()
 
+    /**
+     * 播报文本。
+     * @param text 文本
+     * @param onDone 输入参数 onDone
+     */
     override suspend fun speak(text: String, onDone: () -> Unit) {
         if (destroyed || text.isBlank() || failed) {
             onDone()
@@ -134,11 +162,17 @@ class SystemSpeechOutput(
         speakNow(text, onDone)
     }
 
+    /**
+     * 立即播报。
+     * @param text 文本
+     * @param onDone 输入参数 onDone
+     */
     private fun speakNow(text: String, onDone: () -> Unit) {
         done = onDone
         tts?.speak(text.trim(), TextToSpeech.QUEUE_FLUSH, null, "companion_tts")
     }
 
+    /** 停止播放。 */
     override fun stop() {
         pending = null
         val cb = done
@@ -147,6 +181,7 @@ class SystemSpeechOutput(
         cb?.invoke()
     }
 
+    /** 释放资源。 */
     override fun destroy() {
         destroyed = true
         pending = null

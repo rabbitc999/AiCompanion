@@ -87,6 +87,11 @@ object ProviderCatalog {
         val hosts: Set<String>,
     )
 
+    /**
+     * withName。
+     * @param name 名称
+     * @param hosts 输入参数 hosts
+     */
     private fun ProviderCapability.withName(name: String, vararg hosts: String) =
         Entry(this, setOf(name.lowercase()), hosts.map { it.lowercase() }.toSet())
 

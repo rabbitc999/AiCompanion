@@ -37,6 +37,12 @@ class CustomTraitsActivity : AppCompatActivity() {
         if (result.resultCode == RESULT_OK) render()
     }
 
+    /**
+     * 初始化页面：设置主题、加载布局、绑定视图与监听器。
+     * 主题必须在 inflate 前套用，否则 ?attr/ 颜色会定型错误。
+     *
+     * @param savedInstanceState 保存的实例状态
+     */
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemeStyle.applyTo(this)
         super.onCreate(savedInstanceState)
@@ -60,6 +66,10 @@ class CustomTraitsActivity : AppCompatActivity() {
         render()
     }
 
+    /**
+     * 根据当前状态刷新界面。
+     * 状态集中渲染，避免多处零散更新导致不一致。
+     */
     private fun render() {
         val catalog = CustomTraitsStore.load(this)
         bindGroup(
@@ -71,6 +81,13 @@ class CustomTraitsActivity : AppCompatActivity() {
         bindGroup(binding.sliderGroup, catalog, CustomTraitCategory.SLIDER)
     }
 
+    /**
+     * 绑定Group。
+     *
+     * @param group group
+     * @param catalog catalog
+     * @param category category
+     */
     private fun bindGroup(
         group: ChipGroup,
         catalog: CustomTraitCatalog,
@@ -143,17 +160,34 @@ class CustomTraitsActivity : AppCompatActivity() {
             .show()
     }
 
+    /**
+     * 删除数据。
+     *
+     * @param trait trait
+     */
     private fun delete(trait: CustomTrait) {
         CustomTraitsStore.delete(this, trait.id)
         Toast.makeText(this, "已删除「${trait.label}」", Toast.LENGTH_SHORT).show()
         render()
     }
 
+    /**
+     * 打开Add。
+     *
+     * @param category category
+     */
     private fun openAdd(category: CustomTraitCategory) {
         editor.launch(CustomTraitEditActivity.intent(this, null, category))
     }
 
     companion object {
+        /**
+         * 构造启动本页的 Intent。
+         * 统一入口，避免各处散落 Intent 拼装。
+         *
+         * @param context 上下文
+         * @return Intent 类型结果
+         */
         fun intent(context: Context): Intent =
             Intent(context, CustomTraitsActivity::class.java)
     }

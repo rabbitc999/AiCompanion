@@ -45,6 +45,11 @@ object PluginInstaller {
             .getOrNull()
     }
 
+    /**
+     * 导入。
+     * @param context 上下文
+     * @param uri 输入参数 uri
+     */
     suspend fun import(context: Context, uri: Uri): String = withContext(Dispatchers.IO) {
         runCatching {
             val cache = File(context.cacheDir, "plugin-import-${System.currentTimeMillis()}.zip")

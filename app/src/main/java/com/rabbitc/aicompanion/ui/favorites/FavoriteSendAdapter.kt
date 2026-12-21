@@ -28,6 +28,11 @@ class FavoriteSendAdapter(
     var selectedId: Long = 0L
         private set
 
+    /**
+     * 选择相关处理。
+     *
+     * @param id 标识
+     */
     fun select(id: Long) {
         if (selectedId == id) return
         val old = selectedId
@@ -45,18 +50,44 @@ class FavoriteSendAdapter(
         }
     }
 
+    /**
+     * notifyIdChanged相关处理。
+     *
+     * @param id 标识
+     */
     private fun notifyIdChanged(id: Long) {
         if (id == 0L) return
         val index = currentList.indexOfFirst { it.id == id }
         if (index >= 0) notifyItemChanged(index)
     }
 
+    /**
+     * 创建列表项 ViewHolder 并加载条目布局。
+     *
+     * @param parent 父布局
+     * @param viewType viewType
+     * @return VH 类型结果
+     */
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
         VH(ItemFavoriteSendBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
+    /**
+     * 把数据绑定到指定位置的列表项。
+     *
+     * @param holder 视图持有者
+     * @param position 列表位置
+     */
     override fun onBindViewHolder(holder: VH, position: Int) = holder.bind(getItem(position))
 
+    /**
+     * VH 类。
+     */
     inner class VH(private val b: ItemFavoriteSendBinding) : RecyclerView.ViewHolder(b.root) {
+        /**
+         * 把数据绑定到视图或控件。
+         *
+         * @param item 条目
+         */
         fun bind(item: FavoriteEntity) {
             b.sender.text = item.senderName.ifBlank { "我" }
             b.time.text = timeLabel(item)
@@ -85,9 +116,23 @@ class FavoriteSendAdapter(
 
     private companion object {
         val DIFF = object : DiffUtil.ItemCallback<FavoriteEntity>() {
+            /**
+             * 判断两个条目是否为同一实体。
+             * DiffUtil 用它决定移动还是刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areItemsTheSame(oldItem: FavoriteEntity, newItem: FavoriteEntity) =
                 oldItem.id == newItem.id
 
+            /**
+             * 判断同一实体的内容是否变化。
+             * DiffUtil 用它决定是否触发局部刷新。
+             *
+             * @param oldItem oldItem
+             * @param newItem newItem
+             */
             override fun areContentsTheSame(oldItem: FavoriteEntity, newItem: FavoriteEntity) =
                 oldItem == newItem
         }
