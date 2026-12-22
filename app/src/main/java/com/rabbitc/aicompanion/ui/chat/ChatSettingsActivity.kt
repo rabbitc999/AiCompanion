@@ -114,6 +114,9 @@ class ChatSettingsActivity : AppCompatActivity() {
         }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
         binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }
+        binding.rowExportCharacter.root.setOnClickListener {
+            startActivity(CompanionDuplicateActivity.intentExport(this, companionId))
+        }
         binding.btnClear.setOnClickListener { confirmClear() }
 
         load()
@@ -181,6 +184,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         bindRow(binding.rowSearch, R.drawable.ic_search, "查找聊天记录")
         bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")
         bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本")
+        bindRow(binding.rowExportCharacter, R.drawable.ic_robot, "导出角色")
     }
 
     /**

@@ -3,47 +3,41 @@
 // 或被测试覆盖但生产路径暂不调用（stream_preview/plan_tokens）。统一在此收敛 dead_code 告警。
 #![allow(dead_code)]
 
-//! ai-reply-cli — CLI 模式的单聊 AI 伴侣，能力由 Lua 插件扩展。
+//! ai-reply-cli — 陪伴Ta 的命令行外壳（REPL / 单次问答 / QQ 机器人 / 本地 API / 桥接）。
 //!
-//! 单聊功能从手机端 ai-companion 完整移植：人格标签 / 数值 / 回复风格、好感度 / 关系 /
-//! 情绪 / 聊天记忆，提示词与手机端逐字一致；SVG/HTML 图片落盘到对应聊天的 images 目录。
-//!
-//! 用法：
+//! 内核逻辑在库 `companion_core` 里；本文件只做参数解析、REPL 交互与各模式分流：
 //!   cargo run --                       进入当前角色的 REPL
 //!   cargo run -- "你好"                 单次问答后退出
 //!   cargo run -- --character 小雪      指定角色
 //!   cargo run -- --new 小雪             新建角色
 //!   cargo run -- --config my.toml      指定配置文件
+//!   cargo run -- --serve               启动本地 HTTP/WS API（给 GUI）
+//!   cargo run -- --qq                  启动 QQ 机器人（可与 --serve 同开）
+//!   cargo run -- --robot               同时启动 QQ + 微信机器人通道（等价 --qq --weixin）
+//!   cargo run -- --serve --robot       本地 API + QQ + 微信同开
+//!   cargo run -- --serve --robot --install-autostart   登记开机自启动后退出
+//!   cargo run -- --bridge              stdio JSON 帧桥（给其它语言宿主）
 
-mod ai;
-mod assembler;
-mod backup;
-mod chat;
-mod companion;
-mod config;
-mod context;
-mod mood;
-mod plugin;
-mod reply;
-mod storage;
-mod summary;
-mod template;
-
-use ai::AiClient;
 use anyhow::{anyhow, Result};
-use chat::CompanionEngine;
 use clap::Parser;
-use config::Config;
-use plugin::PluginManager;
+use companion_core::ai::AiClient;
+use companion_core::backup;
+use companion_core::chat::CompanionEngine;
+use companion_core::companion;
+use companion_core::config::Config;
+use companion_core::mood;
+use companion_core::plugin::PluginManager;
+use companion_core::service::CompanionService;
+use companion_core::storage::{CompanionProfile, GlobalSettings, Store};
+use companion_core::{ai, chat};
 use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
-use std::collections::HashMap;
 use std::path::PathBuf;
-use storage::{CompanionProfile, GlobalSettings, Store};
+use std::sync::Arc;
 
-/// 命令行参数：配置文件、单次提问、模型、插件开关、角色操作与同步服务参数。
+/// 命令行参数：配置文件、单次提问、模型、插件开关、角色操作与各运行模式。
 #[derive(Parser, Debug)]
-#[command(name = "ai-reply-cli", version, about = "CLI AI companion — 单聊完整移植 + Lua 插件")]
+#[command(name = "ai-reply-cli", version, about = "陪伴Ta CLI — 单聊完整移植 + Lua 插件 + QQ 机器人")]
 struct Cli {
     #[arg(long, default_value = "config.toml")]
     config: PathBuf,
@@ -71,6 +65,39 @@ struct Cli {
     /// 同步服务备份目录，覆盖 config 的 [sync].dir。
     #[arg(long)]
     sync_dir: Option<PathBuf>,
+    /// 启动本地 HTTP/WS API（给本地 GUI 对接）；可与 --qq 同开。
+    #[arg(long)]
+    serve: bool,
+    /// 启动 QQ 机器人（使用 [qq] 配置与 QQBOT_APP_ID/QQBOT_APP_SECRET）。
+    #[arg(long)]
+    qq: bool,
+    /// 同时启动 QQ 与微信机器人通道（等价于 --qq --weixin，可与 --serve 同开）。
+    #[arg(long)]
+    robot: bool,
+    /// 启动 stdio JSON 帧桥（给非 Rust 宿主）。
+    #[arg(long)]
+    bridge: bool,
+    /// 发起 QQ 机器人扫码绑定（终端二维码 / 链接），成功后写入 data_dir/qq_credentials.json。
+    #[arg(long)]
+    qq_bind: bool,
+    /// 启动微信 ClawBot（iLink）通道（可与 --serve / --qq 同开）。
+    #[arg(long)]
+    weixin: bool,
+    /// 发起微信 ClawBot 扫码登录，凭据写入 data_dir/weixin/credentials.json。
+    #[arg(long)]
+    wx_bind: bool,
+    /// 覆盖本地 API 端口。
+    #[arg(long)]
+    port: Option<u16>,
+    /// 覆盖本地 API 绑定地址。
+    #[arg(long)]
+    bind: Option<String>,
+    /// 安装开机（登录）自启动：按当前 --serve / --robot / --config 等参数登记，完成后退出。
+    #[arg(long, visible_alias = "autostart")]
+    install_autostart: bool,
+    /// 卸载开机（登录）自启动：删除系统登记项与启动脚本，完成后退出。
+    #[arg(long)]
+    uninstall_autostart: bool,
 }
 
 /// 程序入口：运行主流程，出错时打印并退出码 1。
@@ -82,31 +109,10 @@ async fn main() {
     }
 }
 
-/// 按配置发现并加载插件：收集启用开关、自定义设置与宿主环境。
-/// `no_plugins` 为 true 时指向空目录，等价于禁用插件。
-fn build_plugins(cfg: &Config, no_plugins: bool) -> Result<PluginManager> {
-    if no_plugins {
-        eprintln!("[plugins] 已通过 --no-plugins 禁用");
-        return PluginManager::discover(std::path::Path::new("/nonexistent"), &HashMap::new(), &HashMap::new(), None);
-    }
-    let roots = cfg.plugin_roots();
-    let mut enabled = HashMap::new();
-    let mut settings = HashMap::new();
-    for (id, pc) in &cfg.plugins {
-        enabled.insert(id.clone(), pc.enabled);
-        settings.insert(id.clone(), pc.settings.clone());
-    }
-    let env = cfg.host.to_env();
-    // 插件状态落在 CLI 自己的数据目录，不让 assets 插件把 .plugin-data 写进 App 源码树。
-    let data_root = cfg.resolve_path(&cfg.app.data_dir);
-    PluginManager::discover_many(&roots, &enabled, &settings, Some(&env), Some(&data_root))
-}
-
-/// 挑一个默认角色：优先 --character；否则用设置里记的上次角色；否则列第一个；否则建默认。
-/// 挑一个默认角色：优先 --character；否则用已有角色里的第一个；否则建默认「小雪」。
-/// `store` 用于列角色，`cli` 提供 --character 覆盖；返回选定的角色名。
+/// 挑一个默认角色：优先 --character；否则用已有角色里的第一个；否则默认「糖糖」。
+/// 只从本地基础角色里挑，排除 QQ 模板 / 克隆目录。
 fn pick_character(store: &Store, _settings: &GlobalSettings, cli: &Cli) -> Result<String> {
-    let existing = store.list_characters()?;
+    let existing = store.list_local_characters()?;
     if let Some(name) = &cli.character {
         if !existing.iter().any(|n| n == name) {
             anyhow::bail!("角色「{name}」不存在，已有角色：{}", existing.join("、"));
@@ -116,36 +122,211 @@ fn pick_character(store: &Store, _settings: &GlobalSettings, cli: &Cli) -> Resul
     if !existing.is_empty() {
         return Ok(existing[0].clone());
     }
-    Ok("小雪".to_string())
+    Ok(companion::DEFAULT_NAME.to_string())
 }
 
-/// 主流程：解析参数与配置 → 同步服务分流 → 初始化 AI/插件/存储 → 单次问答或 REPL。
+/// 构造手机备份同步配置：命令行 `--sync-*` 优先，其次 config.toml 的 `[sync]`。
+fn backup_config(cli: &Cli, cfg: &Config) -> backup::BackupConfig {
+    backup::BackupConfig {
+        bind: cli.sync_bind.clone().unwrap_or_else(|| cfg.sync.bind.clone()),
+        port: cli.sync_port.unwrap_or(cfg.sync.port),
+        dir: cli.sync_dir.clone().unwrap_or_else(|| cfg.resolve_path(&cfg.sync.dir)),
+    }
+}
+
+/// 计算开机自启动的启动命令：以当前 exe / 工作目录 / 配置路径为基准，
+/// 保留本次生效的 --serve 与通道参数（未指定任何模式时默认 --serve --robot）。
+fn auto_launch_spec(cli: &Cli, cfg: &Config, serve_mode: bool, want_qq: bool, want_weixin: bool) -> Result<companion_core::autostart::LaunchSpec> {
+    let cwd = std::env::current_dir()?;
+    let exe = std::env::current_exe()?;
+    let config_abs = if cli.config.is_absolute() { cli.config.clone() } else { cwd.join(&cli.config) };
+    let mut serve = serve_mode;
+    let mut qq = want_qq || cfg.qq.enabled;
+    let mut wx = want_weixin || cfg.weixin.enabled;
+    if !serve && !qq && !wx {
+        // 单独 --install-autostart：默认按完整机器人服务登记
+        serve = true;
+        qq = true;
+        wx = true;
+    }
+    let mut args: Vec<String> = Vec::new();
+    if serve { args.push("--serve".into()); }
+    if qq && wx {
+        args.push("--robot".into());
+    } else if qq {
+        args.push("--qq".into());
+    } else if wx {
+        args.push("--weixin".into());
+    }
+    if let Some(port) = cli.port {
+        args.push("--port".into());
+        args.push(port.to_string());
+    }
+    if let Some(bind) = &cli.bind {
+        args.push("--bind".into());
+        args.push(bind.clone());
+    }
+    if cli.no_plugins { args.push("--no-plugins".into()); }
+    args.push("--config".into());
+    args.push(config_abs.to_string_lossy().to_string());
+    let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+    let launcher = companion_core::autostart::LaunchSpec::default_launcher(&data_dir);
+    Ok(companion_core::autostart::LaunchSpec { workdir: cwd, program: exe, args, launcher })
+}
+
+/// 主流程：解析参数与配置 → 同步服务分流 → 初始化服务 → API / QQ / 桥 / 单次问答 / REPL。
 async fn run() -> Result<()> {
     let cli = Cli::parse();
-    // 同步服务只解析配置、跳过 AI Key 校验（它压根不用模型）。
-    let mut cfg = if cli.sync { Config::parse(&cli.config)? } else { Config::load(&cli.config)? };
+    let want_qq = cli.qq || cli.robot;
+    let want_weixin = cli.weixin || cli.robot;
+    let headless = cli.sync || cli.serve || want_qq || want_weixin || cli.bridge || cli.qq_bind || cli.wx_bind
+        || cli.install_autostart || cli.uninstall_autostart;
+    // 无头模式只解析配置、不校验 API Key（GUI 可能只是来看设置；QQ 缺 Key 时 turn 会报 AUTH）。
+    let mut cfg = if headless { Config::parse(&cli.config)? } else { Config::load(&cli.config)? };
 
-    // 同步服务独立分流：不加载 AI / 插件 / 角色，纯 TCP 备份中转，避免无谓的初始化与鉴权。
+    // 同步服务独立分流：不加载 AI / 插件 / 角色，纯 TCP 备份中转。
     if cli.sync {
-        let bcfg = backup::BackupConfig {
-            bind: cli.sync_bind.clone().unwrap_or_else(|| cfg.sync.bind.clone()),
-            port: cli.sync_port.unwrap_or(cfg.sync.port),
-            dir: cli.sync_dir.clone().unwrap_or_else(|| cfg.resolve_path(&cfg.sync.dir)),
-        };
-        return backup::run(&bcfg);
+        return backup::run(&backup_config(&cli, &cfg));
     }
 
     if let Some(model) = &cli.model {
         cfg.api.model = model.clone();
     }
-    let ai = AiClient::new(&cfg.api)?;
-    let plugins = build_plugins(&cfg, cli.no_plugins)?;
-    let store = Store::new(cfg.resolve_path(&cfg.app.data_dir));
+    if let Some(port) = cli.port { cfg.server.port = port; }
+    if let Some(bind) = &cli.bind { cfg.server.bind = bind.clone(); }
+    if cli.no_plugins {
+        // 与旧行为一致：指向不存在的目录等价于禁用全部插件。
+        cfg.app.plugins_dir = "__no_plugins__".into();
+        cfg.app.plugin_paths = vec!["__no_plugins__".into()];
+        cfg.plugins.clear();
+        eprintln!("[plugins] 已通过 --no-plugins 禁用");
+    }
+
+    // ---- 开机自启动：安装 / 卸载（独立命令，处理完退出）----
+    if cli.uninstall_autostart {
+        let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+        let launcher = companion_core::autostart::LaunchSpec::default_launcher(&data_dir);
+        let existed = companion_core::autostart::uninstall(&launcher)?;
+        if existed {
+            println!("已移除开机自启动（{}）", launcher.display());
+        } else {
+            println!("开机自启动原本未设置，已确认清理（{}）", launcher.display());
+        }
+        return Ok(());
+    }
+    if cli.install_autostart {
+        let serve_early = cli.serve || cfg.server.enabled;
+        let spec = auto_launch_spec(&cli, &cfg, serve_early, want_qq, want_weixin)?;
+        let launcher = companion_core::autostart::install(&spec)?;
+        println!("已设置开机自启动：{}", spec.command_line());
+        println!("启动脚本：{}", launcher.display());
+        println!("如需取消：ai-reply-cli --uninstall-autostart --config {}", cli.config.display());
+        return Ok(());
+    }
+
+    // 任意模式启动前先建服务；各无头模式按需取用。
+    let service = CompanionService::new(cfg.clone())?;
+    let store = service.store.clone();
+    let ai = service.ai.clone();
+
+    // ---- QQ 扫码绑定（独立命令，绑定完退出）----
+    if cli.qq_bind {
+        let data_dir = service.data_dir().to_path_buf();
+        companion_core::qqbot::bind::run_bind(&data_dir, "AiCompanion").await?;
+        return Ok(());
+    }
+
+    // ---- 微信 ClawBot 扫码登录（独立命令，登录完退出）----
+    if cli.wx_bind {
+        let data_dir = service.data_dir().to_path_buf();
+        companion_core::weixin::bind::run_bind(&data_dir, &cfg.weixin.base_url).await?;
+        return Ok(());
+    }
+
+    // ---- stdio 桥（独立模式，不启动任何通道）----
+    if cli.bridge {
+        return companion_core::bridge::run(service.clone()).await;
+    }
+
+    // serve 模式下通道启动失败不退出：浏览器登录页（/qq、/weixin）可用于重新扫码/绑定。
+    let serve_mode = cli.serve || cfg.server.enabled;
+
+    // [server].autostart = true：每次按服务形态启动时自动确保自启动项已登记（失败只告警，不影响本次启动）
+    if cfg.server.autostart && (serve_mode || want_qq || want_weixin || cfg.qq.enabled || cfg.weixin.enabled) {
+        match auto_launch_spec(&cli, &cfg, serve_mode, want_qq, want_weixin) {
+            Ok(spec) => match companion_core::autostart::install(&spec) {
+                Ok(_) => eprintln!("[autostart] 已按 [server].autostart=true 登记开机自启动"),
+                Err(e) => eprintln!("[autostart] 登记失败（继续启动）：{e:#}"),
+            },
+            Err(e) => eprintln!("[autostart] 生成自启动命令失败（继续启动）：{e:#}"),
+        }
+    }
+
+    // ---- 手机备份同步（--serve 同开：手机「备份到电脑 / 从电脑加载」直接连上来）----
+    if serve_mode {
+        if let Err(e) = backup::start(&backup_config(&cli, &cfg)) {
+            eprintln!("[backup] 手机备份服务未启动（继续提供本地 API）：{e:#}");
+        }
+    }
+
+    // ---- QQ 机器人（可选与 --serve 同开）----
+    let qq_handle = if want_qq || cfg.qq.enabled {
+        match companion_core::qqbot::start(service.clone()).await {
+            Ok(h) => Some(h),
+            Err(e) => {
+                if want_qq && !serve_mode {
+                    return Err(e);
+                }
+                eprintln!("[qq] 启动失败（继续提供本地 API/登录页）：{e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    // ---- 微信 ClawBot 通道（可选与 --serve / --qq 同开）----
+    let weixin_handle = if want_weixin || cfg.weixin.enabled {
+        match companion_core::weixin::start(service.clone()).await {
+            Ok(h) => Some(h),
+            Err(e) => {
+                if want_weixin && !serve_mode {
+                    return Err(e);
+                }
+                eprintln!("[weixin] 启动失败（继续提供本地 API/登录页）：{e:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    // ---- 本地 API（给 GUI）----
+    if cli.serve || cfg.server.enabled {
+        return companion_core::api::serve(
+            service.clone(), cfg.server.clone(), qq_handle.clone(), weixin_handle.clone(),
+        ).await;
+    }
+
+    // ---- 仅通道模式（未开 --serve）：挂住直到 Ctrl-C ----
+    if want_qq || want_weixin || qq_handle.is_some() || weixin_handle.is_some() {
+        if qq_handle.is_none() && weixin_handle.is_none() {
+            anyhow::bail!("没有可启动的通道：请检查 --qq / --weixin / --robot 或配置");
+        }
+        eprintln!("[channel] 通道已启动，Ctrl-C 退出");
+        let _ = tokio::signal::ctrl_c().await;
+        if let Some(h) = qq_handle { h.shutdown().await; }
+        if let Some(h) = weixin_handle { h.shutdown().await; }
+        return Ok(());
+    }
+
+    // ---- REPL / 单次问答 ----
+    let plugins: Arc<PluginManager> = service.build_plugins()?;
     let mut settings = store.load_settings()?;
 
     // 新建角色：用一套合理的内置默认人格，之后可用 /tag /slider /note 定制。
     if let Some(name) = &cli.new {
-        if store.list_characters()?.iter().any(|n| n == name) {
+        if store.list_local_characters()?.iter().any(|n| n == name) {
             anyhow::bail!("角色「{name}」已存在");
         }
         let profile = default_companion(name);
@@ -169,11 +350,14 @@ async fn run() -> Result<()> {
 
     // 单次问答模式
     if let Some(question) = &cli.prompt {
-        let mut engine = CompanionEngine::new(&ai, &plugins, &store, &settings, companion.clone());
+        let mut engine = CompanionEngine::new(ai.clone(), plugins.clone(), store.clone(), &settings, companion.clone());
         let outcome = engine.turn(question, |_| {}).await?;
         println!("{}", outcome.text);
         if !outcome.image_paths.is_empty() {
             println!("[已保存 {} 张图片]", outcome.image_paths.len());
+        }
+        if !outcome.file_paths.is_empty() {
+            println!("[已保存 {} 个文件]", outcome.file_paths.len());
         }
         return Ok(());
     }
@@ -231,13 +415,20 @@ async fn run() -> Result<()> {
             // 全是换行/制表符/空格的内容不算消息，直接丢弃。
             if input.trim().is_empty() { continue; }
             let _ = editor.add_history_entry(&input);
-            let mut engine = CompanionEngine::new(&ai, &plugins, &store, &settings, companion.clone());
+            let mut engine = CompanionEngine::new(ai.clone(), plugins.clone(), store.clone(), &settings, companion.clone());
             // 模型按 JSON 协议回复时，原始流是 JSON 文本：不实时打印，解析后只打印正文。
             // 纯文本回复保留流式体验，避免把 {"text":...} 整坨甩给用户。
             let mut raw = String::new();
             let mut is_json = false;
             let mut streamed = false;
             match engine.turn(&input, |delta| {
+                // 工具循环新一轮开始：清空原始缓冲，避免上一轮的工具 JSON 污染本轮判断。
+                if delta == chat::STREAM_ROUND_RESET {
+                    raw.clear();
+                    is_json = false;
+                    streamed = false;
+                    return;
+                }
                 if raw.is_empty() { is_json = delta.trim_start().starts_with('{'); }
                 raw.push_str(delta);
                 if !is_json && !delta.is_empty() {
@@ -271,17 +462,14 @@ fn engine_should_report(o: &chat::TurnOutcome) -> bool {
     !o.relation_note.is_empty() || !o.mood_label.is_empty() || o.summary_updated || !o.image_paths.is_empty()
 }
 
-/// 构造一套内置默认人格（温柔细腻、朋友关系、好感度 30），供新建角色使用。
+/// 构造默认人格（糖糖）：标签 / 滑块 / 关系初始值来自手机端备份，
+/// 供新建角色与未配置角色时使用；传什么名字就叫什么。
 pub(crate) fn default_companion(name: &str) -> CompanionProfile {
-    let mut personality = serde_json::Map::new();
-    personality.insert("styles".into(), serde_json::json!(["温柔", "细腻"]));
-    personality.insert("expressions".into(), serde_json::json!(["短句", "口语化"]));
-    personality.insert("sliders".into(), serde_json::json!({
-        "主动程度": 60, "黏人程度": 50, "毒舌程度": 20
-    }));
-    personality.insert("relationKind".into(), serde_json::json!("FRIEND"));
-    personality.insert("affinity".into(), serde_json::json!(30));
-    CompanionProfile { name: name.to_string(), personality, ..Default::default() }
+    CompanionProfile {
+        name: name.to_string(),
+        personality: companion::default_personality_json(),
+        ..Default::default()
+    }
 }
 
 /// 处理 REPL 中的一条斜杠命令，按命令名分派到角色/人格/关系/状态等处理分支。
@@ -329,26 +517,28 @@ fn handle_command(
   /images                  列出已保存的图片\n\
 其它：\n\
   /plugins  列出插件   /model <名字>  切换模型   /tokens  估算 token\n\
+  /export [角色] [--memory] [--no-relation] [--no-name] [--out 文件]  导出角色 JSON\n\
+  /import <文件>           导入角色 JSON（自动处理自定义性格冲突）\n\
   /settings 查看全局开关   /set <键> <值>  改开关\n\
   /clear    清空会话   /exit  退出");
         }
         "/new" => {
             let name = rest.trim();
             if name.is_empty() { anyhow::bail!("用法：/new <名字>"); }
-            if store.list_characters()?.iter().any(|n| n == name) { anyhow::bail!("角色已存在：{name}"); }
+            if store.list_local_characters()?.iter().any(|n| n == name) { anyhow::bail!("角色已存在：{name}"); }
             store.save_companion(&default_companion(name))?;
             *companion = default_companion(name);
             println!("已创建并切换到角色「{name}」");
         }
         "/use" => {
             let name = rest.trim();
-            let list = store.list_characters()?;
+            let list = store.list_local_characters()?;
             if !list.iter().any(|n| n == name) { anyhow::bail!("没有角色「{name}」；已有：{}", list.join("、")); }
             *companion = store.load_companion(name)?;
             println!("已切换到角色「{name}」");
         }
         "/list" => {
-            let list = store.list_characters()?;
+            let list = store.list_local_characters()?;
             if list.is_empty() { println!("(还没有角色)"); }
             for n in list { println!("  {}{}", n, if n == companion.name { "  ← 当前" } else { "" }); }
         }
@@ -525,9 +715,10 @@ fn handle_command(
             println!("当前会话约 {count} tokens / {} 条消息", session.messages.len());
         }
         "/settings" => {
-            println!("关系锁定={}  AI改类型={}  情绪={}  沉默={}  记忆={}  语音={}",
+            println!("关系锁定={}  AI改类型={}  情绪={}  沉默={}  记忆={}  语音={}  减少关心={}",
                 settings.relation_locked, settings.allow_kind_change, settings.mood_enabled,
-                settings.silence_enabled, settings.summary_enabled, settings.voice_enabled);
+                settings.silence_enabled, settings.summary_enabled, settings.voice_enabled,
+                settings.reduce_care_frequency);
             println!("用户昵称={}  性别={}  位置={}", settings.user_nickname, settings.user_gender, settings.user_location);
         }
         "/set" => {
@@ -539,12 +730,58 @@ fn handle_command(
                 "silence" => settings.silence_enabled = b,
                 "summary" => settings.summary_enabled = b,
                 "voice" => settings.voice_enabled = b,
+                "care" => settings.reduce_care_frequency = b,
                 "lock" => settings.relation_locked = b,
                 "ai-kind" => settings.allow_kind_change = b,
                 _ => anyhow::bail!("未知开关：{}", parts[0]),
             }
             store.save_settings(settings)?;
             println!("已设置 {} = {}", parts[0], b);
+        }
+        "/export" => {
+            // /export [角色] [--memory] [--no-relation] [--no-name] [--out 文件]
+            let tokens: Vec<&str> = rest.split_whitespace().collect();
+            let mut name = companion.name.clone();
+            let mut opts = companion_core::transfer::ExportOptions::default();
+            let mut out: Option<PathBuf> = None;
+            let mut i = 0usize;
+            while i < tokens.len() {
+                match tokens[i] {
+                    "--memory" | "--with-memory" => opts.include_memory = true,
+                    "--no-relation" => opts.include_relation = false,
+                    "--no-name" => opts.include_name = false,
+                    "--out" | "-o" => {
+                        i += 1;
+                        out = tokens.get(i).map(PathBuf::from);
+                    }
+                    other if other.starts_with("--") => anyhow::bail!("未知参数：{other}"),
+                    other => name = other.to_string(),
+                }
+                i += 1;
+            }
+            let text = companion_core::transfer::export_json(&store, settings, &name, &opts)?;
+            let path = out.unwrap_or_else(|| PathBuf::from(format!("{}.character.json", name.replace('@', "_"))));
+            std::fs::write(&path, text)?;
+            println!(
+                "已导出角色「{name}」→ {}（{}，关系{}，名字{}）",
+                path.display(),
+                if opts.include_memory { "含记忆" } else { "仅人设" },
+                if opts.include_relation { "继承" } else { "重置" },
+                if opts.include_name { "继承" } else { "不继承" },
+            );
+        }
+        "/import" => {
+            let path = rest.trim();
+            if path.is_empty() { anyhow::bail!("用法：/import <角色.json>"); }
+            let text = std::fs::read_to_string(path).map_err(|e| anyhow!("读取文件失败：{e}"))?;
+            let res = companion_core::transfer::import_json(&store, settings, &text, None)?;
+            println!(
+                "已导入角色「{}」{}（{} 条消息）",
+                res.name,
+                if res.created_traits.is_empty() { String::new() } else { format!("，新建性格标签：{}", res.created_traits.join("、")) },
+                res.message_count,
+            );
+            if !res.has_memory { println!("（该文件未包含记忆，仅导入了性格）"); }
         }
         "/clear" => {
             let mut session = store.load_session(&companion.name)?;

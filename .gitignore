@@ -57,6 +57,8 @@ ac_copy.db
 # tools/build_plugins.py 生成（debug 复制源码 / release 编译 .luac 字节码），
 # 属于构建产物，不入库。详见 doc/03-插件开发.md。
 /app/src/main/assets/plugins/
+.data/
+.plugin-data/
 
 # ================= Python 工具 =================
 __pycache__/

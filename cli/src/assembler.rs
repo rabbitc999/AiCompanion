@@ -35,6 +35,8 @@ pub struct PromptInput<'a> {
     pub mood_profile: Option<&'a MoodProfile>,
     pub mood_enabled: bool,
     pub voice_enabled: bool,
+    /// 动态区的「关心次数」块（由 `care::note` 渲染）；空 = 关闭该功能。
+    pub care: String,
 }
 
 /// 渲染稳定 system prompt（与手机端 system_single.tmpl 逐字一致）。
@@ -123,6 +125,7 @@ pub fn volatile_context(input: &PromptInput<'_>) -> String {
         "relation_volatile": relation_volatile,
         "mood": mood,
         "summary": summary,
+        "care": input.care,
         "voice": input.voice_enabled,
     });
     template::render("volatile_single", &model).trim().to_string()
@@ -148,6 +151,7 @@ mod tests {
             tool_catalog: String::new(), relation_locked: false, user_nickname: String::new(),
             user_location: String::new(), weather_context: String::new(), history_summary: String::new(),
             mood_state: None, mood_profile: None, mood_enabled: true, voice_enabled: false,
+            care: String::new(),
         }
     }
 
@@ -174,6 +178,17 @@ mod tests {
         assert!(volatile.contains("好感度：70/100"));
         assert!(volatile.contains("此刻心情："));
         assert!(volatile.contains("relation 字段"));
+    }
+
+    /// 关心次数块由调用方拼好塞进动态区；空时不占提示词。
+    #[test]
+    fn volatile_includes_care_block_when_present() {
+        let p = Personality::default();
+        let r = RelationProfile::default();
+        let mut i = input(&p, &r);
+        i.care = "\n【关心次数】3 次\n".into();
+        assert!(volatile_context(&i).contains("【关心次数】3 次"));
+        assert!(!volatile_context(&input(&p, &r)).contains("【关心次数】"));
     }
 
     /// 验证自定义关系会禁止模型修改关系类型。

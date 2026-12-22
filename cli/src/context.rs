@@ -54,6 +54,8 @@ pub struct AssembleInput<'a> {
     /// 历史消息（时间正序，含 assistant）
     pub history: &'a [Message],
     pub current: &'a str,
+    /// 当前轮用户图片（data URL）：只挂到当前消息，历史里只留 `[图片]` 占位。
+    pub current_images: &'a [String],
     pub max_turns: usize,
     pub max_context_chars: usize,
 }
@@ -93,7 +95,9 @@ pub fn assemble(input: &AssembleInput<'_>) -> Plan {
     }
     if !dynamic.is_empty() { messages.push(Message::user(&dynamic)); }
     if !time.is_empty() { messages.push(Message::user(&time)); }
-    messages.push(Message::user(input.current));
+    let mut current_msg = Message::user(input.current);
+    current_msg.images = input.current_images.to_vec();
+    messages.push(current_msg);
 
     Plan {
         messages,
@@ -229,7 +233,7 @@ mod tests {
         };
         let plan = assemble(&AssembleInput {
             system: "s".into(), volatile: String::new(), plugin_context: String::new(),
-            user_nickname: String::new(), history: &h, current: "x",
+            user_nickname: String::new(), history: &h, current: "x", current_images: &[],
             max_turns: 5, max_context_chars: 24_000,
         });
         assert_eq!(plan.included_turns, 5);

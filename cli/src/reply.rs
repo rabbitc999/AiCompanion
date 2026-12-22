@@ -114,8 +114,111 @@ pub fn parse(raw: &str) -> ChatReply {
     if trimmed.starts_with("[[SILENCE]]") {
         return ChatReply { silent: true, ..Default::default() };
     }
-    if let Some(reply) = parse_json(trimmed) { return reply; }
-    parse_legacy(trimmed)
+    if let Some(mut reply) = parse_json(trimmed) {
+        rescue_inline_images(&mut reply);
+        return reply;
+    }
+    let mut reply = parse_legacy(trimmed);
+    rescue_inline_images(&mut reply);
+    reply
+}
+
+/// 兜底：模型偶尔不按 `image` 数组输出，而是把 `<svg>…</svg>` / `<html>…</html>` 或
+/// ```svg / ```html 围栏直接写进正文（甚至塞进 JSON 的 `text` 里）。这里把这类绘图源码
+/// 从正文中摘出来转成图片，避免把整段源码当文字发给 QQ/微信。
+fn rescue_inline_images(reply: &mut ChatReply) {
+    if reply.silent { return; }
+    // 1) 围栏代码块 ```svg / ```html
+    loop {
+        if reply.images.len() >= 2 { break; }
+        match take_fenced_image(&reply.text) {
+            Some((img, rest)) => {
+                if !reply.images.iter().any(|x| x.content == img.content) {
+                    reply.images.push(img);
+                }
+                reply.text = rest;
+            }
+            None => break,
+        }
+    }
+    // 2) 正文里裸放的 <svg>…</svg> / <html>…</html>
+    for kind in ["svg", "html"] {
+        loop {
+            if reply.images.len() >= 2 { break; }
+            match take_tag_image(&reply.text, kind) {
+                Some((img, rest)) => {
+                    if !reply.images.iter().any(|x| x.content == img.content) {
+                        reply.images.push(img);
+                    }
+                    reply.text = rest;
+                }
+                None => break,
+            }
+        }
+    }
+    // 清理摘除后留下的多余空行
+    let mut text = reply.text.replace("\r\n", "\n");
+    while text.contains("\n\n\n") { text = text.replace("\n\n\n", "\n\n"); }
+    reply.text = text.trim().to_string();
+    if reply.images.len() > 2 { reply.images.truncate(2); }
+    for img in &mut reply.images {
+        if img.content.chars().count() > 60_000 {
+            img.content = img.content.chars().take(60_000).collect();
+        }
+    }
+}
+
+fn find_ci(hay: &str, needle: &str) -> Option<usize> {
+    let h = hay.to_ascii_lowercase();
+    let n = needle.to_ascii_lowercase();
+    h.find(&n)
+}
+
+/// 摘取第一个 ```svg / ```html 围栏块。
+fn take_fenced_image(text: &str) -> Option<(ReplyImage, String)> {
+    let lower = text.to_ascii_lowercase();
+    let mut best: Option<(usize, usize, &'static str)> = None;
+    for (marker, kind) in [("```svg", "svg"), ("```html", "html")] {
+        if let Some(pos) = lower.find(marker) {
+            let after = pos + marker.len();
+            // 围栏后必须是换行 / 空白（避免误伤 ```svgfoo）
+            let rest_ok = lower[after..].starts_with('\n') || lower[after..].starts_with('\r') || lower[after..].starts_with(' ');
+            if !rest_ok { continue; }
+            let Some(close_rel) = lower[after..].find("```") else { continue };
+            let close = after + close_rel;
+            let content = text[after..close].trim();
+            if content.is_empty() { continue; }
+            if best.map(|(p, _, _)| pos < p).unwrap_or(true) {
+                best = Some((pos, close + 3, kind));
+            }
+        }
+    }
+    let (start, end, kind) = best?;
+    let content = text[start..end]
+        .trim_start_matches("```")
+        .trim_start_matches("svg").trim_start_matches("SVG")
+        .trim_start_matches("html").trim_start_matches("HTML")
+        .trim_end_matches("```").trim().to_string();
+    let mut rest = String::new();
+    rest.push_str(&text[..start]);
+    rest.push_str(&text[end..]);
+    Some((ReplyImage { kind: kind.to_string(), content }, rest))
+}
+
+/// 摘取正文里裸放的 `<svg …>…</svg>` 或 `<html …>…</html>`（带结束标签且内容像源码才摘）。
+fn take_tag_image(text: &str, kind: &str) -> Option<(ReplyImage, String)> {
+    let open_needle = format!("<{kind}");
+    let close_needle = format!("</{kind}>");
+    let start = find_ci(text, &open_needle)?;
+    let close_rel = find_ci(&text[start..], &close_needle)?;
+    let end = start + close_rel + close_needle.len();
+    let content = text[start..end].trim().to_string();
+    // 太短的内容可能是正文里提到标签，不当作图
+    if content.len() < 48 { return None; }
+    let mut rest = String::new();
+    rest.push_str(&text[..start]);
+    rest.push_str(&text[end..]);
+    Some((ReplyImage { kind: kind.to_string(), content }, rest))
 }
 
 /// 从 JSON（含围栏/前后解释/截断）里解析。
@@ -403,6 +506,33 @@ mod tests {
     fn stream_preview_hides_json() {
         assert_eq!(stream_preview(r#"{"text":"正在说","silent":false}"#), "正在说");
         assert_eq!(stream_preview(r#"{"text":"半截"#), "半截");
+    }
+
+    #[test]
+    fn rescue_inline_svg_from_plain_json_and_fenced_text() {
+        let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><rect width=\"10\" height=\"10\" fill=\"red\"/></svg>";
+        // 1) 裸文本里夹着 SVG（用户实际遇到的情况：SVG 被当成第二条气泡发出）
+        let raw = format!("画好了，这个雪人还戴着红帽子。\n\n{svg}");
+        let r = parse(&raw);
+        assert_eq!(r.images.len(), 1, "应把正文里的裸 SVG 抽成图片");
+        assert_eq!(r.images[0].kind, "svg");
+        assert!(r.images[0].content.starts_with("<svg"));
+        assert_eq!(r.text, "画好了，这个雪人还戴着红帽子。");
+        assert!(!r.text.contains("<svg"));
+
+        // 2) JSON 的 text 字段里放了 SVG 源码
+        let raw_json = serde_json::json!({ "text": format!("画好了\n\n{svg}") }).to_string();
+        let r2 = parse(&raw_json);
+        assert_eq!(r2.images.len(), 1);
+        assert_eq!(r2.text, "画好了");
+
+        // 3) ```svg 围栏
+        let fenced = format!("画一下\n```svg\n{svg}\n```");
+        let r3 = parse(&fenced);
+        assert_eq!(r3.images.len(), 1);
+        assert!(!r3.text.contains("```"));
+        assert!(r3.images[0].content.starts_with("<svg"));
+        assert!(r3.text.contains("画一下"));
     }
 
     /// 验证非法 LaTeX 转义被修复后仍可解析。

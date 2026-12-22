@@ -84,5 +84,33 @@
                 android:textColor="@android:color/white"
                 android:textSize="15sp" />
         </LinearLayout>
+        <!-- 从角色 JSON 文件导入（复用复制角色页选择名字/关系/记忆） -->
+        <LinearLayout
+            android:id="@+id/rowImportCompanion"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_icon_ripple"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/gap_16"
+            android:paddingEnd="@dimen/gap_16">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_file"
+                android:tint="@android:color/white" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/gap_12"
+                android:text="导入角色"
+                android:textColor="@android:color/white"
+                android:textSize="15sp" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

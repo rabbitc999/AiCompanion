@@ -5,6 +5,7 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.files.FileDoc
 import com.rabbitc.aicompanion.core.forward.ForwardSnapshot
+import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.core.reply.DsmlToolCall
 import com.rabbitc.aicompanion.core.relation.RelationDirective
@@ -109,6 +110,8 @@ object DshContext {
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
         moodEnabled: Boolean = true,
+        /** 减少关心频率：动态区注入「已关心多少次」，默认开启；关闭时不注入。 */
+        reduceCareFrequency: Boolean = CareFrequency.DEFAULT_ENABLED,
         maxTurns: Int = MAX_TURNS,
         maxContextChars: Int = MAX_CONTEXT_CHARS,
         /** 采样时刻 / 设备时区；测试传入固定值，生产走系统默认。 */
@@ -146,6 +149,8 @@ object DshContext {
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,
+            // 关心次数属于动态区（不稳定区）：每轮从历史统计，绝不进稳定 system。
+            careContext = CareFrequency.note(history, reduceCareFrequency),
         )
         // 插件片段拼在可变区末尾：顺序由 PluginManager 按 id 排好，这里不再重排。
         val allVolatile = listOf(volatile, pluginContext).filter { it.isNotBlank() }

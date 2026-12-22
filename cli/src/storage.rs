@@ -15,7 +15,7 @@
 //!
 //! 用 JSON 而非二进制，方便人肉查看 / git 管理，也方便和手机端备份互相对照。
 
-use crate::reply::ReplyImage;
+use crate::reply::{ReplyFile, ReplyImage};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -88,6 +88,8 @@ pub struct GlobalSettings {
     pub silence_enabled: bool,
     pub summary_enabled: bool,
     pub voice_enabled: bool,
+    /// 减少关心频率：动态区注入「已关心多少次」，默认开启。
+    pub reduce_care_frequency: bool,
     pub user_location: String,
     pub weather_context: String,
     /// 自定义标签目录
@@ -101,7 +103,8 @@ impl Default for GlobalSettings {
         Self {
             user_nickname: String::new(), user_gender: String::new(), relation_locked: false,
             allow_kind_change: true, mood_enabled: true, silence_enabled: false,
-            summary_enabled: true, voice_enabled: false, user_location: String::new(),
+            summary_enabled: true, voice_enabled: false, reduce_care_frequency: true,
+            user_location: String::new(),
             weather_context: String::new(), custom_traits: Vec::new(),
         }
     }
@@ -130,9 +133,9 @@ impl Store {
     /// 以给定根目录构造存储。
     pub fn new(root: PathBuf) -> Self { Self { root } }
 
-    /// 把角色名清洗成安全的目录名：非字母数字与 -_ 一律替换为下划线。
+    /// 把角色名清洗成安全的目录名：非字母数字与 -_@ 一律替换为下划线（`@` 用于 QQ 克隆目录）。
     fn chars(&self, name: &str) -> String {
-        name.chars().map(|c| if c.is_alphanumeric() || "-_".contains(c) { c } else { '_' }).collect()
+        name.chars().map(|c| if c.is_alphanumeric() || "-_@".contains(c) { c } else { '_' }).collect()
     }
 
     /// 返回所有角色所在目录。
@@ -143,6 +146,10 @@ impl Store {
     pub fn image_dir(&self, name: &str) -> PathBuf { self.char_dir(name).join("images") }
     /// 图片目录的内部别名。
     fn images_dir(&self, name: &str) -> PathBuf { self.image_dir(name) }
+    /// 返回指定角色的文件目录（模型产出的文档 / HTML 文件）。
+    pub fn files_dir(&self, name: &str) -> PathBuf { self.char_dir(name).join("files") }
+    /// 返回数据根目录。
+    pub fn root(&self) -> &Path { &self.root }
 
     /// 读取 JSON 文件并反序列化；文件不存在时返回类型默认值。
     fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T> {
@@ -159,7 +166,7 @@ impl Store {
     }
 
     // --- 角色 ---
-    /// 列出所有已存在的角色名（以 profile.json 为准），按名称排序。
+    /// 列出所有已存在的角色目录名（目录名即实例 id；本地角色目录名 = 角色名），按名称排序。
     pub fn list_characters(&self) -> Result<Vec<String>> {
         let dir = self.characters_dir();
         if !dir.exists() { return Ok(Vec::new()); }
@@ -167,13 +174,18 @@ impl Store {
         for entry in std::fs::read_dir(&dir)? {
             let entry = entry?;
             if !entry.path().is_dir() { continue; }
-            let profile_path = entry.path().join("profile.json");
-            if !profile_path.exists() { continue; }
-            let profile: CompanionProfile = Self::read_json(&profile_path)?;
-            if !profile.name.is_empty() { names.push(profile.name); }
+            if !entry.path().join("profile.json").exists() { continue; }
+            if let Some(name) = entry.file_name().to_str() { names.push(name.to_string()); }
         }
         names.sort();
         Ok(names)
+    }
+
+    /// 列出“可见”的本地角色目录（排除模板 `qqBot`/`qqGroup` 与 QQ 克隆 `@qq-` 目录）。
+    pub fn list_local_characters(&self) -> Result<Vec<String>> {
+        Ok(self.list_characters()?.into_iter()
+            .filter(|n| !is_special_character_dir(n))
+            .collect())
     }
 
     /// 读取指定角色的档案；角色不存在时报错。
@@ -189,6 +201,11 @@ impl Store {
     /// 保存角色档案到其目录的 profile.json。
     pub fn save_companion(&self, profile: &CompanionProfile) -> Result<()> {
         Self::write_json(&self.char_dir(&profile.name).join("profile.json"), profile)
+    }
+
+    /// 保存角色档案到指定实例目录（实例目录名可能不等于显示名，如 `qqBot@hash`）。
+    pub fn save_companion_at(&self, instance: &str, profile: &CompanionProfile) -> Result<()> {
+        Self::write_json(&self.char_dir(instance).join("profile.json"), profile)
     }
 
     /// 删除整个角色目录（含会话、情绪、图片等所有数据）。
@@ -257,6 +274,79 @@ impl Store {
         }
         Ok(saved)
     }
+
+    /// 把用户发来的图片字节写入实例 `attachments/` 目录，返回落盘路径（用于消息记录展示）。
+    pub fn save_user_images(&self, name: &str, images: &[(String, Vec<u8>)]) -> Result<Vec<PathBuf>> {
+        if images.is_empty() { return Ok(Vec::new()); }
+        let dir = self.char_dir(name).join("attachments");
+        std::fs::create_dir_all(&dir).with_context(|| format!("创建附件目录失败：{}", dir.display()))?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let mut saved = Vec::new();
+        for (i, (ext, bytes)) in images.iter().enumerate() {
+            let ext = ext.trim_start_matches('.').to_ascii_lowercase();
+            let ext = if ext.is_empty() || ext.len() > 8 || !ext.chars().all(|c| c.is_ascii_alphanumeric()) { "bin".to_string() } else { ext };
+            let path = dir.join(format!("{stamp}-{i}.{ext}"));
+            std::fs::write(&path, bytes).with_context(|| format!("写入用户图片失败：{}", path.display()))?;
+            saved.push(path);
+        }
+        Ok(saved)
+    }
+
+    /// 把模型产出的文件（`file[]` 与 `image[type=html]`）写入实例 `files/` 目录。
+    /// 文件名只取 basename 并清掉非法字符（防目录穿越），返回落盘路径。
+    pub fn save_files(&self, name: &str, files: &[ReplyFile]) -> Result<Vec<PathBuf>> {
+        if files.is_empty() { return Ok(Vec::new()); }
+        let dir = self.files_dir(name);
+        std::fs::create_dir_all(&dir).with_context(|| format!("创建文件目录失败：{}", dir.display()))?;
+        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let mut saved = Vec::new();
+        for (i, file) in files.iter().enumerate() {
+            let safe = sanitize_file_name(&file.name, i);
+            let mut path = dir.join(&safe);
+            if path.exists() {
+                // 同一秒重名：加序号避免覆盖。
+                let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();
+                let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_string();
+                let alt = if ext.is_empty() { format!("{stem}-{i}") } else { format!("{stem}-{i}.{ext}") };
+                path = dir.join(alt);
+            }
+            std::fs::write(&path, &file.content)
+                .with_context(|| format!("写入文件失败：{}", path.display()))?;
+            let _ = stamp;
+            saved.push(path);
+        }
+        Ok(saved)
+    }
+}
+
+/// 模板 / QQ / 微信克隆目录判定：本地角色列表里要隐藏的目录。
+/// 模板：`qqBot`、`qqGroup`、`wxBot`；克隆：`<模板>@<hash>`（兼容旧的 `@qq-` 形式）。
+pub fn is_special_character_dir(name: &str) -> bool {
+    name == "qqBot" || name == "qqGroup" || name == "wxBot"
+        || name.starts_with("qqBot@") || name.starts_with("qqGroup@") || name.starts_with("wxBot@")
+        || name.contains("@qq-")
+}
+
+/// 清理模型给的文件名：只取 basename、移除路径分隔与控制字符、限长 80 字符。
+/// 保留扩展名，空的或非法名退回 `file-<i>.txt`。
+pub fn sanitize_file_name(raw: &str, index: usize) -> String {
+    let base = raw.replace('\\', "/");
+    let base = base.rsplit('/').next().unwrap_or("").trim();
+    if base.is_empty() || base == "." || base == ".." {
+        return format!("file-{index}.txt");
+    }
+    let cleaned: String = base.chars()
+        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
+        .collect();
+    let cleaned = cleaned.trim_matches('.').trim();
+    if cleaned.is_empty() { return format!("file-{index}.txt"); }
+    let (stem, ext) = match cleaned.rfind('.') {
+        Some(p) if p > 0 => (&cleaned[..p], &cleaned[p..]),
+        _ => (cleaned, ""),
+    };
+    let stem: String = stem.chars().take(64).collect();
+    let ext: String = ext.chars().take(12).collect();
+    format!("{stem}{ext}")
 }
 
 #[cfg(test)]
@@ -304,5 +394,19 @@ mod tests {
         assert!(paths[0].extension().unwrap() == "svg");
         let content = std::fs::read_to_string(&paths[0]).unwrap();
         assert!(content.starts_with("<svg"));
+    }
+
+    /// 旧 settings.json 没有 reduce_care_frequency 字段时默认开启（true），不能悄悄变成关闭。
+    #[test]
+    fn settings_default_reduce_care_frequency_to_true() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        std::fs::write(dir.path().join("settings.json"), r#"{"mood_enabled":true}"#).unwrap();
+        let loaded = store.load_settings().unwrap();
+        assert!(loaded.reduce_care_frequency);
+
+        std::fs::write(dir.path().join("settings.json"), r#"{"reduce_care_frequency":false}"#).unwrap();
+        let loaded = store.load_settings().unwrap();
+        assert!(!loaded.reduce_care_frequency);
     }
 }

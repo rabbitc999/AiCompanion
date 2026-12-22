@@ -521,22 +521,32 @@ impl PluginManager {
     }
 
     /// 汇总给模型的工具定义。
+    /// 多插件重复声明同名工具时只保留最后注册的那份（与 `tool_owners` 的覆盖语义一致）：
+    /// 服务商的 function calling 接口要求工具名全局唯一，重复会被直接 400 拒绝。
     pub fn tool_defs(&self) -> Vec<ToolDef> {
-        let mut defs = Vec::new();
-        for p in &self.plugins {
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut picked: Vec<&ParsedSpec> = Vec::new();
+        for p in self.plugins.iter().rev() {
             for spec in &p.specs {
-                defs.push(ToolDef::new(spec.name.clone(), spec.description.clone(), spec.parameters.clone()));
+                if seen.insert(spec.name.clone()) {
+                    picked.push(spec);
+                }
             }
         }
-        defs
+        picked.reverse();
+        picked.into_iter()
+            .map(|spec| ToolDef::new(spec.name.clone(), spec.description.clone(), spec.parameters.clone()))
+            .collect()
     }
 
     /// 手机端口径的工具简表：每行「工具名：一句话用途」，进稳定 system 的 rules_tool_catalog。
-    /// 只在插件开关变化时改变，平时逐字节稳定，不打穿缓存前缀。
+    /// 只在插件开关变化时改变，平时逐字节稳定，不打穿缓存前缀。同名工具同样只留最后注册的一份。
     pub fn catalog_text(&self) -> String {
+        let mut seen: HashSet<String> = HashSet::new();
         let mut lines = Vec::new();
-        for p in &self.plugins {
+        for p in self.plugins.iter().rev() {
             for spec in &p.specs {
+                if !seen.insert(spec.name.clone()) { continue; }
                 let brief = if spec.brief.trim().is_empty() { spec.description.trim() } else { spec.brief.trim() };
                 lines.push(format!("{}：{}", spec.name, brief));
             }
@@ -655,6 +665,36 @@ mod tests {
         assert_eq!(mgr.list().len(), 1);
         let frag = mgr.collect_prompt(&serde_json::json!({}));
         assert!(frag.contains("当前时间"), "{frag}");
+        Ok(())
+    }
+
+    /// 两个插件都声明同名工具：`tool_defs()` / `catalog_text()` 只保留最后注册的一份，
+    /// 避免服务端因 “Tool names must be unique” 直接 400。
+    #[test]
+    fn duplicate_tool_names_are_deduped_last_wins() -> Result<()> {
+        // 插件目录按全路径排序加载：用 a/b 两个子目录保证 b 在后注册。
+        let base = tempfile::tempdir()?;
+        let d1 = base.path().join("a").join("r1");
+        let d2 = base.path().join("b").join("r2");
+        for (root, id, desc) in [(&d1, "dup-a", "旧描述"), (&d2, "dup-b", "新描述")] {
+            let p = root.join(id);
+            std::fs::create_dir_all(&p)?;
+            std::fs::write(p.join("manifest.json"), format!(r#"{{"id":"{id}","name":"重复{id}","kind":["tool"],"tools":["dup_tool"]}}"#))?;
+            std::fs::write(p.join("main.lua"), format!(r#"
+                function spec()
+                    return json.encode({{ name = 'dup_tool', description = '{desc}', parameters = {{ type = 'object' }} }})
+                end
+                function handle(args) return json.encode({{ ok = true }}) end
+            "#))?;
+        }
+        let roots = vec![d1, d2];
+        let mgr = PluginManager::discover_many(&roots, &HashMap::new(), &HashMap::new(), None, None)?;
+        let defs = mgr.tool_defs();
+        assert_eq!(defs.len(), 1, "同名工具只应发给模型一份");
+        assert_eq!(defs[0].function.name, "dup_tool");
+        assert_eq!(defs[0].function.description, "新描述", "后注册的覆盖前者");
+        let catalog = mgr.catalog_text();
+        assert_eq!(catalog.lines().filter(|l| l.starts_with("dup_tool：")).count(), 1);
         Ok(())
     }
 

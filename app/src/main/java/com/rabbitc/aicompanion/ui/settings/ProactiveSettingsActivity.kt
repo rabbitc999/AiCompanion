@@ -19,6 +19,7 @@ import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.mood.ProactivePolicy
+import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
@@ -131,6 +132,11 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
         bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         bindDisplaySwitch(
+            binding.reduceCareSwitch,
+            CareFrequency.KEY_ENABLED,
+            CareFrequency.DEFAULT_ENABLED,
+        )
+        bindDisplaySwitch(
             binding.chatSummarySwitch,
             ChatSummarySettings.KEY_ENABLED,
             ChatSummarySettings.DEFAULT_ENABLED,
@@ -203,6 +209,10 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     silenceEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
                     ),
+                    reduceCare = db.appSettingsDao().getBool(
+                        CareFrequency.KEY_ENABLED,
+                        CareFrequency.DEFAULT_ENABLED,
+                    ),
                     summary = db.appSettingsDao().getBool(
                         ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
                     ),
@@ -219,6 +229,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             binding.comfortSwitch.isChecked = s.comfortEnabled
             binding.lockSwitch.isChecked = s.locked
             binding.silenceSwitch.isChecked = s.silenceEnabled
+            binding.reduceCareSwitch.isChecked = s.reduceCare
             binding.chatSummarySwitch.isChecked = s.summary
             binding.chatSummaryThinkingSwitch.isChecked = s.summaryThinking
         }
@@ -236,6 +247,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val comfortEnabled: Boolean,
         val locked: Boolean,
         val silenceEnabled: Boolean,
+        val reduceCare: Boolean,
         val summary: Boolean,
         val summaryThinking: Boolean,
     )

@@ -1,0 +1,118 @@
+:root { color-scheme: light dark; }
+[hidden] { display: none !important; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  background: #f4f5f7;
+  color: #111;
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 32px 16px;
+  box-sizing: border-box;
+}
+.card {
+  width: 100%;
+  max-width: 540px;
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, .06);
+}
+.head h1 { font-size: 18px; margin: 0 0 4px; }
+.sub { font-size: 13px; color: #666; margin: 0 0 14px; line-height: 1.5; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+/* 分段式 Tab（segmented control）：灰色槽 + 白色滑块，比下划线更常见也更稳 */
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #eff0f3;
+  margin: 0 0 18px;
+}
+.tab {
+  flex: 1;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #666;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+.tab:hover { color: #222; }
+.tab.active {
+  background: #fff;
+  color: #111;
+  font-weight: 500;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+.tab:focus-visible { outline: 2px solid #2f6bff; outline-offset: 1px; }
+.hint { font-size: 13px; color: #666; line-height: 1.5; margin: 0 0 12px; }
+.msg { font-size: 14px; margin: 12px 0; min-height: 20px; line-height: 1.5; }
+.qrbox {
+  display: flex;
+  justify-content: center;
+  background: #fff;
+  border: 1px solid #eee;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 12px 0;
+}
+.qrbox svg { width: 240px; height: 240px; max-width: 70vw; max-height: 70vw; }
+.url { font-size: 12px; color: #666; word-break: break-all; margin: 0 0 12px; }
+.url:empty { margin: 0; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+button {
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #d0d5dd;
+  background: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+button.primary { background: #2f6bff; border-color: #2f6bff; color: #fff; }
+#wxSubmitCode, #wxRefresh { background: #07c160; border-color: #07c160; color: #fff; }
+#wxSubmitCode { border-radius: 10px; }
+button.danger { color: #d92d20; border-color: #f3c4c0; }
+button:disabled { opacity: .5; cursor: default; }
+.verifyRow { display: flex; gap: 8px; margin-top: 12px; }
+#wxCode {
+  flex: 1;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #d0d5dd;
+  font-size: 15px;
+}
+.chan {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f0f7ff;
+  color: #1d4ed8;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#wxChan { background: #effaf3; color: #087443; }
+footer { margin-top: 18px; font-size: 12px; color: #888; line-height: 1.6; }
+
+@media (prefers-color-scheme: dark) {
+  body { background: #111; color: #eee; }
+  .card { background: #1c1c1f; box-shadow: none; }
+  .sub, .hint, .url, footer { color: #999; }
+  .qrbox { background: #fff; }
+  .tabs { background: #26262b; }
+  .tab { color: #9a9aa3; }
+  .tab:hover { color: #ddd; }
+  .tab.active { background: #3a3a42; color: #fff; box-shadow: none; }
+  button { background: #26262b; border-color: #3a3a42; color: #eee; }
+  button.primary, #wxSubmitCode, #wxRefresh { background: #2f6bff; border-color: #2f6bff; color: #fff; }
+  #wxSubmitCode, #wxRefresh { background: #07c160; border-color: #07c160; }
+  #wxCode { background: #26262b; border-color: #3a3a42; color: #eee; }
+  .chan { background: #16243f; color: #9ec0ff; }
+  #wxChan { background: #10291d; color: #7ee2b0; }
+}

@@ -34,6 +34,7 @@ import com.rabbitc.aicompanion.core.update.UpdateChecker
 import com.rabbitc.aicompanion.databinding.ActivityConversationsBinding
 import com.rabbitc.aicompanion.databinding.PopupAddMenuBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.favorites.FavoritesActivity
 import com.rabbitc.aicompanion.ui.settings.SettingsActivity
@@ -56,6 +57,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityConversationsBinding
 
     private val vm: ConversationsViewModel by viewModels { ConversationsViewModel.factory(this) }
+
+    /** 选角色 JSON 后进复制页（导入模式）确认名字 / 关系 / 是否带记忆。 */
+    private val importPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startActivity(CompanionDuplicateActivity.intentImport(this, uri))
+    }
 
     private val adapter = ConversationListAdapter(
         onOpenSingle = { row -> openSingle(row) },
@@ -226,6 +232,10 @@ class MainActivity : AppCompatActivity() {
         content.rowAddSamples.setOnClickListener {
             popup.dismiss()
             confirmAddSamples()
+        }
+        content.rowImportCompanion.setOnClickListener {
+            popup.dismiss()
+            importPicker.launch(arrayOf("*/*"))
         }
 
         // 右对齐按钮：偏移量 = 按钮宽 - 浮层宽（浮层右边缘贴按钮右边缘，三角正好指向按钮中心）

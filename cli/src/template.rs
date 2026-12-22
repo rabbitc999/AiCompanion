@@ -16,6 +16,7 @@ use serde_json::Value;
 /// 全部模板在编译期嵌入。新增模板时在这里加一行即可。
 static TEMPLATES: &[(&str, &str)] = &[
     ("custom_note", include_str!("../prompts/custom_note.tmpl")),
+    ("care_note", include_str!("../prompts/care_note.tmpl")),
     ("custom_traits", include_str!("../prompts/custom_traits.tmpl")),
     ("mood_volatile", include_str!("../prompts/mood_volatile.tmpl")),
     ("nickname", include_str!("../prompts/nickname.tmpl")),

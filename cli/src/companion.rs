@@ -8,6 +8,25 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+/// 默认角色名：没指定角色 / 首次创建的 QQ、微信模板都用这个名字。
+pub const DEFAULT_NAME: &str = "糖糖";
+
+/// 默认角色人格（糖糖，取自手机端备份角色「糖果」）：
+/// 标签 / 滑块 / 关系初始值，用作 CLI 新建角色、QQ/微信默认模板的人物设置，不含任何会话记忆。
+pub fn default_personality_json() -> Map<String, Value> {
+    json!({
+        "styles": ["黏人", "傲娇", "慢热"],
+        "dynamics": ["保护欲", "恋人式陪伴"],
+        "emotions": ["乐观"],
+        "expressions": ["偶尔暧昧", "轻松玩笑", "短句"],
+        "sliders": {"主动程度": 100, "黏人程度": 100, "占有强度": 75, "毒舌程度": 0, "服从倾向": 0},
+        "relationKind": "LOVER",
+        "affinity": 100,
+        "relationStability": 2,
+        "companionGender": "FEMALE"
+    }).as_object().cloned().unwrap_or_default()
+}
+
 // ---------- 人格：四类多选标签 + 强度滑块 ----------
 
 /// 人格设定。四类标签 + 五个强度滑块 + 补充设定 + 扮演长文本。
@@ -151,8 +170,16 @@ pub mod builtin {
 
 // ---------- 自定义标签目录 ----------
 
-/// 一条自定义标签的解释/示例（手机端 CustomTrait 的精简：CLI 不需要 id/矛盾编辑 UI）。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 一条自定义标签声明的「矛盾性格」：other 为对方标签名，reason 为原因。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct CustomTraitConflict {
+    pub other: String,
+    pub reason: String,
+}
+
+/// 一条自定义标签的解释/示例/矛盾（手机端 CustomTrait 的精简：id 只在 App 编辑页用，CLI 不持久化）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default)]
 pub struct CustomTraitDef {
     pub label: String,
@@ -161,14 +188,26 @@ pub struct CustomTraitDef {
     pub explanation: String,
     #[serde(default)]
     pub examples: String,
+    /// 与其它标签的矛盾（角色导出/导入时用于比较定义是否一致）。
+    #[serde(default)]
+    pub conflicts: Vec<CustomTraitConflict>,
 }
 
-/// 自定义标签的默认值实现。
-impl Default for CustomTraitDef {
-    /// 用空标签与空解释构造默认项。
-    fn default() -> Self {
-        Self { label: String::new(), category: String::new(), explanation: String::new(), examples: String::new() }
-    }
+/// 内置标签定义里的只读矛盾项（与 App 端 SystemTraits.BUILTIN_CONFIGS 一致）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuiltinTraitConflict {
+    pub other: &'static str,
+    pub reason: &'static str,
+}
+
+/// 内置标签的只读完整定义（解释 / 示例 / 矛盾），用于导出与导入时的定义比对。
+#[derive(Debug, Clone)]
+pub struct BuiltinTraitDef {
+    pub category: &'static str,
+    pub label: &'static str,
+    pub explanation: &'static str,
+    pub examples: &'static str,
+    pub conflicts: &'static [BuiltinTraitConflict],
 }
 
 /// 把角色选中的自定义标签的解释/示例折成稳定区说明（手机端 CustomTraits.guide）。

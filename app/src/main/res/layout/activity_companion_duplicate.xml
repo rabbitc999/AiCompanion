@@ -55,6 +55,14 @@
                     android:importantForAutofill="no"
                     android:inputType="text"
                     android:maxLines="1" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/inheritNameSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="继承角色名字"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 关系和好感度：继承原角色，可在这里直接改 -->
@@ -91,6 +99,14 @@
                     app:chipSpacingHorizontal="@dimen/gap_6"
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/inheritRelationSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="继承好感度与关系"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <!-- 记忆总开关：带走四类记忆，但绝不带聊天消息 -->
@@ -103,6 +119,7 @@
                 <LinearLayout style="@style/QqRow">
 
                     <TextView
+                        android:id="@+id/copyMemoryLabel"
                         style="@style/QqBody"
                         android:layout_width="0dp"
                         android:layout_weight="1"

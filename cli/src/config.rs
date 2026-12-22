@@ -21,6 +21,15 @@ pub struct Config {
     /// 手机备份同步服务（--sync 模式），与手机「备份到电脑 / 从电脑加载」对接。
     #[serde(default)]
     pub sync: SyncConfig,
+    /// QQ 机器人配置（--qq 模式）：凭证、白名单、模板角色、出站显示策略等。
+    #[serde(default)]
+    pub qq: QqConfig,
+    /// 本地 HTTP/WS API（--serve 模式，给本地 GUI 对接）。
+    #[serde(default)]
+    pub server: ServerConfig,
+    /// 微信 ClawBot（iLink）通道（--weixin 模式）：扫码登录凭据在 data_dir/weixin/credentials.json。
+    #[serde(default)]
+    pub weixin: WeixinConfig,
     /// plugin id → 插件配置（enabled + 自定义 settings）。
     #[serde(default)]
     pub plugins: HashMap<String, PluginConfig>,
@@ -44,6 +53,255 @@ pub struct HostConfig {
     /// 密钥名 → 环境变量名；插件 host_secret_get 按密钥名查这里的环境变量。
     #[serde(default)]
     pub secrets: HashMap<String, String>,
+}
+
+/// QQ 机器人配置。凭证允许环境变量覆盖（`QQBOT_APP_ID` / `QQBOT_APP_SECRET`），
+/// 不进日志、不进 API 响应。
+#[derive(Debug, Clone, Deserialize)]
+pub struct QqConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub app_id: String,
+    #[serde(default)]
+    pub app_secret: String,
+    /// 开放平台 API 基址（默认 api.sgroup.qq.com）。
+    #[serde(default = "default_qq_api_base")]
+    pub api_base: String,
+    /// token 端点基址（默认 bots.qq.com）。
+    #[serde(default = "default_qq_token_base")]
+    pub token_base_url: String,
+    /// 私聊会话克隆自哪个模板角色。
+    #[serde(default = "default_qq_bot_template")]
+    pub bot_template: String,
+    /// 群聊会话克隆自哪个模板角色。
+    #[serde(default = "default_qq_group_template")]
+    pub group_template: String,
+    /// 私聊访问模式：open / allowlist / disabled（默认 allowlist，空名单拒绝所有人）。
+    #[serde(default = "default_c2c_mode")]
+    pub c2c_mode: String,
+    #[serde(default)]
+    pub c2c_allow: Vec<String>,
+    /// 群聊访问模式：open / allowlist / disabled（默认 open，群自带进群门槛 + @bot）。
+    #[serde(default = "default_group_mode")]
+    pub group_mode: String,
+    #[serde(default)]
+    pub group_allow: Vec<String>,
+    /// 群里是否必须 @bot 才触发（默认 true）。
+    #[serde(default = "default_true")]
+    pub require_mention: bool,
+    /// 群聊关系是否随聊天演化（默认 false：群只当公共聊天）。
+    #[serde(default)]
+    pub group_relation_evolve: bool,
+    /// 每个群的管理员成员 openid 列表：group_openid → [member_openid]。
+    #[serde(default)]
+    pub group_admins: HashMap<String, Vec<String>>,
+    /// 图片出站分辨率：720p / 1080p / 2K / 4K。
+    #[serde(default = "default_qq_image_resolution")]
+    pub image_resolution: String,
+    /// 可选 CJK 字体文件路径（SVG 文字渲染用）。
+    #[serde(default)]
+    pub font_path: String,
+    /// 发送前是否去掉每条气泡末尾标点（对齐手机端 ChatDisplayPolicy）。
+    #[serde(default = "default_true")]
+    pub strip_trailing_punctuation: bool,
+    /// 正文里的空行（双换行）是否拆成多条气泡（对齐手机端 BubbleSplitter）。
+    #[serde(default = "default_true")]
+    pub split_double_newline: bool,
+    /// 一次回复最多几条气泡；QQ 被动回复一个 msgId 最多 4 次，默认 4。
+    #[serde(default = "default_qq_max_bubbles")]
+    pub max_bubbles: usize,
+    /// 允许以文件发送的扩展名白名单；空表示用内置默认集。
+    #[serde(default)]
+    pub file_ext_whitelist: Vec<String>,
+    /// C2C 流式（仅保留配置位，M5 再做）。
+    #[serde(default)]
+    pub streaming: bool,
+    /// 单条文本最大字符数（超出分片）。
+    #[serde(default = "default_qq_chunk_limit")]
+    pub text_chunk_limit: usize,
+    /// 同 peer 合并队列最大缓冲条数。
+    #[serde(default = "default_qq_max_queue")]
+    pub max_queue: usize,
+    /// 实例闲置回收时间（秒，默认 30 分钟）。
+    #[serde(default = "default_session_idle")]
+    pub session_idle_timeout: u64,
+    /// 是否拥有 markdown 权限（未过审机器人保持 false）。
+    #[serde(default)]
+    pub markdown_support: bool,
+    /// 单轮最多发送文件数。
+    #[serde(default = "default_qq_max_files")]
+    pub file_max_per_turn: usize,
+    /// 限流：每位发送者每分钟最多消息数。
+    #[serde(default = "default_qq_rate_sender")]
+    pub rate_per_sender: usize,
+    /// 限流：每个群（私聊按对端）每分钟最多消息数。
+    #[serde(default = "default_qq_rate_group")]
+    pub rate_per_group: usize,
+    /// 限流：全机器人每分钟最多消息数。
+    #[serde(default = "default_qq_rate_global")]
+    pub rate_global: usize,
+    #[serde(default)]
+    pub debug: bool,
+}
+
+impl Default for QqConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            app_id: String::new(),
+            app_secret: String::new(),
+            api_base: default_qq_api_base(),
+            token_base_url: default_qq_token_base(),
+            bot_template: default_qq_bot_template(),
+            group_template: default_qq_group_template(),
+            c2c_mode: default_c2c_mode(),
+            c2c_allow: Vec::new(),
+            group_mode: default_group_mode(),
+            group_allow: Vec::new(),
+            require_mention: true,
+            group_relation_evolve: false,
+            group_admins: HashMap::new(),
+            image_resolution: default_qq_image_resolution(),
+            font_path: String::new(),
+            strip_trailing_punctuation: true,
+            split_double_newline: true,
+            max_bubbles: default_qq_max_bubbles(),
+            file_ext_whitelist: Vec::new(),
+            streaming: false,
+            text_chunk_limit: default_qq_chunk_limit(),
+            max_queue: default_qq_max_queue(),
+            session_idle_timeout: default_session_idle(),
+            markdown_support: false,
+            file_max_per_turn: default_qq_max_files(),
+            rate_per_sender: default_qq_rate_sender(),
+            rate_per_group: default_qq_rate_group(),
+            rate_global: default_qq_rate_global(),
+            debug: false,
+        }
+    }
+}
+
+/// 本地 HTTP/WS API 配置（给 GUI）。默认只绑 127.0.0.1。
+#[derive(Debug, Clone, Deserialize)]
+pub struct ServerConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_server_bind")]
+    pub bind: String,
+    #[serde(default = "default_server_port")]
+    pub port: u16,
+    /// Bearer token；留空则首次启动随机生成并写入 data_dir/server_token。
+    #[serde(default)]
+    pub token: String,
+    /// 允许的跨源列表；默认仅本机 localhost / 127.0.0.1。
+    #[serde(default)]
+    pub cors_origins: Vec<String>,
+    /// 可选：托管 GUI 静态产物的目录。
+    #[serde(default)]
+    pub serve_gui: String,
+    /// 开机（登录）自启动：为 true 时每次以服务形态启动都会登记自启动项（Windows Run / Linux autostart / macOS LaunchAgent）。
+    #[serde(default)]
+    pub autostart: bool,
+}
+
+impl Default for ServerConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bind: default_server_bind(),
+            port: default_server_port(),
+            token: String::new(),
+            cors_origins: Vec::new(),
+            serve_gui: String::new(),
+            autostart: false,
+        }
+    }
+}
+
+/// 微信 ClawBot（iLink）通道配置。
+/// 登录后拿到的是个人 ClawBot 的 `bot_token`，不是 AppID/Secret；凭据只存在 `data_dir/weixin/credentials.json`。
+#[derive(Debug, Clone, Deserialize)]
+pub struct WeixinConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// iLink 服务端，默认 `https://ilinkai.weixin.qq.com`（登录返回 redirect_host 时由运行时切换）。
+    #[serde(default = "default_weixin_base_url")]
+    pub base_url: String,
+    /// 模板角色：每个微信用户首次发消息时克隆一份（`wxBot@<hash8>`），会话 / 记忆 / 关系互相隔离。
+    #[serde(default = "default_weixin_template")]
+    pub bot_template: String,
+    /// 可选：用哪个已有角色作为克隆源（填空则用 `wxBot` 模板本身）。
+    /// 例：`default_character = "小雪"` → 微信用户拿到的是小雪的副本人设（目录仍是 `wxBot@hash`）。
+    #[serde(default)]
+    pub default_character: String,
+    /// 允许的微信用户 id 白名单；空 = 不限制（只靠 ClawBot 自身的绑定关系）。
+    #[serde(default)]
+    pub allow_users: Vec<String>,
+    /// 单条回复最大字符数（超出按行切分）。
+    #[serde(default = "default_weixin_chunk")]
+    pub max_chunk: usize,
+    /// 两次发送的最小间隔（毫秒，规避 iLink 限流）。
+    #[serde(default = "default_weixin_interval")]
+    pub send_interval_ms: u64,
+    /// 长轮询超时（毫秒，默认 35s）。
+    #[serde(default = "default_weixin_poll_timeout")]
+    pub poll_timeout_ms: u64,
+    #[serde(default)]
+    pub debug: bool,
+}
+
+impl Default for WeixinConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            base_url: default_weixin_base_url(),
+            bot_template: default_weixin_template(),
+            default_character: String::new(),
+            allow_users: Vec::new(),
+            max_chunk: default_weixin_chunk(),
+            send_interval_ms: default_weixin_interval(),
+            poll_timeout_ms: default_weixin_poll_timeout(),
+            debug: false,
+        }
+    }
+}
+
+/// 出站显示与图片配置的可热更新部分：GUI 通过 `/qq/config` 修改后落到 `data_dir/qq_config.json`，
+/// 下一个 turn 生效。与 [`QqConfig`] 拆开是为了避免把凭证一起序列化出去。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct QqDisplayConfig {
+    pub strip_trailing_punctuation: bool,
+    pub split_double_newline: bool,
+    pub max_bubbles: usize,
+    pub image_resolution: String,
+    pub file_ext_whitelist: Vec<String>,
+}
+
+impl Default for QqDisplayConfig {
+    fn default() -> Self {
+        Self {
+            strip_trailing_punctuation: true,
+            split_double_newline: true,
+            max_bubbles: 4,
+            image_resolution: "1080p".into(),
+            file_ext_whitelist: Vec::new(),
+        }
+    }
+}
+
+impl QqDisplayConfig {
+    /// 从配置段建立初始值。
+    pub fn from_qq(q: &QqConfig) -> Self {
+        Self {
+            strip_trailing_punctuation: q.strip_trailing_punctuation,
+            split_double_newline: q.split_double_newline,
+            max_bubbles: q.max_bubbles.max(1),
+            image_resolution: q.image_resolution.clone(),
+            file_ext_whitelist: q.file_ext_whitelist.clone(),
+        }
+    }
 }
 
 /// 手机备份同步服务的可选配置。`--sync` 模式下生效；命令行参数优先于这里。
@@ -165,6 +423,52 @@ fn default_sync_bind() -> String { "0.0.0.0".into() }
 fn default_sync_port() -> u16 { 28302 }
 /// 同步默认备份目录。
 fn default_sync_dir() -> String { "backups".into() }
+/// QQ API 默认基址。
+fn default_qq_api_base() -> String { "https://api.sgroup.qq.com".into() }
+/// QQ token 端点默认基址。
+fn default_qq_token_base() -> String { "https://bots.qq.com".into() }
+/// 私聊模板角色默认 id。
+fn default_qq_bot_template() -> String { "qqBot".into() }
+/// 群聊模板角色默认 id。
+fn default_qq_group_template() -> String { "qqGroup".into() }
+/// 私聊默认白名单且空名单拒绝所有（fail-closed）。
+fn default_c2c_mode() -> String { "allowlist".into() }
+/// 群聊默认开放（靠 @bot 门控与进群门槛）。
+fn default_group_mode() -> String { "open".into() }
+/// 通用布尔默认 true。
+fn default_true() -> bool { true }
+/// 图片出站默认 1080p。
+fn default_qq_image_resolution() -> String { "1080p".into() }
+/// 默认最多 4 条气泡（不超过同 msgId 被动回复 4 次上限）。
+fn default_qq_max_bubbles() -> usize { 4 }
+/// 单条消息默认 4500 字。
+fn default_qq_chunk_limit() -> usize { 4500 }
+/// 同 peer 合并队列最大长度。
+fn default_qq_max_queue() -> usize { 20 }
+/// 实例闲置回收默认 30 分钟。
+fn default_session_idle() -> u64 { 1800 }
+/// 单轮最多文件数。
+fn default_qq_max_files() -> usize { 5 }
+/// 每位发送者每分钟消息上限。
+fn default_qq_rate_sender() -> usize { 5 }
+/// 每个群 / 对端每分钟消息上限。
+fn default_qq_rate_group() -> usize { 30 }
+/// 全机器人每分钟消息上限。
+fn default_qq_rate_global() -> usize { 100 }
+/// 本地 API 默认绑定地址（仅本机）。
+fn default_server_bind() -> String { "127.0.0.1".into() }
+/// 本地 API 默认端口。
+fn default_server_port() -> u16 { 8787 }
+/// 微信 iLink 默认基址。
+fn default_weixin_base_url() -> String { "https://ilinkai.weixin.qq.com".into() }
+/// 微信默认模板角色 id。
+fn default_weixin_template() -> String { "wxBot".into() }
+/// 微信单条消息默认上限。
+fn default_weixin_chunk() -> usize { 1500 }
+/// 微信两次发送最小间隔（毫秒）。
+fn default_weixin_interval() -> u64 { 2000 }
+/// 微信长轮询超时（毫秒）。
+fn default_weixin_poll_timeout() -> u64 { 35_000 }
 
 /// 根配置的默认值实现。
 impl Default for Config {
@@ -179,6 +483,9 @@ impl Default for Config {
             app: AppConfig::default(),
             host: HostConfig::default(),
             sync: SyncConfig::default(),
+            qq: QqConfig::default(),
+            server: ServerConfig::default(),
+            weixin: WeixinConfig::default(),
             plugins: HashMap::new(),
         }
     }
@@ -236,6 +543,20 @@ impl Config {
     /// 环境变量优先级高于配置文件，只覆盖显式设置的项。
     fn apply_env(&mut self) {
         if let Ok(v) = std::env::var("AI_REPLY_API_KEY") { self.api.api_key = v; }
+        if let Ok(v) = std::env::var("QQBOT_APP_ID") { self.qq.app_id = v.trim().to_string(); }
+        if let Ok(v) = std::env::var("QQBOT_APP_SECRET") { self.qq.app_secret = v.trim().to_string(); }
+        if let Ok(v) = std::env::var("QQBOT_API_BASE") {
+            if !v.trim().is_empty() { self.qq.api_base = v.trim().to_string(); }
+        }
+        if let Ok(v) = std::env::var("QQBOT_TOKEN_BASE_URL") {
+            if !v.trim().is_empty() { self.qq.token_base_url = v.trim().to_string(); }
+        }
+        if let Ok(v) = std::env::var("WEIXIN_BASE_URL") {
+            if !v.trim().is_empty() { self.weixin.base_url = v.trim().to_string(); }
+        }
+        if let Ok(v) = std::env::var("WEIXIN_DEFAULT_CHARACTER") {
+            if !v.trim().is_empty() { self.weixin.default_character = v.trim().to_string(); }
+        }
         if let Ok(v) = std::env::var("AI_REPLY_BASE_URL") { self.api.base_url = v; }
         if let Ok(v) = std::env::var("AI_REPLY_MODEL") { self.api.model = v; }
         if let Ok(v) = std::env::var("AI_REPLY_TEMPERATURE") {

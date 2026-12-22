@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>陪伴Ta · 扫码登录</title>
+  <link rel="stylesheet" href="/assets/login.css">
+</head>
+<body>
+<main class="card">
+  <header class="head">
+    <h1>扫码登录</h1>
+    <p class="sub">绑定 QQ 机器人 / 登录微信 ClawBot，凭据只保存在本机 <code>data_dir</code>（0600）</p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="登录通道">
+    <button class="tab active" id="tab-qq" data-tab="qq" role="tab" aria-selected="true" aria-controls="panel-qq">QQ 机器人</button>
+    <button class="tab" id="tab-weixin" data-tab="weixin" role="tab" aria-selected="false" aria-controls="panel-weixin">微信 ClawBot</button>
+  </nav>
+
+  <section class="panel" id="panel-qq" role="tabpanel" aria-labelledby="tab-qq">
+    <p class="hint">用手机 QQ 扫码 → 凭据写入 <code>data_dir/qq_credentials.json</code> → QQ 通道自动启动</p>
+    <p class="msg" id="qqMsg">加载中…</p>
+    <div class="qrbox" id="qqQr" hidden></div>
+    <p class="url" id="qqUrl"></p>
+    <div class="row">
+      <button class="primary" id="qqRefresh">重新生成二维码</button>
+      <button class="danger" id="qqLogout">删除凭据（解绑）</button>
+    </div>
+    <div class="chan" id="qqChan" hidden></div>
+    <footer>扫码链路：q.qq.com create_bind_task → 手机 QQ 确认 → poll_bind_result → AES-256-GCM 解密 AppSecret。页面不显示 AppSecret。</footer>
+  </section>
+
+  <section class="panel" id="panel-weixin" role="tabpanel" aria-labelledby="tab-weixin" hidden>
+    <p class="hint">需先在手机微信开通 ClawBot（设置 → 插件 → ClawBot，iOS ≥ 8.0.70）。二维码 5 分钟内有效。</p>
+    <p class="msg" id="wxMsg">加载中…</p>
+    <div class="qrbox" id="wxQr" hidden></div>
+    <p class="url" id="wxUrl"></p>
+    <div class="verifyRow" id="wxVerify" hidden>
+      <input id="wxCode" inputmode="numeric" autocomplete="one-time-code" placeholder="手机微信上显示的数字验证码">
+      <button class="primary" id="wxSubmitCode">提交验证码</button>
+    </div>
+    <div class="row">
+      <button class="primary" id="wxRefresh">重新获取二维码</button>
+      <button class="danger" id="wxLogout">删除凭据（登出）</button>
+    </div>
+    <div class="chan" id="wxChan" hidden></div>
+    <footer>登录链路：腾讯 iLink get_bot_qrcode → 手机微信扫码（可能要求数字验证码）→ get_qrcode_status → bot_token 写入 <code>data_dir/weixin/credentials.json</code>（0600）。页面不显示 bot_token。</footer>
+  </section>
+</main>
+<script>window.__LOGIN_TOKEN__ = __TOKEN_JSON__;</script>
+<script src="/assets/login.js"></script>
+</body>
+</html>

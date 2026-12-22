@@ -88,6 +88,12 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="允许沉默" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/reduceCareSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="减少关心频率" />
             </LinearLayout>
 
             <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->

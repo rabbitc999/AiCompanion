@@ -8,7 +8,6 @@ import android.widget.Toast
 import android.os.Bundle
 import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.activity.viewModels
 import androidx.core.widget.doAfterTextChanged
@@ -141,14 +140,18 @@ class DataCenterActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
-                    vm.ui.collect {
-                        binding.busyBar.isVisible = it.busy
-                        binding.message.isVisible = it.message.isNotEmpty()
-                        binding.message.text = it.message
-                        binding.message.setTextColor(
-                            ContextCompat.getColor(this@DataCenterActivity, if (it.isError) R.color.qq_danger else R.color.qq_success),
-                        )
-                        binding.btnExport.isEnabled = !it.busy && binding.passwordInput.text.length >= 6
+                    vm.ui.collect { state ->
+                        binding.busyBar.isVisible = state.busy
+                        binding.btnExport.isEnabled = !state.busy && binding.passwordInput.text.length >= 6
+                        // 状态提示统一用 Toast，不再占页面顶部的位置；弹完就清空，避免重放
+                        if (state.message.isNotEmpty()) {
+                            Toast.makeText(
+                                this@DataCenterActivity,
+                                state.message,
+                                if (state.isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                            ).show()
+                            vm.ui.value = state.copy(message = "")
+                        }
                     }
                 }
             }

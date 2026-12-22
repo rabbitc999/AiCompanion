@@ -23,11 +23,11 @@ history_limit = 40
 sessions_dir = ".sessions"
 # 兼容旧字段：只写一个插件目录时用它。源码真相源就是项目根 plugins/。
 plugins_dir = "plugins"
-# 实际扫描的插件根目录（相对本配置文件所在的工作目录）。
+# 实际扫描的插件根目录（相对进程启动时的工作目录，通常从 cli/ 启动 → ../plugins 指向项目根）。
 # 插件源码真相源是项目根 plugins/；app/src/main/assets/plugins/ 是构建产物，
 # CLI 一律读源码，不依赖构建产物，所以不要加 assets 路径。
 # 同名插件以先出现的路径为准；这里只挂本地自定义插件目录。
-plugin_paths = ["plugins"]
+plugin_paths = ["../plugins"]
 # 单聊数据目录：角色档案 / 会话 / 情绪 / 关系历史 / 图片都在这里。
 data_dir = ".data"
 
@@ -91,3 +91,71 @@ max_results = "5"
 bind = "0.0.0.0"
 port = 28302
 dir = "backups"         # 相对路径按启动时的工作目录解析，写绝对路径更稳妥
+
+# ───────────── QQ 机器人（--qq / --serve --qq）─────────────
+# 凭证优先读环境变量 QQBOT_APP_ID / QQBOT_APP_SECRET，其次读这里；不要把真实密钥提交进仓库。
+[qq]
+enabled = false
+# app_id = "你的机器人 AppID"
+# app_secret = "你的机器人 AppSecret"
+# api_base = "https://api.sgroup.qq.com"
+# token_base_url = "https://bots.qq.com"
+# 模板角色（只读，改模板只影响之后的新克隆）：
+bot_template = "qqBot"
+group_template = "qqGroup"
+# 私聊白名单 fail-closed：空名单拒绝所有人（先用 /whoami 或 bindings 拿 openid）
+c2c_mode = "allowlist"
+c2c_allow = []
+# 群聊：默认开放 + 必须 @bot
+group_mode = "open"
+group_allow = []
+require_mention = true
+group_relation_evolve = false
+# 群管理员（group_openid → 成员 openid 列表），写成内联表或注释掉：
+# group_admins = { "GROUP_OPENID" = ["MEMBER_OPENID"] }
+
+# 出站显示策略（对齐手机端 ChatDisplayPolicy / BubbleSplitter；本地 API /qq/config 也可改）
+strip_trailing_punctuation = true
+split_double_newline = true
+max_bubbles = 4
+# 模型 SVG 转 JPG 的分辨率：720p / 1080p / 2K / 4K
+image_resolution = "1080p"
+# font_path = "C:/Windows/Fonts/msyh.ttc"
+streaming = false
+rate_per_sender = 5
+rate_per_group = 30
+rate_global = 100
+text_chunk_limit = 4500
+max_queue = 20
+session_idle_timeout = 1800
+markdown_support = false
+file_max_per_turn = 5
+
+# ───────────── 本地 HTTP/WS API（--serve，给本地 GUI）─────────────
+[server]
+bind = "127.0.0.1"
+port = 8787
+# 留空则首次启动生成随机 token 写入 <data_dir>/server_token
+token = ""
+cors_origins = []
+# 可选：托管 GUI 静态产物目录
+serve_gui = ""
+# 开机（登录）自启动：true 时每次按服务形态启动都会登记系统自启动项
+autostart = false
+
+# ───────────── 微信 ClawBot / iLink（--wx-bind / --weixin）─────────────
+# 先运行 `ai-reply-cli --wx-bind` 扫码登录（凭据写入 data_dir/weixin/credentials.json，0600）。
+# 也可用环境变量 WEIXIN_BOT_TOKEN / WEIXIN_BASE_URL 临时覆盖。
+[weixin]
+enabled = false
+base_url = "https://ilinkai.weixin.qq.com"
+# 模板角色：每个微信用户首次发消息时克隆一份 wxBot@<hash8>（会话/记忆/关系隔离）
+bot_template = "wxBot"
+# 可选：指定一个已有角色作为微信默认角色（克隆源）；留空 = 用 wxBot 模板本身
+# default_character = "小雪"
+# 允许的微信用户 id 白名单；空 = 不限制（只受 ClawBot 自身绑定关系约束）
+allow_users = []
+max_chunk = 1500
+send_interval_ms = 2000
+poll_timeout_ms = 35000
+debug = false

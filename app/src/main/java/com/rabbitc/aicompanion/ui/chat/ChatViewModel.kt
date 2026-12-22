@@ -57,6 +57,7 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.core.memory.PreviewTokenCounter
 import com.rabbitc.aicompanion.core.context.DshContext
+import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
@@ -921,6 +922,9 @@ class ChatViewModel(
             moodState = if (moodEnabled) _moodState.value else null,
             moodProfile = MoodProfile.from(companion.personalityJson),
             moodEnabled = moodEnabled,
+            reduceCareFrequency = db.appSettingsDao().getBool(
+                CareFrequency.KEY_ENABLED, CareFrequency.DEFAULT_ENABLED,
+            ),
         ).messages
     }
 

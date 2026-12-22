@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.PopupWindow
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -24,6 +25,7 @@ import com.rabbitc.aicompanion.databinding.PopupAddMenuBinding
 import com.rabbitc.aicompanion.core.companion.SampleCompanions
 import com.rabbitc.aicompanion.ui.BottomNav
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import kotlinx.coroutines.launch
 
@@ -44,6 +46,11 @@ class ContactsActivity : AppCompatActivity() {
     private val adapter = ContactsAdapter(
         onOpenPerson = { startActivity(ChatActivity.intent(this, it.id)) },
     )
+
+    /** 选角色 JSON 文件后进复制页（导入模式）确认名字 / 关系 / 是否带记忆。 */
+    private val importPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) startActivity(CompanionDuplicateActivity.intentImport(this, uri))
+    }
 
     /**
      * 初始化页面：设置主题、加载布局、绑定视图与监听器。
@@ -119,7 +126,7 @@ class ContactsActivity : AppCompatActivity() {
         binding.emptyHint.isVisible = sorted.isEmpty() && query.isNotEmpty()
     }
 
-    /** 右上角「＋」：和消息页同一套气泡菜单（新建角色 / 添加示例）。 */
+    /** 右上角「＋」：和消息页同一套气泡菜单（新建角色 / 添加示例 / 导入角色）。 */
     private fun showAddMenu() {
         val content = PopupAddMenuBinding.inflate(layoutInflater)
         val widthPx = resources.getDimensionPixelSize(R.dimen.popup_menu_width)
@@ -138,6 +145,10 @@ class ContactsActivity : AppCompatActivity() {
         content.rowAddSamples.setOnClickListener {
             popup.dismiss()
             lifecycleScope.launch { SampleCompanions.addAll(db.companionDao()) }
+        }
+        content.rowImportCompanion.setOnClickListener {
+            popup.dismiss()
+            importPicker.launch(arrayOf("*/*"))
         }
         val xoff = binding.btnAdd.width - widthPx
         popup.showAsDropDown(binding.btnAdd, xoff, (2 * resources.displayMetrics.density).toInt())

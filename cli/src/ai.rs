@@ -30,25 +30,38 @@ pub struct Message {
     pub tool_call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// 当前轮的多模态图片（`data:image/...;base64,...`）。
+    /// 只在当轮请求里转成 `image_url` content parts；历史轮落库时保持为空（历史只留 `[图片]` 占位）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+    /// 用户发来的图片落盘路径（只用于消息记录展示 / 本地历史，不会发给模型）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<String>,
 }
 
 impl Message {
     /// 构造一条用户消息。参数 `text` 为用户输入正文。
     pub fn user(text: impl Into<String>) -> Self {
-        Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+        Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
+    }
+    /// 构造一条带当前轮图片（data-url）的用户消息（仅用于当轮请求组装）。
+    pub fn user_with_images(text: impl Into<String>, images: Vec<String>) -> Self {
+        let mut m = Self::user(text);
+        m.images = images;
+        m
     }
     /// 构造一条系统消息，用于设定人格与规则。参数 `text` 为系统提示词。
     pub fn system(text: impl Into<String>) -> Self {
-        Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+        Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
     }
     /// 构造一条助手消息。参数 `text` 为助手正文。
     pub fn assistant(text: impl Into<String>) -> Self {
-        Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None }
+        Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
     }
     /// 构造一条工具结果消息，回传某次工具调用的输出。
     /// `call_id` 为对应 tool_call 的 id，`text` 为执行结果正文。
     pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None }
+        Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None, images: Vec::new(), attachments: Vec::new() }
     }
     /// 正文（没有正文时为空串），便于展示与历史估算。
     pub fn text(&self) -> &str { self.content.as_deref().unwrap_or("") }
@@ -111,16 +124,50 @@ pub struct Reply {
 // ---------- 请求体 ----------
 
 /// 发往 chat/completions 的请求体，按协议字段序列化。
+/// `messages` 先转成 OpenAI 兼容 JSON：有 `images` 的消息转 `content` 分段数组（text + image_url），
+/// 无图片的保持字符串 content；`attachments`（本地落盘路径）绝不发给模型。
 #[derive(Serialize)]
 struct ChatRequest<'a> {
     model: String,
-    messages: &'a [Message],
+    messages: Vec<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<&'a [ToolDef]>,
+    /// 主聊天永远带 JSON 输出约束（对齐手机端；画图 / 工具 / 关系字段都靠它稳定成 JSON）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    response_format: Option<serde_json::Value>,
     temperature: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
     stream: bool,
+}
+
+/// 把内部消息转成请求 JSON（有图 → 多模态 content parts）。
+pub fn message_to_request_json(m: &Message) -> serde_json::Value {
+    let role = match m.role {
+        Role::System => "system",
+        Role::User => "user",
+        Role::Assistant => "assistant",
+        Role::Tool => "tool",
+    };
+    if m.images.is_empty() {
+        let mut obj = serde_json::Map::new();
+        obj.insert("role".into(), serde_json::json!(role));
+        if let Some(c) = &m.content { obj.insert("content".into(), serde_json::json!(c)); }
+        if let Some(tc) = &m.tool_calls {
+            if let Ok(v) = serde_json::to_value(tc) { obj.insert("tool_calls".into(), v); }
+        }
+        if let Some(id) = &m.tool_call_id { obj.insert("tool_call_id".into(), serde_json::json!(id)); }
+        if let Some(n) = &m.name { obj.insert("name".into(), serde_json::json!(n)); }
+        return serde_json::Value::Object(obj);
+    }
+    let mut parts: Vec<serde_json::Value> = Vec::new();
+    if let Some(c) = m.content.as_ref().filter(|c| !c.is_empty()) {
+        parts.push(serde_json::json!({ "type": "text", "text": c }));
+    }
+    for url in &m.images {
+        parts.push(serde_json::json!({ "type": "image_url", "image_url": { "url": url } }));
+    }
+    serde_json::json!({ "role": role, "content": parts })
 }
 
 /// 响应体：只取 choices，其余字段忽略。
@@ -186,12 +233,122 @@ impl AiClient {
     where
         F: FnMut(&str),
     {
+        self.chat_inner(messages, tools, &mut on_delta, None).await
+    }
+
+    /// 带取消令牌的 chat：`/stop`、本地 API abort、QQ idle 回收都走这里。
+    /// 取消时返回 [`CancelledError`]，流式失败**不再**回退非流式。
+    pub async fn chat_cancellable<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        mut on_delta: F,
+        cancel: &crate::cancel::CancelToken,
+    ) -> Result<Reply>
+    where
+        F: FnMut(&str),
+    {
+        self.chat_inner(messages, tools, &mut on_delta, Some(cancel)).await
+    }
+
+    /// 内部统一实现：`cancel` 为 `None` 时与旧行为一致。
+    async fn chat_inner<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        on_delta: &mut F,
+        cancel: Option<&crate::cancel::CancelToken>,
+    ) -> Result<Reply>
+    where
+        F: FnMut(&str),
+    {
         if self.api_key.trim().is_empty() {
             return Err(anyhow!("未配置 API Key：在 config.toml 里填 api.api_key，或设 AI_REPLY_API_KEY"));
         }
+        if let Some(c) = cancel {
+            if c.is_cancelled() { return Err(crate::cancel::CancelledError.into()); }
+        }
+        let json_mode = std::env::var("AI_REPLY_NO_JSON_MODE").map(|v| v != "1").unwrap_or(true)
+            && std::env::var("AI_REPLY_JSON_MODE").map(|v| v != "0").unwrap_or(true);
+        let mut result = match self.round_once(messages, tools, on_delta, cancel, json_mode).await {
+            Ok(reply) => Ok(reply),
+            // 当前模型不支持图片输入（400 image/vision 相关）：去掉图片重试一次，
+            // 并在用户文字后补一句说明，让模型知道「对方发了图但这边看不到」，而不是整轮报错。
+            Err(e) if messages.iter().any(|m| !m.images.is_empty()) && e.to_string().contains("400") => {
+                eprintln!("[warn] 带图请求被拒，回退纯文本重试：{e}");
+                let stripped: Vec<Message> = messages.iter().map(strip_images_from_message).collect();
+                on_delta("");
+                self.round_once(&stripped, tools, on_delta, cancel, json_mode).await
+            }
+            Err(e) => Err(e),
+        };
+        // 服务商不支持 response_format：去掉该字段重试一次
+        if json_mode && matches!(&result, Err(e) if is_json_mode_error(e)) {
+            if let Err(e) = &result {
+                eprintln!("[warn] 服务商拒绝 response_format，关闭 JSON 模式重试：{e}");
+            }
+            on_delta("");
+            result = self.finish_with_empty_fallback(messages, tools, on_delta, cancel, false, false).await;
+            return result;
+        }
+        // 空内容重试一次（部分模型在 JSON 模式下偶发空回复 / 仅空白）
+        if matches!(&result, Ok(r) if is_empty_reply(r)) {
+            eprintln!("[warn] 模型返回空内容，重试一次");
+            on_delta("");
+            result = self.round_once(messages, tools, on_delta, cancel, json_mode).await;
+        }
+        // 仍为空且开启了 response_format：按手机端口径退一步关掉 JSON 模式重试
+        if json_mode && matches!(&result, Ok(r) if is_empty_reply(r)) {
+            eprintln!("[warn] response_format=json_object 下持续空内容，关闭 JSON 模式重试");
+            on_delta("");
+            result = self.round_once(messages, tools, on_delta, cancel, false).await;
+        }
+        result
+    }
+
+    /// 在已尝试过当前 json_mode 后，若仍为空/出错，按「空重试 → 关 JSON 模式」兜底。
+    async fn finish_with_empty_fallback<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        on_delta: &mut F,
+        cancel: Option<&crate::cancel::CancelToken>,
+        json_mode: bool,
+        _retry_done: bool,
+    ) -> Result<Reply>
+    where
+        F: FnMut(&str),
+    {
+        let mut result = self.round_once(messages, tools, on_delta, cancel, json_mode).await;
+        if matches!(&result, Ok(r) if is_empty_reply(r)) {
+            eprintln!("[warn] 模型返回空内容，重试一次");
+            on_delta("");
+            result = self.round_once(messages, tools, on_delta, cancel, json_mode).await;
+        }
+        if json_mode && matches!(&result, Ok(r) if is_empty_reply(r)) {
+            eprintln!("[warn] response_format=json_object 下持续空内容，关闭 JSON 模式重试");
+            on_delta("");
+            result = self.round_once(messages, tools, on_delta, cancel, false).await;
+        }
+        result
+    }
+
+    /// 单轮请求：流式（失败回退非流式）或直接非流式；`json_mode` 控制 response_format。
+    async fn round_once<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        on_delta: &mut F,
+        cancel: Option<&crate::cancel::CancelToken>,
+        json_mode: bool,
+    ) -> Result<Reply>
+    where
+        F: FnMut(&str),
+    {
         if self.stream {
-            match self.chat_stream(messages, tools, &mut on_delta).await {
+            match self.chat_stream(messages, tools, on_delta, cancel, json_mode).await {
                 Ok(reply) => return Ok(reply),
+                Err(e) if e.downcast_ref::<crate::cancel::CancelledError>().is_some() => return Err(e),
                 // 流式失败（部分服务商 SSE 实现不标准）自动回退一次非流式。
                 Err(e) => {
                     eprintln!("[warn] 流式请求失败，回退非流式：{e}");
@@ -199,15 +356,16 @@ impl AiClient {
                 }
             }
         }
-        self.chat_once(messages, tools, on_delta).await
+        self.chat_once(messages, tools, on_delta, cancel, json_mode).await
     }
 
     /// 组装请求体：工具为空时省略 tools 字段，max_tokens 为 0 时省略。
-    fn request_body<'a>(&'a self, messages: &'a [Message], tools: &'a [ToolDef], stream: bool) -> ChatRequest<'a> {
+    fn request_body<'a>(&'a self, messages: &'a [Message], tools: &'a [ToolDef], stream: bool, json_mode: bool) -> ChatRequest<'a> {
         ChatRequest {
             model: self.model(),
-            messages,
+            messages: messages.iter().map(message_to_request_json).collect(),
             tools: if tools.is_empty() { None } else { Some(tools) },
+            response_format: if json_mode { Some(serde_json::json!({ "type": "json_object" })) } else { None },
             temperature: self.temperature,
             max_tokens: if self.max_tokens > 0 { Some(self.max_tokens) } else { None },
             stream,
@@ -240,13 +398,19 @@ impl AiClient {
 
     /// 一次性（非流式）补全请求，成功后一次性回调完整正文。
     /// 失败原因：网络错误、HTTP 非 2xx、响应无 choices 或 JSON 解析失败。
-    async fn chat_once<F>(&self, messages: &[Message], tools: &[ToolDef], mut on_delta: F) -> Result<Reply>
+    async fn chat_once<F>(
+        &self,
+        messages: &[Message],
+        tools: &[ToolDef],
+        on_delta: &mut F,
+        cancel: Option<&crate::cancel::CancelToken>,
+        json_mode: bool,
+    ) -> Result<Reply>
     where F: FnMut(&str) {
-        let resp = self.http.post(self.url())
+        let req = self.http.post(self.url())
             .bearer_auth(&self.api_key)
-            .json(&self.request_body(messages, tools, false))
-            .send().await
-            .context("请求 chat/completions 失败")?;
+            .json(&self.request_body(messages, tools, false, json_mode));
+        let resp = send_cancellable(req, cancel, "请求 chat/completions 失败").await?;
         let resp = check_status(resp).await?;
         let body: ChatResponse = resp.json().await.context("解析响应 JSON 失败")?;
         let choice = body.choices.into_iter().next().ok_or_else(|| anyhow!("响应里没有 choices"))?;
@@ -266,13 +430,14 @@ impl AiClient {
         messages: &[Message],
         tools: &[ToolDef],
         on_delta: &mut F,
+        cancel: Option<&crate::cancel::CancelToken>,
+        json_mode: bool,
     ) -> Result<Reply>
     where F: FnMut(&str) {
-        let resp = self.http.post(self.url())
+        let req = self.http.post(self.url())
             .bearer_auth(&self.api_key)
-            .json(&self.request_body(messages, tools, true))
-            .send().await
-            .context("流式请求失败")?;
+            .json(&self.request_body(messages, tools, true, json_mode));
+        let resp = send_cancellable(req, cancel, "流式请求失败").await?;
         let resp = check_status(resp).await?;
 
         let mut stream = resp.bytes_stream();
@@ -281,7 +446,19 @@ impl AiClient {
         let mut tool_calls: Vec<ToolCall> = Vec::new();
         let mut finish_reason = None;
 
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let next = match cancel {
+                Some(c) => tokio::select! {
+                    biased;
+                    _ = c.cancelled() => return Err(crate::cancel::CancelledError.into()),
+                    n = stream.next() => n,
+                },
+                None => stream.next().await,
+            };
+            let Some(chunk) = next else { break };
+            if let Some(c) = cancel {
+                if c.is_cancelled() { return Err(crate::cancel::CancelledError.into()); }
+            }
             let chunk = chunk.context("读取流式数据失败")?;
             buf.push_str(&String::from_utf8_lossy(&chunk));
             // SSE 以空行分隔事件；逐行处理，残留的半行留在 buf 里。
@@ -322,6 +499,42 @@ impl AiClient {
             }
         }
         Ok(Reply { text, tool_calls, finish_reason })
+    }
+}
+
+fn is_empty_reply(r: &Reply) -> bool {
+    r.text.trim().is_empty() && r.tool_calls.is_empty()
+}
+
+fn is_json_mode_error(e: &anyhow::Error) -> bool {
+    let s = e.to_string().to_lowercase();
+    s.contains("response_format") || s.contains("json_object") || s.contains("json mode") || s.contains("json_mode")
+}
+
+/// 去掉消息里的图片，并在正文后补一句「模型看不到图」的说明（仅用于不支持图片的服务端回退）。
+fn strip_images_from_message(m: &Message) -> Message {
+    if m.images.is_empty() { return m.clone(); }
+    let mut out = m.clone();
+    out.images.clear();
+    let base = out.content.take().unwrap_or_default();
+    let note = "[用户发来了一张图片，但当前模型服务不支持图片输入，未能看到图片内容]";
+    out.content = Some(if base.trim().is_empty() { note.to_string() } else { format!("{base}\n{note}") });
+    out
+}
+
+/// 携带取消令牌发送 HTTP 请求；无令牌时等价于直接 `send()`。
+async fn send_cancellable(
+    req: reqwest::RequestBuilder,
+    cancel: Option<&crate::cancel::CancelToken>,
+    context_msg: &'static str,
+) -> Result<reqwest::Response> {
+    match cancel {
+        Some(c) => tokio::select! {
+            biased;
+            _ = c.cancelled() => Err(crate::cancel::CancelledError.into()),
+            r = req.send() => r.context(context_msg),
+        },
+        None => req.send().await.context(context_msg),
     }
 }
 

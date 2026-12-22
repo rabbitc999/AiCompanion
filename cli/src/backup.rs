@@ -42,13 +42,11 @@ impl Default for BackupConfig {
     }
 }
 
-/// 启动同步服务并阻塞处理连接，直到进程结束。
-/// 参数 `config` 为监听与目录配置；失败原因：目录创建或端口绑定失败。
-pub fn run(config: &BackupConfig) -> Result<()> {
+/// 准备备份目录并绑定 TCP 监听端口；失败原因：目录创建失败或端口绑定失败。
+fn bind_listener(config: &BackupConfig) -> Result<(TcpListener, PathBuf)> {
     fs::create_dir_all(&config.dir)
         .with_context(|| format!("无法创建备份目录：{}", config.dir.display()))?;
     let dir = fs::canonicalize(&config.dir).unwrap_or_else(|_| config.dir.clone());
-
     let listener = TcpListener::bind((config.bind.as_str(), config.port))
         .with_context(|| format!("无法监听 {}:{}", config.bind, config.port))?;
     println!("手机备份同步服务已启动");
@@ -56,7 +54,11 @@ pub fn run(config: &BackupConfig) -> Result<()> {
     println!("备份目录：{}", dir.display());
     println!("手机与电脑需在同一 Wi-Fi；Windows 首次运行请在防火墙放行该端口。");
     println!("协议：UPLOAD / DOWNLOAD，传输内容是已加密的 .bak，密码不会上网。");
+    Ok((listener, dir))
+}
 
+/// 监听循环：每个连接交给独立线程处理（阻塞直到 listener 关闭）。
+fn accept_loop(listener: TcpListener, dir: PathBuf) {
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
@@ -70,6 +72,21 @@ pub fn run(config: &BackupConfig) -> Result<()> {
             Err(err) => eprintln!("接受连接失败：{err}"),
         }
     }
+}
+
+/// 启动同步服务并阻塞处理连接，直到进程结束。
+/// 参数 `config` 为监听与目录配置；失败原因：目录创建或端口绑定失败。
+pub fn run(config: &BackupConfig) -> Result<()> {
+    let (listener, dir) = bind_listener(config)?;
+    accept_loop(listener, dir);
+    Ok(())
+}
+
+/// 后台启动同步服务（供 `--serve` 与本地 API / 机器人通道同开）：
+/// 只做绑定与起线程，立即返回；绑定失败返回错误，由调用方决定是否只告警。
+pub fn start(config: &BackupConfig) -> Result<()> {
+    let (listener, dir) = bind_listener(config)?;
+    thread::spawn(move || accept_loop(listener, dir));
     Ok(())
 }
 

@@ -118,6 +118,12 @@
                     style="@style/QqRowDivider" />
 
                 <include
+                    android:id="@+id/rowExportCharacter"
+                    layout="@layout/item_settings_row" />
+
+                <View style="@style/QqRowDivider" />
+
+                <include
                     android:id="@+id/rowExportMd"
                     layout="@layout/item_settings_row" />
 

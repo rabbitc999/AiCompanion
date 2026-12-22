@@ -14,20 +14,26 @@
 
 use crate::ai::{AiClient, Message, Reply, Role};
 use crate::assembler::{self, PromptInput};
+use crate::cancel::{CancelToken, CancelledError};
 use crate::companion;
 use crate::context::{self, AssembleInput};
 use crate::mood;
 use crate::plugin::PluginManager;
-use crate::reply::{self, ChatReply, ReplyImage};
+use crate::reply::{self, ChatReply, ReplyFile, ReplyImage};
 use crate::storage::{ChatSession, CompanionProfile, GlobalSettings, RelationPoint, Store};
 use crate::summary;
 use anyhow::Result;
+use std::sync::Arc;
 
 /// 单轮内最多允许的工具调用轮数，防止工具互相触发导致死循环。
 pub const MAX_TOOL_ROUNDS: usize = 8;
 
-/// 一次 turn 的结果，包含给 UI 展示所需的信息。
-#[derive(Debug, Default)]
+/// 流式回调里的轮次分隔信号：工具循环每进入一轮新的模型请求前回调一次，
+/// 调用方据此清空原始流缓冲重新提取正文预览（否则上一轮的工具 JSON 会混进下一轮）。
+pub const STREAM_ROUND_RESET: &str = "\u{1}__round_reset__";
+
+/// 一次 turn 的结果，包含给 UI / QQ / 本地 API 展示所需的信息。
+#[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct TurnOutcome {
     pub text: String,
     pub bubbles: Vec<String>,
@@ -39,6 +45,40 @@ pub struct TurnOutcome {
     pub mood_label: String,
     pub summary_updated: bool,
     pub image_paths: Vec<std::path::PathBuf>,
+    /// 模型产出的文档文件（file[]）与 image[type=html] 落盘后的路径。
+    pub file_paths: Vec<std::path::PathBuf>,
+}
+
+/// 一轮对话的输入：用户打的字 + 当前轮文件正文 + 当前轮图片（data URL）+ 落库展示文本。
+///
+/// 与手机端 `DshContext.assemble(current, currentImages, currentFiles)` 对齐：
+/// - 文件正文只追加到**当前轮** user 消息末尾，不进历史；
+/// - 图片只挂到当前轮 user 消息（多模态 `image_url`），历史里只留 `[图片]` 占位；
+/// - 落库正文用 `stored_text`（含 `[图片]` / `[文件: 名]` 占位），并把落盘图片路径写进消息的
+///   `attachments` 字段（本地消息记录能看到用户发来的图）。
+#[derive(Debug, Clone, Default)]
+pub struct TurnInput {
+    /// 用户打的字（模型正文主体；也用于情绪/关系评价、on_outbound、插件）。
+    pub text: String,
+    /// 当前轮文件正文块（`【文件: 名】\n正文\n【文件到此结束】`），只进当前轮，不落库。
+    pub file_text: String,
+    /// 当前轮图片 data URL（`data:image/...;base64,...`），只进当前轮，不落库。
+    pub images: Vec<String>,
+    /// 用户发来的图片落盘路径：写进该条用户消息的 `attachments`，供历史/本地 GUI 展示。
+    pub image_paths: Vec<String>,
+    /// 落库与历史展示文本（占位版）；空则用 `text`。
+    pub stored_text: String,
+}
+
+impl TurnInput {
+    /// 纯文本输入（REPL / 本地 API 的普通一轮）。
+    pub fn from_text(text: impl Into<String>) -> Self {
+        Self { text: text.into(), ..Default::default() }
+    }
+    /// 落库展示文本：优先 stored_text，否则用原始文字。
+    pub fn display_text(&self) -> &str {
+        if self.stored_text.trim().is_empty() { &self.text } else { &self.stored_text }
+    }
 }
 
 /// 落库时给消息带上毫秒时间戳，UI 才能按 5 分钟分组显示时间分隔条；
@@ -60,50 +100,111 @@ fn direct_chat_reply(d: crate::plugin::DirectReply) -> ChatReply {
     }
 }
 
-/// 单聊引擎。持有角色档案、会话、全局设置，一次一个角色（对应手机端单聊只有一个会话）。
-pub struct CompanionEngine<'a> {
-    pub ai: &'a AiClient,
-    pub plugins: &'a PluginManager,
-    pub store: &'a Store,
+/// 单聊引擎。持有角色档案、会话、全局设置与共享依赖（Arc），一次一个实例。
+/// `instance_id` 是存储目录名与插件隔离键；`companion.name` 是给模型看的显示名，
+/// QQ 克隆场景下二者不同（目录 `qqBot@hash`，显示名仍是模板里的名字）。
+pub struct CompanionEngine {
+    pub ai: Arc<AiClient>,
+    pub plugins: Arc<PluginManager>,
+    pub store: Arc<Store>,
     pub companion: CompanionProfile,
     pub session: ChatSession,
-    pub settings: crate::storage::GlobalSettings,
+    pub settings: GlobalSettings,
+    pub instance_id: String,
+    /// 本轮取消令牌，服务层每次 turn 时替换；默认未取消。
+    pub cancel: CancelToken,
 }
 
-impl<'a> CompanionEngine<'a> {
-    /// 构造引擎。每轮从 store 读会话，避免跨角色污染。
-    /// `ai`/`plugins`/`store` 为共享依赖，`settings` 全局设置，`companion` 为当前角色档案。
+impl CompanionEngine {
+    /// 为本地角色构造引擎：实例目录名 = 角色显示名。
     pub fn new(
-        ai: &'a AiClient,
-        plugins: &'a PluginManager,
-        store: &'a Store,
+        ai: Arc<AiClient>,
+        plugins: Arc<PluginManager>,
+        store: Arc<Store>,
         settings: &GlobalSettings,
         companion: CompanionProfile,
     ) -> Self {
-        let session = store.load_session(&companion.name).unwrap_or_default();
-        Self { ai, plugins, store, companion, session, settings: settings.clone() }
+        let instance_id = companion.name.clone();
+        Self::open(instance_id, ai, plugins, store, settings, companion)
     }
 
-    /// 执行一轮用户输入（完整单聊链路）。
-    /// 执行一轮用户输入（完整单聊链路）：组装上下文 → 工具循环 → 解析 → afterReply → 落库。
-    /// `user_input` 为用户输入，`on_delta` 为流式文本回调；返回本轮展示所需的结果。
-    pub async fn turn<F>(&mut self, user_input: &str, mut on_delta: F) -> Result<TurnOutcome>
+    /// 按指定实例目录名打开引擎（QQ 克隆 / 模板克隆用）。
+    /// 每轮开始时从 store 读会话，避免跨实例污染。
+    pub fn open(
+        instance_id: impl Into<String>,
+        ai: Arc<AiClient>,
+        plugins: Arc<PluginManager>,
+        store: Arc<Store>,
+        settings: &GlobalSettings,
+        companion: CompanionProfile,
+    ) -> Self {
+        let instance_id = instance_id.into();
+        let session = store.load_session(&instance_id).unwrap_or_default();
+        Self { ai, plugins, store, companion, session, settings: settings.clone(), instance_id, cancel: CancelToken::new() }
+    }
+
+    /// 更换本轮取消令牌（服务层 / QQ `/stop` 用）。
+    pub fn set_cancel(&mut self, cancel: CancelToken) { self.cancel = cancel; }
+
+    /// 执行一轮用户输入（完整单聊链路），使用引擎当前的取消令牌。
+    pub async fn turn<F>(&mut self, user_input: &str, on_delta: F) -> Result<TurnOutcome>
+    where
+        F: FnMut(&str),
+    {
+        let cancel = self.cancel.clone();
+        self.turn_with_cancel(user_input, on_delta, cancel).await
+    }
+
+    /// 执行一轮纯文本用户输入。`user_input` 为用户输入，`on_delta` 为流式文本回调；
+    /// `cancel` 触发时返回 [`CancelledError`]。
+    pub async fn turn_with_cancel<F>(&mut self, user_input: &str, on_delta: F, cancel: CancelToken) -> Result<TurnOutcome>
+    where
+        F: FnMut(&str),
+    {
+        self.turn_input_with_cancel(&TurnInput::from_text(user_input), on_delta, cancel).await
+    }
+
+    /// 执行一轮带附件（文件正文 / 图片 / 用户图片落盘路径）的输入。
+    /// 链路与纯文本相同：组装上下文 → 工具循环 → 解析 → afterReply → 落库。
+    pub async fn turn_input_with_cancel<F>(&mut self, input: &TurnInput, mut on_delta: F, cancel: CancelToken) -> Result<TurnOutcome>
     where
         F: FnMut(&str),
     {
         let now = chrono::Local::now().timestamp_millis();
         let name = self.companion.name.clone();
-        // 会话隔离存储按角色分区；出站改写只影响发给模型的内容，原文仍进 DB / 气泡。
-        self.plugins.set_conversation_id(&name);
-        let outbound = self.plugins.on_outbound(user_input, &name);
+        let dir = self.instance_id.clone();
+        // 会话隔离存储按实例分区；出站改写只影响发给模型的内容，原文仍进 DB / 气泡。
+        self.plugins.set_conversation_id(&dir);
+        let outbound = self.plugins.on_outbound(&input.text, &dir);
+        // 当前轮模型正文 = 用户文字（经 on_outbound）+ 文件正文块；只发图无文字时用占位文本当正文。
+        let mut current_text = outbound.clone();
+        if !input.file_text.trim().is_empty() {
+            if current_text.trim().is_empty() {
+                current_text = input.file_text.clone();
+            } else {
+                current_text.push_str("\n\n");
+                current_text.push_str(&input.file_text);
+            }
+        }
+        if current_text.trim().is_empty() {
+            current_text = input.display_text().to_string();
+        }
         let (personality, mut relation, mood_profile) = assembler::parse_all(&self.companion.personality);
 
         // ---- 1. 情绪：读取当前状态（惰性衰减），评价用户输入伤害/道歉 ----
-        let mut events = self.store.load_mood_events(&name)?;
+        let mut events = self.store.load_mood_events(&dir)?;
         let mood_state = mood::state_at(&events, &mood_profile, now);
 
         // ---- 2. 组装稳定区 + 动态区 ----
         let tool_catalog = self.plugins.catalog_text();
+        // 关心次数（动态区）：从历史消息统计，开关默认开启；关闭时不注入。
+        let history_for_care: Vec<Message> = self.session.messages.iter()
+            .filter_map(|v| serde_json::from_value::<Message>(v.clone()).ok())
+            .collect();
+        let care_note = crate::care::note(
+            &crate::care::stats_from_messages(&history_for_care),
+            self.settings.reduce_care_frequency,
+        );
         let prompt_input = PromptInput {
             name: &name,
             personality: &personality,
@@ -119,6 +220,7 @@ impl<'a> CompanionEngine<'a> {
             mood_profile: Some(&mood_profile),
             mood_enabled: self.settings.mood_enabled,
             voice_enabled: self.settings.voice_enabled,
+            care: care_note,
         };
         let system = assembler::stable_system(&prompt_input);
         let volatile = assembler::volatile_context(&prompt_input);
@@ -127,7 +229,7 @@ impl<'a> CompanionEngine<'a> {
         let ctx = serde_json::json!({
             "input": outbound.clone(),
             "text": outbound,
-            "conversation_id": name,
+            "conversation_id": dir,
             "model": self.ai.model(),
             "messages": self.session.messages.len(),
             "companion": name,
@@ -144,7 +246,8 @@ impl<'a> CompanionEngine<'a> {
             plugin_context,
             user_nickname: String::new(), // 已进 volatile_single
             history: &history,
-            current: &outbound,
+            current: &current_text,
+            current_images: &input.images,
             max_turns: crate::context::MAX_TURNS,
             max_context_chars: crate::context::MAX_CONTEXT_CHARS,
         });
@@ -157,12 +260,19 @@ impl<'a> CompanionEngine<'a> {
         // 工具返回的 direct_reply 直接上屏，不再让模型二次生成（猜拳实测二次生成常吐空白）。
         let mut direct: Option<ChatReply> = None;
         'tool_loop: for round in 0..=MAX_TOOL_ROUNDS {
+            if cancel.is_cancelled() { return Err(CancelledError.into()); }
+            on_delta(STREAM_ROUND_RESET);
             let reply: Reply = if round == MAX_TOOL_ROUNDS {
-                self.ai.chat(&working, &[], &mut on_delta).await?
+                self.ai.chat_cancellable(&working, &[], &mut on_delta, &cancel).await?
             } else {
-                self.ai.chat(&working, &tools, &mut on_delta).await?
+                self.ai.chat_cancellable(&working, &tools, &mut on_delta, &cancel).await?
             };
             raw_reply = reply.text.clone();
+            if std::env::var("AI_REPLY_DEBUG_RAW").map(|v| v == "1").unwrap_or(false) {
+                eprintln!("[debug] round={round} text_len={} tool_calls={} head={:?}",
+                    reply.text.len(), reply.tool_calls.len(),
+                    reply.text.chars().take(160).collect::<String>());
+            }
 
             // 3a. OpenAI function calling 工具（CLI 插件主路径）
             if !reply.tool_calls.is_empty() && round < MAX_TOOL_ROUNDS {
@@ -172,6 +282,8 @@ impl<'a> CompanionEngine<'a> {
                     tool_calls: Some(reply.tool_calls.clone()),
                     tool_call_id: None,
                     name: None,
+                    images: Vec::new(),
+                    attachments: Vec::new(),
                 });
                 outcome.tool_rounds += 1;
                 for call in &reply.tool_calls {
@@ -226,20 +338,37 @@ impl<'a> CompanionEngine<'a> {
         let reply = direct.unwrap_or_else(|| reply::parse(&raw_reply));
         if reply.silent {
             outcome.silent = true;
-            self.persist(&name)?;
+            self.persist()?;
             return Ok(outcome);
         }
         outcome.text = reply.text.clone();
         outcome.bubbles = reply::bubbles(&reply.text, 6);
 
-        // ---- 5. 图片落盘到对应聊天的 images 目录 ----
-        let saved_images = self.store.save_images(&name, &reply.images)?;
+        // ---- 5. 图片与文件落盘：svg 图进 images/；html 图与 file[] 进 files/ ----
+        let mut raster_images: Vec<ReplyImage> = Vec::new();
+        let mut generated_files: Vec<ReplyFile> = Vec::new();
+        for (i, image) in reply.images.iter().enumerate() {
+            if image.kind.eq_ignore_ascii_case("html") {
+                generated_files.push(ReplyFile {
+                    name: format!("image-{i}.html"),
+                    content: image.clean_content(),
+                });
+            } else {
+                raster_images.push(image.clone());
+            }
+        }
+        generated_files.extend(reply.files.iter().cloned());
+        let saved_images = self.store.save_images(&dir, &raster_images)?;
         outcome.image_paths = saved_images.clone();
+        let saved_files = self.store.save_files(&dir, &generated_files)?;
+        outcome.file_paths = saved_files.clone();
         let mut display_parts = outcome.bubbles.clone();
-        if !saved_images.is_empty() {
-            let placeholders: Vec<String> = saved_images.iter()
+        if !saved_images.is_empty() || !saved_files.is_empty() {
+            let mut placeholders: Vec<String> = saved_images.iter()
                 .map(|p| format!("[图片: {}]", p.file_name().unwrap_or_default().to_string_lossy()))
                 .collect();
+            placeholders.extend(saved_files.iter()
+                .map(|p| format!("[文件: {}]", p.file_name().unwrap_or_default().to_string_lossy())));
             if display_parts.is_empty() {
                 display_parts.push(placeholders.join("\n"));
             } else {
@@ -251,7 +380,7 @@ impl<'a> CompanionEngine<'a> {
         let mut mood_outcome = MoodOutcome::default();
         if self.settings.mood_enabled {
             // 客户端评价兜底优先，命中则跳过模型 directive 避免双计
-            let appraised = mood::appraise_input(&mood_state, user_input, &mood_profile, now);
+            let appraised = mood::appraise_input(&mood_state, &input.text, &mood_profile, now);
             let event = appraised.or_else(|| {
                 reply.mood.as_ref().and_then(|d| mood::apply_directive(&mood_state, d, &mood_profile, now, &events))
             });
@@ -269,7 +398,7 @@ impl<'a> CompanionEngine<'a> {
             }
         }
         outcome.mood_label = mood_outcome.label.clone();
-        self.store.save_mood_events(&name, &events)?;
+        self.store.save_mood_events(&dir, &events)?;
 
         // 关系演化
         if !self.settings.relation_locked {
@@ -281,7 +410,7 @@ impl<'a> CompanionEngine<'a> {
                 .take(7)
                 .map(|m| m.text().to_string())
                 .collect();
-            recent_user_texts.insert(0, user_input.to_string());
+            recent_user_texts.insert(0, input.text.clone());
             recent_user_texts.retain(|t| !t.starts_with("[[SILENCE]]"));
             let (updated, note) = relation.apply_relation(
                 reply.relation.as_ref(),
@@ -292,7 +421,7 @@ impl<'a> CompanionEngine<'a> {
             if updated.affinity != relation.affinity || updated.kind != relation.kind || updated.stability != relation.stability {
                 let delta = updated.affinity - relation.affinity;
                 if delta != 0 {
-                    self.store.append_relation_point(&name, RelationPoint {
+                    self.store.append_relation_point(&dir, RelationPoint {
                         at: now, value: updated.affinity, delta, note: note.clone(),
                     })?;
                 }
@@ -303,7 +432,16 @@ impl<'a> CompanionEngine<'a> {
         }
 
         // ---- 7. 落库：用户输入 + 助手回复（成功才落，失败输入不进历史）----
-        self.session.messages.push(stored_message(Message::user(user_input), now)?);
+        self.session.messages.push(stored_message(Message::user(input.display_text()), now)?);
+        if !input.image_paths.is_empty() {
+            // 把用户发来的图片落盘路径写进刚落的这条用户消息（attachments 字段），本地历史/API 可读取；
+            // 不进 prompt（context 组历史时只读 content，request JSON 也不带 attachments）。
+            if let Some(last) = self.session.messages.last_mut() {
+                if let Some(obj) = last.as_object_mut() {
+                    obj.insert("attachments".into(), serde_json::json!(input.image_paths));
+                }
+            }
+        }
         if mood_outcome.silent_started {
             // 沉默轮落已读占位，不显示气泡（手机端 [[SILENCE]]，不进模型上下文）
             self.session.messages.push(stored_message(Message::assistant(mood::SILENCE_MARKER), now)?);
@@ -344,19 +482,19 @@ impl<'a> CompanionEngine<'a> {
             }
         }
         outcome.summary_updated = summary_updated;
-        self.persist(&name)?;
+        self.persist()?;
         self.plugins.notify_message(&serde_json::json!({
-            "input": user_input, "output": &reply.text,
+            "input": input.text, "output": &reply.text,
             "tool_rounds": outcome.tool_rounds, "companion": &name,
             "affinity": relation.affinity,
         }));
         Ok(outcome)
     }
 
-    /// 把角色档案与会话一起写回存储。
-    fn persist(&self, name: &str) -> Result<()> {
-        self.store.save_companion(&self.companion)?;
-        self.store.save_session(name, &self.session)
+    /// 把角色档案与会话一起写回存储（实例目录与显示名分离）。
+    fn persist(&self) -> Result<()> {
+        self.store.save_companion_at(&self.instance_id, &self.companion)?;
+        self.store.save_session(&self.instance_id, &self.session)
     }
 }
 

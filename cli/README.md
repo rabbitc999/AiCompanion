@@ -71,7 +71,7 @@ Windows 下把 `./target/release/ai-reply-cli` 换成 `target\release\ai-reply-c
 # 兼容旧字段：只写一个目录时用它（源码真相源就是项目根 plugins/）
 plugins_dir = "plugins"
 # 插件源码真相源，CLI 只读这里；不要加 assets 路径（那是构建产物）
-plugin_paths = ["plugins"]
+plugin_paths = ["../plugins"]
 ```
 
 从别的目录启动时可用环境变量整体覆盖（逗号分隔）：
@@ -97,7 +97,7 @@ plugin_paths = ["plugins"]
 | `/summary [show\|edit]` | 查看/改写聊天记忆 |
 | `/images` | 列出已保存的图片 |
 | `/set <mood\|silence\|summary\|voice> <on\|off>` | 全局开关 |
-| `/plugins` `/model <名字>` `/tokens` `/settings` `/clear` `/exit` | 其它 |
+| `/plugins` `/model <名字>` `/tokens` `/settings` `/clear` `/exit` | 其它（`/set care on|off` 开关「减少关心频率」，默认开） |
 
 ## 数据存哪
 
@@ -134,16 +134,43 @@ plugin_paths = ["plugins"]
 | `AI_REPLY_NO_STREAM` | 设为 `1` 强制非流式 |
 | `AI_REPLY_PLUGIN_PATHS` | 逗号分隔的插件根目录，整体覆盖 `app.plugin_paths` |
 
+### 角色导入 / 导出（统一 JSON，App 与 CLI 互通）
+
+```bash
+# REPL 内
+/export 糖糖 --memory --out 糖糖.character.json     # 带聊天记忆导出（默认仅人设）
+/export 糖糖 --no-relation --no-name               # 不继承关系/好感度、不带名字
+/import 糖糖.character.json                        # 导入（重名自动加序号，如 糖糖2）
+```
+
+- 本机 API：`GET /api/v1/characters/:id/export?memory=1&relation=1&name=1` 返回 JSON 文件；`POST /api/v1/characters/import?name=新名字`（请求体为导出的 JSON 文本，`name` 可选覆盖）返回 `{name, created_traits, message_count, has_memory}`。
+- 文件格式 `format = "aicompanion.character"`、`version = 1`：`character`（人格 + AI 覆盖参数）、`customTraits`（选中标签的完整定义）、`options`（`includeMemory` / `includeRelation` / `includeName`）、可选 `memory`（摘要、游标、消息、好感变化、情绪事件）。
+- 导出选项：是否带记忆（默认关）、是否继承好感度/关系（默认开，关掉则重置为陌生人 30）、是否继承角色名（默认开，关掉时文件不带名字，导入用默认名「糖糖」）。
+- 自定义性格：导入时按类别、描述、示例、矛盾逐项比对系统内置 / 本机自定义定义；本机没有的自动创建；同名但定义不符时自动创建 `咸鱼2`、`咸鱼3`… 并把角色里选中的名字改成新名字后导入；完全一致则复用。
+
+### 开机自启动（`--install-autostart` / `[server].autostart`）
+
+```bash
+ai-reply-cli --serve --robot --config config.toml --install-autostart   # 登记后退出（--autostart 同义）
+ai-reply-cli --uninstall-autostart --config config.toml                 # 移除自启动
+```
+
+- 登记的是**当前这次命令**的启动形态：按 `--serve` / `--robot`（或 `--qq` / `--weixin`）与 `--config`（转为绝对路径）生成启动命令；单独执行 `--install-autostart` 时默认按 `--serve --robot` 登记。
+- Windows 写入当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `AiCompanionBot`，指向 `<data_dir>/autostart.cmd`（脚本里 `cd /d` 到安装时工作目录再启动 exe，保证 `.data` / `plugins` 等相对路径正确；注册表被权限或策略拦住时自动回退写「启动」文件夹的 `AiCompanionBot.cmd`）；Linux 写 `~/.config/autostart/aicompanion-bot.desktop`；macOS 写 `~/Library/LaunchAgents/com.aicompanion.bot.plist`。
+- 也可在 `config.toml` 的 `[server]` 里设 `autostart = true`：之后每次按服务形态（`--serve` / 机器人通道）启动都会自动确保自启动项已登记；设为 `false` 只是不自动登记，已登记的用 `--uninstall-autostart` 移除。
+- 自启动启动的是后台服务形态，不会进入 REPL；`--no-plugins` / `--port` / `--bind` 如果显式传了也会一并写进启动命令。
+
 ### 手机备份同步（`--sync`）
 
 给手机 App「数据中心 → 备份到电脑 / 从电脑加载最新备份」用的局域网 TCP 服务端，已焊进 CLI，不需要再单独跑一个二进制：
 
 ```bash
-ai-reply-cli --sync                                  # 默认监听 0.0.0.0:28302，备份落在 ./backups
+ai-reply-cli --sync                                  # 单独开备份同步：默认监听 0.0.0.0:28302，备份落在 ./backups
 ai-reply-cli --sync --port 28302 --dir D:/backups    # 也可命令行覆盖
+ai-reply-cli --serve --robot                         # --serve 也会顺带起步备份同步（读 [sync] 配置）
 ```
 
-也可在 `config.toml` 的 `[sync]` 段配置 `bind` / `port` / `dir`（命令行优先）。启动后：
+`--serve`（含 `[server].enabled = true` 的隐式 serve）默认会同时监听 `[sync].bind:port` 接收/下发手机备份；端口被占用等情况只在日志告警，不影响本地 API 与机器人通道。也可在 `config.toml` 的 `[sync]` 段配置 `bind` / `port` / `dir`（命令行 `--sync-*` 优先）。启动后：
 
 1. 手机和电脑连同一 Wi-Fi；在 App 数据中心填电脑的**局域网 IPv4**（如 `192.168.1.5`，不是 `127.0.0.1`）+ 端口 `28302`。
 2. 点「备份到电脑」上传加密 `.bak`，或点「从电脑加载最新备份」拉取目录里修改时间最新的一份。
@@ -290,7 +317,7 @@ end
 cargo test
 ```
 
-88 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、好感度封顶转稳定度、升格降格与冷静期、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**JSON 回复解析（围栏/截断/容错/连发拆分）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容。
+171 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、好感度封顶转稳定度、升格降格与冷静期、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
 
 端到端冒烟（本地 mock，不联网）：
 
@@ -300,6 +327,114 @@ target/debug/ai-reply-cli --config examples/smoke_companion.toml --new 小雪 --
 target/debug/ai-reply-cli --config examples/smoke_companion.toml -c 小雪 "帮我画只猫"   # 图片落盘
 target/debug/ai-reply-cli --config examples/smoke_companion.toml -c 小雪 "我们在一起吧"  # 关系/情绪演化
 ```
+
+## QQ 机器人 / 本地 API / 部署
+
+一个二进制多种运行方式：
+
+```bash
+cargo build --release
+./target/release/ai-reply-cli                       # REPL（原行为）
+./target/release/ai-reply-cli --qq-bind             # 扫码绑定 QQ 机器人（终端二维码/链接，凭据写入 data_dir/qq_credentials.json，0600）
+./target/release/ai-reply-cli --wx-bind             # 扫码登录微信 ClawBot（iLink；凭据写入 data_dir/weixin/credentials.json，0600）
+./target/release/ai-reply-cli --serve --robot --config config.toml   # 本地 API + QQ + 微信通道同开（等价 --serve --qq --weixin）
+./target/release/ai-reply-cli --bridge              # stdio JSON 帧桥（给其它语言宿主）
+```
+
+- **凭证**：优先环境变量 `QQBOT_APP_ID` / `QQBOT_APP_SECRET`，其次 `data_dir/qq_credentials.json`（扫码绑定生成）。**密钥不要写进仓库 / 文档 / 日志**；`config.toml` 只放非敏感项（白名单、端口、显示策略等），见 `config.example.toml` 的 `[qq]` / `[server]` 段。
+- **本地 API**（默认 `http://127.0.0.1:8893`，端口在 `[server].port`）：除 `/api/v1/health` 外都要 `Authorization: Bearer <token>`；token 在配置的 `token`，留空时首次启动生成到 `<data_dir>/server_token`（0600）。WS 用 `?token=` 订阅事件。接口表与事件见根目录 `doc/05-聊天机器人配置.md` 的「本地 HTTP / WebSocket API」一节。
+- **私聊白名单**：`[qq].c2c_mode = "allowlist"`（默认，空名单拒绝所有人）时需把对方 openid 填进 `c2c_allow`；首次联调可临时 `c2c_mode = "open"`，收到消息后日志会打印被拒 sender 的前 8 位，或让对方发 `/whoami`。
+- **群管理**：默认 `group_mode = "open"` + 必须 @bot；`group_admins = { "GROUP_OPENID" = ["MEMBER_OPENID"] }` 配管理员，管理员可用 `/mute` `/unmute` `/rule [群规]` `/new`，公开命令 `/help` `/status` `/whoami` `/bot-ping`。群聊与私聊都各自克隆模板角色（`qqBot` / `qqGroup`），会话 / 情绪 / 关系 / 记忆互相隔离。
+- **图片 / 文件**：模型产出的 SVG 在发送前栅格化成 **JPG**（`image_resolution = "720p" | "1080p" | "2K" | "4K"`，默认 1080p；档位指**宽度** 720/1080/2560/3840，高度按 SVG 原比例换算，不补白边不裁剪；透明底压平白底；4K JPG 超过 5MB 自动降档）；模型把 SVG/HTML 源码误写进正文或 ```svg 围栏/JSON `text` 时也会被自动摘出来当图片发；`image[type=html]` 与 `file[]` 以文件形式发送（清名 + 扩展名白名单 + 大小上限）。
+- **出站显示策略**：`strip_trailing_punctuation`（默认 true，去每条气泡末尾标点）与 `split_double_newline`（默认 true，双换行拆多条气泡）、`max_bubbles`（默认 4）；本地 API `GET/PATCH /api/v1/qq/config` 可热改，下一轮生效，不改库里的原文。
+- **C2C 流式**：`[qq].streaming = true` 开启（仅私聊；节流 ≥300ms、DONE 帧发全文；失败自动回退静态文本，群聊始终分片）。
+- **网关会话**：`data_dir/qqbot_session.json` 保存 `session_id + last_seq`，重启后先 RESUME；收到 4006/4007 / op9 自动清空。
+### 微信 ClawBot（iLink）通道
+
+- **登录**：手机微信需先开通 ClawBot（「设置 → 插件 → ClawBot」，iOS ≥ 8.0.70，安卓灰度中）。运行 `ai-reply-cli --wx-bind`，终端打印二维码，手机扫码；若手机显示数字验证码按提示输入；成功后凭据落 `data_dir/weixin/credentials.json`（0600），游标落 `data_dir/weixin/updates-buf.json`。
+- **启动**：`--weixin`（或 `--robot` 与 QQ 一起开，可与 `--serve` 同开），或 `[weixin].enabled = true`。环境变量 `WEIXIN_BOT_TOKEN` / `WEIXIN_BASE_URL` 可临时覆盖凭据与地址。
+- **角色**：每个微信用户首次发消息时克隆模板角色 `wxBot` 为 `wxBot@<hash8>`，会话 / 记忆 / 关系 / 情绪隔离（与 QQ 克隆同理）。想让微信用户默认用某个已有角色的人格：`[weixin] default_character = "角色名"`（克隆源改为该角色，目录仍是 `wxBot@<hash8>`）；改模板/源角色只影响之后的新克隆。
+- **协议**：纯 HTTP 长轮询（`getupdates` 35s）收消息，`sendmessage` 带入站 `context_token` 回发；文本按 `max_chunk`（默认 1500 字）分块，两次发送间隔 ≥ `send_interval_ms`（默认 2s），`ret=-2` 指数退避重试。只支持单聊；语音用腾讯服务端转写（`voice_item.text`）；入站图片走 CDN 下载 + AES-128-ECB 解密（`image_item.aeskey` / `media.aes_key`）后交给视觉模型；回复图片/文件发送暂不支持（会在回复里明确说明已生成在本地）。
+
+### 入站图片与文件识别（对齐手机端）
+
+- **图片**：QQ / 微信用户发来的图片都会下载 → 落盘到实例 `attachments/` → 以 `data:image/...;base64,...` 作为当前轮 `image_url` 多模态内容发给模型（历史轮只保留 `[图片]` 占位，不重发图片）。
+  - 当前模型服务不支持图片输入（带图请求返回 400）时自动**去掉图片重试一次**，并在用户文字后补一句「当前模型服务不支持图片输入，未能看到图片内容」，不会整轮报错。
+  - 用户发来的图片路径记录在该条用户消息的 `attachments` 字段里（`session.json` / 本地 API `/conversations/{id}/messages` 可读到），消息记录里能看到用户发过的图。
+  - 下载安全：仅 HTTPS（回环调试除外）、DNS 解析后拒绝内网/回环地址（SSRF 防护）、图片 ≤10MB、单轮最多 4 张。
+- **文件（QQ 通道）**：入站文件 / 文档附件下载后按手机端 `FileTextExtractor` 口径本地抽取正文，追加到**当前轮**用户消息末尾（不落库、不进后续历史）：
+  - 文本 / 代码（txt md csv json 代码等）：UTF-8 严格解，失败回退 GBK；`【文件: 名（大小）】…【文件到此结束】`；
+  - docx：解 zip 读 `word/document.xml` 取 `<w:t>` 文本、段落换行；xlsx：共享字符串表 + 第一张工作表（列用 tab、行用换行、缺列补位）；
+  - PDF：CLI 桌面端没有 Android `PdfRenderer`，改为抽 PDF 文本层（扫描件/加密文档会给出「没有可抽取文字层」说明）；
+  - 单文件 ≤6000 字（超出截断并标注），单轮最多 3 个文件；格式不支持 / 下载失败会写一段说明给模型。
+  - 微信通道 iLink 目前只接文字/图片/语音，文件消息暂按「格式暂不支持」回复。
+- **命令**：`/new` `/stop` `/status` `/whoami` `/help`；白名单 `[weixin].allow_users`（空=不限制）。
+- **本地 API**：`GET /api/v1/weixin/status`（连接状态、遮罩后的 bot_id、用户数、最近错误）；`/api/v1/health` 增加 `weixin_connected`。
+
+
+### 浏览器扫码登录（QQ / 微信合并页）
+
+不依赖桌面端或额外前端，`--serve` 起本地 API 后直接用浏览器打开 **`http://127.0.0.1:8893/`**：
+
+- 顶部两个 Tab：**QQ 机器人** / **微信 ClawBot**（旧地址 `/qq`、`/weixin` 仍可打开同一页面，按路径/`#weixin` 自动选 Tab）。
+- QQ Tab：生成二维码（`create_bind_task`）→ 手机 QQ 扫码 → 轮询绑定 → 解密 AppSecret 写入 `data_dir/qq_credentials.json` → 自动热启动 QQ 通道；按钮「重新登录 / 删除凭据（解绑）」。
+- 微信 Tab：生成二维码（`get_bot_qrcode`）→ 手机微信扫码 → 需要时页面输入手机上的数字验证码（`need_verifycode`）→ 过期自动刷新（≤3 次）→ 节点重定向 → 拿到 `bot_token` 写 `data_dir/weixin/credentials.json` → 自动热启动微信通道；按钮「重新登录 / 删除凭据（登出）」。
+- 扫码完成后只显示 **「登录完成」**，隐藏二维码与旧链接；此时可以点「重新登录」重新扫码（强制刷新二维码，旧轮询任务会被取消，不会事后写凭据），或点「删除凭据」清掉本地凭据并停掉通道。已有凭据/通道已启动时重新打开页面会直接显示「登录完成」，不会自动弹二维码。
+- 安全：默认回环绑定（`bind = 127.0.0.1`）时页面可直接打开，服务端把本机 token 以转义后的 JSON 注入 HTML（`window.__LOGIN_TOKEN__`），前端 TS 再以 `Authorization: Bearer` 调登录 API 并用 `history.replaceState` 清掉地址栏 `?token=`；Host/Origin 同源校验照旧（防 DNS rebinding），API 本身仍要求 token。非回环绑定时页面需要 `?token=<token>` 且需在 `cors_origins` 中放行该源。页面不显示 AppSecret / bot_token。
+- 相关接口：`POST /api/v1/qq/login/start[?force=1]`、`GET /api/v1/qq/login/status`、`POST /api/v1/qq/logout`；`POST /api/v1/weixin/login/start[?force=1]`、`GET /api/v1/weixin/login/status`、`POST /api/v1/weixin/login/verifycode`（`{"code":"123456"}`）、`POST /api/v1/weixin/logout`。
+- 静态资源：`GET /assets/login.js`、`GET /assets/login.css`（免 token，内容固定，`Cache-Control: no-store`）。
+- 来源与构建：页面源码在 `cli/web/`（`login.html` / `login.css` / `login.ts`），产出入库到 `cli/web/dist/`（`login.js` / `login.css`），Rust 用 `include_str!` 嵌入。改完前端后运行：
+  ```bash
+  python tools/build_cli.py --web-only   # 只重建 web 资源（TS→JS 用 Node 内置 stripTypeScriptTypes，无需 npm 包）
+  python tools/build_cli.py              # 重建 web 资源并 cargo build --offline（--release / --online 可选）
+  ```
+- 终端方式仍保留：`--qq-bind` / `--wx-bind` 适合无浏览器环境或服务器 SSH；页面与终端写的是同一份凭据文件。
+
+### Linux 常驻（systemd）
+
+```ini
+# /etc/systemd/system/ai-companion.service
+[Unit]
+Description=AiCompanion (QQ bot + local API)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ai-companion
+# 文件内容：QQBOT_APP_ID=... / QQBOT_APP_SECRET=...（chmod 600，不进仓库）
+EnvironmentFile=/etc/ai-companion/qqbot.env
+ExecStart=/opt/ai-companion/ai-reply-cli --serve --qq --config /opt/ai-companion/config.toml
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now ai-companion
+journalctl -u ai-companion -f
+```
+
+Windows 可用「任务计划程序」开机启动（触发器：系统启动；操作：`target\release\ai-reply-cli.exe --serve --qq --config config.toml`，勾选「不管用户是否登录都运行」）或 NSSM 注册为服务。系统环境变量 `QQBOT_APP_ID` / `QQBOT_APP_SECRET` 在服务/计划任务里同样生效。
+
+## 适用边界与免责条款
+
+CLI（含 QQ 机器人、微信 ClawBot、本地 API、手机备份接收与导出文件）只面向**合法、正当的个人陪伴与交流场景**。不得用于任何违法犯罪或侵害他人权益的活动，包括但不限于：
+
+- 诈骗（含「杀猪盘」、恋爱诈骗、投资理财诈骗、刷单返利、冒充身份骗钱等）；
+- 骚扰、辱骂、威胁、跟踪、敲诈勒索、侵犯隐私或人肉搜索；
+- 冒充他人或官方机构、伪造身份制造虚假信息误导他人；
+- 赌博、色情、暴力、恐怖主义或其他违法内容的生成与传播；
+- 批量注册 / 群发垃圾消息、绕过平台风控、盗用他人账号或凭据；
+- 其他违反当地法律法规、QQ 开放平台 / 微信 / ClawBot 等平台规则的行为。
+
+使用者应自行确认并遵守所在地区法律法规与平台协议，妥善保管 AppID / AppSecret / bot_token / API Key 与会话数据。本项目按「现状」提供，不保证对特定用途的适用性、连续性或准确性；因使用或无法使用本项目产生的账号封禁、数据丢失、第三方索赔等直接或间接损失，作者不承担责任。
+
+**使用者若将本 CLI 用于任何非法用途，一切后果由使用者自行承担，与作者无关**；作者不参与、不授权、也不认可任何此类使用。如发现被用于违法活动，请立即停止使用并自行删除相关程序与数据。
+
+本条款同样覆盖**经过修改、二次开发、重新打包或分发的 CLI / 机器人版本**（包括修改版 / 魔改版 App、CLI、配置与插件），相关后果由修改者、分发者与使用者自行承担，与作者无关。完整条款见根目录 [`README.md`](../README.md) 与 [`doc/05-聊天机器人配置.md`](../doc/05-聊天机器人配置.md)。
 
 ## License
 
