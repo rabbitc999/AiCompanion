@@ -92,3 +92,6 @@ third_party/LUA-HAL/*.a
 android-lua/target/
 android-lua/host-test/classes/
 
+# Windows 下 cargo 临时目录（TMP/TEMP 指到工作区）
+.cargo-tmp/
+

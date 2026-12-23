@@ -11,11 +11,8 @@
 //!   cargo run -- --character 小雪      指定角色
 //!   cargo run -- --new 小雪             新建角色
 //!   cargo run -- --config my.toml      指定配置文件
-//!   cargo run -- --serve               启动本地 HTTP/WS API（给 GUI）
-//!   cargo run -- --qq                  启动 QQ 机器人（可与 --serve 同开）
-//!   cargo run -- --robot               同时启动 QQ + 微信机器人通道（等价 --qq --weixin）
-//!   cargo run -- --serve --robot       本地 API + QQ + 微信同开
-//!   cargo run -- --serve --robot --install-autostart   登记开机自启动后退出
+//!   cargo run -- --serve               启动全量服务：本地 API / 管理台 + QQ + 微信 + 手机备份
+//!   cargo run -- --serve --install-autostart   登记开机自启动后退出
 //!   cargo run -- --bridge              stdio JSON 帧桥（给其它语言宿主）
 
 use anyhow::{anyhow, Result};
@@ -37,7 +34,7 @@ use std::sync::Arc;
 
 /// 命令行参数：配置文件、单次提问、模型、插件开关、角色操作与各运行模式。
 #[derive(Parser, Debug)]
-#[command(name = "ai-reply-cli", version, about = "陪伴Ta CLI — 单聊完整移植 + Lua 插件 + QQ 机器人")]
+#[command(name = "ai-reply-cli", version, about = "陪伴Ta CLI — 单聊完整移植 + Lua 插件 + QQ / 微信机器人 + 本地服务")]
 struct Cli {
     #[arg(long, default_value = "config.toml")]
     config: PathBuf,
@@ -65,24 +62,15 @@ struct Cli {
     /// 同步服务备份目录，覆盖 config 的 [sync].dir。
     #[arg(long)]
     sync_dir: Option<PathBuf>,
-    /// 启动本地 HTTP/WS API（给本地 GUI 对接）；可与 --qq 同开。
+    /// 启动全量服务：本地 HTTP/WS API、浏览器管理台、QQ 机器人、微信 ClawBot 与手机备份同步。
     #[arg(long)]
     serve: bool,
-    /// 启动 QQ 机器人（使用 [qq] 配置与 QQBOT_APP_ID/QQBOT_APP_SECRET）。
-    #[arg(long)]
-    qq: bool,
-    /// 同时启动 QQ 与微信机器人通道（等价于 --qq --weixin，可与 --serve 同开）。
-    #[arg(long)]
-    robot: bool,
     /// 启动 stdio JSON 帧桥（给非 Rust 宿主）。
     #[arg(long)]
     bridge: bool,
     /// 发起 QQ 机器人扫码绑定（终端二维码 / 链接），成功后写入 data_dir/qq_credentials.json。
     #[arg(long)]
     qq_bind: bool,
-    /// 启动微信 ClawBot（iLink）通道（可与 --serve / --qq 同开）。
-    #[arg(long)]
-    weixin: bool,
     /// 发起微信 ClawBot 扫码登录，凭据写入 data_dir/weixin/credentials.json。
     #[arg(long)]
     wx_bind: bool,
@@ -92,7 +80,7 @@ struct Cli {
     /// 覆盖本地 API 绑定地址。
     #[arg(long)]
     bind: Option<String>,
-    /// 安装开机（登录）自启动：按当前 --serve / --robot / --config 等参数登记，完成后退出。
+    /// 安装开机（登录）自启动：按 --serve 全量服务登记，完成后退出。
     #[arg(long, visible_alias = "autostart")]
     install_autostart: bool,
     /// 卸载开机（登录）自启动：删除系统登记项与启动脚本，完成后退出。
@@ -138,29 +126,13 @@ fn backup_config(cli: &Cli, cfg: &Config) -> backup::BackupConfig {
 }
 
 /// 计算开机自启动的启动命令：以当前 exe / 工作目录 / 配置路径为基准，
-/// 保留本次生效的 --serve 与通道参数（未指定任何模式时默认 --serve --robot）。
-fn auto_launch_spec(cli: &Cli, cfg: &Config, serve_mode: bool, want_qq: bool, want_weixin: bool) -> Result<companion_core::autostart::LaunchSpec> {
+/// 统一登记 `--serve` 全量服务（API / 管理台 + QQ + 微信 + 手机备份）。
+fn auto_launch_spec(cli: &Cli, cfg: &Config) -> Result<companion_core::autostart::LaunchSpec> {
     let cwd = std::env::current_dir()?;
     let exe = std::env::current_exe()?;
     let config_abs = if cli.config.is_absolute() { cli.config.clone() } else { cwd.join(&cli.config) };
-    let mut serve = serve_mode;
-    let mut qq = want_qq || cfg.qq.enabled;
-    let mut wx = want_weixin || cfg.weixin.enabled;
-    if !serve && !qq && !wx {
-        // 单独 --install-autostart：默认按完整机器人服务登记
-        serve = true;
-        qq = true;
-        wx = true;
-    }
-    let mut args: Vec<String> = Vec::new();
-    if serve { args.push("--serve".into()); }
-    if qq && wx {
-        args.push("--robot".into());
-    } else if qq {
-        args.push("--qq".into());
-    } else if wx {
-        args.push("--weixin".into());
-    }
+    let mut args: Vec<String> = vec!["--serve".into()];
+    if cli.hide_console { args.push("--hide-console".into()); }
     if let Some(port) = cli.port {
         args.push("--port".into());
         args.push(port.to_string());
@@ -177,21 +149,22 @@ fn auto_launch_spec(cli: &Cli, cfg: &Config, serve_mode: bool, want_qq: bool, wa
     Ok(companion_core::autostart::LaunchSpec { workdir: cwd, program: exe, args, launcher })
 }
 
-/// 主流程：解析参数与配置 → 同步服务分流 → 初始化服务 → API / QQ / 桥 / 单次问答 / REPL。
+/// 主流程：解析参数与配置 → 同步服务分流 → 初始化服务 → 全量服务 / 桥 / 单次问答 / REPL。
 async fn run() -> Result<()> {
     let cli = Cli::parse();
-    let want_qq = cli.qq || cli.robot;
-    let want_weixin = cli.weixin || cli.robot;
-    let headless = cli.sync || cli.serve || want_qq || want_weixin || cli.bridge || cli.qq_bind || cli.wx_bind
+    let headless = cli.sync || cli.serve || cli.bridge || cli.qq_bind || cli.wx_bind
         || cli.install_autostart || cli.uninstall_autostart;
     // 无头模式只解析配置、不校验 API Key（GUI 可能只是来看设置；QQ 缺 Key 时 turn 会报 AUTH）。
     let mut cfg = if headless { Config::parse(&cli.config)? } else { Config::load(&cli.config)? };
+    // --serve 启动全量服务；[server].enabled = true 等价。
+    let serve_mode = cli.serve || cfg.server.enabled;
 
-    // 同步服务独立分流：不加载 AI / 插件 / 角色，纯 TCP 备份中转。
+    // ---- 纯备份同步模式（--sync）：不加载 AI / 插件 / 角色，只做 TCP 备份中转 ----
     if cli.sync {
         return backup::run(&backup_config(&cli, &cfg));
     }
 
+    // ---- 命令行覆盖配置（模型 / 端口 / 绑定地址 / 禁用插件）----
     if let Some(model) = &cli.model {
         cfg.api.model = model.clone();
     }
@@ -218,8 +191,7 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     if cli.install_autostart {
-        let serve_early = cli.serve || cfg.server.enabled;
-        let spec = auto_launch_spec(&cli, &cfg, serve_early, want_qq, want_weixin)?;
+        let spec = auto_launch_spec(&cli, &cfg)?;
         let launcher = companion_core::autostart::install(&spec)?;
         println!("已设置开机自启动：{}", spec.command_line());
         println!("启动脚本：{}", launcher.display());
@@ -258,76 +230,49 @@ async fn run() -> Result<()> {
         return companion_core::bridge::run(service.clone()).await;
     }
 
-    // serve 模式下通道启动失败不退出：浏览器登录页（/qq、/weixin）可用于重新扫码/绑定。
-    let serve_mode = cli.serve || cfg.server.enabled;
-
-    // [server].autostart = true：每次按服务形态启动时自动确保自启动项已登记（失败只告警，不影响本次启动）
-    if cfg.server.autostart && (serve_mode || want_qq || want_weixin || cfg.qq.enabled || cfg.weixin.enabled) {
-        match auto_launch_spec(&cli, &cfg, serve_mode, want_qq, want_weixin) {
-            Ok(spec) => match companion_core::autostart::install(&spec) {
-                Ok(_) => eprintln!("[autostart] 已按 [server].autostart=true 登记开机自启动"),
-                Err(e) => eprintln!("[autostart] 登记失败（继续启动）：{e:#}"),
-            },
-            Err(e) => eprintln!("[autostart] 生成自启动命令失败（继续启动）：{e:#}"),
-        }
-    }
-
-    // ---- 手机备份同步（--serve 同开：手机「备份到电脑 / 从电脑加载」直接连上来）----
+    // ---- 全量服务（--serve）：本地 API / 管理台 + QQ + 微信 + 手机备份 ----
+    // 任一通道启动失败都不退出，浏览器「机器人管理」里可重新扫码登录。
     if serve_mode {
+        // [server].autostart = true：每次启动时自动确保自启动项已登记（失败只告警，不影响本次启动）
+        if cfg.server.autostart {
+            match auto_launch_spec(&cli, &cfg) {
+                Ok(spec) => match companion_core::autostart::install(&spec) {
+                    Ok(_) => eprintln!("[autostart] 已按 [server].autostart=true 登记开机自启动"),
+                    Err(e) => eprintln!("[autostart] 登记失败（继续启动）：{e:#}"),
+                },
+                Err(e) => eprintln!("[autostart] 生成自启动命令失败（继续启动）：{e:#}"),
+            }
+        }
+
+        // 手机备份同步：手机「备份到电脑 / 从电脑加载」直接连上来
         if let Err(e) = backup::start(&backup_config(&cli, &cfg)) {
             eprintln!("[backup] 手机备份服务未启动（继续提供本地 API）：{e:#}");
         }
-    }
 
-    // ---- QQ 机器人（可选与 --serve 同开）----
-    let qq_handle = if want_qq || cfg.qq.enabled {
-        match companion_core::qqbot::start(service.clone()).await {
+        // QQ 机器人：旧配置 [qq].enabled 仅作兼容保留，--serve 下始终尝试启动；
+        // 未扫码 / 凭证失效时只告警，浏览器管理台「机器人管理」里可随时扫码热启动。
+        let qq_handle = match companion_core::qqbot::start(service.clone()).await {
             Ok(h) => Some(h),
             Err(e) => {
-                if want_qq && !serve_mode {
-                    return Err(e);
-                }
-                eprintln!("[qq] 启动失败（继续提供本地 API/登录页）：{e:#}");
+                eprintln!("[qq] 启动失败（继续提供本地 API/管理台）：{e:#}");
                 None
             }
-        }
-    } else {
-        None
-    };
+        };
 
-    // ---- 微信 ClawBot 通道（可选与 --serve / --qq 同开）----
-    let weixin_handle = if want_weixin || cfg.weixin.enabled {
-        match companion_core::weixin::start(service.clone()).await {
+        // 微信 ClawBot 通道：同 QQ，启动失败不阻断管理台与另一路通道。
+        let weixin_handle = match companion_core::weixin::start(service.clone()).await {
             Ok(h) => Some(h),
             Err(e) => {
-                if want_weixin && !serve_mode {
-                    return Err(e);
-                }
-                eprintln!("[weixin] 启动失败（继续提供本地 API/登录页）：{e:#}");
+                eprintln!("[weixin] 启动失败（继续提供本地 API/管理台）：{e:#}");
                 None
             }
-        }
-    } else {
-        None
-    };
+        };
 
-    // ---- 本地 API（给 GUI）----
-    if cli.serve || cfg.server.enabled {
+        let config_abs = if cli.config.is_absolute() { cli.config.clone() }
+            else { std::env::current_dir()?.join(&cli.config) };
         return companion_core::api::serve(
-            service.clone(), cfg.server.clone(), qq_handle.clone(), weixin_handle.clone(),
+            service.clone(), cfg.server.clone(), qq_handle.clone(), weixin_handle.clone(), config_abs,
         ).await;
-    }
-
-    // ---- 仅通道模式（未开 --serve）：挂住直到 Ctrl-C ----
-    if want_qq || want_weixin || qq_handle.is_some() || weixin_handle.is_some() {
-        if qq_handle.is_none() && weixin_handle.is_none() {
-            anyhow::bail!("没有可启动的通道：请检查 --qq / --weixin / --robot 或配置");
-        }
-        eprintln!("[channel] 通道已启动，Ctrl-C 退出");
-        let _ = tokio::signal::ctrl_c().await;
-        if let Some(h) = qq_handle { h.shutdown().await; }
-        if let Some(h) = weixin_handle { h.shutdown().await; }
-        return Ok(());
     }
 
     // ---- REPL / 单次问答 ----
@@ -865,4 +810,21 @@ fn show_available_tags() {
     println!("情绪特征(emotion)：{}", EMOTIONS.join("、"));
     println!("对话表达(expression)：{}", EXPRESSIONS.join("、"));
     println!("性格强度滑块：{}", SLIDERS.join("、"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serve_starts_full_service_without_channel_flags() {
+        let cli = Cli::try_parse_from(["ai-reply-cli", "--serve", "--config", "my.toml"]).unwrap();
+        assert!(cli.serve);
+        assert_eq!(cli.config, PathBuf::from("my.toml"));
+
+        for flag in ["--qq", "--robot", "--weixin"] {
+            assert!(Cli::try_parse_from(["ai-reply-cli", flag]).is_err(), "{flag} 应已移除");
+            assert!(Cli::try_parse_from(["ai-reply-cli", "--serve", flag]).is_err(), "{flag} 应已移除");
+        }
+    }
 }

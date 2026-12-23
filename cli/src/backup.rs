@@ -22,11 +22,16 @@ const MAX_UPLOAD_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Socket 读写超时：2 分钟，防止半开连接长期占用线程。
 const IO_TIMEOUT: Duration = Duration::from_secs(120);
 
+// ---- 服务配置与启动 ----
+
 /// 同步服务配置。默认绑所有网卡、端口 28302、备份落在当前目录 `backups/`。
 #[derive(Debug, Clone)]
 pub struct BackupConfig {
+    /// 监听地址；默认 `0.0.0.0`（仅可信局域网，勿暴露公网）。
     pub bind: String,
+    /// 监听端口，默认 28302。
     pub port: u16,
+    /// 存放加密 `.bak` 的目录，相对路径按启动时工作目录解析。
     pub dir: PathBuf,
 }
 
@@ -90,6 +95,8 @@ pub fn start(config: &BackupConfig) -> Result<()> {
     Ok(())
 }
 
+// ---- 连接处理与命令分派 ----
+
 /// 处理单个手机连接：读一行请求头并按命令分派到上传/下载处理。
 /// `stream` 为已接入的 TCP 连接，`dir` 为备份根目录。
 fn handle_client(mut stream: TcpStream, dir: &Path) -> io::Result<()> {
@@ -122,6 +129,8 @@ fn handle_client(mut stream: TcpStream, dir: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+// ---- 上传与下载 ----
 
 /// 处理 UPLOAD：校验大小后写入临时文件，收齐后原子改名到唯一目标路径。
 /// `header` 形如 "UPLOAD\t大小\t文件名"；`peer` 仅用于日志。
@@ -227,6 +236,8 @@ fn send_line(stream: &mut TcpStream, line: &str) -> io::Result<()> {
     stream.flush()
 }
 
+// ---- 文件名清洗与只读查询 ----
+
 /// 抹掉错误文本里的控制字符，避免污染单行协议响应。
 fn clean_message(value: &str) -> String {
     value.replace(['\r', '\n', '\t'], " ")
@@ -283,8 +294,10 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
     ))
 }
 
-/// 按修改时间挑最新的 `.bak` 供手机下载。
-fn latest_backup(dir: &Path) -> Option<PathBuf> {
+/// 按修改时间挑最新的 `.bak` 供手机下载（管理台也用只读查询最近备份）。
+///
+/// 公开为只读 API，只扫描目录、不创建或改动文件；目录不存在 / 无 `.bak` 时返回 `None`。
+pub fn latest_backup(dir: &Path) -> Option<PathBuf> {
     let mut best: Option<(SystemTime, PathBuf)> = None;
     for entry in fs::read_dir(dir).ok()?.flatten() {
         let path = entry.path();
@@ -310,6 +323,8 @@ fn latest_backup(dir: &Path) -> Option<PathBuf> {
     }
     best.map(|(_, path)| path)
 }
+
+// ---- 单测 ----
 
 #[cfg(test)]
 mod tests {

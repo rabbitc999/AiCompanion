@@ -34,7 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 插件生命周期总控：扫描 / 加载 / 卸载 / 开关 / 设置 / 事件分发 / 工具注册。
  *
  * 一插件一 [PluginRuntime]；默认只启用 [DEFAULT_ENABLED_PLUGINS]（联网搜索与导航服务），
- * 其余插件默认关闭，用户显式打开才建 state。
+ * 其余插件默认关闭；白名单与用户显式打开的插件才会建 state。
  * 设置值以内存缓存为准（每轮 prompt 都要读），写库失败会回滚缓存；
  * 单个插件异常只禁用它自己，连续失败超阈值自动停用，不影响其他插件与主流程。
  */
@@ -125,7 +125,10 @@ class PluginManager(
         /** 事件队列容量与每轮最多投递条数：超限丢弃新事件，避免插件互相 emit 打爆循环。 */
         const val MAX_EVENT_QUEUE = 128
         const val MAX_EVENTS_PER_DRAIN = 32
-        /** 首次启动 / 尚无开关记录时默认启用的插件白名单，与 CLI 的 DEFAULT_ENABLED_PLUGINS 一致。 */
+        /**
+         * 首次启动 / 尚无开关记录时默认启用的插件白名单，与 CLI 的 DEFAULT_ENABLED_PLUGINS 一致。
+         * 只放基础能力（联网搜索、导航服务），其余插件由用户按需开启，避免默认注入过多 prompt 与工具。
+         */
         val DEFAULT_ENABLED_PLUGINS: Set<String> = setOf("web-search", "navigation-service")
 
         /**
@@ -141,6 +144,8 @@ class PluginManager(
             now: Long = System.currentTimeMillis(),
         ): List<PluginStateEntity> {
             val known = existing.map { it.pluginId }.toSet()
+            // 只对「完全没有开关记录」的插件补行；白名单内/外都写显式的 enabled 值，
+            // 这样禁用白名单插件能持久化，新装插件也不会被误当成用户已开启。
             return discovered.filter { it !in known }.map { id ->
                 PluginStateEntity(
                     pluginId = id,
@@ -160,6 +165,9 @@ class PluginManager(
     suspend fun start(): List<PluginManifest> {
         copyBuiltinPlugins()
         val found = scan()
+        // ---- 默认开关补齐 ----
+        // 必须把白名单/非白名单的初始状态显式写进 plugin_state，而不是只在内存里算默认值：
+        // 否则用户主动关掉白名单插件后，下次启动仍会被当成「无记录」重新打开。
         val dao = db.pluginStateDao()
         val existing = dao.all()
         val discovered = synchronized(lock) { manifests.keys.toList() }
@@ -169,6 +177,7 @@ class PluginManager(
             versionOf = { id -> synchronized(lock) { manifests[id]?.version }.orEmpty() },
         )
         defaults.forEach { dao.put(it) }
+        // 已有记录优先、补齐记录兜底：两者合并后统一启用，绝不覆盖用户已有选择。
         val enabled = (existing + defaults).filter { it.enabled }.map { it.pluginId }
         enabled.forEach { enable(it) }
         refreshTools()

@@ -8,6 +8,8 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+// ---- 配置结构 ----
+
 /// 根配置：聚合 API、应用、宿主桥、同步与插件设置。
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
@@ -21,15 +23,18 @@ pub struct Config {
     /// 手机备份同步服务（--sync 模式），与手机「备份到电脑 / 从电脑加载」对接。
     #[serde(default)]
     pub sync: SyncConfig,
-    /// QQ 机器人配置（--qq 模式）：凭证、白名单、模板角色、出站显示策略等。
+    /// QQ 机器人配置：凭证、白名单、模板角色、出站显示策略等（--serve 全量服务自动启动）。
     #[serde(default)]
     pub qq: QqConfig,
     /// 本地 HTTP/WS API（--serve 模式，给本地 GUI 对接）。
     #[serde(default)]
     pub server: ServerConfig,
-    /// 微信 ClawBot（iLink）通道（--weixin 模式）：扫码登录凭据在 data_dir/weixin/credentials.json。
+    /// 微信 ClawBot（iLink）通道：扫码登录凭据在 data_dir/weixin/credentials.json（--serve 全量服务自动启动）。
     #[serde(default)]
     pub weixin: WeixinConfig,
+    /// 限流 / 风控时的持久化待发队列（QQ 与微信共用）。
+    #[serde(default)]
+    pub outbox: crate::outbox::OutboxConfig,
     /// plugin id → 插件配置（enabled + 自定义 settings）。
     #[serde(default)]
     pub plugins: HashMap<String, PluginConfig>,
@@ -57,8 +62,13 @@ pub struct HostConfig {
 
 /// QQ 机器人配置。凭证允许环境变量覆盖（`QQBOT_APP_ID` / `QQBOT_APP_SECRET`），
 /// 不进日志、不进 API 响应。
+///
+/// 兼容保留 `enabled`：旧配置里 `[qq].enabled` 已不再控制通道启停——
+/// `--serve` 全量服务下只要凭证齐全就启动 QQ 通道，启动失败只告警，不影响本地 API；
+/// 关闭通道应清空凭证或不再配置 `[qq]`。
 #[derive(Debug, Clone, Deserialize)]
 pub struct QqConfig {
+    /// 旧版开关位，仅用于兼容解析老 `config.toml`，`--serve` 下不生效。
     #[serde(default)]
     pub enabled: bool,
     #[serde(default)]
@@ -120,7 +130,7 @@ pub struct QqConfig {
     /// 单条文本最大字符数（超出分片）。
     #[serde(default = "default_qq_chunk_limit")]
     pub text_chunk_limit: usize,
-    /// 同 peer 合并队列最大缓冲条数。
+    /// 同 peer 合并队列最大缓冲条数；超过时丢弃新消息，防止单个 peer 无限堆积。
     #[serde(default = "default_qq_max_queue")]
     pub max_queue: usize,
     /// 实例闲置回收时间（秒，默认 30 分钟）。
@@ -132,7 +142,7 @@ pub struct QqConfig {
     /// 单轮最多发送文件数。
     #[serde(default = "default_qq_max_files")]
     pub file_max_per_turn: usize,
-    /// 限流：每位发送者每分钟最多消息数。
+    /// 限流：每位发送者每分钟最多消息数；超限按「批」排队等额度而不是静默丢弃。
     #[serde(default = "default_qq_rate_sender")]
     pub rate_per_sender: usize,
     /// 限流：每个群（私聊按对端）每分钟最多消息数。
@@ -185,6 +195,7 @@ impl Default for QqConfig {
 /// 本地 HTTP/WS API 配置（给 GUI）。默认只绑 127.0.0.1。
 #[derive(Debug, Clone, Deserialize)]
 pub struct ServerConfig {
+    /// 是否以全量服务形态启动，与 `--serve` 等价；旧配置中用于单独控制 API 的开关。
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_server_bind")]
@@ -225,8 +236,12 @@ impl Default for ServerConfig {
 
 /// 微信 ClawBot（iLink）通道配置。
 /// 登录后拿到的是个人 ClawBot 的 `bot_token`，不是 AppID/Secret；凭据只存在 `data_dir/weixin/credentials.json`。
+///
+/// 与 [`QqConfig`] 一样，`enabled` 已不再控制 `--serve` 下的通道启停：
+/// 存在登录凭据即尝试启动，扫码换绑可走管理台，未登录也不阻塞其它服务。
 #[derive(Debug, Clone, Deserialize)]
 pub struct WeixinConfig {
+    /// 旧版开关位，仅用于兼容解析老 `config.toml`，`--serve` 下不生效。
     #[serde(default)]
     pub enabled: bool,
     /// iLink 服务端，默认 `https://ilinkai.weixin.qq.com`（登录返回 redirect_host 时由运行时切换）。
@@ -413,6 +428,8 @@ impl PluginConfig {
     }
 }
 
+// ---- 字段默认值函数（serde default） ----
+
 /// 默认 API 端点。
 fn default_base_url() -> String { "https://api.openai.com/v1".into() }
 /// 默认模型名。
@@ -486,6 +503,8 @@ fn default_weixin_interval() -> u64 { 2000 }
 /// 微信长轮询超时（毫秒）。
 fn default_weixin_poll_timeout() -> u64 { 35_000 }
 
+// ---- Default 实现 ----
+
 /// 根配置的默认值实现。
 impl Default for Config {
     /// 用各子配置的默认值构造完整配置。
@@ -502,6 +521,7 @@ impl Default for Config {
             qq: QqConfig::default(),
             server: ServerConfig::default(),
             weixin: WeixinConfig::default(),
+            outbox: crate::outbox::OutboxConfig::default(),
             plugins: HashMap::new(),
         }
     }
@@ -533,6 +553,8 @@ impl Default for ApiConfig {
         }
     }
 }
+
+// ---- 加载、环境变量覆盖与校验 ----
 
 impl Config {
     /// 从路径加载；文件不存在时用全默认值（配合纯环境变量运行）。
@@ -647,6 +669,8 @@ impl Config {
             .unwrap_or_else(|| DEFAULT_ENABLED_PLUGINS.contains(&id))
     }
 }
+
+// ---- 单测 ----
 
 #[cfg(test)]
 mod tests {

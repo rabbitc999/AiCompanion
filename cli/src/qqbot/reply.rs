@@ -1,11 +1,15 @@
 //! QQ 出站辅助：显示策略（末尾标点 / 双换行多气泡）、分片、被动回复限额、msgId 缓存、
-//! SVG → PNG 栅格化。全部是纯逻辑或只依赖进程内状态，方便单测。
+//! C2C 流式发送与 SVG → JPG 栅格化（含标签配对修复）。
+//! 除流式发送器外都是纯逻辑或只依赖进程内状态，方便单测。
 
 use super::protocol::{ReplyRef, ScopeKind};
+use crate::outbox::{Outbox, Payload, QqPayload, QqPayloadKind};
 use anyhow::{anyhow, Result};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+// ---- 显示策略与分片 ----
 
 /// 被剥离的句末标点：与手机端 `ChatDisplayPolicy.TRAILING_MARKS` 完全一致。
 pub const TRAILING_MARKS: &[char] = &[
@@ -100,6 +104,8 @@ pub fn chunk_text(text: &str, limit: usize) -> Vec<String> {
     if out.is_empty() { vec![text.to_string()] } else { out }
 }
 
+// ---- 限流与被动回复配额 ----
+
 /// 滑动窗口限流器：sender / group(peer) / global 三层，默认每分钟各自上限。
 /// 三层在同一个锁内原子检查，全部通过才记账（任一层超限不会占用其它层的额度）。
 pub struct RateLimiter {
@@ -160,6 +166,8 @@ impl RateLimiter {
     }
 }
 
+// ---- C2C 流式发送与限流补发 ----
+
 /// C2C 流式发送器（QQ `stream_messages`）：
 /// - 更新必须传**截至当前的全文**（`input_mode=replace`）；
 /// - 节流 ≥ 300ms（两次 GENERATING 帧之间）；最终 DONE 帧总是立即发送；
@@ -173,8 +181,12 @@ pub struct C2cStream {
     stream_msg_id: Option<String>,
     last_text: String,
     last_sent_at: Option<Instant>,
+    /// 是否至少成功发出过一帧；决定调用方是否需要收尾关闭流。
     pub started: bool,
+    /// 是否发送失败；为 true 时调用方应回退静态文本发送，避免重复刷帧。
     pub failed: bool,
+    /// 限流时把最终 DONE 全文交给持久化补发队列，避免流式中断丢消息。
+    outbox: Option<(Arc<Outbox>, Arc<tokio::sync::Notify>, ScopeKind)>,
 }
 
 /// 流式帧最小间隔（QQ 平台建议 ≥300ms）。
@@ -195,7 +207,19 @@ impl C2cStream {
             last_sent_at: None,
             started: false,
             failed: false,
+            outbox: None,
         }
+    }
+
+    /// 绑定限流补发队列；流式帧被风控时只把最终全文入队一次（复用同一 `msg_seq` 幂等）。
+    pub fn with_outbox(
+        mut self,
+        outbox: Arc<Outbox>,
+        notify: Arc<tokio::sync::Notify>,
+        scope: ScopeKind,
+    ) -> Self {
+        self.outbox = Some((outbox, notify, scope));
+        self
     }
 
     /// 收到新的全文预览：距上次发送 ≥300ms 才发 GENERATING 帧；节流窗口内的更新只记下，
@@ -229,7 +253,26 @@ impl C2cStream {
                 true
             }
             Err(e) => {
-                eprintln!("[qq] C2C 流式发送失败：{e:#}");
+                let err = format!("{e:#}");
+                eprintln!("[qq] C2C 流式发送失败：{err}");
+                // 只在最终 DONE 帧（state=10）限流时入队完整全文：
+                // 中间 GENERATING 帧是增量预览，入队会产生半截消息；最终帧复用同一 msg_seq 幂等补发。
+                if state == 10 {
+                    if let Some((outbox, notify, scope)) = &self.outbox {
+                        let queued = outbox.enqueue(Payload::Qq(QqPayload {
+                            scope: scope.as_str().into(),
+                            target_id: self.openid.clone(),
+                            msg_id: Some(self.msg_id.clone()),
+                            event_id: None,
+                            msg_seq: self.msg_seq,
+                            kind: QqPayloadKind::Text { content: text.to_string() },
+                        }), &err);
+                        if queued {
+                            eprintln!("[qq] 流式最终帧被限流，已暂存待补发");
+                            notify.notify_one();
+                        }
+                    }
+                }
                 self.failed = true;
                 false
             }
@@ -294,7 +337,9 @@ impl ReplyLimiter {
 /// 缓存的目标类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CachedTarget {
+    /// 普通入站消息的 msg_id。
     Msg(String),
+    /// 互动事件的 event_id（仅允许事件回复的发送场景使用）。
     Event(String),
 }
 
@@ -394,7 +439,7 @@ pub fn resolve_reply(
     ReplyRef::default()
 }
 
-// ---------------- SVG → PNG ----------------
+// ---- SVG 尺寸计算 ----
 
 /// 分辨率档位对应的输出**宽度**（高度按 SVG 原比例换算）：
 /// 720p=宽 720、1080p=宽 1080、2K=宽 2560、4K=宽 3840。
@@ -425,11 +470,14 @@ pub fn target_size(sw: f32, sh: f32, target_w: u32) -> (u32, u32) {
     (ow, oh)
 }
 
-/// 把 SVG 栅格化成指定分辨率档位的 **JPG**：宽度取档位值，高度按 SVG 原比例换算
-/// （不留白边、不拉伸、不裁剪）；透明底压平白底。
-/// 修复常见 SVG 标签配对错误：丢弃找不到开标签的孤立闭合标签，
-/// 遇到跨层闭合时按栈补齐未闭合标签，末尾补全仍开放的标签。
-/// 只处理标签结构，不动文本内容与属性，保持正常 SVG 原样不变。
+// ---- SVG 标签配对修复 ----
+
+/// 修复常见 SVG 标签配对错误，供 [`svg_to_jpg`] 解析失败时兜底重试。
+///
+/// 模型 / 插件生成的 SVG 偶有多余闭合标签或漏写闭合标签，`usvg` 会直接拒绝整张图；
+/// 本函数用栈扫描标签：找不到开标签的孤立闭合标签直接丢弃，跨层闭合时先补齐中间未闭合标签，
+/// 结尾补全仍开放的标签。注释 / CDATA / 处理指令整体保留，只改标签结构，不动文本与属性，
+/// 因此正常 SVG 传入后原样返回。
 pub fn repair_svg_tags(svg: &str) -> String {
     let mut out = String::with_capacity(svg.len() + 32);
     let mut stack: Vec<String> = Vec::new();
@@ -505,7 +553,13 @@ pub fn repair_svg_tags(svg: &str) -> String {
     out
 }
 
-/// 失败原因：SVG 过大 / 解析失败 / JPG 编码失败。外部资源不加载（不设 resources_dir）。
+// ---- SVG → JPG 栅格化 ----
+
+/// 把 SVG 栅格化成指定分辨率档位的 **JPG**：宽度取档位值，高度按 SVG 原比例换算
+/// （不留白边、不拉伸、不裁剪）；透明底压平白底，避免 QQ / 微信发图出现黑块。
+///
+/// 失败原因：SVG 超过 512KB / 解析失败（已先尝试 [`repair_svg_tags`] 修复）/ JPG 编码失败。
+/// 外部资源不加载（不设 `resources_dir`），防止 SSRF 或随意外链读取。
 pub fn svg_to_jpg(svg: &str, resolution: &str, font_path: Option<&str>) -> Result<Vec<u8>> {
     if svg.len() > 512 * 1024 {
         anyhow::bail!("SVG 超过 512KB 上限");
@@ -579,7 +633,9 @@ pub fn svg_to_jpg(svg: &str, resolution: &str, font_path: Option<&str>) -> Resul
     Ok(out)
 }
 
-/// 读文件后缀（小写，不含点）与是否 SVG / HTML。
+// ---- 文件扩展名白名单 ----
+
+/// 读文件后缀（小写，不含点）。
 pub fn ext_lower(path: &std::path::Path) -> String {
     path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase()
 }
@@ -598,6 +654,8 @@ pub fn file_ext_allowed(ext: &str, whitelist: &[String]) -> bool {
     }
     whitelist.iter().any(|w| w.trim_start_matches('.').eq_ignore_ascii_case(&ext))
 }
+
+// ---- 单测 ----
 
 #[cfg(test)]
 mod tests {

@@ -288,7 +288,7 @@ pub async fn run_bind(data_dir: &Path, base_url: &str) -> Result<WxCredentials> 
                 };
                 let path = save_credentials(data_dir, &cred)?;
                 println!("🎉 微信 ClawBot 登录成功！凭据已保存到 {}", path.display());
-                println!("   重启/启动 `--weixin` 即可开始收发消息。");
+                println!("   启动 `--serve` 即可开始收发消息。");
                 return Ok(cred);
             }
             other => {

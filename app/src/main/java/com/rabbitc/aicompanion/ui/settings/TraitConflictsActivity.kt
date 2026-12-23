@@ -38,8 +38,12 @@ class TraitConflictsActivity : AppCompatActivity() {
     private var index: Int = -1
     /** 非空表示这次只改原因，目标标签锁死为它，方向不能动。 */
     private var lockedTarget: String? = null
-    /** 本条在整份列表里的位置；新增条目首次落库后回填，避免重复追加。 */
+    /**
+     * 本条在整份列表里的位置；新增时初始为 -1，首次自动保存追加后回填下标，
+     * 否则用户连续改原因会把同一条矛盾重复追加进列表。
+     */
     private var savedIndex: Int = -1
+    /** 回填文本与 chip 选中态期间屏蔽监听器，避免初始赋值触发一次无意义回传。 */
     private var loading = true
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading }) { autoSaveResult() }
 
@@ -75,13 +79,18 @@ class TraitConflictsActivity : AppCompatActivity() {
         binding.reasonInput.setText(current?.reason.orEmpty())
 
         buildTargets(ownLabel, current?.other)
+        // ---- 控件绑定 ----
+        // 回填与初始勾选完成后才解除 loading，避免程序化赋值把原矛盾当作新改动回传。
         savedIndex = index
         loading = false
         autoSave.watch(binding.reasonInput)
         binding.targetGroup.setOnCheckedStateChangeListener { _, _ -> autoSave.trigger() }
     }
 
-    /** 退出前补写最后一笔未落盘的改动。 */
+    /**
+     * 退出前补写最后一笔未落盘的改动：防抖计时可能还没到期，
+     * 由 [AutoSaveText.flush] 的独立作用域把最新整份列表回传给调用方。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
@@ -114,6 +123,7 @@ class TraitConflictsActivity : AppCompatActivity() {
         }
     }
 
+    // ---- 自动保存回传 ----
     /**
      * 自动保存当前这条矛盾并把整份列表回传给调用方；不 finish。
      * 目标还没选、或选了自己时静默等待，不打断输入。
@@ -131,12 +141,14 @@ class TraitConflictsActivity : AppCompatActivity() {
         }
         binding.reasonInput.error = null
         val conflict = CustomConflict(target, binding.reasonInput.text.toString().trim())
+        // 新增条目首次成功后记下下标，后续改原因走替换，避免反复防抖触发重复追加。
         if (savedIndex in conflicts.indices) {
             conflicts[savedIndex] = conflict
         } else {
             conflicts += conflict
             savedIndex = conflicts.lastIndex
         }
+        // 不 finish：整份列表通过 result 持续回传，调用方在编辑期间与 onPause 时都能拿到最新值。
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(conflicts)))
     }
 

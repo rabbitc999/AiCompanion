@@ -13,6 +13,7 @@ pub mod protocol;
 use crate::cancel::CancelToken;
 use crate::chat::TurnInput;
 use crate::config::WeixinConfig;
+use crate::outbox::{self, Outbox, Payload, WxPayload};
 use crate::service::CompanionService;
 use anyhow::{anyhow, Result};
 use bind::WxCredentials;
@@ -24,12 +25,19 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
 
+// ---- 通道状态与发送节流 ----
+
 /// 微信通道状态与共享依赖。
 pub struct WxState {
+    /// 与 QQ 通道共用的对话内核。
     pub service: Arc<CompanionService>,
+    /// 生效中的微信通道配置。
     pub cfg: WeixinConfig,
+    /// 扫码登录凭据（含 bot_token，绝不进入状态 API）。
     pub creds: WxCredentials,
+    /// iLink HTTP 客户端。
     pub api: WxApi,
+    /// 数据目录（凭据、长轮询游标、待发队列均落在这里）。
     pub data_dir: std::path::PathBuf,
     buf: StdMutex<String>,
     /// 全局发送节流：任意两次 sendmessage 至少间隔 `send_interval_ms`（跨用户串行）。
@@ -38,6 +46,9 @@ pub struct WxState {
     last_error: StdMutex<Option<String>>,
     last_event_at: StdMutex<Option<i64>>,
     peer_locks: StdMutex<HashMap<String, Arc<AsyncMutex<()>>>>,
+    /// 限流 / 风控时的持久化待发队列（重启后自动补发）。
+    outbox: Arc<Outbox>,
+    outbox_notify: Arc<tokio::sync::Notify>,
 }
 
 impl WxState {
@@ -69,20 +80,38 @@ impl WxState {
     }
 
     /// 把文本按 `max_chunk` 切块逐条发送（带 context_token，节流；任一块失败返回 false 并记日志）。
+    ///
+    /// 失败时先由 [`Outbox::enqueue`] 分类：仅限流 / 风控错误入队等待补发，
+    /// 永久错误（鉴权失败 / 参数错等）直接丢弃，避免无意义重试。
     async fn send_reply(&self, to: &str, context_token: Option<&str>, text: &str) -> bool {
         let text = text.trim();
         if text.is_empty() { return true; }
         for piece in protocol::chunk_text(text, self.cfg.max_chunk.max(50)) {
             self.pace_send().await;
             if let Err(e) = self.api.send_message(to, &piece, context_token).await {
-                eprintln!("[weixin] 发送失败：{e:#}");
+                let err = format!("{e:#}");
+                eprintln!("[weixin] 发送失败：{err}");
+                let queued = self.outbox.enqueue(Payload::Wx(WxPayload {
+                    to_user_id: to.to_string(),
+                    context_token: context_token.map(|s| s.to_string()),
+                    text: piece,
+                }), &err);
+                if queued {
+                    eprintln!("[weixin] 已暂存待风控过后补发（队列 {} 条）", self.outbox.pending_count(Some("weixin")));
+                    self.outbox_notify.notify_one();
+                }
                 return false;
             }
         }
         true
     }
 
+    // ---- 入站处理与命令 ----
+
     /// 处理一条归一化入站消息。
+    ///
+    /// 边界：只处理 `to_user_id` 以 `@im.bot` 结尾的消息，并受 `allow_users` 白名单约束；
+    /// 每个用户通过 `peer_locks` 串行（不同用户可并发），避免同一会话的多条回复交错。
     pub async fn handle_inbound(self: &Arc<Self>, msg: WxInbound) {
         // 只处理发给机器人的消息（官方通道 to_user_id 以 @im.bot 结尾）
         if !msg.to_user_id.ends_with("@im.bot") { return; }
@@ -92,6 +121,13 @@ impl WxState {
             return;
         }
         let ctx = msg.context_token.clone();
+        // 新入站消息刷新 context_token 并重置 iLink 每回合 10 条额度：
+        // 旧 token 光靠等待不会恢复，所以必须在拿 peer 锁之前就刷新并唤醒补发队列，
+        // 把之前因风控暂存的消息送出去，避免被慢速 turn 阻塞。
+        if self.outbox.refresh_wx_token(&from, ctx.as_deref()) > 0 {
+            eprintln!("[weixin] 收到新消息，已刷新待补发条目的 context_token");
+            self.outbox_notify.notify_one();
+        }
         let body = msg.body_text();
 
         // 解析 / 克隆该用户的独立角色实例（每个微信用户一份记忆）
@@ -226,10 +262,13 @@ impl WxState {
             "users": user_count,
             "default_character": self.cfg.default_character,
             "last_event_at": *self.last_event_at.lock().unwrap(),
+            "outbox_pending": self.outbox.pending_count(Some("weixin")),
             "last_error": self.last_error.lock().unwrap().clone(),
         })
     }
 }
+
+// ---- 媒体下载与辅助函数 ----
 
 /// 微信 CDN 图片下载 + 解密：优先 `full_url`，否则拼 `novac2c.cdn.weixin.qq.com/c2c/download`。
 async fn download_image_bytes(img: &WxImageRef) -> Result<Vec<u8>> {
@@ -251,6 +290,7 @@ async fn download_image_bytes(img: &WxImageRef) -> Result<Vec<u8>> {
     }
 }
 
+/// 对 `encrypt_query_param` 做 URL 百分号编码（保留 RFC 3986 unreserved 字符）。
 fn percent_encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {
@@ -263,14 +303,18 @@ fn percent_encode(s: &str) -> String {
     out
 }
 
+/// 日志 / 状态回显用的 id 掩码，只保留首尾各 4 位。
 fn mask_id(id: &str) -> String {
     let chars: Vec<char> = id.chars().collect();
     if chars.len() <= 8 { return "…".into(); }
     format!("{}…{}", chars[..4].iter().collect::<String>(), chars[chars.len() - 4..].iter().collect::<String>())
 }
 
+// ---- 对外句柄 ----
+
 /// 对外句柄：状态查询与关停。
 pub struct WxHandle {
+    /// 共享运行时状态（含队列、节流器与长轮询游标）。
     pub state: Arc<WxState>,
     cancel: CancelToken,
     task: AsyncMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -286,6 +330,12 @@ impl WxHandle {
     /// 状态 JSON（给本地 API `/api/v1/weixin/status`）。
     pub fn status_json(&self) -> Value { self.state.status_json() }
 
+    /// 待补发队列句柄（管理台查看 / 手动重试 / 清空）。
+    pub fn outbox(&self) -> Arc<crate::outbox::Outbox> { self.state.outbox.clone() }
+
+    /// 待补发队列唤醒句柄（手动重试后立即触发补发）。
+    pub fn outbox_notify(&self) -> Arc<tokio::sync::Notify> { self.state.outbox_notify.clone() }
+
     /// 关停：取消长轮询并尽力发 notifystop。
     pub async fn shutdown(&self) {
         self.cancel.cancel();
@@ -296,7 +346,14 @@ impl WxHandle {
     }
 }
 
+// ---- 启动与长轮询 ----
+
 /// 启动微信通道：读凭据 → 启动长轮询循环（消息逐条 spawn 处理）。
+///
+/// `--serve` 全量服务下由入口直接调用，不再检查旧 `[weixin].enabled`；未登录时返回错误，
+/// 由调用方告警并继续提供本地 API。启动时读回 `outbox_weixin.json` 并拉起补发任务：
+/// 补发同样经过 `pace_send` 全局节流与分块，使用队列里最新的 `context_token`；
+/// 与长轮询共用取消令牌，重启后自动续发。
 pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
     let cfg = service.config.weixin.clone();
     let data_dir = service.data_dir().to_path_buf();
@@ -329,6 +386,12 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
     let api = WxApi::new(baseurl, creds.bot_token.clone(), protocol::DEFAULT_BOT_AGENT)
         .with_poll_client(cfg.poll_timeout_ms);
     let buf = bind::load_buf(&data_dir);
+    let outbox = Arc::new(Outbox::file(data_dir.join("outbox_weixin.json"), service.config.outbox.clone()));
+    let outbox_notify = Arc::new(tokio::sync::Notify::new());
+    let pending = outbox.pending_count(Some("weixin"));
+    if pending > 0 {
+        eprintln!("[weixin] 恢复上次未补发的消息 {pending} 条");
+    }
     let state = Arc::new(WxState {
         service: service.clone(),
         cfg: cfg.clone(),
@@ -341,9 +404,30 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
         last_error: StdMutex::new(None),
         last_event_at: StdMutex::new(None),
         peer_locks: StdMutex::new(HashMap::new()),
+        outbox,
+        outbox_notify,
     });
 
     let cancel = CancelToken::new();
+    let flusher_state = state.clone();
+    let flusher_outbox = state.outbox.clone();
+    let flusher_notify = state.outbox_notify.clone();
+    let flusher_cancel = cancel.clone();
+    let flusher_cfg = service.config.outbox.clone();
+    outbox::spawn_flusher(
+        (*flusher_outbox).clone(), flusher_cancel, flusher_notify, flusher_cfg,
+        move |item| {
+            let st = flusher_state.clone();
+            async move {
+                let Payload::Wx(p) = item.payload else { anyhow::bail!("非微信待发消息"); };
+                for piece in protocol::chunk_text(&p.text, st.cfg.max_chunk.max(50)) {
+                    st.pace_send().await;
+                    st.api.send_message(&p.to_user_id, &piece, p.context_token.as_deref()).await?;
+                }
+                Ok(())
+            }
+        },
+    );
     let st = state.clone();
     let cancel_task = cancel.clone();
     let task = tokio::spawn(async move {
@@ -393,4 +477,44 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
     });
 
     Ok(Arc::new(WxHandle { state, cancel, task: AsyncMutex::new(Some(task)) }))
+}
+
+// ---- 单测 ----
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// mock iLink 恒返 ret=-2：send_reply 应把文本暂存进 outbox，而不是直接丢掉。
+    #[tokio::test]
+    async fn rate_limited_reply_is_queued() {
+        use axum::{routing::post, Json, Router};
+        let app = Router::new().route("/ilink/bot/sendmessage", post(|| async {
+            Json(json!({ "ret": -2, "errmsg": "prepare failed" }))
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+
+        let mut cfg = WeixinConfig::default();
+        cfg.send_interval_ms = 0;
+        let state = Arc::new(WxState {
+            service: CompanionService::new(crate::config::Config::default()).unwrap(),
+            cfg,
+            creds: WxCredentials { bot_token: "tok".into(), baseurl: String::new(), ilink_bot_id: String::new(), ilink_user_id: String::new(), logged_in_at: 0 },
+            api: WxApi::new(format!("http://{addr}"), "tok", protocol::DEFAULT_BOT_AGENT),
+            data_dir: std::env::temp_dir(),
+            buf: StdMutex::new(String::new()),
+            last_send: AsyncMutex::new(None),
+            connected: AtomicBool::new(false),
+            last_error: StdMutex::new(None),
+            last_event_at: StdMutex::new(None),
+            peer_locks: StdMutex::new(HashMap::new()),
+            outbox: Arc::new(Outbox::memory(crate::outbox::OutboxConfig::default())),
+            outbox_notify: Arc::new(tokio::sync::Notify::new()),
+        });
+        assert!(!state.send_reply("wx1@im.wechat", Some("CTX"), "你好呀").await);
+        assert_eq!(state.outbox.pending_count(Some("weixin")), 1);
+        assert_eq!(state.outbox.refresh_wx_token("wx1@im.wechat", Some("NEW-CTX")), 1);
+    }
 }

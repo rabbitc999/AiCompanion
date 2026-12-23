@@ -64,7 +64,10 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
     }
 
     /**
-     * 保存数据到持久层。
+     * 保存数据到持久层，成功后把带新 id 的实体回传 [onDone]。
+     *
+     * 编辑页改为自动保存后，首次落库会新建记录；只有把新 id 回填给页面，
+     * 后续防抖触发的保存才能更新同一条服务，而不是反复插入新服务。
      *
      * @param existing existing
      * @param name name
@@ -116,6 +119,7 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
             )
             val id = db.aiProviderDao().upsert(entity)
             val currentDefault = db.aiProviderDao().getDefault()
+            // 自动保存新建的第一条服务顺手设为默认，避免用户填完却没有任何服务被选中。
             if (currentDefault == null) db.aiProviderDao().setDefault(id)
             onDone(entity.copy(id = id))
         }

@@ -54,8 +54,10 @@ class PluginSettingsActivity : AppCompatActivity() {
     private val manager by lazy { (application as CompanionApp).pluginManager }
     private lateinit var pluginId: String
     private val fields = mutableListOf<Field>()
-    /** 每个可编辑字段各自的防抖保存器；退出时统一 flush。 */
+    // ---- 自动保存状态 ----
+    /** 每个可编辑字段各自的防抖保存器；退出时统一 flush，互不重置对方的计时。 */
     private val pendingSaves = mutableListOf<AutoSaveText>()
+    /** 渲染回填期间屏蔽监听器，避免程序化 setText / isChecked 写回旧值。 */
     private var loading = true
     private var pendingImage: Field? = null
 
@@ -99,7 +101,10 @@ class PluginSettingsActivity : AppCompatActivity() {
         render()
     }
 
-    /** 退出前补写还没到防抖时机的字段改动。 */
+    /**
+     * 退出前逐个补写还没到防抖时机的字段改动。
+     * 每个字段有独立的 [AutoSaveText]，只 flush 仍有待写任务的那些，不会互相重置计时。
+     */
     override fun onPause() {
         pendingSaves.forEach { it.flush() }
         super.onPause()
@@ -117,6 +122,8 @@ class PluginSettingsActivity : AppCompatActivity() {
                 return@launch
             }
             val values = manager.settingsOf(pluginId)
+            // 重铺前清掉旧防抖器并关掉监听：旧视图即将移除，不能在退出 flush 时再写库，
+            // 也不能让回填用的 setText / isChecked 触发保存。
             loading = true
             fields.clear()
             pendingSaves.clear()
@@ -261,7 +268,9 @@ class PluginSettingsActivity : AppCompatActivity() {
             }
             else -> row.settingValue.setText(value)
         }
-        // 文本 / 密钥 / 数字框：停手后自动落库；日期、图片、choice 由各自回调立即落库
+        // ---- 字段绑定与防抖 ----
+        // 文本 / 密钥 / 数字框逐字段各建一个防抖器：改 A 不会重置 B 的待写任务；
+        // 日期、图片、choice 由各自回调立即落库，不需要防抖器。
         when (def.type) {
             "secret", "text", "string", "number", "int" -> {
                 val saver = AutoSaveText(
@@ -418,8 +427,10 @@ class PluginSettingsActivity : AppCompatActivity() {
         }
     }
 
+    // ---- 单项落库 ----
     /**
      * 单项自动保存到持久层；失败时 Toast 提示，不关闭页面。
+     * 只写触发改动的这一项，避免防抖期间把别的字段的半成品一起覆盖掉。
      */
     private fun saveField(field: Field) {
         lifecycleScope.launch {
@@ -429,6 +440,7 @@ class PluginSettingsActivity : AppCompatActivity() {
                 field.binding.settingValue.hint?.toString()?.contains("已配置") == true
             ) return@launch
             val result = manager.setSetting(pluginId, field.def.key, value)
+            // 单项失败不 finish：用户可能仍在改其它项，退出时由 onPause 兜底补写。
             if (result.isFailure) {
                 Toast.makeText(
                     this@PluginSettingsActivity,

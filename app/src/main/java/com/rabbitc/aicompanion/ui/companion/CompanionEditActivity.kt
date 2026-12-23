@@ -60,9 +60,12 @@ class CompanionEditActivity : AppCompatActivity() {
     private var companionId = 0L
     private var existing: CompanionEntity? = null
 
+    // ---- 自动保存状态 ----
     /** 回填数据期间关掉自动保存，避免程序化 setText 提前建出空角色。 */
     private var loading = true
+    /** 落库进行中；autoSave 借此暂停触发，避免同一角色被并发写两次。 */
     private var saving = false
+    /** 落库期间又改了输入时置位；当前写完后补跑一次，防止最后一次改动被并发保护丢弃。 */
     private var saveAgain = false
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
         save()
@@ -146,8 +149,10 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 扮演资料在独立页编辑：导入 / 另存 / 全文预览都在那一页，这里只接收最终文字。
-     * 角色可能还没落库，所以传文本而不是 id——编辑页回来时把文字写回 [longDoc] 即可。
+     * 扮演资料在独立页编辑：导入 / 另存 / 全文预览都在那一页，这里接收回传的最新文字。
+     * 角色可能还没落库，所以传文本而不是 id——编辑页把文字写回 [longDoc] 即可。
+     * 资料页不再 finish，编辑期间靠 [RoleplayDocActivity.takeLiveText] 在回到前台时同步，
+     * 这个回调只用来兜住 finish 时投递的 ActivityResult。
      */
     private val docEditor = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -178,6 +183,7 @@ class CompanionEditActivity : AppCompatActivity() {
         db = AppDatabase.get(this)
         companionId = intent.getLongExtra(EXTRA_COMPANION_ID, 0L)
 
+        // ---- 控件绑定 ----
         binding.btnBack.setOnClickListener { finish() }
         // 整行进独立页编辑：把当前文字带过去，回来时 docEditor 收最终文字。
         binding.rowOpenDoc.setOnClickListener {
@@ -212,14 +218,20 @@ class CompanionEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 退出前把还没到防抖时机的改动补写进库。 */
+    /**
+     * 退出前把还没到防抖时机的改动补写进库：onPause 后 lifecycleScope 会被取消，
+     * 必须靠 [AutoSaveText.flush] 的独立作用域把最后一笔写完。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
     }
 
+    // ---- 加载回填 ----
     /** 读取已有角色与可选服务，回填表单。 */
     private suspend fun load() {
+        // 表单项很多、回填会连续触发 setText / isChecked / slider 赋值，
+        // 期间由 [loading] 屏蔽自动保存，避免把半填状态写成一个新角色。
         loading = true
         providers = db.aiProviderDao().getAll()
         existing = if (companionId > 0) db.companionDao().getById(companionId) else null
@@ -268,6 +280,7 @@ class CompanionEditActivity : AppCompatActivity() {
         renderDoc()
         renderAvatarSelection()
         refresh()
+        // 回填全部完成，此后用户的首次改动才允许触发防抖落库。
         loading = false
     }
 
@@ -851,7 +864,7 @@ class CompanionEditActivity : AppCompatActivity() {
      */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    // ---------- 自动保存 ----------
+    // ---- 自动保存落库 ----
 
     /**
      * 好感度 -> 旧的关系阶段字段。
@@ -874,7 +887,9 @@ class CompanionEditActivity : AppCompatActivity() {
      */
     private suspend fun save() {
         val name = binding.nameInput.text.toString().trim()
+        // 名字为空时静默等待：新建角色还没有 id，不能用空名字建出一条脏记录。
         if (name.isEmpty()) return
+        // 并发兜底：正在落库时不另起写事务，只置 saveAgain，本轮结束后补写最新表单。
         if (saving) {
             saveAgain = true
             return
@@ -952,6 +967,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 }
                 base.copy(id = id)
             }
+            // 首次落库拿到的 id 回填本页：后续自动保存更新同一条，而不是反复新建角色。
             existing = saved
             companionId = saved.id
             binding.title.text = "编辑角色"
@@ -963,6 +979,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 Toast.makeText(this, "已创建角色「${saved.name}」", Toast.LENGTH_SHORT).show()
             }
         } finally {
+            // 异常也要解锁，否则之后的自动保存与 onPause 补写都会被挡住。
             saving = false
         }
         if (saveAgain) {

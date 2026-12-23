@@ -62,9 +62,12 @@ class CustomTraitEditActivity : AppCompatActivity() {
     /** 跳来编辑时要锁定的目标（来源标签名），保证方向不被改错。 */
     private var focusLockTarget: String? = null
 
+    // ---- 自动保存状态 ----
     /** 回填期间关掉自动保存；[saving] 防止并发写目录。 */
     private var loading = true
+    /** 目录落库进行中；屏蔽新的自动保存，避免并发覆盖整份 JSON 目录。 */
     private var saving = false
+    /** 落库期间又有改动时置位；这轮写完后再补跑一次，保证最终内容进目录。 */
     private var saveAgain = false
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
         save()
@@ -140,6 +143,9 @@ class CustomTraitEditActivity : AppCompatActivity() {
 
         buildCategories()
         renderConflictPreview()
+        // ---- 控件绑定 ----
+        // 先解除 loading 屏蔽再挂监听：回填已结束，此后用户输入才允许触发自动保存；
+        // 只读页不挂监听，内置标签的配置永远不会被改写。
         loading = false
         if (!readOnly) {
             autoSave.watch(binding.labelInput, binding.explanationInput, binding.examplesInput)
@@ -150,7 +156,10 @@ class CustomTraitEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 退出前补写最后一笔未落盘的改动。 */
+    /**
+     * 退出前补写最后一笔未落盘的改动：防抖计时可能还没到期，
+     * 由 [AutoSaveText.flush] 用独立作用域保证目录写入不被生命周期取消打断。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
@@ -279,11 +288,13 @@ class CustomTraitEditActivity : AppCompatActivity() {
         conflictEditor.launch(intent)
     }
 
+    // ---- 自动保存落库 ----
     /**
      * 自动保存数据到持久层：名字不合法时只标红输入框、不打断输入；不 finish。
      */
     private suspend fun save() {
         if (readOnly) return
+        // 整份目录是一次性读改写的 JSON，落库期间挡住并发写；新改动记到 saveAgain 里补跑。
         if (saving) {
             saveAgain = true
             return
@@ -292,6 +303,7 @@ class CustomTraitEditActivity : AppCompatActivity() {
         try {
             val label = binding.labelInput.text.toString().trim()
             val error = CustomTraits.validateLabel(label, catalog, editingId)
+            // 用输入框 error 而非 Toast：用户还在打字，弹窗会挡住键盘且打断输入节奏。
             binding.labelInput.error = error
             if (error != null) return
             val trait = CustomTrait(
@@ -310,12 +322,14 @@ class CustomTraitEditActivity : AppCompatActivity() {
                 CustomTraitCatalog(catalog.traits.map { if (it.id == trait.id) trait else it })
             }
             CustomTraitsStore.save(this, next)
+            // 新增标签首次落库后回填 id：后续解释 / 示例 / 矛盾改动更新同一条，不再追加新标签。
             editingId = trait.id
             shownTrait = trait
             this.catalog = next
             refreshConflictData()
             setResult(Activity.RESULT_OK)
         } finally {
+            // 名字校验失败或写库异常也要解锁，否则之后所有自动保存都被挡住。
             saving = false
         }
         if (saveAgain) {

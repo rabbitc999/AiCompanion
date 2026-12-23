@@ -279,6 +279,8 @@ class PluginListActivity : AppCompatActivity() {
     private fun addRow(manifest: PluginManifest) {
         val row = ItemPluginRowBinding.inflate(LayoutInflater.from(this), binding.pluginList, false)
         row.pluginName.text = manifest.name
+        // 开关初值以 PluginManager 里落库的 plugin_state 为准：启动时白名单已补齐显式记录，
+        // 这里不按 id 猜默认值，用户主动关掉的白名单插件才不会在下次进页面时被重新点亮。
         val enabled = manager.isEnabled(manifest.id)
         row.pluginSwitch.isChecked = enabled
         row.pluginMeta.text = buildString {

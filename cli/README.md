@@ -153,13 +153,13 @@ plugin_paths = ["../plugins"]
 ### 开机自启动（`--install-autostart` / `[server].autostart`）
 
 ```bash
-ai-reply-cli --serve --robot --config config.toml --install-autostart   # 登记后退出（--autostart 同义）
-ai-reply-cli --uninstall-autostart --config config.toml                 # 移除自启动
+ai-reply-cli --serve --config config.toml --install-autostart   # 登记后退出（--autostart 同义）
+ai-reply-cli --uninstall-autostart --config config.toml         # 移除自启动
 ```
 
-- 登记的是**当前这次命令**的启动形态：按 `--serve` / `--robot`（或 `--qq` / `--weixin`）与 `--config`（转为绝对路径）生成启动命令；单独执行 `--install-autostart` 时默认按 `--serve --robot` 登记。
+- 登记的是 `--serve` 全量服务（API / 管理台 + QQ + 微信 + 手机备份）与 `--config` 的绝对路径；单独执行 `--install-autostart` 也默认按 `--serve` 登记。
 - Windows 写入当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `AiCompanionBot`，值为 `wscript.exe //B "<data_dir>/autostart.vbs"`：VBScript 用隐藏窗口运行 cmd 重定向日志到 `<data_dir>/bot.log` 再启动 exe，**不显示控制台窗口**（先切到安装时工作目录保证相对路径正确；注册表被权限或策略拦住时回退写「启动」文件夹的 `AiCompanionBot.vbs`）；Linux 写 `~/.config/autostart/aicompanion-bot.desktop`；macOS 写 `~/Library/LaunchAgents/com.aicompanion.bot.plist`。
-- 也可在 `config.toml` 的 `[server]` 里设 `autostart = true`：之后每次按服务形态（`--serve` / 机器人通道）启动都会自动确保自启动项已登记；设为 `false` 只是不自动登记，已登记的用 `--uninstall-autostart` 移除。
+- 也可在 `config.toml` 的 `[server]` 里设 `autostart = true`：之后每次 `--serve` 启动都会自动确保自启动项已登记；设为 `false` 只是不自动登记，已登记的用 `--uninstall-autostart` 移除。
 - 自启动启动的是后台服务形态，不会进入 REPL；`--no-plugins` / `--port` / `--bind` 如果显式传了也会一并写进启动命令。
 - **不显示控制台**：`--hide-console` 或 `[server] hide_console = true`（Windows）。仅在当前进程独占控制台窗口时才隐藏（双击 exe / 计划任务 / 直接 Run 启动）；如果是从已有 cmd / PowerShell 终端里运行，为了不藏掉你的终端会保持显示并打一行提示。脚本方式启动（如 autostart.vbs）本来就没有控制台窗口。
 
@@ -170,7 +170,7 @@ ai-reply-cli --uninstall-autostart --config config.toml                 # 移除
 ```bash
 ai-reply-cli --sync                                  # 单独开备份同步：默认监听 0.0.0.0:28302，备份落在 ./backups
 ai-reply-cli --sync --port 28302 --dir D:/backups    # 也可命令行覆盖
-ai-reply-cli --serve --robot                         # --serve 也会顺带起步备份同步（读 [sync] 配置）
+ai-reply-cli --serve                                 # --serve 也会顺带起步备份同步（读 [sync] 配置）
 ```
 
 `--serve`（含 `[server].enabled = true` 的隐式 serve）默认会同时监听 `[sync].bind:port` 接收/下发手机备份；端口被占用等情况只在日志告警，不影响本地 API 与机器人通道。也可在 `config.toml` 的 `[sync]` 段配置 `bind` / `port` / `dir`（命令行 `--sync-*` 优先）。启动后：
@@ -320,7 +320,7 @@ end
 cargo test
 ```
 
-176 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、好感度封顶转稳定度、升格降格与冷静期、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
+191 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、好感度封顶转稳定度、升格降格与冷静期、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
 
 端到端冒烟（本地 mock，不联网）：
 
@@ -340,7 +340,7 @@ cargo build --release
 ./target/release/ai-reply-cli                       # REPL（原行为）
 ./target/release/ai-reply-cli --qq-bind             # 扫码绑定 QQ 机器人（终端二维码/链接，凭据写入 data_dir/qq_credentials.json，0600）
 ./target/release/ai-reply-cli --wx-bind             # 扫码登录微信 ClawBot（iLink；凭据写入 data_dir/weixin/credentials.json，0600）
-./target/release/ai-reply-cli --serve --robot --config config.toml   # 本地 API + QQ + 微信通道同开（等价 --serve --qq --weixin）
+./target/release/ai-reply-cli --serve --config config.toml   # 全量服务：本地 API / 管理台 + QQ + 微信 + 手机备份
 ./target/release/ai-reply-cli --bridge              # stdio JSON 帧桥（给其它语言宿主）
 ```
 
@@ -352,12 +352,13 @@ cargo build --release
 - **出站显示策略**：`strip_trailing_punctuation`（默认 true，去每条气泡末尾标点）与 `split_double_newline`（默认 true，双换行拆多条气泡）、`max_bubbles`（默认 4）；本地 API `GET/PATCH /api/v1/qq/config` 可热改，下一轮生效，不改库里的原文。
 - **C2C 流式**：`[qq].streaming = true` 开启（仅私聊；节流 ≥300ms、DONE 帧发全文；失败自动回退静态文本，群聊始终分片）。
 - **网关会话**：`data_dir/qqbot_session.json` 保存 `session_id + last_seq`，重启后先 RESUME；收到 4006/4007 / op9 自动清空。
+- **限流 / 风控暂存补发**：服务端限流时不丢回复，写入 `<data_dir>/outbox_qq.json` / `outbox_weixin.json` 后指数退避补发，重启自动续发；QQ 复用 `msg_id + msg_seq` 幂等，微信收到新入站消息自动刷新 `context_token` 并唤醒补发；永久错误（参数 / 鉴权 / 用户拒收 / 每日上限）不暂存。参数见 `config.example.toml` 的 `[outbox]`，状态查询看 `outbox_pending`。
 ### 微信 ClawBot（iLink）通道
 
 - **登录**：手机微信需先开通 ClawBot（「设置 → 插件 → ClawBot」，iOS ≥ 8.0.70，安卓灰度中）。运行 `ai-reply-cli --wx-bind`，终端打印二维码，手机扫码；若手机显示数字验证码按提示输入；成功后凭据落 `data_dir/weixin/credentials.json`（0600），游标落 `data_dir/weixin/updates-buf.json`。
-- **启动**：`--weixin`（或 `--robot` 与 QQ 一起开，可与 `--serve` 同开），或 `[weixin].enabled = true`。环境变量 `WEIXIN_BOT_TOKEN` / `WEIXIN_BASE_URL` 可临时覆盖凭据与地址。
+- **启动**：`--serve` 全量服务会自动启动微信通道，也可在管理台「机器人管理」扫码登录；环境变量 `WEIXIN_BOT_TOKEN` / `WEIXIN_BASE_URL` 可临时覆盖凭据与地址。
 - **角色**：每个微信用户首次发消息时克隆模板角色 `wxBot` 为 `wxBot@<hash8>`，会话 / 记忆 / 关系 / 情绪隔离（与 QQ 克隆同理）。想让微信用户默认用某个已有角色的人格：`[weixin] default_character = "角色名"`（克隆源改为该角色，目录仍是 `wxBot@<hash8>`）；改模板/源角色只影响之后的新克隆。
-- **协议**：纯 HTTP 长轮询（`getupdates` 35s）收消息，`sendmessage` 带入站 `context_token` 回发；文本按 `max_chunk`（默认 1500 字）分块，两次发送间隔 ≥ `send_interval_ms`（默认 2s），`ret=-2` 指数退避重试。只支持单聊；语音用腾讯服务端转写（`voice_item.text`）；入站图片走 CDN 下载 + AES-128-ECB 解密（`image_item.aeskey` / `media.aes_key`）后交给视觉模型；回复图片/文件发送暂不支持（会在回复里明确说明已生成在本地）。
+- **协议**：纯 HTTP 长轮询（`getupdates` 35s）收消息，`sendmessage` 带入站 `context_token` 回发；文本按 `max_chunk`（默认 1500 字）分块，两次发送间隔 ≥ `send_interval_ms`（默认 2s）；`ret=-2` 限流与 `ret=0` 无 `message_id` 的下行静默丢弃都不原地硬重试，改由 `[outbox]` 暂存、等新入站刷新 token / 风控解除后补发。只支持单聊；语音用腾讯服务端转写（`voice_item.text`）；入站图片走 CDN 下载 + AES-128-ECB 解密（`image_item.aeskey` / `media.aes_key`）后交给视觉模型；回复图片/文件发送暂不支持（会在回复里明确说明已生成在本地）。
 
 ### 入站图片与文件识别（对齐手机端）
 
@@ -375,23 +376,29 @@ cargo build --release
 - **本地 API**：`GET /api/v1/weixin/status`（连接状态、遮罩后的 bot_id、用户数、最近错误）；`/api/v1/health` 增加 `weixin_connected`。
 
 
-### 浏览器扫码登录（QQ / 微信合并页）
+### 浏览器管理台（含 QQ / 微信扫码登录）
 
-不依赖桌面端或额外前端，`--serve` 起本地 API 后直接用浏览器打开 **`http://127.0.0.1:8893/`**：
+`--serve` 起本地 API 后直接用浏览器打开 **`http://127.0.0.1:8893/`**（唯一入口，不再有单独登录页；旧地址 `/admin`、`/login`、`/qq`、`/weixin` 回落同一页面）。面向普通用户，左侧分组导航：总览、机器人管理、消息记录、角色与会话、限流待补发、插件管理、备份同步、服务设置、连接说明。页面只展示名称、状态、数量、时间与开关，不显示接口地址、后台标识、文件路径或错误码。
 
-- 顶部两个 Tab：**QQ 机器人** / **微信 ClawBot**（旧地址 `/qq`、`/weixin` 仍可打开同一页面，按路径/`#weixin` 自动选 Tab）。
-- QQ Tab：生成二维码（`create_bind_task`）→ 手机 QQ 扫码 → 轮询绑定 → 解密 AppSecret 写入 `data_dir/qq_credentials.json` → 自动热启动 QQ 通道；按钮「重新登录 / 删除凭据（解绑）」。
-- 微信 Tab：生成二维码（`get_bot_qrcode`）→ 手机微信扫码 → 需要时页面输入手机上的数字验证码（`need_verifycode`）→ 过期自动刷新（≤3 次）→ 节点重定向 → 拿到 `bot_token` 写 `data_dir/weixin/credentials.json` → 自动热启动微信通道；按钮「重新登录 / 删除凭据（登出）」。
-- 扫码完成后只显示 **「登录完成」**，隐藏二维码与旧链接；此时可以点「重新登录」重新扫码（强制刷新二维码，旧轮询任务会被取消，不会事后写凭据），或点「删除凭据」清掉本地凭据并停掉通道。已有凭据/通道已启动时重新打开页面会直接显示「登录完成」，不会自动弹二维码。
-- 安全：默认回环绑定（`bind = 127.0.0.1`）时页面可直接打开，服务端把本机 token 以转义后的 JSON 注入 HTML（`window.__LOGIN_TOKEN__`），前端 TS 再以 `Authorization: Bearer` 调登录 API 并用 `history.replaceState` 清掉地址栏 `?token=`；Host/Origin 同源校验照旧（防 DNS rebinding），API 本身仍要求 token。非回环绑定时页面需要 `?token=<token>` 且需在 `cors_origins` 中放行该源。页面不显示 AppSecret / bot_token。
+- **扫码登录直接做在「机器人管理」里**：切换 QQ 机器人 / 微信 ClawBot，点「扫码登录」生成二维码 → 手机扫码（微信需要时输入数字验证码）→ 自动轮询绑定并热启动通道；扫码完成后只显示「登录完成」，可「退出登录」或重新扫码。已有凭据时不会自动弹二维码。
 - 相关接口：`POST /api/v1/qq/login/start[?force=1]`、`GET /api/v1/qq/login/status`、`POST /api/v1/qq/logout`；`POST /api/v1/weixin/login/start[?force=1]`、`GET /api/v1/weixin/login/status`、`POST /api/v1/weixin/login/verifycode`（`{"code":"123456"}`）、`POST /api/v1/weixin/logout`。
-- 静态资源：`GET /assets/login.js`、`GET /assets/login.css`（免 token，内容固定，`Cache-Control: no-store`）。
-- 来源与构建：页面源码在 `cli/web/`（`login.html` / `login.css` / `login.ts`），产出入库到 `cli/web/dist/`（`login.js` / `login.css`），Rust 用 `include_str!` 嵌入。改完前端后运行：
+- 安全：默认回环绑定（`bind = 127.0.0.1`）时页面可直接打开，服务端把本机 token 以转义后的 JSON 注入 HTML（`window.__ADMIN_TOKEN__`），前端 TS 以 `Authorization: Bearer` 调 API；Host/Origin 同源校验照旧（防 DNS rebinding），API 本身仍要求 token。页面不显示 AppSecret / bot_token。
+- 源码在 `cli/web/`（`admin.html` / `admin.css` / `admin.ts`），构建产物 `cli/web/dist/admin.js` / `admin.css` 入库，Rust `cli/src/api/admin_pages.rs` 编译期嵌入；改完前端后运行：
   ```bash
   python tools/build_cli.py --web-only   # 只重建 web 资源（TS→JS 用 Node 内置 stripTypeScriptTypes，无需 npm 包）
-  python tools/build_cli.py              # 重建 web 资源并 cargo build --offline（--release / --online 可选）
+  python tools/build_cli.py --release    # 重建 web 资源并 cargo build --release --offline
   ```
+- 管理台接口：`GET /api/v1/admin/overview`、`GET /api/v1/outbox`、`POST /api/v1/outbox/retry`、`POST /api/v1/outbox/{id}/retry`、`DELETE /api/v1/outbox`、`GET/PATCH /api/v1/server/settings`。
+- 插件开关覆盖写 `data_dir/plugin_ui_overrides.json`，隐藏控制台偏好写 `data_dir/server_ui.json`，都不改 `config.toml`、重启保留。
 - 终端方式仍保留：`--qq-bind` / `--wx-bind` 适合无浏览器环境或服务器 SSH；页面与终端写的是同一份凭据文件。
+
+### OpenAI 兼容本地对话接口
+
+`POST /api/v1/chat/completions`（别名 `/v1/chat/completions`）与 QQ / 微信共用同一个 `CompanionService`：
+
+- 只取 `messages` 中最后一条 `user` 的文本或 `data:image/...;base64,...` 图片作为当前轮，忽略调用方传入的 `system` 与历史 `assistant`，避免污染本地人格和记忆；可选 `character` 指定本地角色。
+- `stream = false` 返回标准 `chat.completion`；`stream = true` 返回 SSE `chat.completion.chunk` 增量与 `[DONE]`。
+- 错误文本会过滤密钥，不回显上游 API Key；调用方仍需 `Authorization: Bearer <token>`。
 
 ### Linux 常驻（systemd）
 
@@ -407,7 +414,7 @@ Type=simple
 WorkingDirectory=/opt/ai-companion
 # 文件内容：QQBOT_APP_ID=... / QQBOT_APP_SECRET=...（chmod 600，不进仓库）
 EnvironmentFile=/etc/ai-companion/qqbot.env
-ExecStart=/opt/ai-companion/ai-reply-cli --serve --qq --config /opt/ai-companion/config.toml
+ExecStart=/opt/ai-companion/ai-reply-cli --serve --config /opt/ai-companion/config.toml
 Restart=always
 RestartSec=3
 
@@ -420,7 +427,7 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ai-companion
 journalctl -u ai-companion -f
 ```
 
-Windows 可用「任务计划程序」开机启动（触发器：系统启动；操作：`target\release\ai-reply-cli.exe --serve --qq --config config.toml`，勾选「不管用户是否登录都运行」）或 NSSM 注册为服务。系统环境变量 `QQBOT_APP_ID` / `QQBOT_APP_SECRET` 在服务/计划任务里同样生效。
+Windows 可用「任务计划程序」开机启动（触发器：系统启动；操作：`target\release\ai-reply-cli.exe --serve --config config.toml`，勾选「不管用户是否登录都运行」）或 NSSM 注册为服务。系统环境变量 `QQBOT_APP_ID` / `QQBOT_APP_SECRET` 在服务/计划任务里同样生效。
 
 ## 适用边界与免责条款
 

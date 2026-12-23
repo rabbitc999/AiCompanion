@@ -1,0 +1,448 @@
+<!-- 陪伴Ta 管理台纯效果原型：独立 HTML，样式与脚本全部内联，
+     仅用页面内静态示例数据演示视觉与交互，不请求接口、不注入 token、不代表真实状态。
+     实际页面见 admin.html / admin.css / admin.ts（唯一入口 /，扫码登录在「机器人管理」）。 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>陪伴Ta · 管理台（设计预览）</title>
+<style>
+/* 管理台样式原型，与 admin.css 保持一致；按功能分区：
+   变量与基础 → 侧栏 → 主区与卡片 → 字段与开关 → 列表 → 聊天气泡 → 弹窗。
+   视觉风格对齐 MyMetro 桌面端：左侧分组导航栏 + 右侧浅灰底白卡片 + 亮蓝主按钮。 */
+:root {
+  --blue: #0ea5e9; --blue-deep: #0284c7; --blue-soft: #e6f6fe;
+  --teal: #10b981; --teal-soft: #e7f9f1;
+  --warn: #d97706; --warn-soft: #fef3e2;
+  --bad: #e11d48; --bad-soft: #fdecef;
+  --bg: #f4f7fb; --surface: #ffffff; --surface-2: #f7f9fc; --surface-3: #eef2f7;
+  --text: #1e293b; --muted: #64748b; --faint: #94a3b8;
+  --line: #e8edf4; --line-strong: #dce4ee;
+  --radius: 14px;
+  --shadow: 0 2px 12px rgba(30, 58, 95, .05);
+  --font: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: var(--font); font-size: 13px; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font-family: inherit; font-size: 13px; color: inherit; }
+input, select, textarea { -webkit-user-select: text; user-select: text; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); } .faint { color: var(--faint); }
+.good { color: var(--teal); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+.small { font-size: 12px; } .tiny { font-size: 11px; }
+.grow { flex: 1; min-width: 0; }
+.row { display: flex; align-items: center; gap: 8px; }
+button { cursor: pointer; }
+
+/* ---------- 侧栏：品牌区（蓝底白气泡笑脸 SVG 图标）+ 分组导航 ---------- */
+#sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 206px; background: var(--surface);
+  border-right: 1px solid var(--line); display: flex; flex-direction: column; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 15px 16px 12px; font-weight: 700; font-size: 15px; }
+.brand .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--blue); color: #fff;
+  display: grid; place-items: center; flex: none; }
+.brand .logo svg { width: 30px; height: 30px; display: block; }
+.brand small { color: var(--faint); font-weight: 500; font-size: 11px; display: block; margin-top: 1px; }
+.nav-scroll { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
+.nav-scroll::-webkit-scrollbar { width: 6px; }
+.nav-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 3px; }
+.nav-sec { color: var(--faint); font-size: 11px; font-weight: 600; padding: 12px 8px 6px; }
+.nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px;
+  color: var(--text); cursor: pointer; margin-bottom: 2px; user-select: none; }
+.nav-item:hover { background: var(--surface-2); }
+.nav-item.active { background: var(--blue-soft); color: var(--blue-deep); font-weight: 600; }
+.nav-item svg { width: 16px; height: 16px; flex: none; color: var(--blue); }
+.nav-item .badge { margin-left: auto; background: var(--warn-soft); color: var(--warn);
+  border-radius: 999px; padding: 1px 7px; font-size: 11px; font-weight: 600; }
+
+/* ---------- 右侧主区与顶栏状态胶囊 ---------- */
+#main { position: fixed; top: 0; left: 206px; right: 0; bottom: 0; overflow-y: auto; padding: 18px 22px 28px; }
+#main::-webkit-scrollbar { width: 8px; }
+#main::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+.topbar { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.topbar .spacer { flex: 1; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 9px;
+  background: var(--surface); border: 1px solid var(--line); font-size: 12px; cursor: pointer; }
+.status-pill:hover { border-color: var(--blue); }
+.status-pill b { font-weight: 600; }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.dot.good { background: var(--teal); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+
+/* ---------- 卡片与概览统计瓦片（#content 由下方原型脚本填充） ---------- */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 18px 20px; margin-bottom: 14px; box-shadow: var(--shadow); }
+.card h2 { font-size: 15px; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; }
+.card h2 .tag { margin-left: auto; }
+.card-desc { color: var(--muted); font-size: 12px; margin: -6px 0 12px; line-height: 1.6; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.tile { background: var(--surface-2); border-radius: 11px; padding: 12px 14px; }
+.tile .label { color: var(--muted); font-size: 12px; }
+.tile .value { font-size: 21px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .sub { color: var(--faint); font-size: 11px; margin-top: 3px; }
+.tile .value.good { color: var(--teal); } .tile .value.warn { color: var(--warn); }
+
+/* ---------- 按钮与通道筛选标签 ---------- */
+.btn { border: 1px solid var(--line-strong); background: var(--surface); color: var(--text);
+  border-radius: 9px; padding: 7px 14px; font-weight: 500; display: inline-flex; align-items: center;
+  justify-content: center; gap: 6px; white-space: nowrap; transition: filter .15s, background .15s; }
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; box-shadow: 0 2px 8px rgba(14,165,233,.25); }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.teal { background: var(--teal); border-color: var(--teal); color: #fff; }
+.btn.soft { background: var(--blue-soft); border-color: transparent; color: var(--blue-deep); }
+.btn.danger { color: var(--bad); border-color: #f6d4dc; }
+.btn.sm { padding: 5px 11px; font-size: 12px; border-radius: 8px; }
+.btn svg { width: 14px; height: 14px; }
+.btn-row { display: flex; gap: 9px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line-strong); background: var(--surface); color: var(--muted);
+  border-radius: 8px; padding: 6px 13px; font-size: 12px; }
+.chip.active { background: var(--blue-soft); border-color: var(--blue); color: var(--blue-deep); font-weight: 600; }
+
+/* ---------- 字段：左标签 + 右值，单行显示不换行 ---------- */
+.field { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.field:last-child { border-bottom: none; }
+.field > span { color: var(--muted); width: 140px; flex: none; }
+.field input, .field select { flex: 1; max-width: 420px; border: 1px solid var(--line-strong);
+  border-radius: 9px; padding: 7px 11px; outline: none; background: var(--surface); }
+.field input:focus, .field select:focus { border-color: var(--blue); }
+.field .val { font-weight: 600; white-space: nowrap; }
+.field .right { margin-left: auto; }
+
+/* ---------- 状态标签与滑动开关 ---------- */
+.tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px;
+  font-size: 11px; background: var(--surface-3); color: var(--muted); font-weight: 500; white-space: nowrap; }
+.tag.good { background: var(--teal-soft); color: #047857; }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.tag.danger { background: var(--bad-soft); color: var(--bad); }
+.tag.blue { background: var(--blue-soft); color: var(--blue-deep); }
+.switch { width: 36px; height: 20px; border-radius: 999px; background: #d5dce6; border: 0; padding: 2px;
+  cursor: pointer; transition: background .18s; flex: none; }
+.switch::after { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: transform .18s; }
+.switch.on { background: var(--blue); }
+.switch.on::after { transform: translateX(16px); }
+
+/* ---------- 列表：圆角矩形条目（色点 + 名称 + 副信息，无右箭头、选中不加背景） ---------- */
+.list-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); cursor: pointer; }
+.list-row:last-child { margin-bottom: 0; }
+.list-row .line-dot { width: 13px; height: 13px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 2px #fff, 0 0 0 1px rgba(0,0,0,.12); }
+.list-row .name { font-weight: 600; font-size: 13px; }
+.list-row .sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.avatar { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none;
+  font-weight: 700; font-size: 11px; }
+.avatar.qq { background: var(--blue-soft); color: var(--blue-deep); }
+.avatar.wx { background: var(--teal-soft); color: #047857; }
+
+/* ---------- 扫码二维码容器 ---------- */
+.qrbox { display: inline-flex; justify-content: center; background: #fff; border: 1px solid var(--line);
+  border-radius: 12px; padding: 14px; margin: 8px 0; }
+.qrbox svg { width: 160px; height: 160px; }
+/* ---------- 聊天气泡：用户靠右蓝底，对方靠左白底，日期分隔居中 ---------- */
+.chat-thread { background: #fdf4f8; border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 16px 16px; margin-top: 4px; }
+.msg-row { display: flex; align-items: flex-end; gap: 8px; margin: 9px 0; }
+.msg-row.user { justify-content: flex-end; }
+.msg-row.bot { justify-content: flex-start; }
+.chat-avatar { width: 28px; height: 28px; border-radius: 50%; flex: none; display: grid; place-items: center;
+  font-size: 11px; font-weight: 700; }
+.chat-avatar.bot { background: linear-gradient(135deg, #fbcfe8, #ddd6fe); color: #8b3fa8; }
+.chat-avatar.me { background: linear-gradient(135deg, #bae6fd, #a5f3fc); color: #0369a1; }
+.bubble { display: inline-block; width: fit-content; max-width: 62%; padding: 9px 13px; border-radius: 14px;
+  line-height: 1.6; white-space: pre-wrap; }
+.bubble.user { background: var(--blue); color: #fff; border-bottom-right-radius: 4px; }
+.bubble.bot { background: #fff; border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+.msg-meta { text-align: center; color: var(--faint); font-size: 11px; margin: 4px 0 8px; }
+/* ---------- 限流待补发条目 ---------- */
+.outbox-item { display: flex; align-items: flex-start; gap: 11px; padding: 11px 13px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 9px; }
+.outbox-item .err { color: var(--warn); font-size: 11.5px; margin-top: 4px; }
+/* ---------- 弹窗与底部轻提示 ---------- */
+.modal { position: fixed; inset: 0; background: rgba(15,23,42,.38); display: flex; align-items: center;
+  justify-content: center; z-index: 2000; }
+.modal-box { width: 480px; max-width: 92vw; background: #fff; border-radius: 14px; overflow: hidden;
+  box-shadow: 0 16px 40px rgba(15,23,42,.18); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px;
+  border-bottom: 1px solid var(--line); font-weight: 700; font-size: 15px; }
+.modal-body { padding: 16px 18px; }
+.btn-close { border: 0; background: transparent; font-size: 22px; color: var(--muted); }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: rgba(15,23,42,.88);
+  color: #fff; padding: 9px 18px; border-radius: 9px; font-size: 13px; z-index: 3000; }
+</style>
+</head>
+<body>
+
+<!-- 左侧分组导航（基础功能 / 工具 / 管理）；与 admin.html 保持一致。 -->
+<aside id="sidebar">
+  <!-- 品牌图标：蓝底白气泡 + 笑脸，纯内联 SVG，免去额外图片资源。 -->
+  <div class="brand"><span class="logo"><svg viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#0ea5e9"/><path d="M16 12h16a7 7 0 0 1 7 7v10a7 7 0 0 1-7 7h-9l-7 5v-5a7 7 0 0 1-7-7V19a7 7 0 0 1 7-7z" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20.5" cy="23" r="1.7" fill="#fff"/><circle cx="27.5" cy="23" r="1.7" fill="#fff"/><path d="M20.5 28.5c1.8 1.8 5.2 1.8 7 0" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+    <span>陪伴Ta<small>管理台</small></span>
+  </div>
+  <!-- 导航项 SVG 为线性图标；badge 示例展示待补发角标。 -->
+  <div class="nav-scroll" id="nav">
+    <div class="nav-sec">基础功能</div>
+    <div class="nav-item active" data-view="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>总览</div>
+    <div class="nav-item" data-view="bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="8" width="16" height="12" rx="3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M12 8V4"/></svg>机器人管理</div>
+    <div class="nav-item" data-view="messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2v-4a8 8 0 1 1 18-6z"/></svg>消息记录</div>
+    <div class="nav-item" data-view="characters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>角色与会话</div>
+    <div class="nav-sec">工具</div>
+    <div class="nav-item" data-view="outbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>限流待补发<span class="badge" id="navOutbox">2</span></div>
+    <div class="nav-item" data-view="plugins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><rect x="6" y="6" width="12" height="12" rx="3"/></svg>插件管理</div>
+    <div class="nav-item" data-view="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7V4h16v3M4 17v3h16v-3M7 12h10m-4-4 4 4-4 4"/></svg>备份同步</div>
+    <div class="nav-sec">管理</div>
+    <div class="nav-item" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>服务设置</div>
+    <div class="nav-item" data-view="api"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 8-4 4 4 4m8-8 4 4-4 4M14 4l-4 16"/></svg>连接说明</div>
+  </div>
+</aside>
+
+<!-- 右侧主区：顶栏状态胶囊为静态示例，#content 由下方原型脚本填充。 -->
+<div id="main">
+  <div class="topbar">
+    <button class="status-pill" data-go="bots" data-bot="qq"><span class="dot good"></span>QQ 机器人 <b>已连接</b></button>
+    <button class="status-pill" data-go="bots" data-bot="weixin"><span class="dot warn"></span>微信 ClawBot <b>待扫码</b></button>
+    <button class="status-pill" data-go="outbox"><span class="dot warn"></span>待补发 <b>2 条</b></button>
+    <div class="spacer"></div>
+    <button class="btn sm" data-go="settings">服务</button>
+  </div>
+  <div id="content"></div>
+</div>
+
+<!-- 弹窗与轻提示挂载点。 -->
+<div id="modalRoot"></div><div id="toastRoot"></div>
+<!-- 以下为纯原型脚本：示例数据与交互演示，不连接后端、不读取 token。 -->
+<script>
+// ---- 原型工具 ----
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const I = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const toast = t => { const r=document.getElementById('toastRoot'); r.innerHTML=`<div class="toast">${esc(t)}</div>`; clearTimeout(window.__tt); window.__tt=setTimeout(()=>r.innerHTML='',2200); };
+function modal(title, body) {
+  document.getElementById('modalRoot').innerHTML = `<div class="modal" id="m"><div class="modal-box">
+    <div class="modal-head"><span>${esc(title)}</span><button class="btn-close" onclick="closeModal()">×</button></div>
+    <div class="modal-body">${body}</div></div></div>`;
+  document.getElementById('m').onclick = e => { if (e.target.id==='m') closeModal(); };
+}
+const closeModal = () => document.getElementById('modalRoot').innerHTML='';
+
+// ---- 原型示例数据 ----
+const state = { view:'overview', bot:'qq', conv:'qqBot@3ab4bf82', plugin:'web-search', chan:'全部' };
+const bots = {
+  qq: { name:'QQ 机器人', connected:true, bindings:[
+      {alias:'老大', note:'好朋友 · 称呼「老大」', on:true},
+      {alias:'糖糖', note:'默认私聊形象', on:true},
+      {alias:'夜聊小群', note:'@ 触发 · 已设群规', on:true}] },
+  weixin: { name:'微信 ClawBot', connected:false, bindings:[
+      {alias:'微信 · 自己', note:'微信私聊形象', on:true}] },
+};
+const outbox = [
+  { channel:'QQ', attempts:2, next:'约 2 分钟后重试', reason:'发送较频繁，稍后再试', text:'老大，刚想到一件事…'},
+  { channel:'微信', attempts:1, next:'收到新消息后自动补发', reason:'对方暂时无法接收，稍后再试', text:'今天也要记得好好吃饭呀'},
+];
+const conversations = [
+  {id:'qqBot@3ab4bf82', name:'糖糖（QQ 私聊）', channel:'QQ', count:186, time:'20:31', preview:'老大，今天过得怎么样呀～'},
+  {id:'qqBot@8e5b0c31', name:'老大（QQ 私聊）', channel:'QQ', count:92, time:'19:48', preview:'好嘞，那我记下啦'},
+  {id:'wxBot@cff964e8', name:'微信 · 自己', channel:'微信', count:47, time:'18:12', preview:'记得喝水，别一直坐着'},
+  {id:'qqGroup@19a7c402', name:'夜聊小群', channel:'QQ 群', count:314, time:'昨天', preview:'@机器人 讲个冷笑话吧'},
+  {id:'local', name:'我（本地）', channel:'本地', count:12, time:'12-20', preview:'帮我搜索一下天气'},
+];
+const messages = {
+  'qqBot@3ab4bf82': [{m:'今天 20:28'},{u:'糖糖，晚上吃什么呀'},{b:'老大要是懒得想，就来碗热乎的面吧，加个煎蛋～（低头翻了翻冰箱）'},
+    {u:'哈哈 你倒是会安排'},{b:'毕竟我是专门照顾老大的嘛 😊 要我顺手搜一下附近评价好的店吗？'}],
+  'qqBot@8e5b0c31': [{m:'今天 19:44'},{u:'今晚不用等我，先睡吧'},{b:'好嘞，那我记下啦。老大也别熬太晚～'}],
+  'wxBot@cff964e8': [{m:'今天 18:10'},{u:'在吗'},{b:'在的呀～今天累不累？'}],
+  'qqGroup@19a7c402': [{m:'昨天 23:12'},{u:'@机器人 讲个冷笑话吧'},{b:'为什么地铁从不吵架？因为它总是「站」着让每一步都顺顺当当～'}],
+  'local': [{m:'12-20 10:04'},{u:'帮我搜索一下天气'},{b:'北京今天晴，18～26℃，微风。'}],
+};
+const characters = [
+  {id:'糖糖', channel:'QQ', desc:'默认私聊形象 · 温柔关心', msgs:186, updated:'20:31'},
+  {id:'老大', channel:'QQ', desc:'好朋友 · 称呼「老大」', msgs:92, updated:'19:48'},
+  {id:'wxBot', channel:'微信', desc:'微信默认形象', msgs:47, updated:'18:12'},
+  {id:'qqGroup', channel:'QQ 群', desc:'群聊形象 · 群管理', msgs:314, updated:'昨天'},
+  {id:'我', channel:'本地', desc:'默认本地形象', msgs:12, updated:'12-20'},
+];
+const plugins = [
+  {id:'web-search', name:'联网搜索', enabled:true, def:true},
+  {id:'navigation-service', name:'导航服务', enabled:true, def:true},
+  {id:'hello', name:'打招呼', enabled:false, def:false},
+  {id:'daily-fortune', name:'每日运势', enabled:false, def:false},
+  {id:'dice', name:'TRPG 骰子', enabled:false, def:false},
+  {id:'table-view', name:'表格显示', enabled:false, def:false},
+  {id:'language-boost', name:'语言增强包', enabled:false, def:false},
+  {id:'location-weather', name:'位置和天气', enabled:false, def:false},
+];
+
+// ---- 视图渲染（原型） ----
+function render() {
+  document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.view===state.view));
+  const c = document.getElementById('content');
+  const v = state.view;
+  if (v==='overview') c.innerHTML = viewOverview();
+  else if (v==='bots') c.innerHTML = viewBots();
+  else if (v==='messages') c.innerHTML = viewMessages();
+  else if (v==='characters') c.innerHTML = viewCharacters();
+  else if (v==='outbox') c.innerHTML = viewOutbox();
+  else if (v==='plugins') c.innerHTML = viewPlugins();
+  else if (v==='backup') c.innerHTML = viewBackup();
+  else if (v==='settings') c.innerHTML = viewSettings();
+  else if (v==='api') c.innerHTML = viewApi();
+  bind();
+}
+// 总览：汇总卡片与运行状态。
+function viewOverview() {
+  return `<div class="card"><h2>服务概览 <span class="tag good"><span class="dot good"></span>运行中</span></h2>
+    <div class="grid">
+      <div class="tile"><div class="label">QQ 机器人</div><div class="value good">已连接</div><div class="sub">3 个会话绑定</div></div>
+      <div class="tile"><div class="label">微信 ClawBot</div><div class="value warn">待扫码</div><div class="sub">1 个会话绑定</div></div>
+      <div class="tile"><div class="label">限流待补发</div><div class="value">2 条</div><div class="sub">稍后自动补发</div></div>
+      <div class="tile"><div class="label">会话总数</div><div class="value">28</div><div class="sub">共 651 条消息</div></div>
+    </div></div>
+  <div class="card"><h2>运行状态</h2>
+    <div class="field"><span>QQ 机器人</span><span class="val good">运行正常</span></div>
+    <div class="field"><span>微信 ClawBot</span><span class="val warn">等待扫码登录</span></div>
+    <div class="field"><span>消息发送</span><span class="val nowrap">限流时暂存，恢复后自动补发</span></div>
+    <div class="btn-row"><button class="btn soft sm" data-go="bots" data-bot="qq">进入机器人管理</button></div></div>`;
+}
+// 机器人管理：扫码登录（集成在此页，无独立登录页）、会话绑定与消息显示。
+function viewBots() {
+  const b = bots[state.bot];
+  return `<div class="card"><h2>机器人通道</h2>
+    <div class="chips"><button class="chip ${state.bot==='qq'?'active':''}" data-bot="qq">QQ 机器人</button>
+      <button class="chip ${state.bot==='weixin'?'active':''}" data-bot="weixin">微信 ClawBot</button></div>
+    <div style="margin-top:14px"><h2>${b.name} <span class="tag ${b.connected?'good':'warn'}"><span class="dot ${b.connected?'good':'warn'}"></span>${b.connected?'已连接':'未登录'}</span></h2>
+      ${b.connected ? `<div class="field"><span>当前状态</span><span class="val good">正常在线</span></div>
+        <div class="field"><span>绑定会话</span><span class="val">${b.bindings.length} 个</span></div>
+        <div class="field"><span>消息发送</span><span class="val">正常</span></div>
+        <div class="btn-row"><button class="btn soft sm" onclick="toast('已刷新状态（原型）')">刷新状态</button>
+          <button class="btn danger sm" onclick="confirmAction('退出登录','退出后需要重新扫码登录，历史会话与消息会保留。')">退出登录</button></div>`
+      : `<div class="card-desc">手机扫码完成登录后只显示「登录完成」，可随时重新登录或退出登录。</div>
+        <div class="qrbox">${QR_SVG}</div>
+        <div class="btn-row"><button class="btn primary sm" onclick="toast('重新获取二维码（原型）')">重新获取二维码</button>
+          <button class="btn teal sm" onclick="toast('已提交验证码（原型）')">提交数字验证码</button>
+          <button class="btn danger sm" onclick="confirmAction('退出登录','退出后微信通道会停止，需要重新扫码登录。')">退出登录</button></div>`}
+    </div></div>
+  <div class="card"><h2>会话绑定 <span class="tag">${b.bindings.length}</span></h2>
+    <div class="card-desc">每个会话都有独立的形象与记忆，互不串扰。</div>
+    ${b.bindings.map(x=>`<div class="list-row"><span class="line-dot" style="background:${b.name.startsWith('QQ')?'#0ea5e9':'#10b981'}"></span>
+      <div class="grow"><div class="name">${esc(x.alias)}</div><div class="sub">${esc(x.note)}</div></div>
+      <button class="switch ${x.on?'on':''}" onclick="toast('已切换启用状态（原型）')"></button></div>`).join('')}</div>
+  <div class="card"><h2>消息显示</h2>
+    <div class="field"><span>删除末尾标点</span><button class="switch on" onclick="toast('已切换（原型）')"></button></div>
+    <div class="field"><span>双换行分为多条消息</span><button class="switch on" onclick="toast('已切换（原型）')"></button></div>
+    <div class="field"><span>图片清晰度</span><select><option>1080p（默认）</option><option>720p</option><option>2K</option><option>4K</option></select></div>
+    <div class="field"><span>逐字显示回复</span><button class="switch on" onclick="toast('已切换（原型）')"></button></div></div>`;
+}
+// 消息记录：通道筛选、会话列表与聊天气泡；列表无右箭头、字段单行显示。
+function viewMessages() {
+  const conv = conversations.find(c => c.id===state.conv) || conversations[0];
+  const list = state.chan==='全部' ? conversations : conversations.filter(c => c.channel===state.chan || (state.chan==='QQ' && c.channel==='QQ 群'));
+  return `<div class="card"><h2>消息记录 <span class="tag blue">按通道筛选</span></h2>
+    <div class="chips">${['全部','QQ','微信','本地'].map(x=>`<button class="chip ${state.chan===x?'active':''}" data-chan="${x}">${x}</button>`).join('')}</div></div>
+  <div class="card"><h2>会话列表 <span class="tag">${list.length}</span></h2>
+    ${list.map(c=>`<div class="list-row" data-conv="${esc(c.id)}">
+      <span class="line-dot" style="background:${c.channel.startsWith('QQ')?'#0ea5e9':c.channel==='微信'?'#10b981':'#8b5cf6'}"></span>
+      <div class="grow"><div class="name">${esc(c.name)}</div><div class="sub">${esc(c.preview)}</div></div>
+      <span class="tiny faint">${c.count} 条</span><span class="tiny faint">${c.time}</span></div>`).join('')}</div>
+  <div class="card"><h2>${esc(conv.name)} <span class="tag">${esc(conv.channel)} · ${conv.count} 条</span></h2>
+    <div class="chat-thread">
+    ${(messages[conv.id]||[]).map(m => m.m ? `<div class="msg-meta">${esc(m.m)}</div>`
+      : `<div class="msg-row ${m.u?'user':'bot'}">
+           ${m.u ? '' : `<span class="chat-avatar bot">${esc(conv.name.slice(0,1))}</span>`}
+           <div class="bubble ${m.u?'user':'bot'}">${esc(m.u||m.b)}</div>
+           ${m.u ? '<span class="chat-avatar me">我</span>' : ''}
+         </div>`).join('')}
+    </div>
+    <div class="btn-row"><button class="btn sm" onclick="toast('加载更早的消息（原型）')">加载更早的消息</button>
+      <button class="btn sm" onclick="toast('导出该会话记录（原型）')">${I('<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v3h16v-3"/>')}导出记录</button>
+      <button class="btn danger sm" onclick="confirmAction('清空会话记忆','将清空「${esc(conv.name)}」的全部消息与聊天摘要，对方不再记得此前对话。')">清空记忆</button></div></div>`;
+}
+// 角色与会话：导入导出入口与现有角色列表。
+function viewCharacters() {
+  return `<div class="card"><h2>角色导入 / 导出</h2>
+    <div class="btn-row"><button class="btn primary sm" onclick="toast('导入角色（原型）')">导入角色</button>
+      <button class="btn sm" onclick="confirmAction('导出角色','可选择是否带聊天记忆、是否继承关系与名字后导出文件。')">导出角色</button></div></div>
+  <div class="card"><h2>现有角色 <span class="tag">${characters.length}</span></h2>
+    ${characters.map(c=>`<div class="list-row"><span class="line-dot" style="background:${c.channel.startsWith('QQ')?'#0ea5e9':c.channel==='微信'?'#10b981':'#8b5cf6'}"></span>
+      <div class="grow"><div class="name">${esc(c.id)}</div><div class="sub">${esc(c.channel)} · ${esc(c.desc)}</div></div>
+      <span class="tag">${c.msgs} 条</span><span class="tiny faint">${c.updated}</span></div>`).join('')}</div>`;
+}
+// 限流待补发：暂存消息与补发设置。
+function viewOutbox() {
+  return `<div class="card"><h2>限流待补发 <span class="tag warn">${outbox.length} 条</span></h2>
+    <div class="card-desc">发送太频繁时，消息会先暂存，等对方恢复接收后自动补发；重启后也会继续发送。</div>
+    ${outbox.map(o=>`<div class="outbox-item"><span class="avatar ${o.channel==='QQ'?'qq':'wx'}">${o.channel}</span>
+      <div class="grow"><div class="row"><b>${esc(o.text)}</b><span class="tag warn">第 ${o.attempts} 次</span></div>
+        <div class="err">${esc(o.reason)} · ${esc(o.next)}</div></div>
+      <button class="btn sm soft" onclick="toast('已手动触发重试（原型）')">立即重试</button></div>`).join('')}
+    <div class="btn-row"><button class="btn primary sm" onclick="toast('已触发全部补发（原型）')">全部立即重试</button>
+      <button class="btn danger sm" onclick="confirmAction('清空待补发队列','清空后这些消息将不再补发，确定继续？')">清空队列</button></div></div>
+  <div class="card"><h2>补发设置</h2>
+    <div class="field"><span>检查间隔</span><span class="val">10 秒</span></div>
+    <div class="field"><span>单条最多补发 / 最长保留</span><span class="val nowrap">最多 12 次、最长 6 小时</span></div>
+    <div class="field"><span>最多暂存</span><span class="val">256 条</span></div></div>`;
+}
+// 插件管理：默认启用联网搜索与导航服务。
+function viewPlugins() {
+  return `<div class="card"><h2>插件管理 <span class="tag blue">2 / ${plugins.length} 启用</span></h2>
+    <div class="card-desc">默认只启用「联网搜索」与「导航服务」，其余插件有需要时再打开。</div>
+    ${plugins.map(p=>`<div class="list-row"><span class="line-dot" style="background:${p.enabled?'#0ea5e9':'#cbd5e1'}"></span>
+      <div class="grow"><div class="name">${esc(p.name)} ${p.def?'<span class="tag blue">默认启用</span>':''}</div></div>
+      <button class="switch ${p.enabled?'on':''}" data-toggle="${p.id}"></button></div>`).join('')}</div>`;
+}
+// 备份同步：展示备份位置与最近备份时间。
+function viewBackup() {
+  return `<div class="card"><h2>手机备份同步 <span class="tag good">已就绪</span></h2>
+    <div class="card-desc">与手机「备份到电脑 / 从电脑加载」对接，文件全程加密，本地服务不接触明文和密码。</div>
+    <div class="field"><span>备份位置</span><span class="val nowrap">本机备份文件夹</span></div>
+    <div class="field"><span>最近备份</span><span class="val nowrap">2026-12-22 23:58 · 4.2 MB</span></div>
+    <div class="btn-row"><button class="btn soft sm" onclick="toast('刷新备份列表（原型）')">刷新列表</button></div></div>`;
+}
+// 服务设置：开关即时生效，无需保存按钮。
+function viewSettings() {
+  return `<div class="card"><h2>服务设置</h2>
+    <div class="field"><span>运行状态</span><span class="val good">运行中</span></div>
+    <div class="field"><span>隐藏控制台</span><button class="switch on" onclick="toast('已切换（原型）')"></button></div>
+    <div class="field"><span>开机自启动</span><button class="switch on" onclick="toast('已切换（原型）')"></button></div>
+    <div class="field"><span>运行记录</span><span class="val">已开启，自动保存</span></div>
+    <div class="field"><span>聊天背景</span><span class="val">与手机端共用</span></div>
+    <div class="card-desc" style="margin-top:12px">改动即时生效，无需手动保存。</div></div>`;
+}
+// OpenAI 兼容接口的连接说明页（原型仅展示用户可读文案，不暴露接口地址或密钥）。
+function viewApi() {
+  return `<div class="card"><h2>连接说明 <span class="tag good">本机自动连接</span></h2>
+    <div class="card-desc">管理台、手机端与机器人服务都在同一台电脑上运行，无需手动填写地址或密钥。</div>
+    <div class="field"><span>数据位置</span><span class="val">全部保存在本机，不上传云端</span></div>
+    <div class="field"><span>身份校验</span><span class="val">由本机服务自动完成</span></div>
+    <div class="field"><span>实时状态</span><span class="val">自动更新</span></div></div>`;
+}
+// ---- 事件绑定（原型交互，只弹提示不改真实数据） ----
+function confirmAction(title, body) {
+  modal(title, `<div class="card-desc">${esc(body)}</div>
+    <div class="btn-row"><button class="btn primary sm" onclick="closeModal();toast('${esc(title)}（原型）')">确定</button>
+    <button class="btn sm" onclick="closeModal()">取消</button></div>`);
+}
+function bind() {
+  document.querySelectorAll('.nav-item').forEach(el => el.onclick = () => { state.view = el.dataset.view; render(); });
+  document.querySelectorAll('[data-go]').forEach(el => el.onclick = () => {
+    state.view = el.dataset.go;
+    if (el.dataset.bot) state.bot = el.dataset.bot;
+    render();
+  });
+  document.querySelectorAll('[data-bot]').forEach(el => el.onclick = () => { state.bot = el.dataset.bot; render(); });
+  document.querySelectorAll('[data-conv]').forEach(el => el.onclick = () => { state.conv = el.dataset.conv; render(); });
+  document.querySelectorAll('[data-chan]').forEach(el => el.onclick = () => { state.chan = el.dataset.chan; render(); });
+  document.querySelectorAll('[data-toggle]').forEach(el => el.onclick = () => {
+    const p = plugins.find(x => x.id===el.dataset.toggle);
+    if (p) { p.enabled = !p.enabled; toast(`${p.name} 已${p.enabled?'启用':'关闭'}（原型）`); render(); }
+  });
+}
+// 原型二维码占位图（仅用于效果展示，不可实际扫码登录）。
+const QR_SVG = `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect width="100" height="100" fill="#fff"/><g fill="#1e293b">
+<path d="M8 8h26v26H8zm4 4v18h18V12zM12 12h10v10H12zM66 8h26v26H66zm4 4v18h18V12zM70 12h10v10H70zM8 66h26v26H8zm4 4v18h18V70zM12 70h10v10H12z"/>
+<path d="M38 8h6v6h-6zM46 8h6v6h-6zM38 16h6v6h-6zM54 12h6v6h-6zM38 28h6v6h-6zM50 24h6v6h-6zM60 26h6v6h-6zM8 38h6v6H8zM20 38h6v6h-6zM32 38h6v6h-6zM44 38h6v6h-6zM56 40h6v6h-6zM68 38h6v6h-6zM80 40h6v6h-6zM14 44h6v6h-6zM26 48h6v6h-6zM38 44h6v6h-6zM50 50h6v6h-6zM62 48h6v6h-6zM74 50h6v6h-6zM86 46h6v6h-6zM10 56h6v6h-6zM22 56h6v6h-6zM34 58h6v6h-6zM46 60h6v6h-6zM58 58h6v6h-6zM70 60h6v6h-6zM82 58h6v6h-6zM40 70h6v6h-6zM52 72h6v6h-6zM64 70h6v6h-6zM76 74h6v6h-6zM88 70h6v6h-6zM40 84h6v6h-6zM54 86h6v6h-6zM68 84h6v6h-6zM82 88h6v6h-6z"/>
+</g></svg>`;
+// ---- 启动（原型首次渲染） ----
+render();
+</script>
+</body>
+</html>

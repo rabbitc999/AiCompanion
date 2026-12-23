@@ -23,6 +23,7 @@ class AutoSaveText(
     private val delayMs: Long = 600L,
     private val save: suspend () -> Unit,
 ) {
+    /** 当前待执行的防抖任务；每次新改动都取消旧任务重新计时，确保只在「停手」后写一次。 */
     private var job: Job? = null
 
     /** 监听一组输入框；任一输入框变动都会重新计时。 */
@@ -43,16 +44,21 @@ class AutoSaveText(
 
     /** 退出 Activity 前调用：有待落盘的改动就立刻补写，不等防抖。 */
     fun flush() {
+        // 只有计时器还在等（job 活跃）才说明存在尚未落盘的改动；已触发过就别重复写。
         val pending = job?.isActive == true
         job?.cancel()
         if (!pending || !enabled()) return
+        // onPause 之后 lifecycleScope 很快会被取消，补写必须用独立作用域；
+        // SupervisorJob 让这一笔生命周期外的写入不受 Activity 生命周期影响。
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch { save() }
     }
 
+    /** 取消旧计时并重排：连续输入期间不会中途落库，只在最后一次改动后等 [delayMs]。 */
     private fun schedule() {
         job?.cancel()
         job = scope.launch {
             delay(delayMs)
+            // 计时到期再查一次 enabled：回填或并发写期间即使时间到也不落盘。
             if (enabled()) save()
         }
     }

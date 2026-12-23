@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
-"""构建 CLI 的浏览器扫码登录页资源，并按需编译 Rust 二进制。
+"""构建 CLI 的浏览器管理台页面资源，并按需编译 Rust 二进制。
 
 用法（在仓库任意目录）：
-    python tools/build_cli.py              # 构建登录页资源 + cargo build --offline
+    python tools/build_cli.py              # 构建前端资源 + cargo build --offline
     python tools/build_cli.py --release    # 同上，cargo build --release
     python tools/build_cli.py --web-only   # 只构建 cli/web 资源（不改 Rust 二进制）
     python tools/build_cli.py --online     # cargo 不加 --offline
 
-登录页源码在 cli/web/：
-    login.html   页面骨架（含 __TOKEN_JSON__ 占位符，由 Rust 端替换成本机 token）
-    login.css    样式
-    login.ts     前端逻辑（TypeScript，仅使用可擦除语法）
+页面源码在 cli/web/：
+    admin.html / admin.css / admin.ts     -> /            用户管理台（含 QQ / 微信扫码登录）
+HTML 含 __TOKEN_JSON__ 占位符，由 Rust 端替换成本机 token；JS 从 window.__ADMIN_TOKEN__ 读取。
 产物写到 cli/web/dist/（被 Rust 以 include_str! 编译期嵌入，需要入库）：
-    login.js     由 login.ts 去掉类型后生成（优先用 Node 内置 stripTypeScriptTypes，
-                 不引入 npm 依赖；没有新 Node 时回退 tsc）
-    login.css    从 login.css 原样复制
+    admin.js / admin.css
+JS 由 TypeScript 去掉类型后生成（优先用 Node 内置 stripTypeScriptTypes，
+不引入 npm 依赖；没有新 Node 时回退 tsc）。
 """
 
 from __future__ import annotations
@@ -40,26 +39,29 @@ const out = stripTypeScriptTypes(src, { mode: 'strip' });
 fs.writeFileSync(process.argv[2], out);
 """
 
+# 唯一用户管理台页面；扫码登录已并入「机器人管理」，不再单独构建登录页。
+PAGES = ("admin",)
+
+
+# ---- 命令执行与前端资源构建 ----
 
 def run(cmd: list[str], cwd: Path | None = None, env: dict[str, str] | None = None) -> None:
     print("+", " ".join(str(c) for c in cmd))
     subprocess.run(cmd, cwd=str(cwd) if cwd else None, env=env, check=True)
 
 
-def build_ts() -> None:
-    src = WEB / "login.ts"
-    out = DIST / "login.js"
+def build_ts(name: str, node: str | None, tsc: str | None) -> None:
+    src = WEB / f"{name}.ts"
+    out = DIST / f"{name}.js"
     if not src.exists():
         raise SystemExit(f"缺少 {src}")
-    node = shutil.which("node")
-    tsc = shutil.which("tsc")
     errors: list[str] = []
     if node:
         try:
             run([node, "--no-warnings", "-e", _NODE_STRIP, str(src), str(out)])
             # 语法自检：拼错括号/非法语法在这里暴露
             run([node, "--check", str(out)])
-            print(f"[web] TS -> JS 完成（node stripTypeScriptTypes）：{out.relative_to(ROOT)}")
+            print(f"[web] {name}.ts -> JS 完成（node stripTypeScriptTypes）：{out.relative_to(ROOT)}")
             return
         except subprocess.CalledProcessError as e:
             errors.append(f"node stripTypeScriptTypes 失败：{e}")
@@ -67,7 +69,7 @@ def build_ts() -> None:
         try:
             run([tsc, "--target", "ES2020", "--lib", "ES2020,DOM", "--skipLibCheck",
                  "--outFile", str(out), str(src)])
-            print(f"[web] TS -> JS 完成（tsc）：{out.relative_to(ROOT)}")
+            print(f"[web] {name}.ts -> JS 完成（tsc）：{out.relative_to(ROOT)}")
             return
         except subprocess.CalledProcessError as e:
             errors.append(f"tsc 失败：{e}")
@@ -76,30 +78,34 @@ def build_ts() -> None:
         return
     detail = "\n".join(errors) if errors else "未找到 node 或 tsc"
     raise SystemExit(
-        "无法编译 login.ts：需要 Node >= 22.13（内置 stripTypeScriptTypes）或全局 tsc。\n" + detail
+        f"无法编译 {name}.ts：需要 Node >= 22.13（内置 stripTypeScriptTypes）或全局 tsc。\n" + detail
     )
 
 
 def build_web() -> None:
     DIST.mkdir(parents=True, exist_ok=True)
-    build_ts()
-    css_src = WEB / "login.css"
-    css_out = DIST / "login.css"
-    if not css_src.exists():
-        raise SystemExit(f"缺少 {css_src}")
-    shutil.copyfile(css_src, css_out)
-    print(f"[web] CSS 复制完成：{css_out.relative_to(ROOT)}")
+    node = shutil.which("node")
+    tsc = shutil.which("tsc")
+    for name in PAGES:
+        build_ts(name, node, tsc)
+        css_src = WEB / f"{name}.css"
+        css_out = DIST / f"{name}.css"
+        if not css_src.exists():
+            raise SystemExit(f"缺少 {css_src}")
+        shutil.copyfile(css_src, css_out)
+        print(f"[web] CSS 复制完成：{css_out.relative_to(ROOT)}")
 
-    # 基本自检：HTML 必须引用外部样式/脚本，并保留 token 占位符
-    html = (WEB / "login.html").read_text(encoding="utf-8")
-    for needle in ("/assets/login.css", "/assets/login.js", "__TOKEN_JSON__"):
-        if needle not in html:
-            raise SystemExit(f"login.html 缺少必需内容：{needle}")
-    js = (DIST / "login.js").read_text(encoding="utf-8")
-    if not js.strip():
-        raise SystemExit("login.js 为空")
-    print("[web] 资源自检通过（HTML 引用 /assets/login.css 与 /assets/login.js，token 占位符存在）")
+        html = (WEB / f"{name}.html").read_text(encoding="utf-8")
+        for needle in (f"/assets/{name}.css", f"/assets/{name}.js", "__TOKEN_JSON__"):
+            if needle not in html:
+                raise SystemExit(f"{name}.html 缺少必需内容：{needle}")
+        js = (DIST / f"{name}.js").read_text(encoding="utf-8")
+        if not js.strip():
+            raise SystemExit(f"{name}.js 为空")
+    print("[web] 资源自检通过（管理台引用独立 CSS/JS，token 占位符存在）")
 
+
+# ---- Rust 二进制编译（TMP/TEMP 指到 cli/target/tmp，规避 Windows 临时目录权限问题）----
 
 def build_rust(release: bool, offline: bool) -> None:
     env = os.environ.copy()
@@ -122,7 +128,7 @@ def build_rust(release: bool, offline: bool) -> None:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="构建 CLI 登录页资源并编译 Rust 二进制")
+    ap = argparse.ArgumentParser(description="构建 CLI 管理台资源并编译 Rust 二进制")
     ap.add_argument("--release", action="store_true", help="cargo build --release")
     ap.add_argument("--web-only", action="store_true", help="只构建 cli/web 资源，不跑 cargo build")
     ap.add_argument("--online", action="store_true", help="cargo build 不使用 --offline")

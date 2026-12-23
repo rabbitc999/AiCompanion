@@ -15,6 +15,7 @@ pub mod reply;
 use crate::cancel::CancelToken;
 use crate::chat::TurnInput;
 use crate::config::QqConfig;
+use crate::outbox::{self, Outbox, Payload, QqPayload, QqPayloadKind};
 use crate::service::CompanionService;
 use anyhow::{anyhow, Result};
 use bindings::{Binding, Bindings};
@@ -28,6 +29,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
+
+// ---- 入站合并窗口与队列 ----
 
 /// 群历史缓冲里的一条记录。
 #[derive(Debug, Clone)]
@@ -52,9 +55,14 @@ struct QueuedInbound {
 }
 
 /// 每个 peer 的 FIFO 队列与 worker 标记；同一 peer 永远只有一个 worker 串行处理。
+///
+/// 同一 peer 串行是为了避免连发消息并发跑多轮 `turn` 造成答复交错、被动回复 msgId 争用
+/// 与会话写入竞争；不同 peer 之间互不阻塞。
 struct PeerInbox {
     queue: VecDeque<QueuedInbound>,
+    /// 是否已有 worker 在消费该队列；为 false 时由入队方拉起新 worker。
     worker: bool,
+    /// 最近一次入队时间，用来判定 350ms 静默窗口。
     last_push: Instant,
 }
 
@@ -73,26 +81,45 @@ struct InboundMedia {
     file_count: usize,
 }
 
+// ---- 运行时状态 ----
+
 /// 机器人运行状态与共享依赖。
 pub struct QqState {
+    /// 对话内核（角色 / 会话 / 插件 / 显示策略）。
     pub service: Arc<CompanionService>,
+    /// 生效中的 QQ 配置（含环境变量覆盖）。
     pub cfg: QqConfig,
+    /// peer → 角色实例绑定与群设置。
     pub bindings: Arc<Bindings>,
+    /// 最近入站 msgId / eventId 缓存，供被动回复降级选用。
     pub cache: MsgIdCache,
+    /// 同一 msgId 的被动回复次数限额（QQ 平台 4 次）。
     pub limiter: ReplyLimiter,
+    /// sender / peer / global 三层滑动窗口限流。
     pub ratelimit: RateLimiter,
+    /// access_token 获取与刷新。
     pub tokens: Arc<TokenManager>,
+    /// QQ 开放平台 HTTP 客户端。
     pub api: Arc<QqApi>,
     connected: AtomicBool,
     last_error: StdMutex<Option<String>>,
+    /// 5 秒入站去重窗口。
     dedupe: StdMutex<HashMap<String, Instant>>,
+    /// 每个群最近 10 条消息（@ 门控之前记录，供提示词组装）。
     group_history: StdMutex<HashMap<String, VecDeque<HistoryLine>>>,
     /// 每个 peer 的入站队列：连续消息合并成一轮模型请求，且同 peer 严格串行。
     inboxes: StdMutex<HashMap<String, PeerInbox>>,
+    /// 限流 / 风控时的持久化待发队列（重启后自动补发）。
+    outbox: Arc<Outbox>,
+    outbox_notify: Arc<tokio::sync::Notify>,
 }
 
 impl QqState {
-    fn new(service: Arc<CompanionService>, cfg: QqConfig, bindings: Arc<Bindings>, tokens: Arc<TokenManager>, api: Arc<QqApi>) -> Self {
+    fn new(
+        service: Arc<CompanionService>, cfg: QqConfig, bindings: Arc<Bindings>,
+        tokens: Arc<TokenManager>, api: Arc<QqApi>,
+        outbox: Arc<Outbox>, outbox_notify: Arc<tokio::sync::Notify>,
+    ) -> Self {
         Self {
             service,
             limiter: ReplyLimiter::new(4),
@@ -107,6 +134,8 @@ impl QqState {
             dedupe: StdMutex::new(HashMap::new()),
             group_history: StdMutex::new(HashMap::new()),
             inboxes: StdMutex::new(HashMap::new()),
+            outbox,
+            outbox_notify,
         }
     }
 
@@ -129,7 +158,7 @@ impl QqState {
         });
     }
 
-    // ---------- 入站 ----------
+    // ---- 入站处理 ----
 
     /// 处理一条归一化入站消息（去重 → 门控 → 命令 → 串行 → turn → 出站）。
     pub async fn handle_inbound(self: &Arc<Self>, ev: InboundEvent) {
@@ -240,7 +269,7 @@ impl QqState {
         if text.trim().is_empty() { return; }
 
         // 9. 入队：同一 peer 用一个 FIFO worker 串行处理；连续消息在窗口内合并成一批，
-        // 只发起一轮模型请求、只回复一次，历史里仍逐条记录用户消息。
+        // 只发起一轮模型请求、只回复一次，历史里仍逐条记录用户消息（stored_texts）。
         // 不再为每条消息独立阻塞 peer 锁，避免两条消息同时到达时互相等待/打断。
         let queue_key = peer_key.clone();
         let start_worker = {
@@ -271,6 +300,9 @@ impl QqState {
     }
 
     /// 单 peer worker：等短暂静默后取出一批连续消息，合并跑一轮；处理完继续看队列。
+    ///
+    /// 合并边界：350ms 静默或首条起 1200ms（取先到者）；私聊一轮最多 8 条，
+    /// 群聊固定每次 1 条（多人消息不能混成同一轮）。队列清空后回收 worker 标记。
     async fn run_peer_worker(self: Arc<Self>, key: String) {
         loop {
             let wait_start = Instant::now();
@@ -311,6 +343,9 @@ impl QqState {
     }
 
     /// 受限流时排队等待额度（不再静默丢弃消息），拿到额度才继续跑本轮。
+    ///
+    /// 每 200ms 重试一次三层限流检查；因为同一 peer 串行，等待期间阻塞的是本 peer 的 worker，
+    /// 不会并发堆积请求。
     async fn wait_rate_limit(&self, sender_id: &str, peer_id: &str) {
         if self.ratelimit.allow(sender_id, peer_id) { return; }
         eprintln!(
@@ -352,6 +387,8 @@ impl QqState {
         if batch.len() > 1 {
             eprintln!("[qq] 合并 {} 条连续消息为一轮（逐条写入历史，只请求/回复一次）", batch.len());
         }
+        // 合并后只给模型一次请求（combined_text），但历史按条落库（stored_texts），
+        // 保证日后回看会话时仍能看到用户连发的每一条原文。
         let combined_text = text_parts.join("\n");
         let stored_text = stored_texts.join("\n");
         let input = TurnInput {
@@ -370,7 +407,8 @@ impl QqState {
         let display_cfg = self.service.display();
         let mut rx = self.service.subscribe();
         let mut stream = if stream_enabled {
-            Some(C2cStream::new(self.api.clone(), peer_id.clone(), reply_msg_id.clone()))
+            Some(C2cStream::new(self.api.clone(), peer_id.clone(), reply_msg_id.clone())
+                .with_outbox(self.outbox.clone(), self.outbox_notify.clone(), scope))
         } else {
             None
         };
@@ -554,7 +592,7 @@ impl QqState {
         out
     }
 
-    // ---------- 出站 ----------
+    // ---- 出站发送与限流补发 ----
 
     fn next_seq() -> u32 {
         rand::thread_rng().gen_range(0..65536u32)
@@ -564,11 +602,32 @@ impl QqState {
         resolve_reply(scope, peer_id, explicit_msg_id, &self.cache, &self.limiter, allow_event)
     }
 
+    /// 限流 / 风控时把出站消息暂存进持久化队列；永久错误直接丢弃，不排队。
+    ///
+    /// 入队后唤醒补发任务；`QqPayload` 保存原 `msg_id + msg_seq`，
+    /// 补发时沿用该组合，平台据此去重，避免「实际已送达但返回限流」造成重复消息。
+    fn enqueue_on_rate_limit(&self, payload: QqPayload, err: &str) {
+        if self.outbox.enqueue(Payload::Qq(payload), err) {
+            eprintln!("[qq] 已暂存待风控过后补发（队列 {} 条）", self.outbox.pending_count(Some("qq")));
+            self.outbox_notify.notify_one();
+        }
+    }
+
     /// 简单直发一段文本（斜杠命令 / 错误提示用）。仍走被动回复限额与降级。
     async fn send_simple(&self, scope: ScopeKind, peer_id: &str, msg_id: &str, text: &str) {
         let r = self.message_ref(scope, peer_id, Some(msg_id), true);
-        if let Err(e) = self.api.send_text(scope, peer_id, text, &r, Self::next_seq()).await {
-            eprintln!("[qq] 发送失败：{e:#}");
+        let seq = Self::next_seq();
+        if let Err(e) = self.api.send_text(scope, peer_id, text, &r, seq).await {
+            let err = format!("{e:#}");
+            eprintln!("[qq] 发送失败：{err}");
+            self.enqueue_on_rate_limit(QqPayload {
+                scope: scope.as_str().into(),
+                target_id: peer_id.to_string(),
+                msg_id: r.msg_id.clone(),
+                event_id: r.event_id.clone(),
+                msg_seq: seq,
+                kind: QqPayloadKind::Text { content: text.to_string() },
+            }, &err);
         }
     }
 
@@ -587,8 +646,18 @@ impl QqState {
             for chunk in chunk_text(&bubble, self.cfg.text_chunk_limit.max(100)) {
                 if chunk.trim().is_empty() { continue; }
                 let r = self.message_ref(scope, peer_id, Some(msg_id), true);
-                if let Err(e) = self.api.send_text(scope, peer_id, &chunk, &r, Self::next_seq()).await {
-                    eprintln!("[qq] 文本发送失败：{e:#}");
+                let seq = Self::next_seq();
+                if let Err(e) = self.api.send_text(scope, peer_id, &chunk, &r, seq).await {
+                    let err = format!("{e:#}");
+                    eprintln!("[qq] 文本发送失败：{err}");
+                    self.enqueue_on_rate_limit(QqPayload {
+                        scope: scope.as_str().into(),
+                        target_id: peer_id.to_string(),
+                        msg_id: r.msg_id.clone(),
+                        event_id: r.event_id.clone(),
+                        msg_seq: seq,
+                        kind: QqPayloadKind::Text { content: chunk },
+                    }, &err);
                 }
             }
         }
@@ -621,9 +690,21 @@ impl QqState {
                 }
             };
             let r = self.message_ref(scope, peer_id, Some(msg_id), false);
-            match self.api.send_image(scope, peer_id, &bytes, &r, Self::next_seq()).await {
+            let seq = Self::next_seq();
+            match self.api.send_image(scope, peer_id, &bytes, &r, seq).await {
                 Ok(_) => { sent_images += 1; }
-                Err(e) => eprintln!("[qq] 图片发送失败 {}：{e:#}", path.display()),
+                Err(e) => {
+                    let err = format!("{e:#}");
+                    eprintln!("[qq] 图片发送失败 {}：{err}", path.display());
+                    self.enqueue_on_rate_limit(QqPayload {
+                        scope: scope.as_str().into(),
+                        target_id: peer_id.to_string(),
+                        msg_id: r.msg_id.clone(),
+                        event_id: r.event_id.clone(),
+                        msg_seq: seq,
+                        kind: QqPayloadKind::Image { path: path.to_string_lossy().to_string() },
+                    }, &err);
+                }
             }
         }
 
@@ -643,8 +724,7 @@ impl QqState {
     }
 
     async fn send_fallback_text(&self, scope: ScopeKind, peer_id: &str, msg_id: &str, text: &str) {
-        let r = self.message_ref(scope, peer_id, Some(msg_id), true);
-        let _ = self.api.send_text(scope, peer_id, text, &r, Self::next_seq()).await;
+        self.send_simple(scope, peer_id, msg_id, text).await;
     }
 
     async fn send_file_path(&self, scope: ScopeKind, peer_id: &str, msg_id: &str, path: &Path, whitelist: &[String]) -> Result<()> {
@@ -659,7 +739,19 @@ impl QqState {
         let bytes = tokio::fs::read(path).await.map_err(|e| anyhow!("读取文件失败：{e}"))?;
         let name = file_name_of(path);
         let r = self.message_ref(scope, peer_id, Some(msg_id), false);
-        self.api.send_file(scope, peer_id, &bytes, &name, &r, Self::next_seq()).await?;
+        let seq = Self::next_seq();
+        if let Err(e) = self.api.send_file(scope, peer_id, &bytes, &name, &r, seq).await {
+            let err = format!("{e:#}");
+            self.enqueue_on_rate_limit(QqPayload {
+                scope: scope.as_str().into(),
+                target_id: peer_id.to_string(),
+                msg_id: r.msg_id.clone(),
+                event_id: r.event_id.clone(),
+                msg_seq: seq,
+                kind: QqPayloadKind::File { path: path.to_string_lossy().to_string(), name },
+            }, &err);
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -701,7 +793,7 @@ impl QqState {
         }
     }
 
-    // ---------- 斜杠命令 ----------
+    // ---- 斜杠命令 ----
 
     /// 处理已知斜杠命令，返回要直发回 QQ 的文本；未知命令返回 None（交给模型）。
     async fn handle_command(self: &Arc<Self>, ev: &InboundEvent, content: &str) -> Option<String> {
@@ -772,28 +864,37 @@ impl QqState {
     }
 }
 
+// ---- 辅助函数 ----
+
+/// 群聊发送者标签：优先用昵称，附加 openid 前 8 位以便区分同名。
 fn display_sender(ev: &InboundEvent) -> String {
     let name = ev.sender_name.clone().filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| short_id(&ev.sender_id));
     format!("{} ({})", name, short_id(&ev.sender_id))
 }
 
+/// 日志 / 提示词用的短 id（只取前 8 位，不输出完整 openid）。
 fn short_id(id: &str) -> String {
     id.chars().take(8).collect()
 }
 
+/// 状态回显用的 AppID 掩码：只留首尾若干字符，避免泄露完整凭证标识。
 fn mask_app_id(id: &str) -> String {
     let chars: Vec<char> = id.chars().collect();
     if chars.len() <= 6 { return "…".into(); }
     format!("{}…{}", chars[..3].iter().collect::<String>(), chars[chars.len() - 2..].iter().collect::<String>())
 }
 
+/// 取文件名（用于下载失败提示与文件发送名）。
 fn file_name_of(path: &Path) -> String {
     path.file_name().and_then(|n| n.to_str()).unwrap_or("file").to_string()
 }
 
+// ---- 对外句柄 ----
+
 /// 对外的机器人句柄：持有取消令牌与网关任务，供 API 查状态 / 绑定 / 关停。
 pub struct QqHandle {
+    /// 共享运行时状态（含队列、绑定、限流器）。
     pub state: Arc<QqState>,
     cancel: CancelToken,
     task: AsyncMutex<Option<tokio::task::JoinHandle<()>>>,
@@ -818,9 +919,16 @@ impl QqHandle {
             "c2c_mode": cfg.c2c_mode,
             "group_mode": cfg.group_mode,
             "require_mention": cfg.require_mention,
+            "outbox_pending": self.state.outbox.pending_count(Some("qq")),
             "last_error": self.state.last_error.lock().unwrap().clone(),
         })
     }
+
+    /// 待补发队列句柄（管理台查看 / 手动重试 / 清空）。
+    pub fn outbox(&self) -> Arc<Outbox> { self.state.outbox.clone() }
+
+    /// 待补发队列唤醒句柄（手动重试后立即触发补发）。
+    pub fn outbox_notify(&self) -> Arc<tokio::sync::Notify> { self.state.outbox_notify.clone() }
 
     /// 绑定列表（openid 脱敏）。
     pub fn bindings_list(&self) -> Vec<Value> { self.state.bindings.list_json() }
@@ -839,7 +947,13 @@ impl QqHandle {
     }
 }
 
+// ---- 启动与生命周期 ----
+
 /// 启动 QQ 机器人：校验凭证、构建协议客户端、启动网关与事件消费任务。
+///
+/// `--serve` 全量服务下由入口直接调用，不再检查旧 `[qq].enabled`；缺少凭证时返回错误，
+/// 由调用方记录告警并继续提供本地 API。启动时读回 `outbox_qq.json` 并拉起补发任务，
+/// 与网关共用同一取消令牌，重启后自动续发上次未送达的消息。
 pub async fn start(service: Arc<CompanionService>) -> Result<Arc<QqHandle>> {
     let cfg = service.effective_qq_config();
     if cfg.app_id.trim().is_empty() || cfg.app_secret.trim().is_empty() {
@@ -848,7 +962,16 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<QqHandle>> {
     let tokens = Arc::new(TokenManager::new(&cfg.app_id, &cfg.app_secret, &cfg.token_base_url));
     let api = Arc::new(QqApi::new(&cfg.app_id, &cfg.api_base, tokens.clone(), cfg.markdown_support));
     let bindings = Bindings::load(service.data_dir().join("qq_bindings.json"));
-    let state = Arc::new(QqState::new(service.clone(), cfg.clone(), bindings, tokens.clone(), api));
+    let outbox = Arc::new(Outbox::file(service.data_dir().join("outbox_qq.json"), service.config.outbox.clone()));
+    let outbox_notify = Arc::new(tokio::sync::Notify::new());
+    let pending = outbox.pending_count(Some("qq"));
+    if pending > 0 {
+        eprintln!("[qq] 恢复上次未补发的消息 {pending} 条");
+    }
+    let state = Arc::new(QqState::new(
+        service.clone(), cfg.clone(), bindings, tokens.clone(), api,
+        outbox, outbox_notify,
+    ));
 
     // 预建两个模板角色（只读模板：qqBot 私聊形象 / qqGroup 群聊与群管理）
     if let Err(e) = service.ensure_template(&cfg.bot_template) {
@@ -862,6 +985,38 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<QqHandle>> {
     service.clone().spawn_evictor();
 
     let cancel = CancelToken::new();
+    // 限流 / 风控补发任务：与网关同生命周期，重启后自动续发 outbox.json 里的待发消息。
+    let flusher_state = state.clone();
+    let flusher_outbox = state.outbox.clone();
+    let flusher_notify = state.outbox_notify.clone();
+    let flusher_cancel = cancel.clone();
+    let flusher_cfg = service.config.outbox.clone();
+    outbox::spawn_flusher(
+        (*flusher_outbox).clone(), flusher_cancel, flusher_notify, flusher_cfg,
+        move |item| {
+            let st = flusher_state.clone();
+            async move {
+                let Payload::Qq(p) = item.payload else { anyhow::bail!("非 QQ 待发消息"); };
+                let scope = if p.scope == "group" { ScopeKind::Group } else { ScopeKind::C2c };
+                let reply = protocol::ReplyRef { msg_id: p.msg_id.clone(), event_id: p.event_id.clone() };
+                // 补发严格复用入队时的 msg_id + msg_seq：QQ 按该组合去重，
+                // 防止「网关已受理但响应超时/限流」导致用户收到重复消息。
+                match &p.kind {
+                    QqPayloadKind::Text { content } => {
+                        st.api.send_text(scope, &p.target_id, content, &reply, p.msg_seq).await.map(|_| ())
+                    }
+                    QqPayloadKind::Image { path } => {
+                        let bytes = tokio::fs::read(path).await?;
+                        st.api.send_image(scope, &p.target_id, &bytes, &reply, p.msg_seq).await.map(|_| ())
+                    }
+                    QqPayloadKind::File { path, name } => {
+                        let bytes = tokio::fs::read(path).await?;
+                        st.api.send_file(scope, &p.target_id, &bytes, name, &reply, p.msg_seq).await.map(|_| ())
+                    }
+                }
+            }
+        },
+    );
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let gw_opts = GatewayOptions {
         app_id: cfg.app_id.clone(),
@@ -938,6 +1093,8 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<QqHandle>> {
     }))
 }
 
+// ---- 单测 ----
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -956,8 +1113,24 @@ mod tests {
         let bindings = Bindings::load(dir.path().join("qq_bindings.json"));
         let tokens = Arc::new(TokenManager::new("app1", "sec", "http://127.0.0.1:1"));
         let api = Arc::new(QqApi::new("app1", "http://127.0.0.1:1", tokens.clone(), false));
-        let state = Arc::new(QqState::new(service, cfg.qq, bindings, tokens, api));
+        let state = Arc::new(QqState::new(service, cfg.qq, bindings, tokens, api,
+            Arc::new(Outbox::memory(crate::outbox::OutboxConfig::default())),
+            Arc::new(tokio::sync::Notify::new())));
         (state, dir)
+    }
+
+    #[test]
+    fn rate_limited_outbound_is_queued_permanently_dropped() {
+        let (state, _dir) = setup();
+        let mk = || QqPayload {
+            scope: "c2c".into(), target_id: "U1".into(),
+            msg_id: Some("M1".into()), event_id: None, msg_seq: 42,
+            kind: QqPayloadKind::Text { content: "你好".into() },
+        };
+        state.enqueue_on_rate_limit(mk(), "QQ API POST /messages 失败：HTTP 429 {\"err_code\":40034100}");
+        assert_eq!(state.outbox.pending_count(Some("qq")), 1);
+        state.enqueue_on_rate_limit(mk(), "HTTP 400 {\"err_code\":40054013}");
+        assert_eq!(state.outbox.pending_count(Some("qq")), 1, "永久错误不应入队");
     }
 
     fn group_event(sender: &str, name: &str, content: &str) -> InboundEvent {
@@ -1070,7 +1243,9 @@ mod tests {
         let bindings = Bindings::load(dir.path().join("qq_bindings.json"));
         let tokens = Arc::new(TokenManager::new("app1", "sec", "http://127.0.0.1:1"));
         let api = Arc::new(QqApi::new("app1", "http://127.0.0.1:1", tokens.clone(), false));
-        let state = Arc::new(QqState::new(service.clone(), cfg.qq, bindings, tokens, api));
+        let state = Arc::new(QqState::new(service.clone(), cfg.qq, bindings, tokens, api,
+            Arc::new(Outbox::memory(crate::outbox::OutboxConfig::default())),
+            Arc::new(tokio::sync::Notify::new())));
 
         let make = |id: &str, content: &str| {
             let mut ev = group_event("U1", "", content);

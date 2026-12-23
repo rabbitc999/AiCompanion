@@ -1,0 +1,56 @@
+<!-- 陪伴Ta 本地 CLI 管理台页面（/ 唯一入口；/admin /login /qq /weixin 回落同一页）。
+     QQ / 微信扫码登录位于「机器人管理」，无独立登录页；交互逻辑见 admin.ts，样式见 admin.css。 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>陪伴Ta · 管理台</title>
+  <link rel="stylesheet" href="/assets/admin.css">
+</head>
+<body>
+<!-- 左侧分组导航（基础功能 / 工具 / 管理），data-view 对应 admin.ts 的视图名。 -->
+<aside id="sidebar">
+  <!-- 品牌图标：蓝底白气泡 + 笑脸，纯内联 SVG，免去额外图片资源。 -->
+  <div class="brand"><span class="logo"><svg viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#0ea5e9"/><path d="M16 12h16a7 7 0 0 1 7 7v10a7 7 0 0 1-7 7h-9l-7 5v-5a7 7 0 0 1-7-7V19a7 7 0 0 1 7-7z" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20.5" cy="23" r="1.7" fill="#fff"/><circle cx="27.5" cy="23" r="1.7" fill="#fff"/><path d="M20.5 28.5c1.8 1.8 5.2 1.8 7 0" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+    <span>陪伴Ta<small>管理台</small></span>
+  </div>
+  <!-- 导航项中的 SVG 均为线性图标；badge 显示待补发数量，为 0 时隐藏。 -->
+  <div class="nav-scroll" id="nav">
+    <div class="nav-sec">基础功能</div>
+    <div class="nav-item active" data-view="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>总览</div>
+    <div class="nav-item" data-view="bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="8" width="16" height="12" rx="3"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/><path d="M12 8V4"/></svg>机器人管理</div>
+    <div class="nav-item" data-view="messages"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2v-4a8 8 0 1 1 18-6z"/></svg>消息记录</div>
+    <div class="nav-item" data-view="characters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>角色与会话</div>
+    <div class="nav-sec">工具</div>
+    <div class="nav-item" data-view="outbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>限流待补发<span class="badge" id="navOutbox" hidden>0</span></div>
+    <div class="nav-item" data-view="plugins"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/><rect x="6" y="6" width="12" height="12" rx="3"/></svg>插件管理</div>
+    <div class="nav-item" data-view="backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7V4h16v3M4 17v3h16v-3M7 12h10m-4-4 4 4-4 4"/></svg>备份同步</div>
+    <div class="nav-sec">管理</div>
+    <div class="nav-item" data-view="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>服务设置</div>
+    <div class="nav-item" data-view="api"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m8 8-4 4 4 4m8-8 4 4-4 4M14 4l-4 16"/></svg>连接说明</div>
+  </div>
+</aside>
+
+<!-- 右侧主区：顶栏状态胶囊可点击直达对应视图，#content 由 admin.ts 按视图填充。 -->
+<div id="main">
+  <div class="topbar">
+    <button class="status-pill" data-go="bots" data-bot="qq"><span class="dot warn" id="dotQq"></span>QQ 机器人 <b id="txtQq">连接中…</b></button>
+    <button class="status-pill" data-go="bots" data-bot="weixin"><span class="dot warn" id="dotWx"></span>微信 ClawBot <b id="txtWx">连接中…</b></button>
+    <button class="status-pill" data-go="outbox"><span class="dot warn" id="dotOutbox"></span>待补发 <b id="txtOutbox">0 条</b></button>
+    <div class="spacer"></div>
+    <button class="btn sm" data-go="bots">服务</button>
+  </div>
+  <div id="content"></div>
+</div>
+
+<!-- 弹窗与轻提示挂载点；隐藏文件选择器供角色导入使用（放在 #content 外以免重绘丢失）。 -->
+<div id="modalRoot"></div><div id="toastRoot"></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+<!-- token 注入：__TOKEN_JSON__ 由本机服务仅在回环绑定时替换为 token 的 JSON 字面量，
+     前端不接触明文密钥；非回环绑定注入空串，由 admin.ts 校验并提示「需要本机打开」。 -->
+<script>window.__ADMIN_TOKEN__ = __TOKEN_JSON__;</script>
+<!-- 脚本由 tools/build_cli.py 将 admin.ts 去类型后输出到 dist/admin.js。 -->
+<script src="/assets/admin.js"></script>
+</body>
+</html>

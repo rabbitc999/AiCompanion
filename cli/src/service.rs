@@ -16,7 +16,7 @@ use crate::storage::{is_special_character_dir, ChatSession, CompanionProfile, Gl
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
@@ -128,6 +128,8 @@ pub struct CompanionService {
     events: broadcast::Sender<ServiceEvent>,
     data_dir: PathBuf,
     turn_counter: AtomicU64,
+    /// 管理台插件开关覆盖值（来自 `data_dir/plugin_ui_overrides.json`），
+    /// 优先于 config.toml 与默认白名单，使页面开关重启后仍保留。
     plugin_overrides: RwLock<HashMap<String, bool>>,
     display: RwLock<crate::config::QqDisplayConfig>,
 }
@@ -153,6 +155,11 @@ impl CompanionService {
             .ok()
             .and_then(|t| serde_json::from_str::<crate::config::QqDisplayConfig>(&t).ok())
             .unwrap_or_else(|| crate::config::QqDisplayConfig::from_qq(&config.qq));
+        // 管理台插件开关持久化：不改 config.toml，重启后照样记住用户在页面上的选择。
+        let plugin_overrides = std::fs::read_to_string(data_dir.join("plugin_ui_overrides.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<HashMap<String, bool>>(&t).ok())
+            .unwrap_or_default();
         let (events, _) = broadcast::channel(1024);
         Ok(Arc::new(Self {
             config,
@@ -163,7 +170,7 @@ impl CompanionService {
             events,
             data_dir,
             turn_counter: AtomicU64::new(0),
-            plugin_overrides: RwLock::new(HashMap::new()),
+            plugin_overrides: RwLock::new(plugin_overrides),
             display: RwLock::new(display),
         }))
     }
@@ -454,6 +461,11 @@ impl CompanionService {
 
     /// 为 HTTP / QQ 异步启动一轮：返回预分配的 turn_id（事件里同一 id），实际执行在后台任务。
     pub async fn start_turn(self: &Arc<Self>, instance: &str, text: String) -> Result<String> {
+        self.start_turn_input(instance, TurnInput::from_text(text)).await
+    }
+
+    /// 同 [`Self::start_turn`]，但允许带当前轮图片 / 文件正文（OpenAI 兼容接口用）。
+    pub async fn start_turn_input(self: &Arc<Self>, instance: &str, input: TurnInput) -> Result<String> {
         if !self.store.char_dir(instance).join("profile.json").exists() {
             anyhow::bail!("实例「{instance}」不存在");
         }
@@ -462,7 +474,7 @@ impl CompanionService {
         let id = turn_id.clone();
         let inst = instance.to_string();
         tokio::spawn(async move {
-            if let Err(e) = svc.turn_named(&inst, &text, id).await {
+            if let Err(e) = svc.turn_named_input(&inst, input, id).await {
                 eprintln!("[turn] {inst} 失败：{e:#}");
             }
         });
@@ -814,22 +826,49 @@ impl CompanionService {
     // ---------- 插件 ----------
 
     /// 插件列表（id / 名称 / 工具数量 / 是否启用）。
+    /// 包含已发现但未启用的插件，方便管理台从界面打开。
     pub fn list_plugins(&self) -> Result<Vec<Value>> {
         let pm = self.build_plugins()?;
-        let list = pm.list();
         let overrides = self.plugin_overrides.read().map(|o| o.clone()).unwrap_or_default();
-        let mut out = Vec::new();
-        for (id, name, tools) in list {
-            let enabled = overrides.get(&id).copied()
-                .unwrap_or_else(|| self.config.plugin_enabled(&id));
-            out.push(json!({ "id": id, "name": name, "tools": tools, "enabled": enabled }));
+        let enabled_of = |id: &str| overrides.get(id).copied()
+            .unwrap_or_else(|| self.config.plugin_enabled(id));
+        let mut out: Vec<Value> = pm.list().into_iter().map(|(id, name, tools)| {
+            json!({ "id": id, "name": name, "tools": tools, "enabled": enabled_of(&id) })
+        }).collect();
+        let mut seen: HashSet<String> = out.iter()
+            .filter_map(|v| v["id"].as_str().map(|s| s.to_string())).collect();
+        for root in self.config.plugin_roots() {
+            if !root.exists() { continue; }
+            if let Ok(entries) = std::fs::read_dir(root) {
+                for entry in entries.flatten() {
+                    let dir = entry.path();
+                    if !dir.is_dir() { continue; }
+                    if let Ok(m) = crate::plugin::Manifest::load(&dir) {
+                        if seen.insert(m.id.clone()) {
+                            out.push(json!({
+                                "id": m.id, "name": m.name, "tools": [],
+                                "enabled": enabled_of(&m.id),
+                            }));
+                        }
+                    }
+                }
+            }
         }
+        out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         Ok(out)
     }
 
-    /// 运行时启停插件（落内存覆盖，下次新建实例生效；重启恢复配置默认）。
+    /// 运行时启停插件（覆盖值落 data_dir，重启后仍保留；下次新建实例生效）。
     pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<()> {
-        self.plugin_overrides.write().unwrap().insert(id.to_string(), enabled);
+        let snapshot = {
+            let mut g = self.plugin_overrides.write().unwrap();
+            g.insert(id.to_string(), enabled);
+            g.clone()
+        };
+        let _ = std::fs::write(
+            self.data_dir.join("plugin_ui_overrides.json"),
+            serde_json::to_string_pretty(&snapshot).unwrap_or_default(),
+        );
         // 丢弃现有运行时，让新插件配置在下次访问时生效。
         if let Ok(mut map) = self.runtimes.try_lock() {
             for (_, rt) in map.drain() { rt.current_cancel().cancel(); }

@@ -39,9 +39,14 @@ class MemoryEditActivity : AppCompatActivity() {
     private val isNew: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_NEW, false) }
     /** 三段式：三个输入框分别改；没有标签的旧摘要仍用整段输入框。 */
     private var sectionsMode = false
+    // ---- 自动保存状态 ----
+    /** 回填已有摘要期间为 true，挡住程序化 setText 触发的自动保存。 */
     private var loading = true
+    /** 一次落库进行中；避免并发写同一条会话摘要。 */
     private var saving = false
+    /** 落库期间又有新改动时置位，当前这轮写完后再补跑一次，防止漏掉最后一笔。 */
     private var saveAgain = false
+    /** 自动保存可能成功多次，但「已添加 / 已改写」只提示一次，免得 Toast 反复盖住键盘。 */
     private var notified = false
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) { save() }
 
@@ -73,7 +78,9 @@ class MemoryEditActivity : AppCompatActivity() {
         if (isNew) {
             binding.textInput.hint = "写下这段记忆"
         }
+        // ---- 控件绑定 ----
         binding.btnBack.setOnClickListener { finish() }
+        // 整段与三段式输入框都挂同一条防抖路径；load() 回填完才解除 loading 屏蔽。
         autoSave.watch(
             binding.textInput, binding.currentInput, binding.pastInput, binding.coreInput,
         )
@@ -110,7 +117,10 @@ class MemoryEditActivity : AppCompatActivity() {
         load()
     }
 
-    /** 退出前补写最后一笔未落盘的改动。 */
+    /**
+     * 退出前补写最后一笔未落盘的改动：防抖计时可能还没到期，
+     * 且 onPause 后 lifecycleScope 会被取消，必须靠 [AutoSaveText.flush] 的独立作用域保住这笔写入。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
@@ -135,8 +145,10 @@ class MemoryEditActivity : AppCompatActivity() {
         core = binding.coreInput.text?.toString().orEmpty(),
     )
 
+    // ---- 加载回填 ----
     /**
      * 从数据源加载数据。
+     * 整段 setText 期间由 [loading] 关掉自动保存，防止把刚读出的旧摘要当成用户改写写回去。
      */
     private fun load() {
         loading = true
@@ -162,12 +174,15 @@ class MemoryEditActivity : AppCompatActivity() {
         }
     }
 
+    // ---- 自动保存落库 ----
     /**
      * 自动保存数据到持久层：空白内容不落库（避免清空重写时误删已有记忆），不 finish。
      */
     private suspend fun save() {
         val text = if (sectionsMode) composedText() else binding.textInput.text?.toString().orEmpty()
+        // 自动保存没有「保存」按钮把关：空文本直接跳过，防止把已有记忆误清空。
         if (text.isBlank()) return
+        // 并发保护：正在写库时不另起写入，只记下「还有新内容」，本轮结束后补写。
         if (saving) {
             saveAgain = true
             return
@@ -187,8 +202,10 @@ class MemoryEditActivity : AppCompatActivity() {
                 ).show()
             }
         } finally {
+            // 异常也要释放写锁，否则后续所有自动保存都会被 saving 挡住。
             saving = false
         }
+        // 先清标志再补跑：补跑期间若又有新输入，还能再置位，不会丢最后一笔。
         if (saveAgain) {
             saveAgain = false
             save()

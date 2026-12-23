@@ -34,8 +34,10 @@ class RoleplayDocActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRoleplayDocBinding
     private var initialText: String = ""
+    // ---- 自动保存状态 ----
     /** 回填期间不让程序化 setText 触发自动保存。 */
     private var loading = true
+    /** 文字输入与文件导入共用同一条防抖路径；回填初始文本期间由 [loading] 屏蔽。 */
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading }) { save() }
 
     private val docPicker: ActivityResultLauncher<Array<String>> =
@@ -44,6 +46,7 @@ class RoleplayDocActivity : AppCompatActivity() {
             readText(uri)?.let { text ->
                 binding.textInput.setText(text.take(CompanionsViewModel.LONG_DOC_LIMIT))
                 binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
+                // 导入是程序化 setText，不会经过输入监听，需手动触发防抖回传。
                 autoSave.trigger()
                 Toast.makeText(this, "已导入 ${text.length} 字", Toast.LENGTH_SHORT).show()
             } ?: Toast.makeText(this, "这个文件读不出文字，换个试试", Toast.LENGTH_SHORT).show()
@@ -68,7 +71,7 @@ class RoleplayDocActivity : AppCompatActivity() {
         binding = ActivityRoleplayDocBinding.inflate(layoutInflater)
         setContentView(binding.root)
         MetroInsets.padHead(binding.headBar)
-        // 键盘弹起时把 root 底部顶到输入法上方：长文本编辑区收缩、底部三个按钮保持可见。
+        // 键盘弹起时把 root 底部顶到输入法上方：长文本编辑区收缩、底部动作按钮保持可见。
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
@@ -76,6 +79,7 @@ class RoleplayDocActivity : AppCompatActivity() {
             insets
         }
 
+        // ---- 加载回填 ----
         initialText = intent.getStringExtra(EXTRA_TEXT).orEmpty()
         binding.textInput.setText(initialText)
         binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
@@ -118,7 +122,10 @@ class RoleplayDocActivity : AppCompatActivity() {
         }
     }
 
-    /** 退出前补写最后一笔未落盘的改动。 */
+    /**
+     * 退出前补写最后一笔未落盘的改动：防抖未到期时也要把最新文字留给角色编辑页，
+     * 靠 [AutoSaveText.flush] 的独立作用域完成。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
@@ -135,9 +142,10 @@ class RoleplayDocActivity : AppCompatActivity() {
         binding.counter.text = "$len / ${CompanionsViewModel.LONG_DOC_LIMIT} 字 · 约 $tokens Token"
     }
 
+    // ---- 自动保存回传 ----
     /**
      * 自动保存：把最新文字持续回传角色编辑页，并留在进程内供角色编辑页回到前台时取走。
-     * 不 finish，用户继续在这一页编辑。
+     * 不 finish，用户继续在这一页编辑；ActivityResult 只在 finish 时投递，所以 [liveText] 是实时同步的关键。
      */
     private fun save() {
         val text = binding.textInput.text?.toString().orEmpty().take(CompanionsViewModel.LONG_DOC_LIMIT)

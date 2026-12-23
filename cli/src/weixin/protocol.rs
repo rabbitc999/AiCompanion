@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
 
+// ---- 协议常量与请求头 ----
+
 /// iLink 默认服务端。
 pub const DEFAULT_BASE_URL: &str = "https://ilinkai.weixin.qq.com";
 /// 应用 id（固定 `bot`）。
@@ -74,6 +76,8 @@ fn endpoint_url(base_url: &str, endpoint: &str) -> String {
     let base = base_url.trim_end_matches('/');
     format!("{base}/{endpoint}")
 }
+
+// ---- 入站消息归一化 ----
 
 /// 微信图片引用（CDN 下载所需信息；`aes_key` 统一成 base64 形式，空=明文 CDN）。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -191,6 +195,8 @@ fn hex_to_base64(hex: &str) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
+// ---- 文本切分与登录凭据解析 ----
+
 /// 按字符上限切分文本（优先在换行处切，切点不落在块首 1/4 内就硬切）。
 pub fn chunk_text(text: &str, max: usize) -> Vec<String> {
     let limit = max.max(1);
@@ -215,12 +221,18 @@ pub fn extract_token(status: &Value) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+// ---- iLink HTTP 客户端 ----
+
 /// iLink HTTP 客户端（已登录态）。
 #[derive(Clone)]
 pub struct WxApi {
+    /// HTTP 客户端；长轮询场景用 [`WxApi::with_poll_client`] 换更长超时。
     pub client: reqwest::Client,
+    /// 服务端基址（登录返回的 `baseurl` 可覆盖默认值）。
     pub base_url: String,
+    /// 登录凭据 `bot_token`，仅用于 `Authorization` 头（不进日志）。
     pub token: String,
+    /// 客户端标识，写入 `base_info.bot_agent`。
     pub bot_agent: String,
 }
 
@@ -282,8 +294,12 @@ impl WxApi {
         }
     }
 
-    /// 发送文本消息（带 `context_token`）。`ret=-2` 限流或网络错误按 `2^attempt` 秒退避重试，
-    /// 最多 5 次（对齐 dsh-weixin `sendMessage`）。
+    /// 发送文本消息（带 `context_token`）。
+    ///
+    /// 限流（`ret=-2`）与下行静默丢弃（`ret=0` 但无 `message_id`）**不再原地退避硬重试**：
+    /// 实测同一 token 等 5 分钟仍会被拒，只有新入站消息刷新 token / 风控解除后才恢复。
+    /// 这里直接返回错误，由调用方交给 [crate::outbox::Outbox] 持久化暂存并按退避补发。
+    /// 仅网络抖动做最多 2 次短重试。
     pub async fn send_message(&self, to_user_id: &str, text: &str, context_token: Option<&str>) -> Result<()> {
         let mut msg = json!({
             "from_user_id": "",
@@ -298,9 +314,8 @@ impl WxApi {
         }
         let body = json!({ "msg": msg, "base_info": build_base_info(&self.bot_agent) });
         let url = endpoint_url(&self.base_url, "ilink/bot/sendmessage");
-        let max_attempts = 5;
         let mut last_err: Option<anyhow::Error> = None;
-        for attempt in 1..=max_attempts {
+        for attempt in 1..=3 {
             let mut req = self.client.post(&url).timeout(Duration::from_millis(API_TIMEOUT_MS));
             for (k, v) in build_headers(Some(&self.token)) { req = req.header(k, v); }
             let result = match req.json(&body).send().await {
@@ -314,10 +329,15 @@ impl WxApi {
                             Ok(v) => {
                                 let ret = v.get("ret").and_then(|x| x.as_i64()).unwrap_or(0);
                                 let errmsg = v.get("errmsg").and_then(|x| x.as_str()).unwrap_or("");
-                                if ret != 0 {
-                                    let rate = ret == -2 || errmsg.to_lowercase().contains("rate");
-                                    Err(anyhow!("iLink sendmessage ret={ret} errmsg={errmsg} rate={rate}"))
-                                } else {
+                                let message_id = v.get("message_id").and_then(|x| x.as_str()).unwrap_or("");
+                if ret != 0 {
+                    // ret=-2：每回合 10 条上限或坏 token；错误串里的 rate=true 供 outbox 分类
+                    let rate = ret == -2 || errmsg.to_lowercase().contains("rate");
+                    Err(anyhow!("iLink sendmessage ret={ret} errmsg={errmsg} rate={rate}"))
+                } else if message_id.is_empty() {
+                    // ret=0 但没有 message_id 表示服务端静默丢弃了这条下行消息，按风控处理
+                    Err(anyhow!("iLink sendmessage ret=0 无 message_id（下行静默丢弃/风控）"))
+                } else {
                                     Ok(())
                                 }
                             }
@@ -330,11 +350,12 @@ impl WxApi {
             match result {
                 Ok(()) => return Ok(()),
                 Err(e) => {
-                    let retryable = attempt < max_attempts && (e.to_string().contains("rate=true") || e.to_string().contains("网络失败"));
+                    // 只对网络抖动做最多 2 次短重试；ret=-2 / 静默丢弃直接上抛给 outbox，
+                    // 原地退避硬重试既救不回旧 context_token 又会拖住消息链路。
+                    let retryable = attempt < 3 && e.to_string().contains("网络失败");
                     last_err = Some(e);
                     if retryable {
-                        let wait = (2u64.pow(attempt.min(4)) * 1000).min(16_000);
-                        tokio::time::sleep(Duration::from_millis(wait)).await;
+                        tokio::time::sleep(Duration::from_millis(1000 * attempt as u64)).await;
                     } else {
                         break;
                     }
@@ -377,6 +398,8 @@ impl WxApi {
         Ok(())
     }
 }
+
+// ---- 单测 ----
 
 #[cfg(test)]
 mod tests {
@@ -452,9 +475,9 @@ mod tests {
         assert_eq!(extract_token(&json!({"bot_token": "  "})), None);
     }
 
-    /// mock iLink：getupdates 回一条消息并回传新游标；sendmessage 第一次 ret=-2 第二次成功。
+    /// mock iLink：getupdates 回一条消息并回传新游标；sendmessage 第一次 ret=-2（交 outbox 暂存），第二次带 message_id 成功。
     #[tokio::test]
-    async fn getupdates_and_sendmessage_retry() {
+    async fn getupdates_and_sendmessage_rate_limit_surfaces_error() {
         use axum::{routing::post, Json, Router};
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
@@ -481,7 +504,7 @@ mod tests {
                     assert!(body.pointer("/msg/item_list/0/text_item/text").is_some());
                     let n = sends.fetch_add(1, Ordering::SeqCst) + 1;
                     if n == 1 { Json(json!({ "ret": -2, "errmsg": "rate limit" })) }
-                    else { Json(json!({ "ret": 0 })) }
+                    else { Json(json!({ "ret": 0, "message_id": "MSG-1" })) }
                 }
             }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -493,9 +516,10 @@ mod tests {
         assert_eq!(msgs[0].body_text(), "buf=BUF-0");
         assert_eq!(updates["get_updates_buf"], "BUF-NEXT");
 
-        let started = std::time::Instant::now();
+        let err = api.send_message("u1@im.wechat", "你好", Some("CTX")).await.unwrap_err();
+        assert_eq!(sends.load(Ordering::SeqCst), 1, "ret=-2 不应原地硬重试，交给 outbox 暂存");
+        assert!(crate::outbox::classify_wx_error(&format!("{err:#}")) == crate::outbox::FailureKind::RateLimited { cooldown_secs: 60, reason: "wx频控" });
         api.send_message("u1@im.wechat", "你好", Some("CTX")).await.unwrap();
-        assert_eq!(sends.load(Ordering::SeqCst), 2, "第一次 ret=-2 后应重试一次");
-        assert!(started.elapsed() >= Duration::from_secs(2), "退避应等待 2s 左右");
+        assert_eq!(sends.load(Ordering::SeqCst), 2, "风控过后带 message_id 应成功");
     }
 }

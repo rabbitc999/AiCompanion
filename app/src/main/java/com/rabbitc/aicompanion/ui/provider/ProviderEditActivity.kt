@@ -43,11 +43,17 @@ class ProviderEditActivity : AppCompatActivity() {
     private var thinkingMode = 0
     private var presetChips: List<Chip> = emptyList()
 
+    // ---- 自动保存状态 ----
     /** 回填期间关掉自动保存，避免程序化 setText 提前建出空服务。 */
     private var loading = true
+    /** 一次异步落库进行中；阻止防抖任务并发保存同一条服务。 */
     private var saving = false
+    /** 落库期间又有新改动时置位；回调里写完后再补跑一次，避免最后一笔输入丢失。 */
     private var saveAgain = false
-    /** 已经加密落库的 Key 明文；输入框内容与它一致时不重复加密轮换密钥。 */
+    /**
+     * 已经加密落库的 Key 明文；输入框内容与它一致时不重复加密轮换密钥。
+     * 自动保存会反复触发，若每次都重新 encrypt，会把旧引用作废且无谓地改写 Keystore。
+     */
     private var savedApiKey: String? = null
     private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
         save()
@@ -87,6 +93,8 @@ class ProviderEditActivity : AppCompatActivity() {
             bindValues(loaded)
         }
 
+        // ---- 控件绑定 ----
+        // 文本与开关统一走防抖；滑杆 / 芯片在各自回调里用 fromUser 区分用户操作与代码回填。
         autoSave.watch(
             binding.nameInput, binding.baseUrlInput, binding.modelInput, binding.apiKeyInput,
         )
@@ -100,7 +108,10 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 退出前补写最后一笔未落盘的改动。 */
+    /**
+     * 退出前补写最后一笔未落盘的改动：防抖未到期且生命周期即将结束，
+     * 靠 [AutoSaveText.flush] 的独立作用域把这笔写完。
+     */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
@@ -201,14 +212,14 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 回填 ----------
-
+    // ---- 加载回填 ----
     /**
      * 绑定Values。
      *
      * @param item 条目
      */
     private fun bindValues(item: AiProviderEntity?) {
+        // 整页 setText / isChecked 回填期间关掉自动保存，避免刚读出的配置被当成用户改动写回去。
         loading = true
         binding.title.text = if (item == null) "添加 AI 服务" else "编辑 AI 服务"
         val first = ProviderPresets.all.first()
@@ -308,8 +319,7 @@ class ProviderEditActivity : AppCompatActivity() {
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
     }
 
-    // ---------- 保存 ----------
-
+    // ---- 自动保存落库 ----
     /**
      * 自动保存数据到持久层：三项必填未齐时静默等待，不打断输入；不 finish。
      */
@@ -317,7 +327,9 @@ class ProviderEditActivity : AppCompatActivity() {
         val name = binding.nameInput.text.toString().trim()
         val baseUrl = binding.baseUrlInput.text.toString().trim()
         val model = binding.modelInput.text.toString().trim()
+        // 用户还在逐项填写，未填齐时不弹错、不落库，等同「暂存」。
         if (name.isEmpty() || baseUrl.isEmpty() || model.isEmpty()) return
+        // vm.save 是异步的：期间的新输入只记 saveAgain，完成后补跑，防止最后一次改动丢失。
         if (saving) {
             saveAgain = true
             return
@@ -341,9 +353,11 @@ class ProviderEditActivity : AppCompatActivity() {
             fileParsing = binding.fileParsingCheck.isChecked,
             thinkingMode = thinkingMode,
         ) { saved ->
+            // 回填落库后的实体与 Key 明文：后续自动保存走更新，且不会重复轮换密钥。
             existing = saved
             savedApiKey = typedKey.ifBlank { null }
             binding.title.text = "编辑 AI 服务"
+            // 先解锁再补跑，否则 saveAgain 会被 saving 挡住。
             saving = false
             if (created) toast("已添加服务「${saved.name}」")
             if (saveAgain) {
