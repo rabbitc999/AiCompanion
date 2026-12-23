@@ -33,7 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /**
  * 插件生命周期总控：扫描 / 加载 / 卸载 / 开关 / 设置 / 事件分发 / 工具注册。
  *
- * 一插件一 [PluginRuntime]，上限 8 个；默认全部禁用，只有用户显式打开才建 state。
+ * 一插件一 [PluginRuntime]；默认只启用 [DEFAULT_ENABLED_PLUGINS]（联网搜索与导航服务），
+ * 其余插件默认关闭，用户显式打开才建 state。
  * 设置值以内存缓存为准（每轮 prompt 都要读），写库失败会回滚缓存；
  * 单个插件异常只禁用它自己，连续失败超阈值自动停用，不影响其他插件与主流程。
  */
@@ -124,16 +125,51 @@ class PluginManager(
         /** 事件队列容量与每轮最多投递条数：超限丢弃新事件，避免插件互相 emit 打爆循环。 */
         const val MAX_EVENT_QUEUE = 128
         const val MAX_EVENTS_PER_DRAIN = 32
+        /** 首次启动 / 尚无开关记录时默认启用的插件白名单，与 CLI 的 DEFAULT_ENABLED_PLUGINS 一致。 */
+        val DEFAULT_ENABLED_PLUGINS: Set<String> = setOf("web-search", "navigation-service")
+
+        /**
+         * 为没有开关记录的插件补默认状态（纯函数，便于单测）。
+         *
+         * 已有记录代表用户显式选择，一律保留；默认状态显式落库后，`disable()` 才记得住
+         * 用户主动关掉白名单插件，不会在下次启动时被重新打开。
+         */
+        internal fun missingDefaultStates(
+            existing: Collection<PluginStateEntity>,
+            discovered: Collection<String>,
+            versionOf: (String) -> String = { "" },
+            now: Long = System.currentTimeMillis(),
+        ): List<PluginStateEntity> {
+            val known = existing.map { it.pluginId }.toSet()
+            return discovered.filter { it !in known }.map { id ->
+                PluginStateEntity(
+                    pluginId = id,
+                    enabled = id in DEFAULT_ENABLED_PLUGINS,
+                    version = versionOf(id),
+                    failedCount = 0,
+                    installedAt = now,
+                )
+            }
+        }
     }
 
     private val userRoot: File get() = File(context.filesDir, USER_PLUGIN_DIR)
     private val builtinRoot: File get() = File(context.filesDir, BUILTIN_PLUGIN_DIR)
 
-    /** App 启动时调用：展开 assets 内置插件、扫描目录、恢复上次开启的插件、注册工具。 */
+    /** App 启动时调用：展开 assets 内置插件、扫描目录、补齐默认开关、恢复上次开启的插件、注册工具。 */
     suspend fun start(): List<PluginManifest> {
         copyBuiltinPlugins()
         val found = scan()
-        val enabled = db.pluginStateDao().all().filter { it.enabled }.map { it.pluginId }
+        val dao = db.pluginStateDao()
+        val existing = dao.all()
+        val discovered = synchronized(lock) { manifests.keys.toList() }
+        val defaults = missingDefaultStates(
+            existing = existing,
+            discovered = discovered,
+            versionOf = { id -> synchronized(lock) { manifests[id]?.version }.orEmpty() },
+        )
+        defaults.forEach { dao.put(it) }
+        val enabled = (existing + defaults).filter { it.enabled }.map { it.pluginId }
         enabled.forEach { enable(it) }
         refreshTools()
         return found

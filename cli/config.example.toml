@@ -45,23 +45,24 @@ amap_key = "AI_REPLY_SECRET_AMAP_KEY"
 
 # 单个插件的开关与设置。key 为插件 id。
 # 设置项默认值来自各插件的 manifest.settings，这里写的值覆盖默认值。
+# 默认只启用「联网搜索」和「导航服务」；其余插件默认关闭，需要时把 enabled 改成 true。
 [plugins.hello]
-enabled = true
+enabled = false
 [plugins.hello.settings]
 style = "自然"          # 自然 / 温柔 / 简洁
 
 # 城市天气：联网插件，域名白名单见 manifest.json（Open-Meteo）。
 [plugins.city-weather]
-enabled = true
+enabled = false
 [plugins.city-weather.settings]
 days = "3"
 
 [plugins.table-view]
-enabled = true
+enabled = false
 
 # 语言增强：风格文案在插件包 styles/ 下，这里只调开关与强度。
 [plugins.language-boost]
-enabled = true
+enabled = false
 [plugins.language-boost.settings]
 enabled = "true"
 style = "温柔"          # 温柔 / 傲娇 / 文艺 / 简洁 / 毒舌
@@ -69,9 +70,9 @@ intensity = "3"         # 1-5，0=关闭
 
 # 位置+天气提示词（读 [host] 的坐标/描述/天气块）。
 [plugins.location-weather]
-enabled = true
+enabled = false
 
-# 导航服务：amap_route（高德驾车/步行/骑行/公交）+ metro_route / metro_info（十二城地铁）。
+# 导航服务（默认启用）：amap_route（高德驾车/步行/骑行/公交）+ metro_route / metro_info（十二城地铁）。
 # 高德路线需配 AI_REPLY_SECRET_AMAP_KEY；没 Key 时该工具返回未配置提示，地铁工具不受影响。
 [plugins.navigation-service]
 enabled = true
@@ -79,7 +80,7 @@ enabled = true
 city = "北京"
 prefer = "时间最短"
 
-# 联网搜索（Bing 公共端点，无需 Key）。
+# 联网搜索（默认启用，Bing 公共端点，无需 Key）。
 [plugins.web-search]
 enabled = true
 [plugins.web-search.settings]

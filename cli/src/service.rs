@@ -202,13 +202,31 @@ impl CompanionService {
         let mut settings = HashMap::new();
         let overrides = self.plugin_overrides.read().map(|o| o.clone()).unwrap_or_default();
         for (id, pc) in &self.config.plugins {
-            let mut e = pc.enabled;
+            let mut e = pc.is_enabled(id);
             if let Some(o) = overrides.get(id) { e = *o; }
             enabled.insert(id.clone(), e);
             settings.insert(id.clone(), pc.settings.clone());
         }
         for (id, o) in &overrides {
             if !self.config.plugins.contains_key(id) { enabled.insert(id.clone(), *o); }
+        }
+        // 引擎只把 Some(false) 当禁用；为「默认白名单之外全部关闭」补齐每个已发现插件的显式开关。
+        let mut seen = std::collections::HashSet::new();
+        for root in &roots {
+            if !root.exists() { continue; }
+            if let Ok(entries) = std::fs::read_dir(root) {
+                for entry in entries.flatten() {
+                    let dir = entry.path();
+                    if !dir.is_dir() { continue; }
+                    if let Ok(m) = crate::plugin::Manifest::load(&dir) {
+                        if seen.insert(m.id.clone()) {
+                            enabled.entry(m.id.clone()).or_insert_with(|| {
+                                crate::config::DEFAULT_ENABLED_PLUGINS.contains(&m.id.as_str())
+                            });
+                        }
+                    }
+                }
+            }
         }
         let env = self.config.host.to_env();
         let pm = PluginManager::discover_many(&roots, &enabled, &settings, Some(&env), Some(&self.data_dir))
@@ -803,7 +821,7 @@ impl CompanionService {
         let mut out = Vec::new();
         for (id, name, tools) in list {
             let enabled = overrides.get(&id).copied()
-                .unwrap_or_else(|| self.config.plugin_config(&id).enabled);
+                .unwrap_or_else(|| self.config.plugin_enabled(&id));
             out.push(json!({ "id": id, "name": name, "tools": tools, "enabled": enabled }));
         }
         Ok(out)

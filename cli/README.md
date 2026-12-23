@@ -77,7 +77,9 @@ plugin_paths = ["../plugins"]
 从别的目录启动时可用环境变量整体覆盖（逗号分隔）：
 `AI_REPLY_PLUGIN_PATHS="D:/Desktop/Workspace/ai-companion/plugins"`。
 
-`/plugins` 能看到 `gomoku` / `xiangqi` / `rps`；直接对角色说「想玩石头剪刀布」「下五子棋」「下象棋」，模型会调对应工具开局，棋盘 SVG 保存在 `.data/characters/<角色>/images/`。不玩时说「不玩了 / 停」即可回到 idle，普通聊天里的「石头」不会被误判成出拳。
+**默认只启用 `web-search`（联网搜索）与 `navigation-service`（导航服务）**，其余插件默认关闭。想在配置里打开某个插件，写 `[plugins.<id>]` 并设 `enabled = true`；也可通过本地 API `PATCH /api/v1/plugins/<id>` 运行时启停（重启后恢复配置）。`/plugins` 可查看当前启用状态。
+
+启用 `gomoku` / `xiangqi` / `rps` 后，直接对角色说「想玩石头剪刀布」「下五子棋」「下象棋」，模型会调对应工具开局，棋盘 SVG 保存在 `.data/characters/<角色>/images/`。不玩时说「不玩了 / 停」即可回到 idle，普通聊天里的「石头」不会被误判成出拳。
 
 ## 单聊命令（REPL 里输入，`/help` 看全表）
 

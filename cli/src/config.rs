@@ -390,13 +390,27 @@ pub struct AppConfig {
     pub data_dir: String,
 }
 
+/// 默认启用的插件白名单：只有联网搜索与导航服务。
+/// 其他插件默认关闭，需要时在 `[plugins.<id>]` 写 `enabled = true` 或走本地 API 打开。
+pub const DEFAULT_ENABLED_PLUGINS: &[&str] = &["web-search", "navigation-service"];
+
 /// 单个插件的启用开关与键值设置；Lua 侧通过 host_setting 读取。
+/// `enabled` 用 Option 区分「没写开关」与「显式关闭」：只写了 `[plugins.<id>.settings]`
+/// 时不会误把默认白名单里的插件关掉。
 #[derive(Debug, Clone, Deserialize, Default)]
 pub struct PluginConfig {
-    #[serde(default = "default_enabled")]
-    pub enabled: bool,
+    #[serde(default)]
+    pub enabled: Option<bool>,
     #[serde(default)]
     pub settings: HashMap<String, String>,
+}
+
+impl PluginConfig {
+    /// 该插件是否启用：显式开关优先，否则查默认白名单。
+    pub fn is_enabled(&self, id: &str) -> bool {
+        self.enabled
+            .unwrap_or_else(|| DEFAULT_ENABLED_PLUGINS.contains(&id))
+    }
 }
 
 /// 默认 API 端点。
@@ -419,8 +433,6 @@ fn default_sessions_dir() -> String { ".sessions".into() }
 fn default_plugins_dir() -> String { "plugins".into() }
 /// 默认伴侣数据目录。
 fn default_data_dir() -> String { ".data".into() }
-/// 插件默认启用。
-fn default_enabled() -> bool { true }
 /// 同步服务默认监听地址。
 fn default_sync_bind() -> String { "0.0.0.0".into() }
 /// 同步服务默认端口。
@@ -623,9 +635,16 @@ impl Config {
         rels.iter().map(|r| self.resolve_path(r)).collect()
     }
 
-    /// 取指定插件的配置，未配置时返回默认（启用且无自定义设置）。
+    /// 取指定插件的配置，未配置时返回默认（无自定义设置）。
     pub fn plugin_config(&self, id: &str) -> PluginConfig {
         self.plugins.get(id).cloned().unwrap_or_default()
+    }
+
+    /// 指定插件是否启用：显式开关优先，否则按默认白名单。
+    pub fn plugin_enabled(&self, id: &str) -> bool {
+        self.plugins.get(id)
+            .map(|pc| pc.is_enabled(id))
+            .unwrap_or_else(|| DEFAULT_ENABLED_PLUGINS.contains(&id))
     }
 }
 
@@ -695,5 +714,26 @@ mod tests {
             style = "自然"
         "#).unwrap();
         assert_eq!(c.plugin_config("hello").settings.get("style").unwrap(), "自然");
+    }
+
+    /// 默认只有联网搜索与导航服务启用，其余插件默认关闭；显式开关能覆盖默认。
+    #[test]
+    fn default_enabled_plugins_are_whitelisted() {
+        let c: Config = toml::from_str(r#"
+            [api]
+            api_key = "sk-test"
+            [plugins.hello]
+            enabled = true
+            [plugins.table-view.settings]
+            foo = "bar"
+            [plugins.web-search]
+            enabled = false
+        "#).unwrap();
+        assert!(!c.plugin_enabled("web-search"));
+        assert!(c.plugin_enabled("navigation-service"));
+        assert!(c.plugin_enabled("hello"));
+        assert!(!c.plugin_enabled("table-view"));
+        assert!(!c.plugin_enabled("city-weather"));
+        assert_eq!(c.plugin_config("table-view").settings.get("foo").unwrap(), "bar");
     }
 }
