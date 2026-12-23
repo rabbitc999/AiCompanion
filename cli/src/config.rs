@@ -203,6 +203,9 @@ pub struct ServerConfig {
     /// 开机（登录）自启动：为 true 时每次以服务形态启动都会登记自启动项（Windows Run / Linux autostart / macOS LaunchAgent）。
     #[serde(default)]
     pub autostart: bool,
+    /// Windows 下隐藏控制台窗口：为 true 且进程独占控制台时自动隐藏（从已有终端启动时不会藏掉用户的终端）。
+    #[serde(default)]
+    pub hide_console: bool,
 }
 
 impl Default for ServerConfig {
@@ -215,6 +218,7 @@ impl Default for ServerConfig {
             cors_origins: Vec::new(),
             serve_gui: String::new(),
             autostart: false,
+            hide_console: false,
         }
     }
 }
@@ -450,11 +454,11 @@ fn default_session_idle() -> u64 { 1800 }
 /// 单轮最多文件数。
 fn default_qq_max_files() -> usize { 5 }
 /// 每位发送者每分钟消息上限。
-fn default_qq_rate_sender() -> usize { 5 }
+fn default_qq_rate_sender() -> usize { 30 }
 /// 每个群 / 对端每分钟消息上限。
-fn default_qq_rate_group() -> usize { 30 }
+fn default_qq_rate_group() -> usize { 60 }
 /// 全机器人每分钟消息上限。
-fn default_qq_rate_global() -> usize { 100 }
+fn default_qq_rate_global() -> usize { 200 }
 /// 本地 API 默认绑定地址（仅本机）。
 fn default_server_bind() -> String { "127.0.0.1".into() }
 /// 本地 API 默认端口。

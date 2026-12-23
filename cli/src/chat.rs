@@ -68,6 +68,9 @@ pub struct TurnInput {
     pub image_paths: Vec<String>,
     /// 落库与历史展示文本（占位版）；空则用 `text`。
     pub stored_text: String,
+    /// 合并批处理时，按顺序分别落库的多条用户消息原文（占位版）。
+    /// 非空时替代 `stored_text` 逐条写入历史；模型请求仍只发一次合并后的 `text`，避免连发消息触发两轮请求。
+    pub stored_texts: Vec<String>,
 }
 
 impl TurnInput {
@@ -432,9 +435,17 @@ impl CompanionEngine {
         }
 
         // ---- 7. 落库：用户输入 + 助手回复（成功才落，失败输入不进历史）----
-        self.session.messages.push(stored_message(Message::user(input.display_text()), now)?);
+        // 连续多条用户消息合成一轮时，历史里逐条落库（不丢用户消息），但模型只请求/回复一次。
+        let stored_users: Vec<String> = if input.stored_texts.is_empty() {
+            vec![input.display_text().to_string()]
+        } else {
+            input.stored_texts.clone()
+        };
+        for part in &stored_users {
+            self.session.messages.push(stored_message(Message::user(part), now)?);
+        }
         if !input.image_paths.is_empty() {
-            // 把用户发来的图片落盘路径写进刚落的这条用户消息（attachments 字段），本地历史/API 可读取；
+            // 把用户发来的图片落盘路径写进刚落的一条用户消息（attachments 字段），本地历史/API 可读取；
             // 不进 prompt（context 组历史时只读 content，request JSON 也不带 attachments）。
             if let Some(last) = self.session.messages.last_mut() {
                 if let Some(obj) = last.as_object_mut() {

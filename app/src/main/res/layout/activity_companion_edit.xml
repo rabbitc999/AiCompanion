@@ -7,7 +7,7 @@
     字段一多就分不清哪几项是一组的。
 
     卡片顺序：基本信息 → 关系 → 性格 → 文字扮演资料 → 人格预览 → 绑定服务。
-    标题栏常驻「保存」，避免弹窗被固定高度挤压。
+    修改任意输入即自动保存，不设「保存」按钮。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -31,16 +31,6 @@
             android:id="@+id/title"
             style="@style/QqHeadTitle"
             android:text="创建角色" />
-
-        <TextView
-            android:id="@+id/btnSave"
-            style="@style/QqLinkText"
-            android:layout_width="wrap_content"
-            android:paddingStart="@dimen/gap_12"
-            android:paddingEnd="@dimen/gap_2"
-            android:text="保存"
-            android:textSize="15sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <ScrollView

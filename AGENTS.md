@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.8.6**；单测 740 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
+- 版本 **1.8.7**；单测 740 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只走 GitHub Releases 发 APK；release 无 keystore 时回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图替用户验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...` 正斜杠（`tools/install.sh` 已封装）。
 - 插件真相源是根 `plugins/`（入库）；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54`（Lua 5.4）把入口 `main.lua` 编成 `main.luac` 并改写 manifest.entry。**只编入口**：require 模块走文本通道，字节码过 UTF-8 字符串会损坏；模块 / SKILL / README / icon / data 保持源码。脚本校验字节码版本字节 `0x54`，与引擎同为 mlua 5.4。
@@ -23,7 +23,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 - 聊天设置入口在聊天页「≡ / ⋮」：角色 / 关系 / 聊天记忆 / 心情 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；「锁定关系」只在关系页和全局设置页。
 - 二级页骨架 `headBar` → `ScrollView` → 纵向 `LinearLayout` → `QqCard`，每张卡首项 `QqSectionTitle`，卡片间距只靠 `QqCard.layout_marginBottom`。
 - 行类型四种：入口行 / 选择行（勾选即生效，无图标副标题箭头 tagline）/ 开关行（`MaterialSwitch`）/ 动作行（50dp 居中，危险红字）。白卡不叠白卡，复用卡底行 `background = null`，次级用 `QqInnerCard`。
-- 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存。聊天背景全局共用 `chat_bg`。长文本编辑：编辑框吃剩余高度 + 保存按钮固定底部。
+- 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存。聊天背景全局共用 `chat_bg`。长文本编辑：编辑框吃剩余高度；表单改动即自动保存、退出页面补写，不设「保存」按钮（动作按钮如另存为 / 复制 / 导出 / 导入保留）。
 
 ## 2. 硬规则（不可违反）
 

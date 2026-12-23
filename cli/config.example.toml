@@ -122,9 +122,9 @@ max_bubbles = 4
 image_resolution = "1080p"
 # font_path = "C:/Windows/Fonts/msyh.ttc"
 streaming = false
-rate_per_sender = 5
-rate_per_group = 30
-rate_global = 100
+rate_per_sender = 30
+rate_per_group = 60
+rate_global = 200
 text_chunk_limit = 4500
 max_queue = 20
 session_idle_timeout = 1800
@@ -142,6 +142,8 @@ cors_origins = []
 serve_gui = ""
 # 开机（登录）自启动：true 时每次按服务形态启动都会登记系统自启动项
 autostart = false
+# Windows 下隐藏控制台（仅独占控制台时生效；从已有终端启动不会藏掉终端）
+hide_console = false
 
 # ───────────── 微信 ClawBot / iLink（--wx-bind / --weixin）─────────────
 # 先运行 `ai-reply-cli --wx-bind` 扫码登录（凭据写入 data_dir/weixin/credentials.json，0600）。

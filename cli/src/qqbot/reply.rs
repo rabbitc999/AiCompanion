@@ -427,6 +427,84 @@ pub fn target_size(sw: f32, sh: f32, target_w: u32) -> (u32, u32) {
 
 /// 把 SVG 栅格化成指定分辨率档位的 **JPG**：宽度取档位值，高度按 SVG 原比例换算
 /// （不留白边、不拉伸、不裁剪）；透明底压平白底。
+/// 修复常见 SVG 标签配对错误：丢弃找不到开标签的孤立闭合标签，
+/// 遇到跨层闭合时按栈补齐未闭合标签，末尾补全仍开放的标签。
+/// 只处理标签结构，不动文本内容与属性，保持正常 SVG 原样不变。
+pub fn repair_svg_tags(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len() + 32);
+    let mut stack: Vec<String> = Vec::new();
+    let bytes = svg.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            let next = svg[i..].find('<').map(|p| i + p).unwrap_or(svg.len());
+            out.push_str(&svg[i..next]);
+            i = next;
+            continue;
+        }
+        let Some(rel_end) = svg[i..].find('>') else {
+            out.push_str(&svg[i..]);
+            break;
+        };
+        let end = i + rel_end;
+        let tag = &svg[i..=end];
+        // 注释 / CDATA / 处理指令整体保留，里面可能包含 '>' 或 '<'
+        if tag.starts_with("<!--") {
+            if let Some(pos) = svg[i + 4..].find("-->") {
+                let stop = i + 4 + pos + 3;
+                out.push_str(&svg[i..stop]);
+                i = stop;
+                continue;
+            }
+            out.push_str(tag);
+            i = end + 1;
+            continue;
+        }
+        if tag.starts_with("<![CDATA[") {
+            if let Some(pos) = svg[i + 9..].find("]]>") {
+                let stop = i + 9 + pos + 3;
+                out.push_str(&svg[i..stop]);
+                i = stop;
+                continue;
+            }
+            out.push_str(tag);
+            i = end + 1;
+            continue;
+        }
+        if tag.starts_with("<!") || tag.starts_with("<?") {
+            out.push_str(tag);
+            i = end + 1;
+            continue;
+        }
+        let inner = &tag[1..tag.len() - 1];
+        if let Some(rest) = inner.strip_prefix('/') {
+            let name = rest.split_whitespace().next().unwrap_or("").trim();
+            if let Some(pos) = stack.iter().rposition(|n| n == name) {
+                while stack.len() > pos + 1 {
+                    if let Some(open) = stack.pop() {
+                        out.push_str(&format!("</{open}>"));
+                    }
+                }
+                stack.pop();
+                out.push_str(tag);
+            }
+            // 找不到对应开标签的孤立闭合标签：直接丢弃
+        } else {
+            let self_closing = inner.trim_end().ends_with('/');
+            let name = inner.split(|c: char| c.is_whitespace() || c == '/').next().unwrap_or("");
+            out.push_str(tag);
+            if !self_closing && !name.is_empty() {
+                stack.push(name.to_string());
+            }
+        }
+        i = end + 1;
+    }
+    while let Some(open) = stack.pop() {
+        out.push_str(&format!("</{open}>"));
+    }
+    out
+}
+
 /// 失败原因：SVG 过大 / 解析失败 / JPG 编码失败。外部资源不加载（不设 resources_dir）。
 pub fn svg_to_jpg(svg: &str, resolution: &str, font_path: Option<&str>) -> Result<Vec<u8>> {
     if svg.len() > 512 * 1024 {
@@ -459,7 +537,20 @@ pub fn svg_to_jpg(svg: &str, resolution: &str, font_path: Option<&str>) -> Resul
     let mut opt = resvg::usvg::Options::default();
     opt.fontdb = Arc::new(fontdb);
     opt.resources_dir = None;
-    let tree = resvg::usvg::Tree::from_str(svg, &opt).map_err(|e| anyhow!("解析 SVG 失败：{e}"))?;
+    // 插件/模型常见的小笔误（多余闭合标签、漏闭合标签）会让 usvg 直接拒绝整个 SVG；
+    // 解析失败时先做一次标签配对修复再试，避免已经画好的图因为一个 </tspan> 发不出去。
+    let tree = match resvg::usvg::Tree::from_str(svg, &opt) {
+        Ok(tree) => tree,
+        Err(first) => {
+            let repaired = repair_svg_tags(svg);
+            if repaired != svg {
+                resvg::usvg::Tree::from_str(&repaired, &opt)
+                    .map_err(|e| anyhow!("解析 SVG 失败：{e}（原始错误：{first}）"))?
+            } else {
+                return Err(anyhow!("解析 SVG 失败：{first}"));
+            }
+        }
+    };
     let size = tree.size();
     let (sw, sh) = (size.width(), size.height());
     if !(sw.is_finite() && sh.is_finite()) || sw <= 0.0 || sh <= 0.0 {
@@ -699,6 +790,24 @@ mod tests {
         assert_eq!(target_size(200.0, 100.0, 720), (720, 360));
         // 极端竖图触发高度上限：等比缩宽，比例不变
         assert_eq!(target_size(100.0, 100_000.0, 1080), (8, 8192));
+    }
+
+    #[test]
+    fn stray_closing_tag_is_repaired_and_rendered() {
+        // dice 插件旧版多写了一个 </tspan>，usvg 会拒绝整个 SVG；修复后应正常出图
+        let bad = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 132" width="100%"><text x="12" y="122" font-size="18" fill="#C0562E">+2</tspan></text></svg>"##;
+        let repaired = repair_svg_tags(bad);
+        assert!(!repaired.contains("</tspan>"));
+        assert!(repaired.contains(">+2</text>"));
+        let jpg = svg_to_jpg(bad, "720p", None).unwrap();
+        assert!(jpg.starts_with(&[0xFF, 0xD8, 0xFF]));
+    }
+
+    #[test]
+    fn unclosed_tags_are_balanced_by_repair() {
+        let bad = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><g><rect width='5' height='5'/></svg>";
+        let repaired = repair_svg_tags(bad);
+        assert!(repaired.ends_with("</g></svg>"));
     }
 
     #[test]

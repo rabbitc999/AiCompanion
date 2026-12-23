@@ -24,7 +24,7 @@ use reply::{chunk_text, file_ext_allowed, prepare_bubbles, resolve_reply, strip_
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
@@ -34,6 +34,34 @@ use tokio::sync::Mutex as AsyncMutex;
 pub struct HistoryLine {
     pub sender: String,
     pub content: String,
+}
+
+/// 同一 peer 的连续入站消息合并窗口：静默这么久就开一轮。
+const BATCH_QUIET: Duration = Duration::from_millis(350);
+/// 首条消息后最多等这么久，避免用户一直发消息导致迟迟不回复。
+const BATCH_MAX_WAIT: Duration = Duration::from_millis(1200);
+/// 一轮最多合并多少条私聊消息（群聊不合并，避免多人消息混成一轮）。
+const BATCH_MAX_MESSAGES: usize = 8;
+
+/// 排队等 worker 处理的一条入站消息（已完成门控 / 命令分流 / 实例解析 / 正文组装）。
+struct QueuedInbound {
+    instance: String,
+    ev: InboundEvent,
+    agent_text: String,
+    received_at: Instant,
+}
+
+/// 每个 peer 的 FIFO 队列与 worker 标记；同一 peer 永远只有一个 worker 串行处理。
+struct PeerInbox {
+    queue: VecDeque<QueuedInbound>,
+    worker: bool,
+    last_push: Instant,
+}
+
+impl Default for PeerInbox {
+    fn default() -> Self {
+        Self { queue: VecDeque::new(), worker: false, last_push: Instant::now() }
+    }
 }
 
 /// 一条入站消息下载/抽取出来的媒体（图片 data URL + 用户图片落盘路径 + 文件正文块）。
@@ -59,8 +87,8 @@ pub struct QqState {
     last_error: StdMutex<Option<String>>,
     dedupe: StdMutex<HashMap<String, Instant>>,
     group_history: StdMutex<HashMap<String, VecDeque<HistoryLine>>>,
-    peer_locks: StdMutex<HashMap<String, Arc<AsyncMutex<()>>>>,
-    pending: AtomicUsize,
+    /// 每个 peer 的入站队列：连续消息合并成一轮模型请求，且同 peer 严格串行。
+    inboxes: StdMutex<HashMap<String, PeerInbox>>,
 }
 
 impl QqState {
@@ -78,8 +106,7 @@ impl QqState {
             last_error: StdMutex::new(None),
             dedupe: StdMutex::new(HashMap::new()),
             group_history: StdMutex::new(HashMap::new()),
-            peer_locks: StdMutex::new(HashMap::new()),
-            pending: AtomicUsize::new(0),
+            inboxes: StdMutex::new(HashMap::new()),
         }
     }
 
@@ -100,11 +127,6 @@ impl QqState {
             last_error: msg,
             app_id_masked: mask_app_id(&self.cfg.app_id),
         });
-    }
-
-    fn peer_lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
-        let mut map = self.peer_locks.lock().unwrap();
-        map.entry(key.to_string()).or_insert_with(|| Arc::new(AsyncMutex::new(()))).clone()
     }
 
     // ---------- 入站 ----------
@@ -143,14 +165,6 @@ impl QqState {
             }
             return;
         }
-        // 2.5 三层限流（sender / group 或对端 / global，每分钟滑动窗口）
-        if !self.ratelimit.allow(&ev.sender_id, &ev.peer_id) {
-            if self.cfg.debug {
-                eprintln!("[qq] 限流丢弃：sender={} peer={}", short_id(&ev.sender_id), short_id(&ev.peer_id));
-            }
-            return;
-        }
-
         // 3. 群历史缓冲（在门控之前记录所有 @ 消息）
         let content = ev.content.trim().to_string();
         if scope == ScopeKind::Group {
@@ -225,32 +239,138 @@ impl QqState {
         let text = self.build_agent_text(&ev, &content, &group_settings);
         if text.trim().is_empty() { return; }
 
-        // 9. 同 peer 串行（队列上限保护）
-        let lock = self.peer_lock(&ev.peer_id);
-        let _guard = lock.lock().await;
-        let pending = self.pending.fetch_add(1, Ordering::SeqCst) + 1;
-        if pending > self.cfg.max_queue.max(1) {
-            self.pending.fetch_sub(1, Ordering::SeqCst);
-            return;
-        }
-        // 8.5 下载图片 / 文件并抽取内容（图片进当前轮多模态；文件正文追加当前轮；用户图片落盘记入消息）
-        let media = self.collect_inbound_media(&ev, &instance).await;
-        let input = TurnInput {
-            text: text.clone(),
-            file_text: media.file_text,
-            images: media.images,
-            image_paths: media.image_paths,
-            stored_text: text.clone(),
+        // 9. 入队：同一 peer 用一个 FIFO worker 串行处理；连续消息在窗口内合并成一批，
+        // 只发起一轮模型请求、只回复一次，历史里仍逐条记录用户消息。
+        // 不再为每条消息独立阻塞 peer 锁，避免两条消息同时到达时互相等待/打断。
+        let queue_key = peer_key.clone();
+        let start_worker = {
+            let mut map = self.inboxes.lock().unwrap();
+            let inbox = map.entry(queue_key.clone()).or_default();
+            if inbox.queue.len() >= self.cfg.max_queue.max(1) {
+                eprintln!("[qq] 排队消息过多（peer={}），丢弃新消息", short_id(&ev.peer_id));
+                return;
+            }
+            inbox.queue.push_back(QueuedInbound {
+                instance,
+                ev,
+                agent_text: text,
+                received_at,
+            });
+            inbox.last_push = Instant::now();
+            if inbox.worker {
+                false
+            } else {
+                inbox.worker = true;
+                true
+            }
         };
-        // 9.5 C2C 流式：仅私聊 + 配置开启 + 入站 5 分钟内；群聊始终静态分片。
-        // 订阅服务总线，在 turn 进行中收到干净预览（完整文本）就推给 C2C 流；失败自动回退静态发送。
+        if start_worker {
+            let st = self.clone();
+            tokio::spawn(async move { st.run_peer_worker(queue_key).await; });
+        }
+    }
+
+    /// 单 peer worker：等短暂静默后取出一批连续消息，合并跑一轮；处理完继续看队列。
+    async fn run_peer_worker(self: Arc<Self>, key: String) {
+        loop {
+            let wait_start = Instant::now();
+            loop {
+                let (empty, quiet, elapsed) = {
+                    let map = self.inboxes.lock().unwrap();
+                    match map.get(&key) {
+                        Some(inbox) => (inbox.queue.is_empty(), inbox.last_push.elapsed(), wait_start.elapsed()),
+                        None => (true, Duration::ZERO, wait_start.elapsed()),
+                    }
+                };
+                if empty || quiet >= BATCH_QUIET || elapsed >= BATCH_MAX_WAIT { break; }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+            }
+            let batch: Vec<QueuedInbound> = {
+                let mut map = self.inboxes.lock().unwrap();
+                let Some(inbox) = map.get_mut(&key) else { return; };
+                let limit = match inbox.queue.front() {
+                    Some(item) if item.ev.kind != ScopeKind::C2c => 1,
+                    _ => BATCH_MAX_MESSAGES,
+                };
+                let mut items = Vec::new();
+                while items.len() < limit {
+                    match inbox.queue.pop_front() {
+                        Some(item) => items.push(item),
+                        None => break,
+                    }
+                }
+                if items.is_empty() {
+                    inbox.worker = false;
+                    map.remove(&key);
+                    return;
+                }
+                items
+            };
+            self.process_batch(batch).await;
+        }
+    }
+
+    /// 受限流时排队等待额度（不再静默丢弃消息），拿到额度才继续跑本轮。
+    async fn wait_rate_limit(&self, sender_id: &str, peer_id: &str) {
+        if self.ratelimit.allow(sender_id, peer_id) { return; }
+        eprintln!(
+            "[qq] 达到限流（sender={}，{} 条/分钟），消息排队等待额度…",
+            short_id(sender_id), self.cfg.rate_per_sender
+        );
+        loop {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            if self.ratelimit.allow(sender_id, peer_id) { return; }
+        }
+    }
+
+    /// 处理一批合并后的入站消息：下载媒体 → 合并 TurnInput → 只跑一轮 → 只回复一次。
+    async fn process_batch(self: &Arc<Self>, batch: Vec<QueuedInbound>) {
+        let Some(last) = batch.last() else { return; };
+        let scope = last.ev.kind;
+        let instance = last.instance.clone();
+        let peer_id = last.ev.peer_id.clone();
+        let reply_msg_id = last.ev.message_id.clone();
+        let sender_id = last.ev.sender_id.clone();
+        let received_at = last.received_at;
+
+        // 限流按「批」算：一批连续消息合成一轮只占一次额度；超限排队等窗口，绝不静默吞消息。
+        self.wait_rate_limit(&sender_id, &peer_id).await;
+
+        let mut images = Vec::new();
+        let mut image_paths = Vec::new();
+        let mut file_texts = Vec::new();
+        let mut text_parts = Vec::with_capacity(batch.len());
+        let mut stored_texts = Vec::with_capacity(batch.len());
+        for item in &batch {
+            let media = self.collect_inbound_media(&item.ev, &item.instance).await;
+            images.extend(media.images);
+            image_paths.extend(media.image_paths);
+            if !media.file_text.is_empty() { file_texts.push(media.file_text); }
+            text_parts.push(item.agent_text.clone());
+            stored_texts.push(item.agent_text.clone());
+        }
+        if batch.len() > 1 {
+            eprintln!("[qq] 合并 {} 条连续消息为一轮（逐条写入历史，只请求/回复一次）", batch.len());
+        }
+        let combined_text = text_parts.join("\n");
+        let stored_text = stored_texts.join("\n");
+        let input = TurnInput {
+            text: combined_text,
+            file_text: file_texts.join("\n\n"),
+            images,
+            image_paths,
+            stored_text,
+            stored_texts,
+        };
+
+        // C2C 流式：仅私聊 + 配置开启 + 最新一条入站 5 分钟内；群聊始终静态分片。
         let stream_enabled = scope == ScopeKind::C2c
             && self.cfg.streaming
             && received_at.elapsed() < Duration::from_secs(5 * 60);
         let display_cfg = self.service.display();
         let mut rx = self.service.subscribe();
         let mut stream = if stream_enabled {
-            Some(C2cStream::new(self.api.clone(), ev.peer_id.clone(), ev.message_id.clone()))
+            Some(C2cStream::new(self.api.clone(), peer_id.clone(), reply_msg_id.clone()))
         } else {
             None
         };
@@ -283,10 +403,9 @@ impl QqState {
                 turn_fut.await
             }
         };
-        self.pending.fetch_sub(1, Ordering::SeqCst);
 
         if scope == ScopeKind::Group {
-            self.group_history.lock().unwrap().remove(&ev.peer_id);
+            self.group_history.lock().unwrap().remove(&peer_id);
         }
 
         match outcome {
@@ -305,7 +424,7 @@ impl QqState {
                         eprintln!("[qq] 流式失败，回退静态文本发送");
                     }
                 }
-                if let Err(e) = self.send_outcome(scope, &ev.peer_id, &ev.message_id, &out, stream_ok).await {
+                if let Err(e) = self.send_outcome(scope, &peer_id, &reply_msg_id, &out, stream_ok).await {
                     eprintln!("[qq] 出站失败：{e:#}");
                 }
             }
@@ -313,7 +432,7 @@ impl QqState {
                 if let Some(s) = stream.as_mut() { s.close_partial().await; }
                 if e.downcast_ref::<crate::cancel::CancelledError>().is_none() {
                     eprintln!("[qq] 本轮失败：{e:#}");
-                    self.send_simple(scope, &ev.peer_id, &ev.message_id, "⚠️ 处理消息时出现异常，请稍后重试。").await;
+                    self.send_simple(scope, &peer_id, &reply_msg_id, "⚠️ 处理消息时出现异常，请稍后重试。").await;
                 }
             }
         }
@@ -917,6 +1036,73 @@ mod tests {
         assert!(text.contains("[Current message]"), "{text}");
         assert!(text.contains("[小红 (USER2)] 在吗"), "当前消息应带发送者标签：{text}");
         assert_eq!(text.matches("在吗").count(), 1, "当前消息不应在历史里重复出现：{text}");
+    }
+
+    /// 连续两条私聊消息在合并窗口内只跑一轮模型、只回一次，历史里两条用户消息都保留。
+    #[tokio::test]
+    async fn consecutive_c2c_messages_merge_into_one_turn() {
+        use axum::{extract::State, routing::post, Json, Router};
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(StdMutex::new(Vec::<Value>::new()));
+        async fn mock_chat(State(seen): State<Arc<StdMutex<Vec<Value>>>>, Json(body): Json<Value>) -> Json<Value> {
+            seen.lock().unwrap().push(body);
+            Json(json!({
+                "choices": [{ "message": { "role": "assistant", "content": "{\"text\":\"收到啦\",\"silent\":false}" }, "finish_reason": "stop" }]
+            }))
+        }
+        let app = Router::new().route("/v1/chat/completions", post(mock_chat)).with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+
+        let mut cfg = Config::default();
+        cfg.app.data_dir = dir.path().join("data").to_string_lossy().to_string();
+        cfg.app.plugins_dir = dir.path().join("no-plugins").to_string_lossy().to_string();
+        cfg.app.plugin_paths = vec![dir.path().join("no-plugins").to_string_lossy().to_string()];
+        cfg.api.base_url = format!("http://{addr}/v1");
+        cfg.api.api_key = "sk-test".into();
+        cfg.api.model = "mock".into();
+        cfg.api.stream = false;
+        cfg.qq.streaming = false;
+        cfg.qq.c2c_mode = "open".into();
+        cfg.qq.rate_per_sender = 30;
+        let service = CompanionService::new(cfg.clone()).unwrap();
+        let bindings = Bindings::load(dir.path().join("qq_bindings.json"));
+        let tokens = Arc::new(TokenManager::new("app1", "sec", "http://127.0.0.1:1"));
+        let api = Arc::new(QqApi::new("app1", "http://127.0.0.1:1", tokens.clone(), false));
+        let state = Arc::new(QqState::new(service.clone(), cfg.qq, bindings, tokens, api));
+
+        let make = |id: &str, content: &str| {
+            let mut ev = group_event("U1", "", content);
+            ev.kind = ScopeKind::C2c;
+            ev.peer_id = "U1".into();
+            ev.message_id = id.into();
+            ev
+        };
+        // 快速连发两条（间隔远小于 BATCH_QUIET）
+        state.handle_inbound(make("m1", "可以")).await;
+        state.handle_inbound(make("m2", "把你当猪脚饭卖了")).await;
+        let instance = state.bindings.get(&Bindings::peer_key("app1", "c2c", "U1"))
+            .expect("应已创建绑定").instance_id;
+
+        let mut session = None;
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if let Ok(s) = service.store.load_session(&instance) {
+                if s.messages.iter().any(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant")) {
+                    session = Some(s);
+                    break;
+                }
+            }
+        }
+        let session = session.expect("合并后应完成一轮回复");
+        let users: Vec<&str> = session.messages.iter()
+            .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+            .filter_map(|m| m.get("content").and_then(|c| c.as_str()))
+            .collect();
+        assert_eq!(users, vec!["可以", "把你当猪脚饭卖了"]);
+        assert!(session.messages.iter().any(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant") && m.get("content").and_then(|c| c.as_str()) == Some("收到啦")));
+        assert_eq!(seen.lock().unwrap().len(), 1, "两条连续消息只应发起一次模型请求");
     }
 
     #[test]

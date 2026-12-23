@@ -32,6 +32,7 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.databinding.ActivityCompanionEditBinding
 import com.rabbitc.aicompanion.databinding.ItemSliderBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.avatar.AvatarCropActivity
 import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
@@ -46,8 +47,8 @@ import kotlinx.serialization.json.Json
  * 角色创建 / 编辑页。
  *
  * 这是一个长表单（基础信息 + 四类性格标签 + 六个强度滑块 + 文字扮演长文本 + 预览 + 绑定服务），
- * 放在独立 Activity 里整屏滚动，标题栏常驻「保存」，比塞进固定高度弹窗可读性好得多。
- * 保存后直接写库，列表页由 Room 的 Flow 自动刷新，无需回调。
+ * 放在独立 Activity 里整屏滚动，不设「保存」按钮：改动任意输入或选项即自动落库，
+ * 退出页面时补写最后一笔，列表页由 Room 的 Flow 自动刷新，无需回调。
  */
 class CompanionEditActivity : AppCompatActivity() {
 
@@ -55,9 +56,17 @@ class CompanionEditActivity : AppCompatActivity() {
     private lateinit var db: AppDatabase
     private val json = Json
 
-    /** 0 表示新建。 */
+    /** 0 表示新建；首次自动保存拿到 id 后回填，后续改动都更新同一条记录。 */
     private var companionId = 0L
     private var existing: CompanionEntity? = null
+
+    /** 回填数据期间关掉自动保存，避免程序化 setText 提前建出空角色。 */
+    private var loading = true
+    private var saving = false
+    private var saveAgain = false
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
+        save()
+    }
 
     private val styles = mutableSetOf<String>()
     private val dynamics = mutableSetOf<String>()
@@ -125,6 +134,7 @@ class CompanionEditActivity : AppCompatActivity() {
                     } else {
                         avatarRef = ref
                         renderAvatarSelection()
+                        autoSave.trigger()
                     }
                 }
             }
@@ -147,6 +157,7 @@ class CompanionEditActivity : AppCompatActivity() {
         if (text != longDoc) {
             longDoc = text.take(CompanionsViewModel.LONG_DOC_LIMIT)
             renderDoc()
+            autoSave.trigger()
         }
     }
 
@@ -168,12 +179,11 @@ class CompanionEditActivity : AppCompatActivity() {
         companionId = intent.getLongExtra(EXTRA_COMPANION_ID, 0L)
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save() }
         // 整行进独立页编辑：把当前文字带过去，回来时 docEditor 收最终文字。
         binding.rowOpenDoc.setOnClickListener {
             docEditor.launch(RoleplayDocActivity.intent(this, longDoc, binding.nameInput.text?.toString().orEmpty()))
         }
-        binding.nameInput.doAfterTextChanged { updateSaveState() }
+        autoSave.watch(binding.nameInput, binding.customNote)
 
         customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitsStore.load(this)
         allSliderKeys.forEach { sliders[it] = 50 }
@@ -184,15 +194,33 @@ class CompanionEditActivity : AppCompatActivity() {
         buildChipGroups()
         buildAvatars()
         binding.title.text = if (companionId == 0L) "创建角色" else "编辑角色"
-        updateSaveState()
 
         // 聊天记忆 / 心情的入口在聊天设置页（那是「这段关系」的视角）；
         // 这一页只负责改设定，不放浏览型入口
         lifecycleScope.launch { load() }
     }
 
+    /** 从扮演资料页返回前台时，取走它在编辑期间实时回传的最新文字。 */
+    override fun onResume() {
+        super.onResume()
+        RoleplayDocActivity.takeLiveText()?.let { text ->
+            if (text != longDoc) {
+                longDoc = text.take(CompanionsViewModel.LONG_DOC_LIMIT)
+                renderDoc()
+                autoSave.trigger()
+            }
+        }
+    }
+
+    /** 退出前把还没到防抖时机的改动补写进库。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
+    }
+
     /** 读取已有角色与可选服务，回填表单。 */
     private suspend fun load() {
+        loading = true
         providers = db.aiProviderDao().getAll()
         existing = if (companionId > 0) db.companionDao().getById(companionId) else null
 
@@ -240,7 +268,7 @@ class CompanionEditActivity : AppCompatActivity() {
         renderDoc()
         renderAvatarSelection()
         refresh()
-        updateSaveState()
+        loading = false
     }
 
     // ---------- 标签 ----------
@@ -301,6 +329,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 if (fromUser) {
                     relation = relation.withAffinity(value.toInt())
                     renderAffinity()
+                    autoSave.trigger()
                 }
             }
         }
@@ -342,7 +371,10 @@ class CompanionEditActivity : AppCompatActivity() {
             group = binding.mbtiGroup,
             current = mbti,
             makeChip = { label -> newChip(binding.mbtiGroup, label) },
-            onPicked = { value -> mbti = value },
+            onPicked = { value ->
+                mbti = value
+                autoSave.trigger()
+            },
         )
     }
 
@@ -361,6 +393,7 @@ class CompanionEditActivity : AppCompatActivity() {
             chip.setOnCheckedChangeListener { _, isChecked ->
                 if (isChecked) checked += option else checked -= option
                 refresh()
+                autoSave.trigger()
             }
             group.addView(chip)
         }
@@ -389,6 +422,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 } else {
                     relation = relation.copy(kind = kind, customLabel = "")
                     selectOnly(binding.relationKindGroup, chip)
+                    autoSave.trigger()
                 }
             }
             binding.relationKindGroup.addView(chip)
@@ -440,6 +474,7 @@ class CompanionEditActivity : AppCompatActivity() {
                     relation = relation.copy(kind = RelationKind.CUSTOM, customLabel = text)
                     chip.text = text
                     selectOnly(binding.relationKindGroup, chip)
+                    autoSave.trigger()
                 }
             }
             .setNegativeButton("取消", null)
@@ -459,13 +494,16 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.aiOverrideSwitch.setOnCheckedChangeListener { _, checked ->
             binding.aiOverrideBlock.isVisible = checked
             aiOverrideEnabled = checked
+            autoSave.trigger()
         }
-        binding.aiTempSlider.addOnChangeListener { _, value, _ ->
+        binding.aiTempSlider.addOnChangeListener { _, value, fromUser ->
             aiTemperature = value.toDouble()
             binding.aiTempLabel.text = "温度 ${"%.2f".format(value)}"
+            if (fromUser) autoSave.trigger()
         }
         binding.aiFileParsingSwitch.setOnCheckedChangeListener { _, checked ->
             aiFileParsing = checked
+            autoSave.trigger()
         }
         val modes = listOf(0 to "关闭", 2 to "开启")
         modes.forEach { (value, label) ->
@@ -478,6 +516,7 @@ class CompanionEditActivity : AppCompatActivity() {
                         binding.aiThinkingGroup.getChildAt(i) === chip
                 }
                 aiThinkingMode = value
+                autoSave.trigger()
             }
             binding.aiThinkingGroup.addView(chip)
         }
@@ -532,6 +571,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 }
                 onPick(option)
                 refresh()
+                autoSave.trigger()
             }
             group.addView(chip)
         }
@@ -564,7 +604,10 @@ class CompanionEditActivity : AppCompatActivity() {
             row.slider.addOnChangeListener { _, v, fromUser ->
                 sliders[key] = v.toInt()
                 row.value.text = v.toInt().toString()
-                if (fromUser) refresh()
+                if (fromUser) {
+                    refresh()
+                    autoSave.trigger()
+                }
             }
             binding.sliderContainer.addView(row.root)
         }
@@ -602,6 +645,7 @@ class CompanionEditActivity : AppCompatActivity() {
                         binding.providerGroup.getChildAt(i) === chip
                 }
                 providerId = ids[index]
+                autoSave.trigger()
             }
             binding.providerGroup.addView(chip)
         }
@@ -698,6 +742,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 image.setOnClickListener {
                     avatarRef = preset.key
                     renderAvatarSelection()
+                    autoSave.trigger()
                 }
             }
         }
@@ -792,6 +837,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 // 换组只是换「先给你看哪几张」，已选的头像（avatarRef）不动
                 buildAvatars()
                 renderAvatarSelection()
+                autoSave.trigger()
             },
         )
     }
@@ -805,15 +851,7 @@ class CompanionEditActivity : AppCompatActivity() {
      */
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    /**
-     * 更新Save状态。
-     */
-    private fun updateSaveState() {
-        binding.btnSave.isEnabled = binding.nameInput.text.isNotBlank()
-        binding.btnSave.alpha = if (binding.btnSave.isEnabled) 1f else 0.35f
-    }
-
-    // ---------- 保存 ----------
+    // ---------- 自动保存 ----------
 
     /**
      * 好感度 -> 旧的关系阶段字段。
@@ -829,32 +867,39 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 保存数据到持久层。
+     * 自动保存数据到持久层。
+     *
+     * 不 finish：用户继续编辑同一页；首次落库后把新 id 回填 [companionId] / [existing]，
+     * 后续修改都更新这条记录，退出时由 [AutoSaveText.flush] 补写最后一笔。
      */
-    private fun save() {
+    private suspend fun save() {
         val name = binding.nameInput.text.toString().trim()
         if (name.isEmpty()) return
-
-        val draft = PersonalityDraft(
-            styles = styles.toList(),
-            dynamics = dynamics.toList(),
-            emotions = emotions.toList(),
-            expressions = expressions.toList(),
-            // 内置 + 自定义滑块一起落库；旧「支配倾向 / 掌控感」等键不再写回
-            sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
-            customNote = binding.customNote.text.toString().trim(),
-            mbti = mbti,
-            longDoc = longDoc,
-        )
-        val payload = json.encodeToString(PersonalityDraft.serializer(), draft)
-
-        lifecycleScope.launch {
+        if (saving) {
+            saveAgain = true
+            return
+        }
+        saving = true
+        try {
+            val draft = PersonalityDraft(
+                styles = styles.toList(),
+                dynamics = dynamics.toList(),
+                emotions = emotions.toList(),
+                expressions = expressions.toList(),
+                // 内置 + 自定义滑块一起落库；旧「支配倾向 / 掌控感」等键不再写回
+                sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
+                customNote = binding.customNote.text.toString().trim(),
+                mbti = mbti,
+                longDoc = longDoc,
+            )
+            val payload = json.encodeToString(PersonalityDraft.serializer(), draft)
             val current = existing
+            val created = current == null
             // 总开关关闭时把三项写成 -1（跟随服务）；打开时用界面上的具体值
             val savedTemp = if (aiOverrideEnabled) aiTemperature.coerceIn(0.0, 1.2) else -1.0
             val savedThinking = if (aiOverrideEnabled) aiThinkingMode else -1
             val savedFileParsing = if (aiOverrideEnabled) (if (aiFileParsing) 1 else 0) else -1
-            val entity = if (current == null) {
+            val base = if (current == null) {
                 CompanionEntity(
                     name = name,
                     avatarUri = avatarRef,
@@ -886,30 +931,43 @@ class CompanionEditActivity : AppCompatActivity() {
                     aiFileParsingOverride = savedFileParsing,
                 )
             }
-            db.companionDao().upsert(entity)
-            // 手调好感度也进曲线：之前滑杆只改 personalityJson，relation_history 一直是空的，
-            // 曲线画不出来。编辑已有角色且数值真的变了才记一条，note 标明「手动设置」。
-            // 新建角色的 affinity 是起点，不算一次「变化」，不记。
-            if (current != null) {
-                val before = RelationCodec.read(current.personalityJson).affinity
-                val diff = relation.affinity - before
-                if (diff != 0) {
-                    db.relationPointDao().insert(
-                        com.rabbitc.aicompanion.core.data.db.RelationPointEntity(
-                            companionId = entity.id,
-                            value = relation.affinity,
-                            delta = diff,
-                            note = "手动设置",
-                        ),
-                    )
+            val saved = withContext(Dispatchers.IO) {
+                val id = db.companionDao().upsert(base)
+                // 手调好感度也进曲线：之前滑杆只改 personalityJson，relation_history 一直是空的，
+                // 曲线画不出来。编辑已有角色且数值真的变了才记一条，note 标明「手动设置」。
+                // 新建角色的 affinity 是起点，不算一次「变化」，不记。
+                if (current != null) {
+                    val before = RelationCodec.read(current.personalityJson).affinity
+                    val diff = relation.affinity - before
+                    if (diff != 0) {
+                        db.relationPointDao().insert(
+                            com.rabbitc.aicompanion.core.data.db.RelationPointEntity(
+                                companionId = id,
+                                value = relation.affinity,
+                                delta = diff,
+                                note = "手动设置",
+                            ),
+                        )
+                    }
                 }
+                base.copy(id = id)
             }
-            // 新建角色时把 id 交给调用方
+            existing = saved
+            companionId = saved.id
+            binding.title.text = "编辑角色"
             setResult(
-                if (existing == null) RESULT_CREATED else RESULT_UPDATED,
-                Intent().putExtra(EXTRA_COMPANION_ID, entity.id),
+                if (created) RESULT_CREATED else RESULT_UPDATED,
+                Intent().putExtra(EXTRA_COMPANION_ID, saved.id),
             )
-            finish()
+            if (created) {
+                Toast.makeText(this, "已创建角色「${saved.name}」", Toast.LENGTH_SHORT).show()
+            }
+        } finally {
+            saving = false
+        }
+        if (saveAgain) {
+            saveAgain = false
+            save()
         }
     }
 

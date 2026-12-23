@@ -91,7 +91,7 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         webSearch: Boolean,
         fileParsing: Boolean,
         thinkingMode: Int,
-        onDone: () -> Unit,
+        onDone: (AiProviderEntity) -> Unit,
     ) {
         viewModelScope.launch {
             val keyRef = if (apiKey.isNotBlank()) vault.encrypt(apiKey) else existing?.apiKeyRef.orEmpty()
@@ -117,7 +117,7 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
             val id = db.aiProviderDao().upsert(entity)
             val currentDefault = db.aiProviderDao().getDefault()
             if (currentDefault == null) db.aiProviderDao().setDefault(id)
-            onDone()
+            onDone(entity.copy(id = id))
         }
     }
 

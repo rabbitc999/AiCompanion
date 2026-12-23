@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 角色扮演资料独立页：合成一页——既能看全文也能改，底部从文件导入 / 另存为文件 / 保存。 -->
+<!-- 角色扮演资料独立页：合成一页——既能看全文也能改，底部从文件导入 / 另存为文件；编辑自动保存。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -68,7 +68,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 底部操作固定：导入 / 另存 / 保存。 -->
+    <!-- 底部操作固定：从文件导入 / 另存为文件；文字改动自动保存。 -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -98,13 +98,5 @@
                 android:layout_weight="1"
                 android:text="另存为文件" />
         </LinearLayout>
-
-        <Button
-            android:id="@+id/btnSave"
-            style="@style/QqWideButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/gap_8"
-            android:text="保存资料" />
     </LinearLayout>
 </LinearLayout>

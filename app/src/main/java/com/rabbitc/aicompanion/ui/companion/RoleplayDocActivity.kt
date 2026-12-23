@@ -11,8 +11,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.databinding.ActivityRoleplayDocBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import java.nio.charset.Charset
 import java.text.SimpleDateFormat
@@ -23,8 +25,8 @@ import java.util.Locale
  * 角色扮演资料独立页（合成一页：看全文 + 编辑 + 导入 + 另存）。
  *
  * 角色编辑页里那段资料原本挤在一个几行的输入框里，长文本很难读也难改。这里给一整页：
- * 输入框吃掉全部剩余高度，底部三个动作各司其职——导入把文件内容读进来、另存把当前文字写成 txt、
- * 保存把最终文字通过 [EXTRA_TEXT] 交回角色编辑页（角色还没落库，不能直接改数据库）。
+ * 输入框吃掉全部剩余高度，底部两个动作各司其职——导入把文件内容读进来、另存把当前文字写成 txt；
+ * 文字改动自动保存，通过 [EXTRA_TEXT] 持续回传角色编辑页（角色可能还没落库，不能直接改数据库）。
  *
  * 「另存」和「导入」都走 SAF，不申请存储权限：Android 10 起分区存储不允许直接写 Downloads。
  */
@@ -32,6 +34,9 @@ class RoleplayDocActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityRoleplayDocBinding
     private var initialText: String = ""
+    /** 回填期间不让程序化 setText 触发自动保存。 */
+    private var loading = true
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading }) { save() }
 
     private val docPicker: ActivityResultLauncher<Array<String>> =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -39,6 +44,7 @@ class RoleplayDocActivity : AppCompatActivity() {
             readText(uri)?.let { text ->
                 binding.textInput.setText(text.take(CompanionsViewModel.LONG_DOC_LIMIT))
                 binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
+                autoSave.trigger()
                 Toast.makeText(this, "已导入 ${text.length} 字", Toast.LENGTH_SHORT).show()
             } ?: Toast.makeText(this, "这个文件读不出文字，换个试试", Toast.LENGTH_SHORT).show()
         }
@@ -74,6 +80,8 @@ class RoleplayDocActivity : AppCompatActivity() {
         binding.textInput.setText(initialText)
         binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
         updateCounter()
+        loading = false
+        autoSave.watch(binding.textInput)
 
         binding.textInput.addTextChangedListener(object : android.text.TextWatcher {
             /**
@@ -108,7 +116,12 @@ class RoleplayDocActivity : AppCompatActivity() {
             pendingSaveAs = binding.textInput.text?.toString().orEmpty()
             txtSaver.launch(defaultFileName())
         }
-        binding.btnSave.setOnClickListener { save() }
+    }
+
+    /** 退出前补写最后一笔未落盘的改动。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
     }
 
     /**
@@ -123,12 +136,13 @@ class RoleplayDocActivity : AppCompatActivity() {
     }
 
     /**
-     * 保存数据到持久层。
+     * 自动保存：把最新文字持续回传角色编辑页，并留在进程内供角色编辑页回到前台时取走。
+     * 不 finish，用户继续在这一页编辑。
      */
     private fun save() {
         val text = binding.textInput.text?.toString().orEmpty().take(CompanionsViewModel.LONG_DOC_LIMIT)
+        liveText = text
         setResult(RESULT_OK, Intent().putExtra(EXTRA_TEXT, text))
-        finish()
     }
 
     /** 读导入文件：UTF-8 严格解一次，失败退回 GBK（中文老文件的常见编码）。 */
@@ -172,6 +186,16 @@ class RoleplayDocActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_TEXT = "text"
         private const val EXTRA_NAME = "name"
+
+        /**
+         * 编辑期间的最新文字：ActivityResult 只在 finish 时投递，
+         * 角色编辑页回到前台靠这里先取走，避免还没退出就被旧 longDoc 覆盖。
+         */
+        @Volatile
+        private var liveText: String? = null
+
+        /** 取走并清空 [liveText]；没有在编辑资料时返回 null。 */
+        fun takeLiveText(): String? = liveText.also { liveText = null }
 
         /**
          * 构造启动本页的 Intent。

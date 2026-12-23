@@ -6,8 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.EditText
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
@@ -16,6 +16,7 @@ import com.rabbitc.aicompanion.core.companion.CustomTraits
 import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityTraitConflictsBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 
 /**
@@ -28,6 +29,7 @@ import com.rabbitc.aicompanion.ui.MetroInsets
  *
  * 从「被指向的标签」反向跳来编辑时传 [EXTRA_LOCKED_TARGET]，目标 chip 锁定不可改，
  * 只让改原因——保住原声明的方向，避免从 A 进来却把 B→A 改成 A→C。
+ * 不设「保存」按钮：选目标或改原因即自动回传整份列表，退出页面时补写最后一笔。
  */
 class TraitConflictsActivity : AppCompatActivity() {
 
@@ -36,6 +38,10 @@ class TraitConflictsActivity : AppCompatActivity() {
     private var index: Int = -1
     /** 非空表示这次只改原因，目标标签锁死为它，方向不能动。 */
     private var lockedTarget: String? = null
+    /** 本条在整份列表里的位置；新增条目首次落库后回填，避免重复追加。 */
+    private var savedIndex: Int = -1
+    private var loading = true
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading }) { autoSaveResult() }
 
     /**
      * 初始化页面：设置主题、加载布局、绑定视图与监听器。
@@ -64,12 +70,21 @@ class TraitConflictsActivity : AppCompatActivity() {
             else -> "添加矛盾标签"
         }
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save(ownLabel) }
         binding.btnDelete.visibility = if (editing) View.VISIBLE else View.GONE
         binding.btnDelete.setOnClickListener { confirmDelete() }
         binding.reasonInput.setText(current?.reason.orEmpty())
 
         buildTargets(ownLabel, current?.other)
+        savedIndex = index
+        loading = false
+        autoSave.watch(binding.reasonInput)
+        binding.targetGroup.setOnCheckedStateChangeListener { _, _ -> autoSave.trigger() }
+    }
+
+    /** 退出前补写最后一笔未落盘的改动。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
     }
 
     /**
@@ -100,27 +115,29 @@ class TraitConflictsActivity : AppCompatActivity() {
     }
 
     /**
-     * 保存数据到持久层。
-     *
-     * @param ownLabel own标签
+     * 自动保存当前这条矛盾并把整份列表回传给调用方；不 finish。
+     * 目标还没选、或选了自己时静默等待，不打断输入。
      */
-    private fun save(ownLabel: String) {
+    private fun autoSaveResult() {
+        val ownLabel = intent.getStringExtra(EXTRA_OWN_LABEL).orEmpty()
         val target = lockedTarget ?: run {
             val checkedId = binding.targetGroup.checkedChipId
-            if (checkedId == View.NO_ID) {
-                Toast.makeText(this, "选一个和它矛盾的标签", Toast.LENGTH_SHORT).show()
-                return
-            }
+            if (checkedId == View.NO_ID) return
             binding.targetGroup.findViewById<Chip>(checkedId).text.toString()
         }
         if (target == ownLabel) {
-            Toast.makeText(this, "标签不能和自己矛盾", Toast.LENGTH_SHORT).show()
+            binding.reasonInput.error = "标签不能和自己矛盾"
             return
         }
-        val reason = binding.reasonInput.text.toString().trim()
-        val conflict = CustomConflict(target, reason)
-        if (index in conflicts.indices) conflicts[index] = conflict else conflicts += conflict
-        finishWith(conflicts)
+        binding.reasonInput.error = null
+        val conflict = CustomConflict(target, binding.reasonInput.text.toString().trim())
+        if (savedIndex in conflicts.indices) {
+            conflicts[savedIndex] = conflict
+        } else {
+            conflicts += conflict
+            savedIndex = conflicts.lastIndex
+        }
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(conflicts)))
     }
 
     /** 删除这条矛盾声明前二次确认：删掉后这两个标签间不再提示冲突。 */
@@ -137,18 +154,9 @@ class TraitConflictsActivity : AppCompatActivity() {
      * 删除数据。
      */
     private fun delete() {
-        if (index !in conflicts.indices) return
-        conflicts.removeAt(index)
-        finishWith(conflicts)
-    }
-
-    /**
-     * finishWith相关处理。
-     *
-     * @param list 列表
-     */
-    private fun finishWith(list: List<CustomConflict>) {
-        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(list)))
+        if (savedIndex !in conflicts.indices) return
+        conflicts.removeAt(savedIndex)
+        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_CONFLICTS, CustomTraits.encodeConflicts(conflicts)))
         finish()
     }
 

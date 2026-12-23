@@ -31,6 +31,7 @@ import com.rabbitc.aicompanion.core.plugin.PluginSettingDef
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityPluginSettingsBinding
 import com.rabbitc.aicompanion.databinding.ItemPluginSettingBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 import java.io.File
@@ -45,13 +46,17 @@ import java.util.Locale
  *
  * 支持九种类型：bool / secret / image / text / number / date / dateTime / time / choice。
  * 日期时间用系统选择器，避免手输格式错误；图片先复制进 filesDir，绝不持久化 content://。
- * secret 项掩码输入，保存后只回显"已配置"，明文不落库也不进日志。
+ * secret 项掩码输入，自动保存后只回显"已配置"，明文不落库也不进日志。
+ * 不设「保存」按钮：每项改动即落库，退出页面时补写最后一笔。
  */
 class PluginSettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityPluginSettingsBinding
     private val manager by lazy { (application as CompanionApp).pluginManager }
     private lateinit var pluginId: String
     private val fields = mutableListOf<Field>()
+    /** 每个可编辑字段各自的防抖保存器；退出时统一 flush。 */
+    private val pendingSaves = mutableListOf<AutoSaveText>()
+    private var loading = true
     private var pendingImage: Field? = null
 
     private val imagePicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -91,8 +96,13 @@ class PluginSettingsActivity : AppCompatActivity() {
         MetroInsets.padHead(binding.headBar)
         pluginId = intent.getStringExtra(EXTRA_PLUGIN_ID).orEmpty()
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save() }
         render()
+    }
+
+    /** 退出前补写还没到防抖时机的字段改动。 */
+    override fun onPause() {
+        pendingSaves.forEach { it.flush() }
+        super.onPause()
     }
 
     /**
@@ -107,10 +117,12 @@ class PluginSettingsActivity : AppCompatActivity() {
                 return@launch
             }
             val values = manager.settingsOf(pluginId)
+            loading = true
             fields.clear()
+            pendingSaves.clear()
             binding.settingsContainer.removeAllViews()
             renderSections(manifest, values)
-            binding.btnSave.isVisible = fields.isNotEmpty()
+            loading = false
         }
     }
 
@@ -214,6 +226,9 @@ class PluginSettingsActivity : AppCompatActivity() {
                 row.settingValue.isVisible = false
                 row.settingBool.isVisible = true
                 row.settingBool.isChecked = value == "true" || (value.isBlank() && def.default == "true")
+                row.settingBool.setOnCheckedChangeListener { _, _ ->
+                    if (!loading) saveField(field)
+                }
             }
             "secret" -> {
                 row.settingValue.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -245,6 +260,17 @@ class PluginSettingsActivity : AppCompatActivity() {
                 bindChips(field, row.settingChips)
             }
             else -> row.settingValue.setText(value)
+        }
+        // 文本 / 密钥 / 数字框：停手后自动落库；日期、图片、choice 由各自回调立即落库
+        when (def.type) {
+            "secret", "text", "string", "number", "int" -> {
+                val saver = AutoSaveText(
+                    scope = lifecycleScope,
+                    enabled = { !loading },
+                ) { saveField(field) }
+                saver.watch(row.settingValue)
+                pendingSaves += saver
+            }
         }
         card.addView(row.root)
         fields += field
@@ -305,6 +331,7 @@ class PluginSettingsActivity : AppCompatActivity() {
                 val chip = group.getChildAt(i) as? Chip
                 if (chip?.isChecked == true) options[i].second else null
             }.joinToString(",")
+            if (!loading) saveField(field)
         }
     }
 
@@ -326,6 +353,7 @@ class PluginSettingsActivity : AppCompatActivity() {
             TimePickerDialog(this, { _, h, m ->
                 field.value = String.format(Locale.getDefault(), "%02d:%02d", h, m)
                 field.binding.settingValue.setText(field.value)
+                saveField(field)
             }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
             return
         }
@@ -333,6 +361,7 @@ class PluginSettingsActivity : AppCompatActivity() {
             if (field.def.type == "date") {
                 field.value = String.format(Locale.getDefault(), "%04d-%02d-%02d", y, m + 1, d)
                 field.binding.settingValue.setText(field.value)
+                saveField(field)
             } else {
                 val hour = cal.get(Calendar.HOUR_OF_DAY)
                 val minute = cal.get(Calendar.MINUTE)
@@ -341,6 +370,7 @@ class PluginSettingsActivity : AppCompatActivity() {
                         Locale.getDefault(), "%04d-%02d-%02d %02d:%02d", y, m + 1, d, hh, mm
                     )
                     field.binding.settingValue.setText(field.value)
+                    saveField(field)
                 }, hour, minute, true).show()
             }
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
@@ -367,6 +397,7 @@ class PluginSettingsActivity : AppCompatActivity() {
             field.value = dest.absolutePath
             field.binding.settingValue.setText(dest.name)
             showImagePreview(field, field.value)
+            saveField(field)
         }.onFailure {
             Toast.makeText(this, "图片保存失败：${it.message}", Toast.LENGTH_SHORT).show()
         }
@@ -388,30 +419,22 @@ class PluginSettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * 保存数据到持久层。
+     * 单项自动保存到持久层；失败时 Toast 提示，不关闭页面。
      */
-    private fun save() {
+    private fun saveField(field: Field) {
         lifecycleScope.launch {
-            var failed = false
-            fields.forEach { field ->
-                val value = field.currentValue()
-                // secret 留空 = 不改，避免把"已配置"的掩码覆盖成空串
-                if (field.def.type == "secret" && value.isBlank() &&
-                    field.binding.settingValue.hint?.toString()?.contains("已配置") == true
-                ) return@forEach
-                val result = manager.setSetting(pluginId, field.def.key, value)
-                if (result.isFailure) {
-                    failed = true
-                    Toast.makeText(
-                        this@PluginSettingsActivity,
-                        "${field.def.label} 保存失败：${result.exceptionOrNull()?.message}",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-            if (!failed) {
-                Toast.makeText(this@PluginSettingsActivity, "已保存", Toast.LENGTH_SHORT).show()
-                finish()
+            val value = field.currentValue()
+            // secret 留空 = 不改，避免把"已配置"的掩码覆盖成空串
+            if (field.def.type == "secret" && value.isBlank() &&
+                field.binding.settingValue.hint?.toString()?.contains("已配置") == true
+            ) return@launch
+            val result = manager.setSetting(pluginId, field.def.key, value)
+            if (result.isFailure) {
+                Toast.makeText(
+                    this@PluginSettingsActivity,
+                    "${field.def.label} 保存失败：${result.exceptionOrNull()?.message}",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }

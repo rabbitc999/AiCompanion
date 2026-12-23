@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 改写记忆独立页：全屏编辑一段摘要，保存走 UserSummaryEdit，不走模型、不动游标。 -->
+<!-- 改写记忆独立页：全屏编辑一段摘要，改动自动保存走 UserSummaryEdit，不走模型、不动游标。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -60,7 +60,7 @@
                         android:minHeight="160dp"
                         android:scrollbars="vertical" />
 
-                    <!-- 单聊三段式：分别改，保存时拼回一行，不动游标 -->
+                    <!-- 单聊三段式：分别改，自动保存时拼回一行，不动游标 -->
                     <LinearLayout
                         android:id="@+id/sectionInputs"
                         android:layout_width="match_parent"
@@ -127,21 +127,4 @@
                 android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
-
-    <!-- 保存按钮固定在底部，不随内容滚动。 -->
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="?attr/mcPageBg"
-        android:paddingStart="@dimen/page_margin"
-        android:paddingEnd="@dimen/page_margin"
-        android:paddingBottom="@dimen/page_margin">
-
-        <Button
-            android:id="@+id/btnSave"
-            style="@style/QqWideButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="保存" />
-    </FrameLayout>
 </LinearLayout>

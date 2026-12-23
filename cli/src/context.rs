@@ -132,8 +132,24 @@ pub fn complete_turns(history: &[Message]) -> Vec<Turn> {
     for msg in history {
         match msg.role {
             Role::User => {
-                flush(&mut user, &mut replies, &mut out);
-                user = Some(msg.clone());
+                // 连发消息被同一轮合并处理时，历史里会有连续多条 user 消息：
+                // 在模型上下文里并成同一条 user 轮（换行拼接），避免前一条被当半截轮丢弃。
+                if user.is_some() && replies.is_empty() {
+                    let merged = user.take().unwrap();
+                    let mut combined = merged.clone();
+                    let prev = merged.text().trim();
+                    let extra = msg.text().trim();
+                    let content = match (prev.is_empty(), extra.is_empty()) {
+                        (true, _) => extra.to_string(),
+                        (false, true) => prev.to_string(),
+                        (false, false) => format!("{prev}\n{extra}"),
+                    };
+                    combined.content = Some(content);
+                    user = Some(combined);
+                } else {
+                    flush(&mut user, &mut replies, &mut out);
+                    user = Some(msg.clone());
+                }
             }
             Role::Assistant => {
                 if user.is_some() { replies.push(msg.clone()); }
@@ -241,6 +257,28 @@ mod tests {
         // 保留的是最近的 5 轮
         assert!(plan.messages.iter().any(|m| m.text() == "问题 29"));
         assert!(!plan.messages.iter().any(|m| m.text() == "问题 0"));
+    }
+
+    /// 连续多条 user 消息（同一轮合并处理的历史）在上下文里并成同一条 user，不丢前一条。
+    #[test]
+    fn consecutive_user_messages_merge_in_history() {
+        let h = vec![
+            Message::user("可以"),
+            Message::user("把你当猪脚饭卖了"),
+            Message::assistant("好啊"),
+        ];
+        let turns = complete_turns(&h);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].user_msg.text(), "可以\n把你当猪脚饭卖了");
+        assert_eq!(turns[0].replies.len(), 1);
+        let plan = assemble(&AssembleInput {
+            system: "s".into(), volatile: String::new(), plugin_context: String::new(),
+            user_nickname: String::new(), history: &h, current: "再说一句", current_images: &[],
+            max_turns: 10, max_context_chars: 24_000,
+        });
+        let joined: String = plan.messages.iter().filter(|m| m.role == crate::ai::Role::User).map(|m| m.text()).collect::<Vec<_>>().join("|");
+        assert!(joined.contains("可以\n把你当猪脚饭卖了"), "{joined}");
+        assert!(joined.contains("再说一句"));
     }
 
     /// 验证动态上下文被 system-reminder 包裹且含昵称、插件片段。

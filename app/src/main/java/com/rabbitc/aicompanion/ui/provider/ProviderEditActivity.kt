@@ -10,7 +10,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
-import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
@@ -21,6 +20,7 @@ import com.rabbitc.aicompanion.core.ai.RemoteModel
 import com.rabbitc.aicompanion.core.data.ProviderPresets
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.databinding.ActivityProviderEditBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
 
@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
  *
  * 把原来塞在对话框里的表单搬成整页，字段多也不会挤在一起：
  * 预设服务商 → 名称 / Base URL / 模型 → API Key → 温度 / 最大输出 → 能力开关 → 思考模式。
+ * 不设「保存」按钮：任一字段改动即自动落库，退出页面时补写最后一笔。
  */
 class ProviderEditActivity : AppCompatActivity() {
 
@@ -41,6 +42,16 @@ class ProviderEditActivity : AppCompatActivity() {
     private var existing: AiProviderEntity? = null
     private var thinkingMode = 0
     private var presetChips: List<Chip> = emptyList()
+
+    /** 回填期间关掉自动保存，避免程序化 setText 提前建出空服务。 */
+    private var loading = true
+    private var saving = false
+    private var saveAgain = false
+    /** 已经加密落库的 Key 明文；输入框内容与它一致时不重复加密轮换密钥。 */
+    private var savedApiKey: String? = null
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
+        save()
+    }
 
     /**
      * 初始化页面：设置主题、加载布局、绑定视图与监听器。
@@ -65,7 +76,6 @@ class ProviderEditActivity : AppCompatActivity() {
         }
 
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save() }
         binding.btnModels.setOnClickListener { fetchModels() }
 
         buildPresets()
@@ -77,10 +87,23 @@ class ProviderEditActivity : AppCompatActivity() {
             bindValues(loaded)
         }
 
-        binding.nameInput.doAfterTextChanged { updateSaveState() }
-        binding.baseUrlInput.doAfterTextChanged { updateSaveState() }
-        binding.modelInput.doAfterTextChanged { updateSaveState() }
-        updateSaveState()
+        autoSave.watch(
+            binding.nameInput, binding.baseUrlInput, binding.modelInput, binding.apiKeyInput,
+        )
+        listOf(
+            binding.streamingCheck, binding.visionCheck,
+            binding.webSearchCheck, binding.fileParsingCheck,
+        ).forEach { check ->
+            check.setOnCheckedChangeListener { _, _ ->
+                if (!loading) autoSave.trigger()
+            }
+        }
+    }
+
+    /** 退出前补写最后一笔未落盘的改动。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
     }
 
     // ---------- 预设 ----------
@@ -101,6 +124,8 @@ class ProviderEditActivity : AppCompatActivity() {
                 binding.nameInput.setText(preset.name)
                 binding.baseUrlInput.setText(preset.baseUrl)
                 binding.modelInput.setText(preset.defaultModel)
+                markPreset(preset.name, preset.baseUrl)
+                autoSave.trigger()
             }
             binding.presetGroup.addView(chip)
             chips += chip
@@ -129,11 +154,13 @@ class ProviderEditActivity : AppCompatActivity() {
      * 构建Sliders。
      */
     private fun buildSliders() {
-        binding.tempSlider.addOnChangeListener { _, value, _ ->
+        binding.tempSlider.addOnChangeListener { _, value, fromUser ->
             binding.tempLabel.text = "温度：${"%.2f".format(value)}"
+            if (fromUser) autoSave.trigger()
         }
-        binding.tokensSlider.addOnChangeListener { _, value, _ ->
+        binding.tokensSlider.addOnChangeListener { _, value, fromUser ->
             binding.tokensLabel.text = "最大输出：${formatTokens(value.toInt())}"
+            if (fromUser) autoSave.trigger()
         }
     }
 
@@ -155,6 +182,7 @@ class ProviderEditActivity : AppCompatActivity() {
                         binding.thinkingGroup.getChildAt(i) === chip
                 }
                 thinkingMode = value
+                autoSave.trigger()
             }
             binding.thinkingGroup.addView(chip)
         }
@@ -181,6 +209,7 @@ class ProviderEditActivity : AppCompatActivity() {
      * @param item 条目
      */
     private fun bindValues(item: AiProviderEntity?) {
+        loading = true
         binding.title.text = if (item == null) "添加 AI 服务" else "编辑 AI 服务"
         val first = ProviderPresets.all.first()
 
@@ -207,18 +236,7 @@ class ProviderEditActivity : AppCompatActivity() {
         } else {
             markPreset(item.name, item.baseUrl)
         }
-        updateSaveState()
-    }
-
-    /**
-     * 更新Save状态。
-     */
-    private fun updateSaveState() {
-        val ok = binding.nameInput.text.isNotBlank() &&
-            binding.baseUrlInput.text.isNotBlank() &&
-            binding.modelInput.text.isNotBlank()
-        binding.btnSave.isEnabled = ok
-        binding.btnSave.alpha = if (ok) 1f else 0.35f
+        loading = false
     }
 
     // ---------- 模型目录 / 余额 ----------
@@ -278,6 +296,7 @@ class ProviderEditActivity : AppCompatActivity() {
         if (model.inputModalities.isNotEmpty()) {
             binding.visionCheck.isChecked = model.supportsVision
         }
+        autoSave.trigger()
     }
 
     /**
@@ -292,23 +311,28 @@ class ProviderEditActivity : AppCompatActivity() {
     // ---------- 保存 ----------
 
     /**
-     * 保存数据到持久层。
+     * 自动保存数据到持久层：三项必填未齐时静默等待，不打断输入；不 finish。
      */
     private fun save() {
         val name = binding.nameInput.text.toString().trim()
         val baseUrl = binding.baseUrlInput.text.toString().trim()
         val model = binding.modelInput.text.toString().trim()
-        if (name.isEmpty() || baseUrl.isEmpty() || model.isEmpty()) {
-            toast("服务名称、Base URL、模型名称都要填")
+        if (name.isEmpty() || baseUrl.isEmpty() || model.isEmpty()) return
+        if (saving) {
+            saveAgain = true
             return
         }
-        binding.btnSave.isEnabled = false
+        saving = true
+        val typedKey = binding.apiKeyInput.text.toString()
+        // 输入框里的 Key 已加密落库过就不重复轮换密钥
+        val apiKey = if (typedKey == savedApiKey) "" else typedKey
+        val created = existing == null
         vm.save(
             existing = existing,
             name = name,
             baseUrl = baseUrl,
             model = model,
-            apiKey = binding.apiKeyInput.text.toString(),
+            apiKey = apiKey,
             temperature = binding.tempSlider.value.toDouble(),
             maxTokens = binding.tokensSlider.value.toInt(),
             streaming = binding.streamingCheck.isChecked,
@@ -316,9 +340,16 @@ class ProviderEditActivity : AppCompatActivity() {
             webSearch = binding.webSearchCheck.isChecked,
             fileParsing = binding.fileParsingCheck.isChecked,
             thinkingMode = thinkingMode,
-        ) {
-            toast("已保存")
-            finish()
+        ) { saved ->
+            existing = saved
+            savedApiKey = typedKey.ifBlank { null }
+            binding.title.text = "编辑 AI 服务"
+            saving = false
+            if (created) toast("已添加服务「${saved.name}」")
+            if (saveAgain) {
+                saveAgain = false
+                save()
+            }
         }
     }
 

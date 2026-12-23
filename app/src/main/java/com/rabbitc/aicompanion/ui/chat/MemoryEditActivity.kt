@@ -16,6 +16,7 @@ import com.rabbitc.aicompanion.core.summary.SummarySections
 import com.rabbitc.aicompanion.core.summary.UserSummaryEdit
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityMemoryEditBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -26,7 +27,7 @@ import kotlinx.coroutines.withContext
  *
  * 从「聊天记忆」页进来，有摘要时是改写，没摘要时是添加——两者共用同一个输入框和
  * [UserSummaryEdit.save]：不调模型、不读消息、不动游标，用户写的就是当前记忆。
- * 原先用弹窗，输入空间小、长文本难改，改成独立页后能专心写。
+ * 不设「保存」按钮：改动即自动落库，退出页面时补写最后一笔。
  */
 class MemoryEditActivity : AppCompatActivity() {
 
@@ -38,7 +39,11 @@ class MemoryEditActivity : AppCompatActivity() {
     private val isNew: Boolean by lazy { intent.getBooleanExtra(EXTRA_IS_NEW, false) }
     /** 三段式：三个输入框分别改；没有标签的旧摘要仍用整段输入框。 */
     private var sectionsMode = false
+    private var loading = true
     private var saving = false
+    private var saveAgain = false
+    private var notified = false
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) { save() }
 
     /**
      * 初始化页面：设置主题、加载布局、绑定视图与监听器。
@@ -56,7 +61,7 @@ class MemoryEditActivity : AppCompatActivity() {
         db = AppDatabase.get(this)
 
         MetroInsets.padHead(binding.headBar)
-        // 键盘弹起时把 root 底部顶到输入法上方：编辑区收缩、保存按钮保持可见可点。
+        // 键盘弹起时把 root 底部顶到输入法上方，编辑区收缩、字数统计不被挡住。
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
@@ -69,7 +74,9 @@ class MemoryEditActivity : AppCompatActivity() {
             binding.textInput.hint = "写下这段记忆"
         }
         binding.btnBack.setOnClickListener { finish() }
-        binding.btnSave.setOnClickListener { save() }
+        autoSave.watch(
+            binding.textInput, binding.currentInput, binding.pastInput, binding.coreInput,
+        )
 
         val counterWatcher = object : android.text.TextWatcher {
             /**
@@ -103,6 +110,12 @@ class MemoryEditActivity : AppCompatActivity() {
         load()
     }
 
+    /** 退出前补写最后一笔未落盘的改动。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
+    }
+
     /**
      * 更新Counter。
      */
@@ -126,6 +139,7 @@ class MemoryEditActivity : AppCompatActivity() {
      * 从数据源加载数据。
      */
     private fun load() {
+        loading = true
         lifecycleScope.launch {
             val text = withContext(Dispatchers.IO) {
                 db.conversationDao().getById(conversationId)?.summary.orEmpty()
@@ -144,32 +158,40 @@ class MemoryEditActivity : AppCompatActivity() {
                 binding.textInput.setSelection(binding.textInput.text?.length ?: 0)
             }
             updateCounter()
+            loading = false
         }
     }
 
     /**
-     * 保存数据到持久层。
+     * 自动保存数据到持久层：空白内容不落库（避免清空重写时误删已有记忆），不 finish。
      */
-    private fun save() {
-        if (saving) return
+    private suspend fun save() {
         val text = if (sectionsMode) composedText() else binding.textInput.text?.toString().orEmpty()
-        if (text.isBlank()) {
-            if (sectionsMode) {
-                binding.currentInput.error = "至少写一段再保存"
-            } else {
-                binding.textInput.error =
-                    if (isNew) "写点什么再保存" else "记忆不能为空；要忘掉就回上一页点「删除记忆」"
-            }
+        if (text.isBlank()) return
+        if (saving) {
+            saveAgain = true
             return
         }
         saving = true
-        binding.btnSave.isEnabled = false
-        lifecycleScope.launch {
+        try {
             withContext(Dispatchers.IO) {
                 UserSummaryEdit.save(db, conversationId, text)
             }
-            Toast.makeText(this@MemoryEditActivity, if (isNew) "记忆已添加" else "记忆已改写", Toast.LENGTH_SHORT).show()
-            finish()
+            // 只提示一次：连续输入时反复弹 Toast 会盖住键盘。
+            if (!notified) {
+                notified = true
+                Toast.makeText(
+                    this@MemoryEditActivity,
+                    if (isNew) "记忆已添加" else "记忆已改写",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        } finally {
+            saving = false
+        }
+        if (saveAgain) {
+            saveAgain = false
+            save()
         }
     }
 

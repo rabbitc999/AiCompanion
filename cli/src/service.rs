@@ -1173,6 +1173,7 @@ mod tests {
             images: vec!["data:image/png;base64,iVBORw0KGgo=".into()],
             image_paths: paths.clone(),
             stored_text: "这是什么？\n[图片]\n[文件] note.txt".into(),
+            stored_texts: Vec::new(),
         };
         svc.turn_input("看图测试", input).await.unwrap();
 
@@ -1206,6 +1207,29 @@ mod tests {
             .expect("历史里应能找到上一轮用户消息的占位文本");
         assert!(hist_user["content"].is_string(), "历史轮不应再带 image_url 分段");
         assert_eq!(msgs.iter().filter(|m| m["content"].as_array().map(|a| a.iter().any(|p| p["type"] == "image_url")).unwrap_or(false)).count(), 0, "第二轮请求不应再带任何图片（历史只留占位）");
+    }
+
+    /// 合并批处理的 stored_texts 会逐条落库为多条用户消息，助手只回一次。
+    #[tokio::test]
+    async fn batched_turn_persists_each_user_message_and_one_reply() {
+        let (svc, _dir, _seen) = test_service_with_mock().await;
+        svc.create_character("连发测试", None).unwrap();
+        let input = TurnInput {
+            text: "可以\n把你当猪脚饭卖了".into(),
+            stored_text: "可以\n把你当猪脚饭卖了".into(),
+            stored_texts: vec!["可以".into(), "把你当猪脚饭卖了".into()],
+            ..Default::default()
+        };
+        svc.turn_input("连发测试", input).await.unwrap();
+        let session = svc.store.load_session("连发测试").unwrap();
+        let users: Vec<&str> = session.messages.iter()
+            .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("user"))
+            .filter_map(|m| m.get("content").and_then(|c| c.as_str()))
+            .collect();
+        assert_eq!(users, vec!["可以", "把你当猪脚饭卖了"]);
+        let assistants = session.messages.iter()
+            .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("assistant")).count();
+        assert_eq!(assistants, 2, "mock 回复拆成两个气泡，但只有一轮助手回复");
     }
 
     #[test]

@@ -6,9 +6,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
-import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
@@ -22,6 +22,7 @@ import com.rabbitc.aicompanion.core.companion.ForeignConflict
 import com.rabbitc.aicompanion.core.companion.SystemTraits
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.databinding.ActivityCustomTraitEditBinding
+import com.rabbitc.aicompanion.ui.AutoSaveText
 import com.rabbitc.aicompanion.ui.MetroInsets
 import java.util.UUID
 
@@ -29,14 +30,14 @@ import java.util.UUID
  * 单个性格标签的新增 / 编辑 / 只读详情页。
  *
  * 三种模式：
- * - 新增：带分类选择，可保存；
- * - 编辑自定义项：分类锁死，可保存 / 删除；
- * - 只读（点开内置标签）：和编辑页共用同一套输入框，仅把输入框设为不可编辑，保存、删除、矛盾编辑全部隐藏。
+ * - 新增：带分类选择，填好名字即自动落库；
+ * - 编辑自定义项：分类锁死，改动即自动保存，可删除；
+ * - 只读（点开内置标签）：和编辑页共用同一套输入框，仅把输入框设为不可编辑，删除、矛盾编辑全部隐藏。
  *
  * 矛盾声明不在本页编辑——它是一条一条的关系，独立页才放得下「选一个对方标签 + 原因」。
  * 本条自己声明的行带箭头、点进去改这一条；写在别的标签上的行——自定义来源也带箭头，
  * 点进去跳到原作者标签按原方向改、目标锁定；内置来源只读，点进去看内置详情。
- * 新增标签还没落库，所以自己的列表以状态字段保存在本页，保存标签时才一起写进仓库。
+ * 新增标签在名字合法时立刻落库并把新 id 回填本页，后续解释 / 示例 / 矛盾都直接更新同一条。
  */
 class CustomTraitEditActivity : AppCompatActivity() {
 
@@ -56,22 +57,26 @@ class CustomTraitEditActivity : AppCompatActivity() {
     private var conflicts: List<CustomConflict> = emptyList()
     /** 写在别的标签上、指向本标签的矛盾，不参与本页保存；可跳到原作者标签按原方向编辑。 */
     private var externalConflicts: List<ForeignConflict> = emptyList()
-    /** 从别的标签跳来编辑某一条时，记下索引，编辑完直接落库，不在别人页里空等一次保存。 */
+    /** 从别的标签跳来编辑某一条时，记下索引，编辑完直接落库。 */
     private var focusConflictIndex: Int = -1
     /** 跳来编辑时要锁定的目标（来源标签名），保证方向不被改错。 */
     private var focusLockTarget: String? = null
+
+    /** 回填期间关掉自动保存；[saving] 防止并发写目录。 */
+    private var loading = true
+    private var saving = false
+    private var saveAgain = false
+    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
+        save()
+    }
 
     private val conflictEditor = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             conflicts = TraitConflictsActivity.readResult(result.data)
-            // 别人页里改完这一条就直接落库返回，避免还要再按一次保存。
-            if (focusConflictIndex >= 0) {
-                save()
-            } else {
-                renderConflictPreview()
-            }
+            renderConflictPreview()
+            autoSave.trigger()
         }
     }
 
@@ -120,8 +125,6 @@ class CustomTraitEditActivity : AppCompatActivity() {
             editingId == null -> "添加自定义标签"
             else -> "编辑自定义标签"
         }
-        binding.btnSave.visibility = if (readOnly) View.GONE else View.VISIBLE
-        binding.btnSave.setOnClickListener { save() }
         binding.btnBack.setOnClickListener { finish() }
         binding.btnDelete.visibility = if (readOnly || editingId == null) View.GONE else View.VISIBLE
         binding.btnDelete.setOnClickListener { confirmDelete() }
@@ -137,10 +140,20 @@ class CustomTraitEditActivity : AppCompatActivity() {
 
         buildCategories()
         renderConflictPreview()
+        loading = false
+        if (!readOnly) {
+            autoSave.watch(binding.labelInput, binding.explanationInput, binding.examplesInput)
+        }
         // 从被指向的标签跳来改某一条：直接打开那条编辑器，方向锁定为来源标签。
         if (focusConflictIndex in conflicts.indices && focusLockTarget != null) {
             openConflictEditor(focusConflictIndex, focusLockTarget)
         }
+    }
+
+    /** 退出前补写最后一笔未落盘的改动。 */
+    override fun onPause() {
+        autoSave.flush()
+        super.onPause()
     }
 
     /** 自己的声明归本页保存；别人指向来的单独列出来，供跳到原作者标签按原方向编辑。 */
@@ -154,7 +167,7 @@ class CustomTraitEditActivity : AppCompatActivity() {
         }
     }
 
-    /** 只读页：和编辑页共用同一套输入框，只把三个输入框设为不可编辑；删除 / 保存 / 矛盾编辑入口全部收起。 */
+    /** 只读页：和编辑页共用同一套输入框，只把三个输入框设为不可编辑；删除 / 矛盾编辑入口全部收起。 */
     private fun applyReadOnly() {
         listOf(binding.labelInput, binding.explanationInput, binding.examplesInput).forEach { input ->
             input.isEnabled = false
@@ -184,6 +197,7 @@ class CustomTraitEditActivity : AppCompatActivity() {
                             binding.categoryGroup.getChildAt(i) === this
                     }
                     category = option
+                    autoSave.trigger()
                 }
             }
             binding.categoryGroup.addView(chip)
@@ -266,33 +280,48 @@ class CustomTraitEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 保存数据到持久层。
+     * 自动保存数据到持久层：名字不合法时只标红输入框、不打断输入；不 finish。
      */
-    private fun save() {
+    private suspend fun save() {
         if (readOnly) return
-        val label = binding.labelInput.text.toString().trim()
-        CustomTraits.validateLabel(label, catalog, editingId)?.let { error ->
-            Toast.makeText(this, error, Toast.LENGTH_SHORT).show()
+        if (saving) {
+            saveAgain = true
             return
         }
-        val trait = CustomTrait(
-            id = editingId ?: UUID.randomUUID().toString(),
-            category = category,
-            label = label,
-            explanation = binding.explanationInput.text.toString().trim()
-                .take(CustomTraits.DETAIL_MAX),
-            examples = binding.examplesInput.text.toString().trim()
-                .take(CustomTraits.DETAIL_MAX),
-            conflicts = conflicts,
-        )
-        val next = if (editingId == null) {
-            CustomTraitCatalog(catalog.traits + trait)
-        } else {
-            CustomTraitCatalog(catalog.traits.map { if (it.id == trait.id) trait else it })
+        saving = true
+        try {
+            val label = binding.labelInput.text.toString().trim()
+            val error = CustomTraits.validateLabel(label, catalog, editingId)
+            binding.labelInput.error = error
+            if (error != null) return
+            val trait = CustomTrait(
+                id = editingId ?: UUID.randomUUID().toString(),
+                category = category,
+                label = label,
+                explanation = binding.explanationInput.text.toString().trim()
+                    .take(CustomTraits.DETAIL_MAX),
+                examples = binding.examplesInput.text.toString().trim()
+                    .take(CustomTraits.DETAIL_MAX),
+                conflicts = conflicts,
+            )
+            val next = if (editingId == null) {
+                CustomTraitCatalog(catalog.traits + trait)
+            } else {
+                CustomTraitCatalog(catalog.traits.map { if (it.id == trait.id) trait else it })
+            }
+            CustomTraitsStore.save(this, next)
+            editingId = trait.id
+            shownTrait = trait
+            this.catalog = next
+            refreshConflictData()
+            setResult(Activity.RESULT_OK)
+        } finally {
+            saving = false
         }
-        CustomTraitsStore.save(this, next)
-        setResult(Activity.RESULT_OK)
-        finish()
+        if (saveAgain) {
+            saveAgain = false
+            save()
+        }
     }
 
     /** 删除前二次确认：标签一旦删除，勾选过它的角色会静默失去该项。 */

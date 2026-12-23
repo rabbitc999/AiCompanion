@@ -161,6 +161,7 @@ impl WxState {
             images,
             image_paths,
             stored_text,
+            stored_texts: Vec::new(),
         };
         match self.service.turn_input(&instance, input).await {
             Ok(out) => {

@@ -1,8 +1,8 @@
 //! 开机（登录）自启动：把当前 CLI 的启动命令登记到系统。
 //!
 //! - Windows：在当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
-//!   写入 `AiCompanionBot`，指向 data_dir 下生成的 `autostart.cmd`（负责 `cd` 到安装时目录再启动 exe，
-//!   保证 `.data` / `plugins` 等相对路径解析正确）。
+//!   写入 `AiCompanionBot`，指向 data_dir 下生成的 `autostart.vbs`（WScript 隐藏启动 exe，
+//!   不显示控制台；先切到安装时目录并输出日志到 `.data/bot.log`，保证相对路径解析正确）。
 //! - Linux：写入 `~/.config/autostart/aicompanion-bot.desktop`，调用 data_dir 下的 `autostart.sh`。
 //! - macOS：写入 `~/Library/LaunchAgents/com.aicompanion.bot.plist`。
 //!
@@ -28,15 +28,15 @@ pub struct LaunchSpec {
     pub program: PathBuf,
     /// 传给可执行文件的参数（不含程序名；`--config` 已用绝对路径）。
     pub args: Vec<String>,
-    /// 生成在 data_dir 里的启动脚本路径（Windows `.cmd` / 其它 `sh`）。
+    /// 生成在 data_dir 里的启动脚本路径（Windows `.vbs` / 其它 `sh`）。
     pub launcher: PathBuf,
 }
 
 impl LaunchSpec {
-    /// 按当前操作系统选默认启动脚本路径：`<data_dir>/autostart.cmd`（Windows）或 `autostart.sh`。
+    /// 按当前操作系统选默认启动脚本路径：`<data_dir>/autostart.vbs`（Windows）或 `autostart.sh`。
     pub fn default_launcher(data_dir: &Path) -> PathBuf {
         if cfg!(target_os = "windows") {
-            data_dir.join("autostart.cmd")
+            data_dir.join("autostart.vbs")
         } else {
             data_dir.join("autostart.sh")
         }
@@ -62,12 +62,25 @@ pub fn quote_arg(raw: &str) -> String {
     }
 }
 
-/// 渲染 Windows 批处理启动脚本（`cd /d` 固定工作目录；CRLF 换行）。
+/// VBScript 字符串字面量（双引号转成两个双引号）。
+fn vbs_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('"', "\"\""))
+}
+
+/// 渲染 Windows 隐藏启动脚本（VBScript）：WScript 以窗口样式 0 运行隐藏的 cmd，
+/// 由 cmd 重定向输出到 `.data/bot.log`，因此不会出现控制台窗口。
 pub fn render_windows_launcher(spec: &LaunchSpec) -> String {
+    let log = spec.launcher.with_file_name("bot.log");
+    // 可执行路径始终加引号；cmd /c 外层再包一对引号，兼容带空格路径与日志重定向
+    let program = format!("\"{}\"", spec.program.to_string_lossy().replace('"', "\\\""));
+    let mut parts = vec![program];
+    parts.extend(spec.args.iter().map(|a| quote_arg(a)));
+    let inner = format!("{} >> \"{}\" 2>&1", parts.join(" "), log.display());
+    let cmd = format!("cmd /c \"{}\"", inner);
     format!(
-        "@echo off\r\ncd /d \"{}\"\r\n{}\r\n",
-        spec.workdir.display(),
-        spec.command_line(),
+        "Set sh = CreateObject(\"WScript.Shell\")\r\nsh.CurrentDirectory = {}\r\nsh.Run {}, 0, False\r\n",
+        vbs_string(&spec.workdir.to_string_lossy()),
+        vbs_string(&cmd),
     )
 }
 
@@ -91,7 +104,7 @@ pub fn install(spec: &LaunchSpec) -> Result<PathBuf> {
         let script = render_windows_launcher(spec);
         std::fs::write(&spec.launcher, script.as_bytes())
             .with_context(|| format!("写入启动脚本失败：{}", spec.launcher.display()))?;
-        let value = format!("\"{}\"", spec.launcher.display());
+        let value = format!("wscript.exe //B \"{}\"", spec.launcher.display());
         let status = Command::new("reg")
             .args([
                 "add",
@@ -198,7 +211,11 @@ pub fn uninstall(launcher: &Path) -> Result<bool> {
         let startup_existed = startup.as_ref().map(|p| p.exists()).unwrap_or(false);
         if let Some(p) = startup {
             if startup_existed {
-                let _ = std::fs::remove_file(p);
+                let _ = std::fs::remove_file(&p);
+            }
+            // 清理旧版本 .cmd 兜底脚本
+            if let Some(legacy) = p.parent().map(|d| d.join("AiCompanionBot.cmd")) {
+                let _ = std::fs::remove_file(legacy);
             }
         }
         existed = reg_existed || startup_existed;
@@ -227,6 +244,11 @@ pub fn uninstall(launcher: &Path) -> Result<bool> {
     if launcher.exists() {
         let _ = std::fs::remove_file(launcher);
     }
+    // 清理旧版本 .cmd 启动脚本
+    let legacy = launcher.with_file_name("autostart.cmd");
+    if legacy.exists() {
+        let _ = std::fs::remove_file(legacy);
+    }
     Ok(existed)
 }
 
@@ -240,9 +262,45 @@ fn startup_script_path() -> Option<PathBuf> {
             .join("Start Menu")
             .join("Programs")
             .join("Startup")
-            .join("AiCompanionBot.cmd")
+            .join("AiCompanionBot.vbs")
     })
 }
+
+/// 隐藏当前进程的控制台窗口（Windows）；仅当这个控制台窗口只属于当前进程时隐藏，
+/// 避免在用户自己的终端里运行 `--serve` 时把整个终端窗口藏掉。
+/// 返回 true 表示已隐藏或本来就没有控制台窗口；非 Windows 恒为 true（无控制台概念）。
+#[cfg(target_os = "windows")]
+pub fn hide_own_console() -> bool {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetConsoleWindow() -> *mut c_void;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn ShowWindow(hwnd: *mut c_void, cmd: i32) -> i32;
+        fn IsWindowVisible(hwnd: *mut c_void) -> i32;
+    }
+    unsafe {
+        let hwnd = GetConsoleWindow();
+        if hwnd.is_null() { return true; }
+        // 已经是隐藏窗口（例如 VBS 隐藏拉起）就不算失败
+        if IsWindowVisible(hwnd) == 0 { return true; }
+        let mut list = [0u32; 4];
+        let count = GetConsoleProcessList(list.as_mut_ptr(), 4);
+        if count <= 1 {
+            ShowWindow(hwnd, 0); // SW_HIDE
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// 非 Windows 没有控制台窗口概念。
+#[cfg(not(target_os = "windows"))]
+pub fn hide_own_console() -> bool { true }
 
 /// 当前用户主目录。
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -285,13 +343,19 @@ mod tests {
             workdir: PathBuf::from(r"D:\bot dir"),
             program: PathBuf::from(r"D:\bot dir\ai-reply-cli.exe"),
             args: vec!["--serve".into(), "--robot".into(), "--config".into(), r"D:\bot dir\config.toml".into()],
-            launcher: PathBuf::from(r"D:\bot dir\.data\autostart.cmd"),
+            launcher: PathBuf::from(r"D:\bot dir\.data\autostart.vbs"),
         };
         let script = render_windows_launcher(&spec);
-        assert!(script.starts_with("@echo off\r\ncd /d \"D:\\bot dir\"\r\n"));
-        assert!(script.contains("\"D:\\bot dir\\ai-reply-cli.exe\" --serve --robot --config \"D:\\bot dir\\config.toml\""));
-        assert!(spec.launcher.ends_with("autostart.cmd"));
-        assert_eq!(LaunchSpec::default_launcher(Path::new("x")), PathBuf::from("x").join(if cfg!(target_os = "windows") { "autostart.cmd" } else { "autostart.sh" }));
+        assert!(script.contains("CreateObject(\"WScript.Shell\")"));
+        assert!(script.contains("sh.CurrentDirectory = \"D:\\bot dir\""));
+        assert!(script.contains("sh.Run "));
+        assert!(script.contains("autostart.vbs") == false, "启动脚本本身不应写死自己的路径");
+        assert!(script.contains("bot.log"));
+        assert!(script.contains("D:\\bot dir\\ai-reply-cli.exe"));
+        assert!(script.contains("--serve --robot --config"));
+        assert!(script.contains(", 0, False"), "窗口样式 0 隐藏控制台");
+        assert!(spec.launcher.ends_with("autostart.vbs"));
+        assert_eq!(LaunchSpec::default_launcher(Path::new("x")), PathBuf::from("x").join(if cfg!(target_os = "windows") { "autostart.vbs" } else { "autostart.sh" }));
     }
 
     #[test]

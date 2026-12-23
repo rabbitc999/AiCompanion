@@ -98,6 +98,9 @@ struct Cli {
     /// 卸载开机（登录）自启动：删除系统登记项与启动脚本，完成后退出。
     #[arg(long)]
     uninstall_autostart: bool,
+    /// Windows 下隐藏控制台窗口（仅在进程独占控制台时生效，从终端启动不会隐藏终端）。
+    #[arg(long)]
+    hide_console: bool,
 }
 
 /// 程序入口：运行主流程，出错时打印并退出码 1。
@@ -222,6 +225,13 @@ async fn run() -> Result<()> {
         println!("启动脚本：{}", launcher.display());
         println!("如需取消：ai-reply-cli --uninstall-autostart --config {}", cli.config.display());
         return Ok(());
+    }
+
+    // 隐藏控制台窗口（Windows）：--hide-console 或 [server].hide_console = true
+    if cli.hide_console || cfg.server.hide_console {
+        if !companion_core::autostart::hide_own_console() {
+            eprintln!("[console] 当前控制台由父终端共享，未隐藏（请在独立进程/无控制台方式启动）");
+        }
     }
 
     // 任意模式启动前先建服务；各无头模式按需取用。

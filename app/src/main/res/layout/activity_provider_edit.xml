@@ -25,16 +25,6 @@
             android:id="@+id/title"
             style="@style/QqHeadTitle"
             android:text="添加 AI 服务" />
-
-        <TextView
-            android:id="@+id/btnSave"
-            style="@style/QqLinkText"
-            android:layout_width="wrap_content"
-            android:paddingStart="@dimen/gap_12"
-            android:paddingEnd="@dimen/gap_2"
-            android:text="保存"
-            android:textSize="15sp"
-            android:textStyle="bold" />
     </LinearLayout>
 
     <ScrollView
