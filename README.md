@@ -1,6 +1,6 @@
 # 陪伴Ta
 
-本地优先的 Android AI 伴侣 App：自己捏角色，接任意 OpenAI 兼容接口，像发微信一样聊天。
+本地优先的 Android AI 伴侣 App，自己捏角色，接任意 OpenAI 兼容接口，像发微信一样聊天。
 
 - 聊天记录、聊天记忆都落在本机 Room 数据库；API Key 用 Android Keystore 加密
 - 除了你配置的模型服务商，没有第三方服务器参与；没有云同步、没有账号系统
@@ -23,16 +23,16 @@
 
 ## 快速开始
 
-前置：Android Studio、JDK 17、Android SDK 35。
+前置需要 Android Studio、JDK 17、Android SDK 35。
 
 ```bash
 ./gradlew :app:assembleDebug --offline --console=plain
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-第一次使用：消息页右上角齿轮 →「AI 服务」新建服务（填 baseUrl / 模型名 / API Key）→ 右上角「＋」新建角色 → 开始聊天。标题栏「≡」进聊天设置。
+第一次使用时，消息页右上角齿轮 →「AI 服务」新建服务（填 baseUrl / 模型名 / API Key）→ 右上角「＋」新建角色 → 开始聊天。标题栏「≡」进聊天设置。
 
-**下载安装**：本项目不打算上架 Google Play / 各应用商店 / App Store，只在 [GitHub Releases](https://github.com/rabbitc999/AiCompanion/releases) 发布 APK。手机下载后点开安装，系统提示"未知来源"时放行即可；首次安装不建议卸载旧包，直接覆盖以保留聊天数据。
+关于下载安装，本项目不打算上架 Google Play / 各应用商店 / App Store，只在 [GitHub Releases](https://github.com/rabbitc999/AiCompanion/releases) 发布 APK。手机下载后点开安装，系统提示"未知来源"时放行即可；首次安装不建议卸载旧包，直接覆盖以保留聊天数据。
 
 没有正式 keystore 时 release 回落到 debug 签名，方便侧载升级覆盖旧包、聊天数据不丢。
 
@@ -56,9 +56,9 @@ python tools/test_lua_stack.py plugins          # Lua 插件冒烟（lua54 解�
 
 ## 数据与隐私
 
-本机目录：`databases/ac.db`（Room）、`files/avatar/`、`files/attachments/`、`files/backgrounds/`、`files/keys/`（Key 明文不落库）。
+数据都落在本机目录，`databases/ac.db`（Room）、`files/avatar/`、`files/attachments/`、`files/backgrounds/`、`files/keys/`（Key 明文不落库）。
 
-联网只发生在：调用你配置的 AI 接口、局域网分享（同一 Wi-Fi）、GitHub 版本检查（可关）。换机用 `.bak` 手动导，API Key 要重填。
+联网只发生在调用你配置的 AI 接口、局域网分享（同一 Wi-Fi）、GitHub 版本检查（可关）的时候。换机用 `.bak` 手动导，API Key 要重填。
 
 ## 使用声明 / 适用边界与免责条款
 
@@ -77,7 +77,7 @@ python tools/test_lua_stack.py plugins          # Lua 插件冒烟（lua54 解�
 
 **使用者若将本软件用于任何非法用途，一切后果由使用者自行承担，与作者无关**；作者不参与、不授权、也不认可任何此类使用。如发现被用于违法活动，请立即停止使用并自行删除相关程序与数据。本声明对本软件的所有历史版本同样生效。
 
-**适用版本**：本声明覆盖官方发布的 App、CLI、插件、机器人通道、本地 API、备份与导出文件，也覆盖**经过修改、二次开发、重新打包或分发的任何衍生版本（包括修改版 / 魔改版 App 与 CLI，以及新增收款码、视频、裸聊/色情、假客服等卡片类型或接入第三方服务器的版本）**；衍生版本造成的后果由修改者、分发者与使用者自行承担，与原作者无关。
+本声明覆盖官方发布的 App、CLI、插件、机器人通道、本地 API、备份与导出文件，也覆盖**经过修改、二次开发、重新打包或分发的任何衍生版本（包括修改版 / 魔改版 App 与 CLI，以及新增收款码、视频、裸聊/色情、假客服等卡片类型或接入第三方服务器的版本）**；衍生版本造成的后果由修改者、分发者与使用者自行承担，与原作者无关。
 
 ## 许可证
 
