@@ -37,12 +37,15 @@ pub struct Message {
     /// 用户发来的图片落盘路径（只用于消息记录展示 / 本地历史，不会发给模型）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<String>,
+    /// 推理模型的思考正文（只用于识别「思考了但没产出正文」的空回复，绝不回传或落库）。
+    #[serde(default, skip_serializing)]
+    pub reasoning_content: Option<String>,
 }
 
 impl Message {
     /// 构造一条用户消息。参数 `text` 为用户输入正文。
     pub fn user(text: impl Into<String>) -> Self {
-        Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
+        Self { role: Role::User, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new(), reasoning_content: None }
     }
     /// 构造一条带当前轮图片（data-url）的用户消息（仅用于当轮请求组装）。
     pub fn user_with_images(text: impl Into<String>, images: Vec<String>) -> Self {
@@ -52,16 +55,16 @@ impl Message {
     }
     /// 构造一条系统消息，用于设定人格与规则。参数 `text` 为系统提示词。
     pub fn system(text: impl Into<String>) -> Self {
-        Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
+        Self { role: Role::System, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new(), reasoning_content: None }
     }
     /// 构造一条助手消息。参数 `text` 为助手正文。
     pub fn assistant(text: impl Into<String>) -> Self {
-        Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new() }
+        Self { role: Role::Assistant, content: Some(text.into()), tool_calls: None, tool_call_id: None, name: None, images: Vec::new(), attachments: Vec::new(), reasoning_content: None }
     }
     /// 构造一条工具结果消息，回传某次工具调用的输出。
     /// `call_id` 为对应 tool_call 的 id，`text` 为执行结果正文。
     pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
-        Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None, images: Vec::new(), attachments: Vec::new() }
+        Self { role: Role::Tool, content: Some(text.into()), tool_calls: None, tool_call_id: Some(call_id.into()), name: None, images: Vec::new(), attachments: Vec::new(), reasoning_content: None }
     }
     /// 正文（没有正文时为空串），便于展示与历史估算。
     pub fn text(&self) -> &str { self.content.as_deref().unwrap_or("") }
@@ -113,12 +116,14 @@ impl ToolDef {
     }
 }
 
-/// 一次请求的结果：正文 + 工具调用。
+/// 一次请求的结果：正文 + 工具调用 + 思考长度。
+/// `reasoning_chars` 只用于识别「推理模型思考了却没产出正文」，不参与提示词或展示。
 #[derive(Debug, Clone, Default)]
 pub struct Reply {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     pub finish_reason: Option<String>,
+    pub reasoning_chars: usize,
 }
 
 // ---------- 请求体 ----------
@@ -195,6 +200,10 @@ pub struct AiClient {
     temperature: f32,
     max_tokens: u32,
     stream: bool,
+    /// 在 `response_format=json_object` 下空产出过的模型名集合。
+    /// 推理模型（如 deepseek-flash）常把 token 全花在 reasoning_content 上、正文只回空白，
+    /// 每轮都重试会白等一两倍时间；命中一次就在本进程内对该模型关闭 JSON 模式。
+    json_mode_blocked: std::sync::RwLock<std::collections::HashSet<String>>,
 }
 
 impl AiClient {
@@ -210,6 +219,7 @@ impl AiClient {
             temperature: cfg.temperature.clamp(0.0, 2.0),
             max_tokens: cfg.max_tokens,
             stream: cfg.stream,
+            json_mode_blocked: std::sync::RwLock::new(std::collections::HashSet::new()),
         })
     }
 
@@ -269,7 +279,8 @@ impl AiClient {
             if c.is_cancelled() { return Err(crate::cancel::CancelledError.into()); }
         }
         let json_mode = std::env::var("AI_REPLY_NO_JSON_MODE").map(|v| v != "1").unwrap_or(true)
-            && std::env::var("AI_REPLY_JSON_MODE").map(|v| v != "0").unwrap_or(true);
+            && std::env::var("AI_REPLY_JSON_MODE").map(|v| v != "0").unwrap_or(true)
+            && self.json_mode_allowed();
         let mut result = match self.round_once(messages, tools, on_delta, cancel, json_mode).await {
             Ok(reply) => Ok(reply),
             // 当前模型不支持图片输入（400 image/vision 相关）：去掉图片重试一次，
@@ -291,7 +302,15 @@ impl AiClient {
             result = self.finish_with_empty_fallback(messages, tools, on_delta, cancel, false, false).await;
             return result;
         }
-        // 空内容重试一次（部分模型在 JSON 模式下偶发空回复 / 仅空白）
+        // 推理模型在 JSON 模式下「思考很久 + 正文只有空白」：不再同模式重试，
+        // 直接关 JSON 模式补一次，并把该模型记入黑名单，避免后续每轮都白等一遍。
+        if json_mode && matches!(&result, Ok(r) if is_empty_reply(r) && r.reasoning_chars > 0) {
+            self.block_json_mode();
+            eprintln!("[warn] 推理模型在 response_format=json_object 下未产出正文，已关闭本模型 JSON 模式重试");
+            on_delta("");
+            return self.round_once(messages, tools, on_delta, cancel, false).await;
+        }
+        // 空内容重试一次（部分模型偶发空回复 / 仅空白，且未观测到推理正文）
         if matches!(&result, Ok(r) if is_empty_reply(r)) {
             eprintln!("[warn] 模型返回空内容，重试一次");
             on_delta("");
@@ -304,6 +323,22 @@ impl AiClient {
             result = self.round_once(messages, tools, on_delta, cancel, false).await;
         }
         result
+    }
+
+    /// 当前模型是否允许带 `response_format=json_object`（命中过空正文则本进程内禁用）。
+    fn json_mode_allowed(&self) -> bool {
+        let model = self.model();
+        self.json_mode_blocked.read().map(|s| !s.contains(&model)).unwrap_or(true)
+    }
+
+    /// 记录当前模型在 JSON 模式下空产出，后续轮次直接跳过 `response_format`。
+    fn block_json_mode(&self) {
+        let model = self.model();
+        if let Ok(mut set) = self.json_mode_blocked.write() {
+            if set.insert(model.clone()) {
+                eprintln!("[warn] 模型「{model}」后续轮次关闭 response_format=json_object");
+            }
+        }
     }
 
     /// 在已尝试过当前 json_mode 后，若仍为空/出错，按「空重试 → 关 JSON 模式」兜底。
@@ -418,6 +453,7 @@ impl AiClient {
         if let Some(msg) = choice.message {
             reply.text = msg.content.unwrap_or_default();
             reply.tool_calls = msg.tool_calls.unwrap_or_default();
+            reply.reasoning_chars = msg.reasoning_content.as_deref().map(|s| s.chars().count()).unwrap_or(0);
         }
         on_delta(&reply.text);
         Ok(reply)
@@ -441,10 +477,13 @@ impl AiClient {
         let resp = check_status(resp).await?;
 
         let mut stream = resp.bytes_stream();
-        let mut buf = String::new();
+        // 字节缓冲：多字节 UTF-8 字符可能被 TCP 分片截断，先按字节找 SSE 空行边界再解码，
+        // 避免 from_utf8_lossy 把半截字符替换成 U+FFFD 导致整帧 JSON 解析失败。
+        let mut buf: Vec<u8> = Vec::new();
         let mut text = String::new();
         let mut tool_calls: Vec<ToolCall> = Vec::new();
         let mut finish_reason = None;
+        let mut reasoning_chars = 0usize;
 
         loop {
             let next = match cancel {
@@ -460,45 +499,85 @@ impl AiClient {
                 if c.is_cancelled() { return Err(crate::cancel::CancelledError.into()); }
             }
             let chunk = chunk.context("读取流式数据失败")?;
-            buf.push_str(&String::from_utf8_lossy(&chunk));
-            // SSE 以空行分隔事件；逐行处理，残留的半行留在 buf 里。
-            while let Some(pos) = buf.find("\n\n") {
-                let raw = buf[..pos].to_string();
-                buf = buf[pos + 2..].to_string();
-                for line in raw.lines() {
-                    let line = line.trim();
-                    let Some(payload) = line.strip_prefix("data:") else { continue };
-                    let payload = payload.trim();
-                    if payload == "[DONE]" { continue; }
-                    let Ok(ev) = serde_json::from_str::<StreamEvent>(payload) else { continue };
-                    let Some(delta) = ev.choices.into_iter().next() else { continue };
-                    if let Some(reason) = delta.finish_reason { finish_reason = Some(reason); }
-                    let Some(d) = delta.delta else { continue };
-                    if let Some(part) = d.content {
-                        if !part.is_empty() { text.push_str(&part); on_delta(&part); }
-                    }
-                    // 工具调用是分片返回的：按 index 累积 id / name / arguments。
-                    if let Some(calls) = d.tool_calls {
-                        for c in calls {
-                            let idx = c.index.unwrap_or(0) as usize;
-                            while tool_calls.len() <= idx {
-                                tool_calls.push(ToolCall {
-                                    id: String::new(), kind: "function".into(),
-                                    function: FunctionCall { name: String::new(), arguments: String::new() },
-                                });
-                            }
-                            let slot = &mut tool_calls[idx];
-                            if let Some(id) = c.id { slot.id = id; }
-                            if let Some(f) = c.function {
-                                if let Some(name) = f.name { slot.function.name.push_str(&name); }
-                                if let Some(args) = f.arguments { slot.function.arguments.push_str(&args); }
-                            }
-                        }
-                    }
+            buf.extend_from_slice(&chunk);
+            drain_sse_frames(&mut buf, |payload| {
+                apply_stream_payload(payload, on_delta, &mut text, &mut tool_calls, &mut finish_reason, &mut reasoning_chars);
+            });
+        }
+        // 少数服务端结束时不补空行：把末尾残留的 data: 行也处理掉。
+        let tail = String::from_utf8_lossy(&buf);
+        for line in tail.lines() {
+            if let Some(payload) = line.trim().strip_prefix("data:") {
+                let payload = payload.trim();
+                if payload != "[DONE]" {
+                    apply_stream_payload(payload, on_delta, &mut text, &mut tool_calls, &mut finish_reason, &mut reasoning_chars);
                 }
             }
         }
-        Ok(Reply { text, tool_calls, finish_reason })
+        Ok(Reply { text, tool_calls, finish_reason, reasoning_chars })
+    }
+}
+
+/// 按 SSE 空行（`\n\n` 或 `\r\n\r\n`）从字节缓冲切出完整事件帧并逐帧回调 `data:` 载荷。
+/// 残留的半帧留在 `buf` 里等待下一块数据；UTF-8 解码只在完整帧上进行。
+fn drain_sse_frames(buf: &mut Vec<u8>, mut on_event: impl FnMut(&str)) {
+    loop {
+        let lf = buf.windows(2).position(|w| w == b"\n\n");
+        let crlf = buf.windows(4).position(|w| w == b"\r\n\r\n");
+        let end = match (lf, crlf) {
+            (Some(a), Some(b)) => Some((a.min(b), if a <= b { 2 } else { 4 })),
+            (Some(a), None) => Some((a, 2)),
+            (None, Some(b)) => Some((b, 4)),
+            (None, None) => None,
+        };
+        let Some((pos, sep_len)) = end else { break };
+        let frame = buf[..pos].to_vec();
+        buf.drain(..pos + sep_len);
+        let text = String::from_utf8_lossy(&frame);
+        for line in text.lines() {
+            if let Some(payload) = line.trim().strip_prefix("data:") {
+                let payload = payload.trim();
+                if payload != "[DONE]" { on_event(payload); }
+            }
+        }
+    }
+}
+
+/// 解析一条 SSE `data:` 载荷并累积到本次回复：
+/// 正文逐段回调 `on_delta`，工具调用按 index 累积，推理正文只累计长度（绝不混入正文）。
+fn apply_stream_payload(
+    payload: &str,
+    on_delta: &mut impl FnMut(&str),
+    text: &mut String,
+    tool_calls: &mut Vec<ToolCall>,
+    finish_reason: &mut Option<String>,
+    reasoning_chars: &mut usize,
+) {
+    let Ok(ev) = serde_json::from_str::<StreamEvent>(payload) else { return };
+    let Some(delta) = ev.choices.into_iter().next() else { return };
+    if let Some(reason) = delta.finish_reason { *finish_reason = Some(reason); }
+    let Some(d) = delta.delta else { return };
+    if let Some(part) = d.content {
+        if !part.is_empty() { text.push_str(&part); on_delta(&part); }
+    }
+    if let Some(part) = d.reasoning_content { *reasoning_chars += part.chars().count(); }
+    // 工具调用是分片返回的：按 index 累积 id / name / arguments。
+    if let Some(calls) = d.tool_calls {
+        for c in calls {
+            let idx = c.index.unwrap_or(0) as usize;
+            while tool_calls.len() <= idx {
+                tool_calls.push(ToolCall {
+                    id: String::new(), kind: "function".into(),
+                    function: FunctionCall { name: String::new(), arguments: String::new() },
+                });
+            }
+            let slot = &mut tool_calls[idx];
+            if let Some(id) = c.id { slot.id = id; }
+            if let Some(f) = c.function {
+                if let Some(name) = f.name { slot.function.name.push_str(&name); }
+                if let Some(args) = f.arguments { slot.function.arguments.push_str(&args); }
+            }
+        }
     }
 }
 
@@ -558,10 +637,11 @@ struct StreamChoice {
     delta: Option<StreamDelta>,
     finish_reason: Option<String>,
 }
-/// 增量内容：正文片段或工具调用分片。
+/// 增量内容：正文片段、工具调用分片或推理模型的思考片段。
 #[derive(Deserialize)]
 struct StreamDelta {
     content: Option<String>,
+    reasoning_content: Option<String>,
     tool_calls: Option<Vec<StreamToolCall>>,
 }
 /// 工具调用分片：用 index 对齐同一调用的多次增量。
@@ -649,5 +729,48 @@ mod tests {
         assert!(estimate_tokens("你好世界") > 0);
         assert!(estimate_tokens("hello world") > 0);
         assert_eq!(estimate_tokens(""), 0);
+    }
+
+    /// 验证 SSE 解析兼容 CRLF、UTF-8 跨块截断、推理正文与末尾无空行的 data 帧。
+    #[test]
+    fn sse_drain_handles_crlf_split_utf8_reasoning_and_tail() {
+        let mut buf = Vec::new();
+        let mut text = String::new();
+        let mut calls = Vec::new();
+        let mut finish = None;
+        let mut reasoning = 0usize;
+        let mut deltas = Vec::new();
+        let mut feed = |chunk: &[u8]| {
+            buf.extend_from_slice(chunk);
+            drain_sse_frames(&mut buf, |payload| {
+                apply_stream_payload(payload, &mut |d: &str| deltas.push(d.to_string()),
+                    &mut text, &mut calls, &mut finish, &mut reasoning);
+            });
+        };
+
+        // 第一帧：只有 reasoning_content，正文为 null（推理模型典型行为）。
+        feed(b"data: {\"choices\":[{\"delta\":{\"content\":null,\"reasoning_content\":\"\xe6\x83\xb3\"}}]}\r\n\r\n");
+        // 第二帧：中文 "嗯" 的 UTF-8 字节被 TCP 切成两块，前半截先到。
+        let frame = b"data: {\"choices\":[{\"delta\":{\"content\":\"\xe5\x97\xaf\"}}]}\n\n";
+        feed(&frame[..frame.len() - 8]); // 故意把「嗯」的 UTF-8 字节切在两块中间
+        feed(&frame[frame.len() - 8..]);
+        // 末尾帧无空行分隔，收尾时也应被处理。
+        feed(b"data: {\"choices\":[{\"delta\":{\"content\":\"\xe5\xa5\xbd\"},\"finish_reason\":\"stop\"}]}");
+        {
+            let tail = String::from_utf8_lossy(&buf);
+            for line in tail.lines() {
+                if let Some(payload) = line.trim().strip_prefix("data:") {
+                    let payload = payload.trim();
+                    if payload != "[DONE]" {
+                        apply_stream_payload(payload, &mut |d: &str| deltas.push(d.to_string()),
+                            &mut text, &mut calls, &mut finish, &mut reasoning);
+                    }
+                }
+            }
+        }
+        assert_eq!(text, "嗯好");
+        assert_eq!(deltas, vec!["嗯", "好"]);
+        assert_eq!(reasoning, 1);
+        assert_eq!(finish.as_deref(), Some("stop"));
     }
 }

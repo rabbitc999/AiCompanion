@@ -121,6 +121,7 @@ max_bubbles = 4
 # 模型 SVG 转 JPG 的分辨率：720p / 1080p / 2K / 4K
 image_resolution = "1080p"
 # font_path = "C:/Windows/Fonts/msyh.ttc"
+# 私聊流式默认关闭：完全生成后一次性发送更稳妥，思考期间先发「正在输入」状态
 streaming = false
 rate_per_sender = 30
 rate_per_group = 60

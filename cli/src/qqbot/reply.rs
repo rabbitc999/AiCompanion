@@ -179,7 +179,10 @@ pub struct C2cStream {
     msg_seq: u32,
     index: u32,
     stream_msg_id: Option<String>,
-    last_text: String,
+    /// 已成功提交给 QQ 的全文；replace 模式下后续帧必须以此为首前缀（平台「只长不改」）。
+    sent_text: String,
+    /// 节流窗口内缓存的最新预览，待下个窗口或 DONE 帧发出。
+    pending_text: String,
     last_sent_at: Option<Instant>,
     /// 是否至少成功发出过一帧；决定调用方是否需要收尾关闭流。
     pub started: bool,
@@ -203,7 +206,8 @@ impl C2cStream {
             msg_seq: rand::thread_rng().gen_range(0..65536u32),
             index: 0,
             stream_msg_id: None,
-            last_text: String::new(),
+            sent_text: String::new(),
+            pending_text: String::new(),
             last_sent_at: None,
             started: false,
             failed: false,
@@ -224,14 +228,16 @@ impl C2cStream {
 
     /// 收到新的全文预览：距上次发送 ≥300ms 才发 GENERATING 帧；节流窗口内的更新只记下，
     /// 由下一次更新或最终 DONE 帧带上（DONE 总发全文）。
+    ///
+    /// 预览若不是已发内容的续写（工具轮次重置 / 空回复重试会清空缓冲），本帧直接跳过，
+    /// 不硬发给 QQ（平台会返回 40007「消息内容不可修改」并留下半截流）。
     pub async fn update(&mut self, full_text: &str) {
-        if self.failed || full_text.is_empty() || full_text == self.last_text { return; }
+        if self.failed || full_text.is_empty() || full_text == self.pending_text { return; }
+        if !full_text.starts_with(&self.sent_text) { return; }
+        self.pending_text = full_text.to_string();
         let due = self.last_sent_at.map(|t| t.elapsed() >= STREAM_MIN_INTERVAL).unwrap_or(true);
-        if !due {
-            self.last_text = full_text.to_string();
-            return;
-        }
-        self.flush(full_text, 1).await;
+        if !due { return; }
+        self.flush(&self.pending_text.clone(), 1).await;
     }
 
     async fn flush(&mut self, text: &str, state: u32) -> bool {
@@ -249,7 +255,7 @@ impl C2cStream {
                     }
                 }
                 self.last_sent_at = Some(Instant::now());
-                self.last_text = text.to_string();
+                self.sent_text = text.to_string();
                 true
             }
             Err(e) => {
@@ -282,18 +288,27 @@ impl C2cStream {
     /// 发送最终 DONE 帧（带完整正文）。返回 true 表示文本已经通过流式送达，调用方不必再静态发送正文。
     pub async fn finish(&mut self, final_text: &str) -> bool {
         if self.failed { return false; }
-        let text = if final_text.trim().is_empty() { self.last_text.clone() } else { final_text.to_string() };
+        let text = if final_text.trim().is_empty() { self.pending_text.clone() } else { final_text.to_string() };
         if text.trim().is_empty() && !self.started { return false; }
-        let prev = self.last_text.clone();
-        let ok = self.flush(&text, 10).await;
-        if !ok { let _ = prev; return false; }
+        if !text.starts_with(&self.sent_text) {
+            // 最终正文与已发流前缀不一致：用已发内容安全收尾，再让调用方静态发送完整正文，
+            // 避免 QQ 返回 40007 后留下一直闪动的半截流。
+            if self.started {
+                let close_text = self.sent_text.clone();
+                let outbox = self.outbox.take();
+                self.flush(&close_text, 10).await;
+                self.outbox = outbox;
+            }
+            return false;
+        }
+        if !self.flush(&text, 10).await { return false; }
         self.started
     }
 
     /// 异常结束时把已发出的流关闭为 DONE，避免消息一直停在输入态。
     pub async fn close_partial(&mut self) {
         if self.started && !self.failed {
-            let text = self.last_text.clone();
+            let text = self.sent_text.clone();
             self.flush(&text, 10).await;
         }
     }

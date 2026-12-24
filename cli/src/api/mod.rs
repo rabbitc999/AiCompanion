@@ -192,7 +192,10 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
         // 用户管理台在 /；/admin、/login、/qq、/weixin 旧地址回落到同一页面（二维码登录在「机器人管理」里）
         let page_path = matches!(path.as_str(), "/" | "/admin" | "/login" | "/qq" | "/weixin");
         // 静态资源不含密钥，GET 免 token（仍经过 Host/Origin 校验）
-        let asset_path = matches!(path.as_str(), "/assets/admin.js" | "/assets/admin.css");
+        let asset_path = matches!(
+            path.as_str(),
+            "/assets/admin.js" | "/assets/admin.css" | "/assets/favicon.png" | "/favicon.ico"
+        );
         // 浏览器页面与 WS 不能带自定义头，允许 ?token=；本机绑定（默认 127.0.0.1）时
         // 管理台可直接打开，服务端在 HTML 里注入本机 token（Host/Origin 已校验，防 DNS rebinding）。
         let query_ok = (path == "/api/v1/ws" || page_path) && query_tok.as_deref() == Some(st.token.as_str());
@@ -264,6 +267,8 @@ pub fn router(state: AppState) -> Router {
         .route("/weixin", get(admin_page))
         .route("/assets/admin.js", get(admin_js))
         .route("/assets/admin.css", get(admin_css))
+        .route("/assets/favicon.png", get(admin_favicon))
+        .route("/favicon.ico", get(admin_favicon))
         // ---- WebSocket 事件订阅 ----
         .route("/api/v1/ws", get(ws_handler))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -790,6 +795,17 @@ async fn admin_css() -> Response {
     ).into_response()
 }
 
+/// `/assets/favicon.png`（及 `/favicon.ico` 兼容）：当前 App 图标，供浏览器标签页与侧栏品牌区使用。
+async fn admin_favicon() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        admin_pages::FAVICON_PNG,
+    ).into_response()
+}
+
 async fn qq_login_start(State(st): State<AppState>, Query(q): Query<HashMap<String, String>>) -> Response {
     let force = q.get("force").map(|v| v == "1" || v == "true").unwrap_or(false);
     {
@@ -1266,6 +1282,13 @@ mod tests {
         let r = client.get(format!("{base}/assets/admin.css")).send().await.unwrap();
         assert_eq!(r.status(), 200);
         assert!(r.headers().get("content-type").unwrap().to_str().unwrap().contains("text/css"));
+        // 浏览器标签页 / 侧栏品牌区图标（App 图标，PNG 免 token）
+        for path in ["/assets/favicon.png", "/favicon.ico"] {
+            let r = client.get(format!("{base}{path}")).send().await.unwrap();
+            assert_eq!(r.status(), 200);
+            assert_eq!(r.headers().get("content-type").unwrap(), "image/png");
+            assert!(r.bytes().await.unwrap().starts_with(&[0x89, b'P', b'N', b'G']));
+        }
         // 伪造 Host 的页面请求被拒绝（防 DNS rebinding）
         let r = client.get(format!("{base}/")).header("Host", "evil.example").send().await.unwrap();
         assert_eq!(r.status(), 403);

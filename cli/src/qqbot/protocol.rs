@@ -443,6 +443,25 @@ impl QqApi {
         self.request(reqwest::Method::POST, &format!("/v2/users/{openid}/stream_messages"), Some(&body)).await
     }
 
+    /// 发送 C2C「输入中」状态（`msg_type=6` / `input_notify`）：
+    /// 模型思考期间先让对方看到输入指示，不产生正文文本，也不会破坏流式 replace 模式的前缀一致规则。
+    /// `seconds` 为状态持续时间，最长 60 秒。
+    pub async fn send_input_notify(
+        &self,
+        openid: &str,
+        msg_id: &str,
+        msg_seq: u32,
+        seconds: u32,
+    ) -> Result<Value> {
+        let body = json!({
+            "msg_type": 6,
+            "input_notify": { "input_type": 1, "input_second": seconds.clamp(1, 60) },
+            "msg_id": msg_id,
+            "msg_seq": msg_seq,
+        });
+        self.request(reqwest::Method::POST, &format!("/v2/users/{openid}/messages"), Some(&body)).await
+    }
+
     /// 上传并发图片。
     pub async fn send_image(&self, scope: ScopeKind, target_id: &str, bytes: &[u8], reply: &ReplyRef, msg_seq: u32) -> Result<Value> {
         let file_info = self.upload_media(scope, target_id, 1, bytes, None).await?;
@@ -1065,5 +1084,39 @@ mod tests {
         assert_eq!(captured[2]["content_raw"], "你好呀。");
         assert_eq!(captured[1]["stream_msg_id"], "stream-msg-1");
         assert_eq!(captured[2]["stream_msg_id"], "stream-msg-1");
+    }
+
+    /// 输入中状态请求体：msg_type=6 且 input_notify 字段正确，供推理等待期即时反馈。
+    #[tokio::test]
+    async fn c2c_input_notify_request_shape() {
+        use axum::{routing::post, Router};
+        let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
+        async fn notify_handler(
+            axum::extract::State(seen): axum::extract::State<Arc<std::sync::Mutex<Vec<Value>>>>,
+            axum::Json(body): axum::Json<Value>,
+        ) -> axum::Json<Value> {
+            seen.lock().unwrap().push(body);
+            axum::Json(json!({ "id": "notify-1" }))
+        }
+        let app = Router::new()
+            .route("/app/getAppAccessToken", post(|| async {
+                axum::Json(json!({ "access_token": "tok-input", "expires_in": 7200 }))
+            }))
+            .route("/v2/users/:openid/messages", post(notify_handler))
+            .with_state(seen.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
+        let base = format!("http://{addr}");
+        let tokens = Arc::new(TokenManager::new("app-i", "sec", base.clone()));
+        let api = QqApi::new("app-i", base, tokens, false);
+        api.send_input_notify("OPENID-1", "MSG-1", 12345, 60).await.unwrap();
+        let captured = seen.lock().unwrap();
+        assert_eq!(captured.len(), 1);
+        assert_eq!(captured[0]["msg_type"], 6);
+        assert_eq!(captured[0]["input_notify"]["input_type"], 1);
+        assert_eq!(captured[0]["input_notify"]["input_second"], 60);
+        assert_eq!(captured[0]["msg_id"], "MSG-1");
+        assert_eq!(captured[0]["msg_seq"], 12345);
     }
 }

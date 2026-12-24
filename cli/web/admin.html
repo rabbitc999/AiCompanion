@@ -6,13 +6,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>陪伴Ta · 管理台</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/favicon.png">
   <link rel="stylesheet" href="/assets/admin.css">
 </head>
 <body>
 <!-- 左侧分组导航（基础功能 / 工具 / 管理），data-view 对应 admin.ts 的视图名。 -->
 <aside id="sidebar">
-  <!-- 品牌图标：蓝底白气泡 + 笑脸，纯内联 SVG，免去额外图片资源。 -->
-  <div class="brand"><span class="logo"><svg viewBox="0 0 48 48" fill="none"><rect width="48" height="48" rx="13" fill="#0ea5e9"/><path d="M16 12h16a7 7 0 0 1 7 7v10a7 7 0 0 1-7 7h-9l-7 5v-5a7 7 0 0 1-7-7V19a7 7 0 0 1 7-7z" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="20.5" cy="23" r="1.7" fill="#fff"/><circle cx="27.5" cy="23" r="1.7" fill="#fff"/><path d="M20.5 28.5c1.8 1.8 5.2 1.8 7 0" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+  <!-- 品牌图标与浏览器标签图标统一使用当前 App 图标（与手机端一致）。 -->
+  <div class="brand"><span class="logo"><img src="/assets/favicon.png" alt="陪伴Ta"></span>
     <span>陪伴Ta<small>管理台</small></span>
   </div>
   <!-- 导航项中的 SVG 均为线性图标；badge 显示待补发数量，为 0 时隐藏。 -->

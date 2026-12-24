@@ -350,7 +350,7 @@ cargo build --release
 - **群管理**：默认 `group_mode = "open"` + 必须 @bot；`group_admins = { "GROUP_OPENID" = ["MEMBER_OPENID"] }` 配管理员，管理员可用 `/mute` `/unmute` `/rule [群规]` `/new`，公开命令 `/help` `/status` `/whoami` `/bot-ping`。群聊与私聊都各自克隆模板角色（`qqBot` / `qqGroup`），会话 / 情绪 / 关系 / 记忆互相隔离。
 - **图片 / 文件**：模型产出的 SVG 在发送前栅格化成 **JPG**（`image_resolution = "720p" | "1080p" | "2K" | "4K"`，默认 1080p；档位指**宽度** 720/1080/2560/3840，高度按 SVG 原比例换算，不补白边不裁剪；透明底压平白底；4K JPG 超过 5MB 自动降档）；模型把 SVG/HTML 源码误写进正文或 ```svg 围栏/JSON `text` 时也会被自动摘出来当图片发；`image[type=html]` 与 `file[]` 以文件形式发送（清名 + 扩展名白名单 + 大小上限）。
 - **出站显示策略**：`strip_trailing_punctuation`（默认 true，去每条气泡末尾标点）与 `split_double_newline`（默认 true，双换行拆多条气泡）、`max_bubbles`（默认 4）；本地 API `GET/PATCH /api/v1/qq/config` 可热改，下一轮生效，不改库里的原文。
-- **C2C 流式**：`[qq].streaming = true` 开启（仅私聊；节流 ≥300ms、DONE 帧发全文；失败自动回退静态文本，群聊始终分片）。
+- **C2C 回复与输入态**：默认**完全生成后一次性发送**（`[qq].streaming = false`），同时先发 `msg_type=6`「正在输入」提示，QQ 移动端对流式中间帧存在静默丢帧且 `replace` 模式要求严格前缀续写，攒发更稳妥；可选 `[qq].streaming = true` 开启私聊流式（节流 ≥300ms、DONE 帧发全文、失败回退静态文本，群聊始终分片）。
 - **网关会话**：`data_dir/qqbot_session.json` 保存 `session_id + last_seq`，重启后先 RESUME；收到 4006/4007 / op9 自动清空。
 - **限流 / 风控暂存补发**：服务端限流时不丢回复，写入 `<data_dir>/outbox_qq.json` / `outbox_weixin.json` 后指数退避补发，重启自动续发；QQ 复用 `msg_id + msg_seq` 幂等，微信收到新入站消息自动刷新 `context_token` 并唤醒补发；永久错误（参数 / 鉴权 / 用户拒收 / 每日上限）不暂存。参数见 `config.example.toml` 的 `[outbox]`，状态查询看 `outbox_pending`。
 ### 微信 ClawBot（iLink）通道

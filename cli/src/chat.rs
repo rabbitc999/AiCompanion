@@ -287,6 +287,7 @@ impl CompanionEngine {
                     name: None,
                     images: Vec::new(),
                     attachments: Vec::new(),
+                    reasoning_content: None,
                 });
                 outcome.tool_rounds += 1;
                 for call in &reply.tool_calls {

@@ -371,6 +371,14 @@ impl QqState {
         // 限流按「批」算：一批连续消息合成一轮只占一次额度；超限排队等窗口，绝不静默吞消息。
         self.wait_rate_limit(&sender_id, &peer_id).await;
 
+        // 私聊先亮「正在输入」：推理模型思考 / 空回复重试可能耗十几秒，
+        // 此时流式正文还没开始，先给对端可见的反馈；不占用正文文本，也不破坏流式前缀。
+        if scope == ScopeKind::C2c {
+            if let Err(e) = self.api.send_input_notify(&peer_id, &reply_msg_id, Self::next_seq(), 60).await {
+                eprintln!("[qq] 输入中状态发送失败：{e:#}");
+            }
+        }
+
         let mut images = Vec::new();
         let mut image_paths = Vec::new();
         let mut file_texts = Vec::new();
