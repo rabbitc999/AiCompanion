@@ -13,6 +13,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Windows runner 的 Python 默认 cp1252：脚本里有中文输出，统一走 UTF-8。
+  PYTHONUTF8: '1'
+  PYTHONIOENCODING: utf-8
+
 jobs:
   gate:
     runs-on: windows-latest

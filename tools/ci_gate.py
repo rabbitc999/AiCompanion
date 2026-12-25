@@ -30,6 +30,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 IS_WIN = os.name == "nt"
+
+# Windows 控制台 / CI runner 的 Python 默认不是 UTF-8（常见 cp1252 / cp936）：
+# 第一步打印中文步骤标题就会 UnicodeEncodeError，这里把自身与子进程都固定在 UTF-8。
+os.environ.setdefault("PYTHONUTF8", "1")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 JAVA_EXE = "java.exe" if IS_WIN else "java"
 GRADLE = ROOT / ("gradlew.bat" if IS_WIN else "gradlew")
 
