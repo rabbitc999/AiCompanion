@@ -4,14 +4,17 @@
 本机没有 gh CLI，但 Git 凭据管理器里存着能推 origin 的 token，
 所以走 `git credential fill` 取凭据 + GitHub REST API，不需要额外配置。
 
-前置：先出包
+前置：先出包（发版前默认会先跑一遍 CI 门禁，失败直接停止，不建议跳过）
     ./gradlew :app:assembleRelease
 
 用法：
     python tools/release.py --tag v1.0.0 --notes-file tools/out/notes.md --dry-run
     python tools/release.py --tag v1.0.0 --name "v1.0.0 首个正式版" --notes-file tools/out/notes.md
 
---dry-run 只校验：凭据能不能用、APK 在不在、versionName 与 tag 对不对，不创建任何东西。
+    # 紧急情况才跳过门禁；正常发布不要加
+    python tools/release.py --tag v1.0.0 --notes-file tools/out/notes.md --skip-gate
+
+--dry-run 只校验：CI 门禁、凭据能不能用、APK 在不在、versionName 与 tag 对不对，不创建任何东西。
 """
 
 import argparse
@@ -101,7 +104,16 @@ def main():
     ap.add_argument("--name", default="")
     ap.add_argument("--notes-file", default="")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--skip-gate", action="store_true",
+                    help="跳过发布前 CI 门禁（仅紧急情况；正常发布不要用）")
     args = ap.parse_args()
+
+    if not args.skip_gate:
+        print("== CI 门禁 ==")
+        gate = os.path.join(ROOT, "tools", "ci_gate.py")
+        rc = subprocess.run([sys.executable, gate]).returncode
+        if rc != 0:
+            raise SystemExit("CI 门禁未通过，已停止发布；先在本地修到 python tools/ci_gate.py 全绿")
 
     slug = repo_slug()
     tok = token()
