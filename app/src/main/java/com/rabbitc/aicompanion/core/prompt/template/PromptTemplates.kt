@@ -26,6 +26,8 @@ object PromptTemplates {
         val path = "prompts/$name.tmpl"
         val stream = PromptTemplates::class.java.classLoader?.getResourceAsStream(path)
             ?: error("缺少提示词模板：$path")
-        stream.use { it.readBytes().toString(Charsets.UTF_8) }
+        // 统一成 LF：Windows 检出（core.autocrlf）会把 .tmpl 变 CRLF，
+        // 渲染结果就会被 CRLF 污染，与 RuntimeTimeContext.HEADER 等按 \n 断言的常量不一致。
+        stream.use { it.readBytes().toString(Charsets.UTF_8) }.replace("\r\n", "\n")
     }
 }

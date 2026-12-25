@@ -1,0 +1,14 @@
+# 统一文本文件行尾为 LF：Windows（core.autocrlf=true）检出时若转成 CRLF，
+# 提示词模板渲染结果会带上 \r，与按 \n 断言的常量 / 测试不一致（CI 上真实踩过）。
+* text=auto eol=lf
+
+# 二进制资产不做行尾转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.jar binary
+*.apk binary
+*.so binary
+*.dll binary
+*.zip binary
