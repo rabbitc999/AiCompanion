@@ -35,12 +35,30 @@ jobs:
       - name: 准备 Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: 准备 Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: 安装 Android 35 平台与构建工具
+      # 不用 android-actions/setup-android@v3：它在 runner 上会跑 sdkmanager "tools"，
+      # 而新版 cmdline-tools 已移除 tools 包，直接让 job 挂掉。这里手动装 cmdline-tools 与平台。
+      - name: 安装 Android SDK（35 平台 + 构建工具）
         shell: pwsh
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sdk = Join-Path $env:RUNNER_TEMP 'android-sdk'
+          $zip = Join-Path $env:RUNNER_TEMP 'cmdline-tools.zip'
+          if (-not (Test-Path $zip)) {
+            Invoke-WebRequest -Uri 'https://dl.google.com/android/repository/commandlinetools-win-12266719_latest.zip' -OutFile $zip
+          }
+          $tmp = Join-Path $sdk 'cmdline-tools-tmp'
+          Expand-Archive -Path $zip -DestinationPath $tmp -Force
+          $latest = Join-Path $sdk 'cmdline-tools\latest'
+          New-Item -ItemType Directory -Force -Path $latest | Out-Null
+          Move-Item (Join-Path $tmp 'cmdline-tools\*') $latest -Force
+          Remove-Item $tmp -Recurse -Force
+          $sdkm = Join-Path $latest 'bin\sdkmanager.bat'
+          $yes = (1..20 | ForEach-Object { 'y' }) -join "`n"
+          $yes | & $sdkm "--sdk_root=$sdk" --licenses | Out-Null
+          & $sdkm "--sdk_root=$sdk" 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+          if ($LASTEXITCODE -ne 0) { throw "sdkmanager 安装 Android 35 失败：$LASTEXITCODE" }
+          "ANDROID_HOME=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ANDROID_SDK_ROOT=$sdk" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: 缓存 Cargo
         uses: actions/cache@v4
