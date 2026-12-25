@@ -83,24 +83,17 @@
                 <include
                     android:id="@+id/rowBackground"
                     layout="@layout/item_settings_row" />
-            </LinearLayout>
 
-            <!-- ===== 查找聊天记录（QQ 分类查找：内容 / 日期 / 图片 / 文件） ===== -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
+                <View
+                    style="@style/QqRowDivider" />
 
                 <include
                     android:id="@+id/rowSearch"
                     layout="@layout/item_settings_row" />
-            </LinearLayout>
 
-            <!-- ===== 导出 ===== -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
+                <View
+                    style="@style/QqRowDivider" />
+
                 <include
                     android:id="@+id/rowCopy"
                     layout="@layout/item_settings_row" />
@@ -112,8 +105,13 @@
                 <include
                     android:id="@+id/rowExportCharacter"
                     layout="@layout/item_settings_row" />
+            </LinearLayout>
 
-                <View style="@style/QqRowDivider" />
+            <!-- ===== 导出 ===== -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:paddingTop="@dimen/gap_4"
+                android:paddingBottom="@dimen/gap_4">
 
                 <include
                     android:id="@+id/rowExportMd"

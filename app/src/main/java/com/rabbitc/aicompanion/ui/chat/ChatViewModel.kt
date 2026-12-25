@@ -1587,6 +1587,7 @@ class ChatViewModel(
     /**
      * 沉默闸门：返回 true 表示这一轮已经被沉默接管，不要再调 API。
      *
+     * 允许沉默开启即允许哄好，不再有独立的「允许哄好」开关；
      * 哄成功只缓和对立情绪、记一次安抚次数；失败只记次数，不假装成功。
      */
     private suspend fun handleSilenceGate(
@@ -1601,10 +1602,7 @@ class ChatViewModel(
         if (!SilenceController.isSilent(state, silenceEnabled)) return false
         val silence = state.silence ?: return false
         val now = System.currentTimeMillis()
-        val comfortEnabled = db.appSettingsDao().getBool(
-            ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
-        )
-        if (comfortEnabled && Appraisal.isSoothing(input)) {
+        if (Appraisal.isSoothing(input)) {
             val success = SilenceController.sootheBreaks(silence)
             val count = if (success) 0 else silence.sootheCount + 1
             db.moodEventDao().insert(

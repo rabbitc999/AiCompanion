@@ -126,7 +126,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
 
     /** 导出模式：复用复制页的排版，换标题/按钮文案并打开「是否继承」开关。 */
     private fun configureExportMode() {
-        binding.headTitle.text = "导出角色"
+        binding.headTitle.text = "导出角色信息"
         binding.btnSave.text = "导出"
         binding.inheritNameSwitch.visibility = View.VISIBLE
         binding.inheritRelationSwitch.visibility = View.VISIBLE
@@ -181,7 +181,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         source = null
         profile = prof
 
-        binding.headTitle.text = "导入角色"
+        binding.headTitle.text = "导入角色信息"
         binding.btnSave.text = "导入"
         binding.copyMemoryLabel.text = "导入聊天记忆"
         binding.copyMemorySwitch.isChecked = file.memory != null

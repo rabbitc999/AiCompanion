@@ -123,7 +123,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
         )
         bindDisplaySwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
-        bindDisplaySwitch(binding.comfortSwitch, ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT)
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
         bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         bindDisplaySwitch(
@@ -193,9 +192,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     moodEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
                     ),
-                    comfortEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_COMFORT_ENABLED, ProactivePolicy.DEFAULT_COMFORT,
-                    ),
                     locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
                     silenceEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
@@ -216,7 +212,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             binding.showRelationKindSwitch.isChecked = s.kind
             binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
             binding.moodSwitch.isChecked = s.moodEnabled
-            binding.comfortSwitch.isChecked = s.comfortEnabled
             binding.lockSwitch.isChecked = s.locked
             binding.silenceSwitch.isChecked = s.silenceEnabled
             binding.reduceCareSwitch.isChecked = s.reduceCare
@@ -233,7 +228,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val kind: Boolean,
         val stripPunctuation: Boolean,
         val moodEnabled: Boolean,
-        val comfortEnabled: Boolean,
         val locked: Boolean,
         val silenceEnabled: Boolean,
         val reduceCare: Boolean,

@@ -69,58 +69,19 @@
                     android:id="@+id/lockSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="锁定关系" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/comfortSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="允许哄好" />
+                    android:text="不让Ta修改关系" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/silenceSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="允许沉默" />
+                    android:text="开启已读不回" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/reduceCareSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:text="减少关心频率" />
-            </LinearLayout>
-
-            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginBottom="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="聊天摘要" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/chatSummarySwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="启用聊天摘要" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/chatSummaryThinkingSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="压缩时开启思考" />
-            </LinearLayout>
-
-
-            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginBottom="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="主动消息" />
 
                 <LinearLayout style="@style/QqRow">
 
@@ -207,6 +168,28 @@
                         android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
+            </LinearLayout>
+
+            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
+            <LinearLayout
+                style="@style/QqCard"
+                android:layout_marginBottom="@dimen/gap_12">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="聊天摘要" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/chatSummarySwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="启用聊天摘要" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/chatSummaryThinkingSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="压缩时开启思考" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

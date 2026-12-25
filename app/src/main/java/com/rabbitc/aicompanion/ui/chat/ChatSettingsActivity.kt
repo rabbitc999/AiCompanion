@@ -177,9 +177,9 @@ class ChatSettingsActivity : AppCompatActivity() {
         bindRow(binding.rowSummary, R.drawable.ic_chat, "聊天记忆")
         bindRow(binding.rowBackground, R.drawable.ic_palette, "聊天背景")
         bindRow(binding.rowSearch, R.drawable.ic_search, "查找聊天记录")
-        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出为 Markdown")
-        bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出为纯文本")
-        bindRow(binding.rowExportCharacter, R.drawable.ic_robot, "导出角色")
+        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出聊天记录（Markdown）")
+        bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出聊天记录（纯文本）")
+        bindRow(binding.rowExportCharacter, R.drawable.ic_robot, "导出角色信息")
     }
 
     /**
