@@ -20,7 +20,6 @@ class FilePromptTest {
     private fun companion() = CompanionEntity(
         name = "小雪",
         personalityJson = "{}",
-        relationshipStage = "亲密",
     )
 
     private fun doc(name: String = "报告.txt", text: String = "第一行\n第二行") =

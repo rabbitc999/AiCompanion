@@ -22,7 +22,7 @@ class CareFrequencyTest {
         name = "小雪",
         personalityJson = RelationCodec.write(
             "{}",
-            RelationProfile(RelationKind.BESTIE, 50),
+            RelationProfile(RelationKind.BESTIE),
         ),
     )
 

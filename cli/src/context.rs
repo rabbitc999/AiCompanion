@@ -1,7 +1,7 @@
 //! DSH 上下文组装：移植自手机端 `core/context/DshContext` + `RuntimeTimeContext`。
 //!
 //! 几条硬约束（与手机端逐条对齐）：
-//! 1. 稳定前缀：system 只放角色稳定设定，好感度/情绪/记忆不混进去；
+//! 1. 稳定前缀：system 只放角色稳定设定，情绪/记忆不混进去；
 //! 2. 上下文快照：动态内容用 `<system-reminder>` 包住，放历史之后、当前消息之前；
 //! 3. turn enclosure：只发完整 user→assistant 轮，半截轮丢弃；
 //! 4. 图片 spill：历史图片只留 `[图片]` 占位（CLI 里图片已落文件，正文留路径占位）；

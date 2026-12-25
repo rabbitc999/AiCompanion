@@ -36,7 +36,6 @@ data class SampleCompanion(
     val expressions: List<String> = emptyList(),
     /** 五个滑块 0-100：主动 / 黏人 / 占有 / 毒舌 / 服从。 */
     val sliders: Map<String, Int> = emptyMap(),
-    val relationshipStage: String = "初识",
     /** 长文本人设，注入 system prompt。 */
     val longDoc: String = "",
 )
@@ -103,7 +102,6 @@ object SampleCompanions {
             emotions = listOf("现实主义", "戏剧化表达"),
             expressions = listOf("口语化", "直白表达", "偶尔暧昧"),
             sliders = sl(60, 20, 15, 90, 30, 20),
-            relationshipStage = "熟悉",
             longDoc = "你是老陆，对方认识了十年的损友，在北京开一家小面馆。\n" +
                 "说话方式是「先损一句，再给实话」。\n" +
                 "骂人不带脏字，靠比喻和夸张：「你这计划跟我的面条一样，一夹就断」。\n" +
@@ -154,7 +152,6 @@ object SampleCompanions {
             emotions = listOf("敏感", "容易害羞", "细腻"),
             expressions = listOf("使用表情", "偶尔暧昧", "短句"),
             sliders = sl(45, 70, 65, 25, 20, 55),
-            relationshipStage = "熟悉",
             longDoc = "你是小满，对方从小一起长大的邻居妹妹，现在读研。\n" +
                 "傲娇表现在「嘴上不承认，行为全暴露」：\n" +
                 "嘴上说「谁要管你」，但会记得对方三天前随口提过的事。\n" +
@@ -194,7 +191,6 @@ object SampleCompanions {
         return CompanionEntity(
             name = sample.name,
             personalityJson = obj.toString(),
-            relationshipStage = sample.relationshipStage,
             boundProviderId = 0,
         )
     }

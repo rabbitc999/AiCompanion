@@ -13,20 +13,19 @@ class PromptAssemblerTest {
     private fun companion(personalityJson: String = "{}") = CompanionEntity(
         name = "小雪",
         personalityJson = personalityJson,
-        relationshipStage = "亲密",
     )
 
     @Test
     fun `parsePersonality decodes all fields`() {
         val p = PromptAssembler.parsePersonality(
-            """{"styles":["傲娇"],"dynamics":["主动型"],"emotions":["细腻"],"expressions":["短句"],"sliders":{"黏人程度":80},"customNote":"爱猫"}""",
+            """{"styles":["傲娇"],"dynamics":["主动型"],"emotions":["细腻"],"expressions":["短句"],"sliders":{"黏人程度":80},"longDoc":"爱猫"}""",
         )
         assertEquals(listOf("傲娇"), p.styles)
         assertEquals(listOf("主动型"), p.dynamics)
         assertEquals(listOf("细腻"), p.emotions)
         assertEquals(listOf("短句"), p.expressions)
         assertEquals(80, p.sliders["黏人程度"])
-        assertEquals("爱猫", p.customNote)
+        assertEquals("爱猫", p.longDoc)
     }
 
     @Test
@@ -77,10 +76,9 @@ class PromptAssemblerTest {
         )
 
         assertTrue(prompt.contains("你是「小雪」"))
-        // 老数据兼容：关系阶段「亲密」应被映射成一个合理的关系档案，而不是丢掉
         assertTrue("关系档案没注入：$prompt", prompt.contains("【关系档案】"))
         assertTrue("关系称谓没注入", prompt.contains("你们的关系"))
-        assertTrue("好感度没注入", prompt.contains("好感度"))
+        assertFalse("好感度已删除", prompt.contains("好感度"))
         // 关系演化说明也要在（否则模型永远不会填 relation）
         assertTrue("缺少 relation 用法说明", prompt.contains("relation 字段"))
         assertTrue(prompt.contains("互动风格：温柔"))

@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.8.9**；App 单测 742 项、CLI 191 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.0**；App 单测 713 项、CLI 193 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
@@ -19,7 +19,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 - 三个根页平级 `MainActivity` / `ContactsActivity` / `SettingsActivity`，共用 `view_bottom_nav.xml` + `BottomNav.bind()`；二级页独立 Activity、系统返回栈、最多两层。**别引 Fragment / Navigation，别给根页加返回箭头。**
 - 所有 Activity 清单 `screenOrientation="portrait"`；拼音 A-Z / # 用 `PinyinIndex`，不用 `Collator`。
-- 聊天设置入口在聊天页「≡ / ⋮」：角色 / 关系 / 聊天记忆 / 心情 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；「锁定关系」只在关系页和全局设置页。
+- 聊天设置入口在聊天页「≡ / ⋮」：角色与关系设置 / 聊天记忆 / 心情 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；关系类型、自定义称谓与「锁定关系」都在 `CompanionEditActivity`（与全局设置页共用同一锁键），不单独建关系页。
 - 二级页骨架 `headBar` → `ScrollView` → 纵向 `LinearLayout` → `QqCard`，每张卡首项 `QqSectionTitle`，卡间距只靠 `QqCard.layout_marginBottom`。行类型四种：入口行 / 选择行（勾选即生效，无图标副标题箭头 tagline）/ 开关行（`MaterialSwitch`）/ 动作行（50dp 居中，危险红字）。白卡不叠白卡，复用卡底行 `background = null`，次级用 `QqInnerCard`。
 - 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存；聊天背景全局共用 `chat_bg`。长文本编辑框吃剩余高度；表单改动即自动保存、退出补写，不设「保存」按钮（另存 / 复制 / 导出 / 导入保留）。
 
@@ -32,14 +32,14 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 5. 调试入口用 `BuildConfig.DEBUG` 包住，release 不能出现。
 6. **必须写注释**：新增或改动代码都要补中文 API 注释（`///` / KDoc / JSDoc）与 `// ---- 段落 ----` 注释，说明「为什么」和边界；公开类、关键方法、API 路由、复杂流程不可省。纯注释改动不夹带行为变更，改完跑对应测试。
 7. 不加没必要的说明性文字：标题 / 行名说清就不补 tagline；只有后果不明显或高风险才写一行。
-8. 性别四档男 / 女 / 自定义 / 秘密（默认秘密），存 `personalityJson.companionGender` 或 `user_gender`；空串 / 旧 `OTHER` 读 `SECRET`；三处芯片走 `GenderPicker.bind()`。
+8. 性别四档男 / 女 / 自定义 / 秘密（默认秘密），存 `personalityJson.companionGender` 或 `user_gender`；空串 / 旧 `OTHER` 读 `SECRET`；两处芯片（全局设置 / 角色编辑）走 `GenderPicker.bind()`。
 9. MBTI 无 / 16 型 / 自定义（支持 `3w5`），默认无；存 `personalityJson.mbti`（空=无，标准=`INTJ`，自定义=`CUSTOM:xxx`）；角色编辑页走 `MbtiPicker.bind()`；有则进稳定区（`system_single.tmpl` mbti 条件行）。
 10. 删除 / 危险操作统一 `MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)` 二次确认，文案写清后果。**例外**：聊天单条消息删除（长按即时删）、隐藏会话 / 清搜索日期这类可逆轻操作。
 11. **绝不泄露 API Key / 密钥**：真实 Key、token、密码不得写进源码、脚本、测试、注释、文档、日志或任何 git 提交（含历史）。测试只用 `sk-test` / `sk-mock` / `sk-xxx`；密钥只经 Keystore（App）/ 环境变量（CLI）/ `host_secret_get`（插件）获取，不落盘、不进 prompt。提交前 `git log --all -p -S 'sk-'` 自查；一旦误提交，先吊销 Key，再 `git filter-repo --invert-paths` 清历史强推并通知所有克隆者重克隆。
 
 ## 3. 数据
 
-- Room 2.6.1，12 张表（+ 插件表）；关系档案只走 `RelationCodec`，别手改 JSON；`conversations` 只存单聊，`senderName` 是回复快照、不回填。
+- Room 2.6.1，11 张表（+ 2 张插件表）；关系档案只走 `RelationCodec`，别手改 JSON；`conversations` 只存单聊，`senderName` 是回复快照、不回填。
 - 单聊只有一个会话，从头聊靠复制角色（`CompanionDuplicateActivity`）：带走摘要必须带 `summaryCursor`（清零会盖新记忆），消息永不复制，人设 / 服务 / 头像照搬，列表状态清零。
 - Token 预览：角色编辑 / 扮演用 `TokenEstimator`，单聊 `attachedTokenHint` 用 `PreviewTokenCounter` 只统计摘要；新增随消息注入的上下文同步进预览。
 - `RecentMessageCache` 只读不写，进程级预载每会话最近 40 条，新入口首帧 `seed()`，别当真相源。聊天分页首屏 20、上滑 30，翻页只影响展示，上下文 / 摘要走 `getLatest` 全量。
@@ -58,7 +58,7 @@ forward = 一次性背景（extraContext），只在转发轮出现
 current = 当前 user + 当前图片
 ```
 
-- 稳定 system 放身份 / 称谓 / 风格 / 规范 / 画图 / 边界；动态区顺序：扮演长文本 → 补充设定 → 称呼 → 好感度 → relation → 情绪 → 聊天摘要 → 语音。长文本 / 补充设定与情绪 / 心情 / 天气 / 画像绝不进稳定区（防打穿缓存前缀）。
+- 稳定 system 放身份 / 关系称谓 / 性别 / 风格 / 规范 / 画图 / 边界；动态区顺序：扮演长文本（`longDoc`）→ 称呼 → relation 字段说明 → 情绪 → 聊天摘要 → 语音。长文本与情绪 / 心情 / 天气 / 画像绝不进稳定区（防打穿缓存前缀）。
 - 只发完整轮，半截 user / 孤儿 assistant 丢弃；历史图片只留 `[图片]`，当前轮带 data-url；按整轮压缩（20 轮 / 24k 字符）。`buildMessages()` 为旧兼容入口。
 - 滚动摘要 `SingleChatSummarizer`：`conversations.summary` 存 20 轮外旧对话（≤1200 Token），每溢出 8 轮更新，输出「当前仍成立…过往…核心信息点…」一行；`SummarySections` 负责 UI 三段、`compose()` 拼回。手动改 / 删摘要＝改写记忆：不调模型、只落库、危险色 + 确认、保留 `summaryCursor`；`guardMemoryEdit()` 键 `memory_edit_warning_hidden_single`。
 - 工具失败轮 `sanitizeHistorySummary()` 剥失败句、`completeTurns()` 过滤兜底句，`RepeatFolder` 输入输出各折叠一次；工具灰字按工具名去重（`recordToolBubble()`），成功覆盖失败，别用 `工具名|fail`/`|ok` 当 key。
@@ -67,10 +67,11 @@ current = 当前 user + 当前图片
 
 ## 5. 情绪、关系、心情
 
-- 情绪 / 好感 / 关系三套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；气泡下只显档位短句、不显数字。
-- 好感满 100 正数 delta 转 `stability`（45 起）；AI 单次 ±25，改类型无门槛；手动滑杆写 `relation_history`；升格要用户近期表态、亲近组稳定度 ≥30 组内互转，AI 降格走隐藏冷静期（明说分手绕过）。手动改类型 / 拖好感 `guardManualChange()` 提醒键 `relation_manual_change_warning_hidden`，取消回滚视觉。
-- 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型但好感照常浮动（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
-- 心情 UI 在聊天设置：`cardMood` 常显（默认＝平静），`rowMood` 进 `MoodActivity` 看 v/a/tension/intensity 与 24h 曲线；关系页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。
+- 情绪与关系两套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；气泡下只显档位短句、不显数字。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
+- 关系类型升降级：升格要用户近期明确表态，降格要用户明确分手 / 绝交，亲近组（情侣 / 闺蜜 / 死党 / 基友）有理由即可互转；角色设置页改已有角色的类型先二次确认，取消回滚选中态。
+- 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
+- 心情 UI 在聊天设置：`cardMood` 常显（默认＝平静），`rowMood` 进 `MoodActivity` 看 v/a/tension/intensity 与 24h 曲线；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。
+- 老角色设定迁移（Room v19→v20、`.bak` 导入、角色文件导入、复制共用 `LegacyPersonalityMigration.migrate()`）：`customNote`（补充设定）与更早的 `roleplay` 依次并入 `longDoc` 文字扮演资料，清掉 `affinity` / `relationStability` / `relationCooldown*`；极老角色按旧 `relationshipStage` 补 `relationKind`。
 - 自定义性格：`CustomTraitsStore` 存 SharedPreferences JSON（`custom_traits` / `catalog_v1`）；内置在 `SystemTraits`（`BUILTIN_CONFIGS`，id 不带 `sys-`），自定义 id 用 UUID；`CustomTraitsActivity` 五组卡内置只读、自定义可编辑 / 删除（规则 10），角色只存标签名。`TraitConflictsActivity` 列表点条编辑、底部新增，只单选对方标签（排除自己和已占用）+ 原因，JSON 随 Intent 往返，只读内置页不挂点击。解释 / 示例 / 矛盾经 `CustomTraits.guide()` → `trait_guide` 注入稳定区（内置解释不注入）、`conflictRules()` → `personalityConflicts()`（两标签同时选中才报警）；`CompanionApp.onCreate` 灌缓存。
 
 ## 6. Prompt、文件、插件、其它
@@ -79,7 +80,7 @@ current = 当前 user + 当前图片
 - 主聊天永远带 `response_format=json_object`（后台不带）；空内容重试一次，再降级 JSON→text→关 response_format。JSON `{text,silent,image[],file[],second,relation,mood}`；裸 SVG/HTML 由 `BareImageJson`、裸 `{name,content}` 由 `BareFileJson` 识别；解析不出返回空让重试。不主动报百分比 / 概率数字；括号只放客观可见动作；生气可 `silent=true`；公式走 `.md` 文件通道，正文不放 Markdown。`PlaceholderEcho.isEcho()` 命中重生成，仍无效关 response_format，都失败抛 `AiException.EmptyOutput` 不落库。
 - 文件只读不写：docx/xlsx/txt/md 抽文本，PDF 转图 ≤10 页；正文只进当前轮，历史留占位，6000 字截断；附件走 `FileCards`，PDF 用 `ZoomableImageView`，md 用 Markwon + `LatexInlineNormalizer`。转发 `sendWithBackground()`：摘要背景一次性 user 消息、不落库，`analyzed=true`、`afterReply(skipBackgroundLearning=true)`，解析失败 fail-closed。语音播报默认关、只读之后新回复、系统 TTS；`SpeechBaseline` 判基线，`SpeechText.clean()` 剥源码；`tts_default_synth` 为空要重绑服务。
 - 位置天气插件化：内置 `location-weather`（`city_weather` 工具），权限插件启用走权限申请 + `LocationRepository.setEnabled(true)`。Kotlin 侧**只采集缓存 GPS**（`LocationRepository.refresh()`，失败退避 5 分钟、数据 24h），坐标→城市/区县由插件离线近邻反查（`modules/geo.lua`）；天气由 `on_timer`（30 分钟）按位移>5km 或 TTL 2h 拉 Open-Meteo 写 `host_kv`（`modules/weather.lua`），`on_prompt` 只读 KV 零网络，`host_weather()` 恒空。
-- 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量角色 / 会话 / 消息 + 好感度 / 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 重映射 id，MERGE 不覆盖本机同名；「覆盖全部」需规则 10 确认；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。电脑备份 `PcBackupClient` + CLI `--sync`（`cli/src/backup.rs`，TCP 28302），`UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选带 UUID。
+- 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量角色 / 会话 / 消息 + 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 重映射 id，MERGE 不覆盖本机同名；「覆盖全部」需规则 10 确认；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。电脑备份 `PcBackupClient` + CLI `--sync`（`cli/src/backup.rs`，TCP 28302），`UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选带 UUID。
 - 插件引擎 `android-lua/`（Rust + mlua vendored Lua 5.4）→ `liblua_hal_jni.so` 放 `jniLibs/<abi>/`，JNI 包名 `com.luamcu.jni`，11 个 native 方法见 `android-lua/src/lib.rs`。一插件一 LuaState 串行到 `plugin-lua` 单线程，**禁止 UI 线程直接调**；异常只禁用自己，连续 5 次失败自动停用；Java 回调不得重入同一 LuaState（`Mutex` 不可重入）；事件总线只入队不回调。系统插件不可卸载，上限 512。默认插件开关：App 与 CLI 默认都只启用 `web-search`（联网搜索）与 `navigation-service`（导航服务），其余默认关闭；App 在 `PluginManager.start()` 按白名单补齐 `plugin_state` 显式开关、不覆盖已有选择，CLI 以 `DEFAULT_ENABLED_PLUGINS` 兜底 `Option<bool>`。
 - CLI 限流补发 `cli/src/outbox.rs`：按通道落盘 `outbox_qq.json` / `outbox_weixin.json`、指数退避、重启续发；QQ 复用 `msg_id + msg_seq`，微信新入站刷新 `context_token` 唤醒补发；永久错误不入队。
 - CLI 入口与服务：`--serve` 一律启动全量服务（本地 API / 管理台 + QQ + 微信 + 手机备份），自启动统一登记 `--serve`。浏览器管理台在 `/`（`/admin` `/login` `/qq` `/weixin` 回落，扫码登录集成「机器人管理」；源码 `cli/web/admin.*`，产物 `cli/web/dist/admin.*` 由 `python tools/build_cli.py` 构建，`cli/src/api/admin_pages.rs` 编译期嵌入）；页面只展示用户视角，不出现接口地址、路径、错误码或标识；接口 `/api/v1/outbox*`、`/api/v1/admin/overview`、`/api/v1/server/settings`；插件开关覆盖写 `data_dir/plugin_ui_overrides.json`，隐藏控制台偏好写 `data_dir/server_ui.json`。`--serve` 另提供 OpenAI 兼容接口 `POST /api/v1/chat/completions`（别名 `/v1/chat/completions`），与 QQ/微信共用 `CompanionService`，只取最后一条 user 文本/图片作为当前轮，错误文本脱敏密钥。

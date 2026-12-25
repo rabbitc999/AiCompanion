@@ -75,7 +75,6 @@ object AssistantBubbleMigrator {
                     favorite = c.getInt(c.getColumnIndexOrThrow("favorite")) != 0,
                     createdAt = c.getLong(c.getColumnIndexOrThrow("createdAt")),
                     senderName = c.getString(c.getColumnIndexOrThrow("senderName")),
-                    relationDelta = c.getInt(c.getColumnIndexOrThrow("relationDelta")),
                     moodHint = c.getString(c.getColumnIndexOrThrow("moodHint")),
                     quoteId = c.getLong(c.getColumnIndexOrThrow("quoteId")),
                     quoteSender = c.getString(c.getColumnIndexOrThrow("quoteSender")),
@@ -102,11 +101,11 @@ object AssistantBubbleMigrator {
                         "conversationId, role, content, attachmentIds, analyzed, favorite, " +
                         "createdAt, senderId, senderName, mentions, turnIndex, relationDelta, " +
                         "moodHint, quoteId, quoteSender, quoteTime, quoteContent" +
-                        ") VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, '', 0, ?, ?, ?, ?, ?, ?)",
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, '', 0, 0, ?, ?, ?, ?, ?)",
                     arrayOf(
                         part.conversationId, part.role, part.content, part.attachmentIds,
                         if (part.analyzed) 1 else 0, if (part.favorite) 1 else 0,
-                        part.createdAt, part.senderName, part.relationDelta, part.moodHint,
+                        part.createdAt, part.senderName, part.moodHint,
                         part.quoteId, part.quoteSender, part.quoteTime, part.quoteContent,
                     ),
                 )

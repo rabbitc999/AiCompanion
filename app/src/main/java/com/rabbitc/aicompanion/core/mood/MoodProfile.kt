@@ -36,7 +36,6 @@ data class MoodProfile(
             val styles: List<String> = emptyList(),
             val emotions: List<String> = emptyList(),
             val expressions: List<String> = emptyList(),
-            val customNote: String = "",
             val sliders: Map<String, Int> = emptyMap(),
         )
 
@@ -45,7 +44,7 @@ data class MoodProfile(
             val raw = runCatching {
                 json.decodeFromString(RawPersonality.serializer(), personalityJson)
             }.getOrDefault(RawPersonality())
-            val text = (raw.styles + raw.emotions + raw.expressions + raw.customNote).joinToString(" ")
+            val text = (raw.styles + raw.emotions + raw.expressions).joinToString(" ")
             val temperament = when {
                 hasAny(text, "冷淡", "冷静", "疏离", "淡漠", "克制") -> MoodTemperament.COLD
                 hasAny(text, "敏感", "细腻", "情绪化", "玻璃心", "多愁") -> MoodTemperament.SENSITIVE

@@ -12,10 +12,8 @@ data class CompanionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
     val avatarUri: String? = null,
-    /** 人格设定 JSON：互动风格/关系动态/情绪特征/对话表达标签 + 强度滑块。 */
+    /** 人格设定 JSON：互动风格/关系动态/情绪特征/对话表达标签 + 强度滑块 + 关系类型 + 扮演资料。 */
     val personalityJson: String = "{}",
-    /** 关系阶段：初识 / 熟悉 / 亲密 / 稳定。 */
-    val relationshipStage: String = "初识",
     /** 绑定的 AI 服务配置 id，0 表示使用默认服务。 */
     val boundProviderId: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
@@ -38,30 +36,6 @@ data class CompanionEntity(
     val aiThinkingMode: Int = -1,
     /** 覆盖文件解析；-1 = 跟随服务，0 = 关，1 = 开。 */
     val aiFileParsingOverride: Int = -1,
-)
-
-/**
- * 好感度变化记录（画「从认识到现在」的曲线用）。
- *
- * 只记**变化**，不记每轮快照——一天聊 200 句只有几次数值变动，存快照纯浪费。
- * 曲线起点由 [value] - [delta] 反推（见 `AffinityCurve.from`）。
- */
-@Serializable
-@Entity(
-    tableName = "relation_history",
-    indices = [Index("companionId"), Index("at")],
-)
-data class RelationPointEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val companionId: Long,
-    /** 变化发生的时间。 */
-    val at: Long = System.currentTimeMillis(),
-    /** 变化后的值。 */
-    val value: Int,
-    /** 变化量（正=涨，负=跌）。 */
-    val delta: Int,
-    /** 为什么变：AI 的理由，或「手动调整」。 */
-    val note: String = "",
 )
 
 /** 情绪事件类型：评价、沉默开始、被哄。表是纯 append，状态变化也靠新事件表达。 */
@@ -146,8 +120,6 @@ data class MessageEntity(
     val createdAt: Long = System.currentTimeMillis(),
     /** 发送者名字快照：转发 / 导出 / 查找时显示当时的叫法，改名不回填历史。 */
     val senderName: String = "",
-    /** 本轮 relation.delta；JSON Output 后不再把哨兵写进正文，好感度提示靠这个字段。 */
-    val relationDelta: Int = 0,
     /** 本轮情绪变化提示；空 = 没有明显变化。 */
     val moodHint: String = "",
     /** 引用消息 id；0 = 没有引用。原消息删了也不影响气泡里的引用块。 */

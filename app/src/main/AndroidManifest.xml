@@ -257,18 +257,12 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 复制角色：改名字 / 关系 / 好感度，选是否带走记忆 -->
+        <!-- 复制角色：改名字 / 关系类型，选是否带走记忆 -->
         <activity
             android:name=".ui.companion.CompanionDuplicateActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
-
-        <!-- 关系页：关系类型 / 好感度曲线 / 锁定开关 -->
-        <activity
-            android:name=".ui.relation.RelationActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
 
         <!-- 心情页：档位 / 当前数值 / 24 小时曲线，从聊天设置的心情卡进入 -->
         <activity

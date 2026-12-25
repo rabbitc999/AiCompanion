@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
  * 聊天设置页（系统设置入口）：聊天显示 + 主动消息。
  *
  * 类名沿用 ProactiveSettingsActivity 不改（清单、跳转都认它），只是页面职能扩到「聊天设置」。
- * 这里和关系页的「聊天设置」卡片读写同一份全局 key，改哪边另一边都跟着变。
+ * 这里和角色编辑页的「锁定关系」开关读写同一份全局 key，改哪边另一边都跟着变。
  */
 class ProactiveSettingsActivity : AppCompatActivity() {
 
@@ -108,11 +108,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         }
 
         bindDisplaySwitch(
-            binding.hideAffinityHintsSwitch,
-            ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
-            ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-        )
-        bindDisplaySwitch(
             binding.hideMoodHintsSwitch,
             ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
             ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
@@ -157,7 +152,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
      */
     override fun onResume() {
         super.onResume()
-        // 关系页改过同样的开关，回到这里要同步勾选状态
+        // 角色设置页改过同样的开关，回到这里要同步勾选状态
         loadDisplaySettings()
     }
 
@@ -183,10 +178,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 DisplaySettings(
-                    affinity = db.appSettingsDao().getBool(
-                        ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
-                        ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-                    ),
                     mood = db.appSettingsDao().getBool(
                         ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
                         ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
@@ -221,7 +212,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     ),
                 )
             }
-            binding.hideAffinityHintsSwitch.isChecked = s.affinity
             binding.hideMoodHintsSwitch.isChecked = s.mood
             binding.showRelationKindSwitch.isChecked = s.kind
             binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
@@ -239,7 +229,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
      * DisplaySettings 类。
      */
     private data class DisplaySettings(
-        val affinity: Boolean,
         val mood: Boolean,
         val kind: Boolean,
         val stripPunctuation: Boolean,

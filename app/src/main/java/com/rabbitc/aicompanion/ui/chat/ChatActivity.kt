@@ -33,7 +33,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
-import com.rabbitc.aicompanion.core.relation.RelationProfile
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.FavoriteEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
@@ -70,7 +69,7 @@ import java.io.File
 /**
  * 单聊页（独立 Activity，参考 QQ 单聊）。
  *
- * 布局见 `res/layout/activity_chat.xml`：标题栏（头像 / 名字 / 关系阶段 / 聊天设置入口）
+ * 布局见 `res/layout/activity_chat.xml`：标题栏（头像 / 名字 / 关系类型 / 聊天设置入口）
  * + 消息区（背景可切换）+ 输入区（输入框 / 发送 / 停止 / 底部工具条）。
  *
  * 背景、置顶、导出、删记录这些「设置」类操作都收在 [ChatSettingsActivity] 里，
@@ -131,7 +130,7 @@ class ChatActivity : AppCompatActivity() {
     /** 上一帧是否在生成：用来识别「一轮刚完成」，好播一次庆祝闪光。 */
     private var wasGenerating = false
 
-    /** 单聊标题栏是否显示关系类型；关系页的开关控制，进页面/onResume 时读一次。 */
+    /** 单聊标题栏是否显示关系类型；全局聊天显示开关控制，进页面/onResume 时读一次。 */
     private var showRelationKind: Boolean = ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND
 
     /** 待发送的引用：点「引用」时记下，发送成功 / 点关闭时清掉。 */
@@ -220,11 +219,11 @@ class ChatActivity : AppCompatActivity() {
         db = AppDatabase.get(this)
 
         MetroInsets.padHead(binding.headBar)
-        // 副标题显示关系类型，点一下进关系页看好感度曲线。
+        // 副标题显示关系类型，点一下进角色与关系设置页。
         binding.subtitle.setOnClickListener {
             val id = companionId
             if (id > 0) {
-                startActivity(com.rabbitc.aicompanion.ui.relation.RelationActivity.intent(this, id))
+                startActivity(com.rabbitc.aicompanion.ui.companion.CompanionEditActivity.intent(this, id))
             }
         }
         // 底部同时避让导航栏与输入法：键盘弹起时输入框贴在键盘上
@@ -306,7 +305,7 @@ class ChatActivity : AppCompatActivity() {
         }
         binding.btnDeleteSelected.setOnClickListener { confirmDeleteSelected() }
         // 聊天记忆 / 心情 / 关系已经挪进聊天设置页的「关于 Ta」卡片，输入区只留说话相关的按钮
-        // 点头像也能进关系页（保留这个快捷入口：想看看好感度时不用绕一圈设置）
+        // 点头像也能进角色与关系设置（保留这个快捷入口，不用绕一圈设置）
         binding.btnChatSettings.setOnClickListener { openChatSettings() }
         binding.btnVoice.setOnClickListener {
             val enabled = !VoiceSettings.isTtsEnabled(this)
@@ -385,7 +384,7 @@ class ChatActivity : AppCompatActivity() {
         vm.maybeRollSummary()
         // 从聊天背景页选完回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
-        // 关系页改完「隐藏关系/心情变化」回来要立刻生效：读设置后由 setter 全量重绑历史气泡
+        // 全局设置改完「隐藏心情变化」回来要立刻生效：读设置后由 setter 全量重绑历史气泡
         lifecycleScope.launch {
             // 四项偏好一次读完：原来三次 withContext(IO) 要做三次主↔IO 往返，
             // 每次往返都会推迟下面的 setter / renderHeader。这里合并成一次 IO 连续查完，
@@ -394,7 +393,6 @@ class ChatActivity : AppCompatActivity() {
              * Prefs 类。
              */
             data class Prefs(
-                val hideAffinity: Boolean,
                 val hideMood: Boolean,
                 val showRelation: Boolean,
                 val strip: Boolean,
@@ -402,10 +400,6 @@ class ChatActivity : AppCompatActivity() {
             val p = withContext(Dispatchers.IO) {
                 val dao = db.appSettingsDao()
                 Prefs(
-                    hideAffinity = dao.getBool(
-                        ChatDisplayPolicy.KEY_HIDE_AFFINITY_HINTS,
-                        ChatDisplayPolicy.DEFAULT_HIDE_AFFINITY_HINTS,
-                    ),
                     hideMood = dao.getBool(
                         ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
                         ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
@@ -420,7 +414,7 @@ class ChatActivity : AppCompatActivity() {
                     ),
                 )
             }
-            adapter.applyDisplayPrefs(p.hideAffinity, p.hideMood, p.strip)
+            adapter.applyDisplayPrefs(p.hideMood, p.strip)
             showRelationKind = p.showRelation
             // 标题栏最后渲染，避免前面 setter 的重绑打断标题栏样式（用户定稿顺序）
             renderHeader()
@@ -888,22 +882,12 @@ class ChatActivity : AppCompatActivity() {
         } else {
             c?.name ?: "聊天"
         }
-        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进关系页的入口也随之消失）。
+        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进角色设置的入口也随之消失）。
         // 生成期间标题让位给「正在输入中」，关系副标题一并隐藏，避免两行提示叠在一起。
         binding.subtitle.isVisible = showRelationKind && !generation.generating
         binding.subtitle.text = when {
             c == null -> "还没有角色"
-            else -> {
-                // 聊天标题栏只显示关系类型（称谓），好感度收进关系页——标题栏是浏览入口，不承载数值
-                val p = com.rabbitc.aicompanion.core.relation.RelationCodec.read(c.personalityJson)
-                val profile = if (c.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
-                    p
-                } else {
-                    com.rabbitc.aicompanion.core.relation.RelationCodec
-                        .legacyStageFrom(c.relationshipStage)
-                }
-                profile.kind.label
-            }
+            else -> com.rabbitc.aicompanion.core.relation.RelationCodec.read(c.personalityJson).displayKindLabel
         }
         binding.emptyHint.isVisible = messages.isEmpty() && !generation.generating
     }
@@ -1592,17 +1576,6 @@ class ChatActivity : AppCompatActivity() {
     }
 
     // ---------- 跳转主界面二级页 ----------
-
-    /**
-     * 打开关系页（曲线 / 改类型 / 手调好感度 / 锁定）。
-     *
-     * 两个入口：工具条的关系图标、聊天页顶栏的头像。
-     */
-    private fun openRelation() {
-        if (companionId > 0) {
-            startActivity(com.rabbitc.aicompanion.ui.relation.RelationActivity.intent(this, companionId))
-        }
-    }
 
     /** 点文件进独立预览页：图片/PDF 看画面，文档看抽取的文字，还能另存到本机。 */
     private fun showFileHint(path: String) {

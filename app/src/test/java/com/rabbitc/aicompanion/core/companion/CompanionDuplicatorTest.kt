@@ -3,9 +3,7 @@ package com.rabbitc.aicompanion.core.companion
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MemoryEntity
-import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
 import com.rabbitc.aicompanion.core.data.db.SoulInsightEntity
-import com.rabbitc.aicompanion.core.relation.Affinity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import org.junit.Assert.assertEquals
@@ -16,8 +14,8 @@ import org.junit.Test
 /**
  * 复制角色的口径测试。
  *
- * 产品判断（AGENTS.md §5）：一个角色只有一段单聊，想重开就复制角色。
- * 复制页默认继承原角色的名字 / 好感度 / 关系类型，用户可以改；记忆是否带走由开关决定；
+ * 产品判断（AGENTS.md §3）：一个角色只有一段单聊，想重开就复制角色。
+ * 复制页默认继承原角色的名字 / 关系类型，用户可以改；记忆是否带走由开关决定；
  * 聊天消息永远不带。这些断言防止「复制」被做成「整个存档克隆」。
  */
 class CompanionDuplicatorTest {
@@ -30,7 +28,6 @@ class CompanionDuplicatorTest {
             {"styles":["温柔"],"longDoc":"世界观设定","relationKind":"LOVER",
              "affinity":88,"roleplay":"我们是恋人","companionGender":"女","userGender":"男"}
         """.trimIndent(),
-        relationshipStage = "稳定",
         boundProviderId = 42,
         createdAt = 1_700_000_000_000,
         updatedAt = 1_700_000_000_000,
@@ -41,48 +38,31 @@ class CompanionDuplicatorTest {
 
     private fun options(
         kind: RelationKind = RelationKind.LOVER,
-        affinity: Int = 88,
         copyMemory: Boolean = true,
-    ) = CompanionDuplicator.DuplicateOptions("小糖果 副本", kind, affinity, copyMemory)
+    ) = CompanionDuplicator.DuplicateOptions("小糖果 副本", kind, copyMemory)
 
     @Test
-    fun `copy inherits the edited affinity and kind`() {
+    fun `copy inherits the kind and genders`() {
         val fresh = CompanionDuplicator.buildCopy(source(), options(), now = 2_000_000_000_000)
         val relation = RelationCodec.read(fresh.personalityJson)
 
-        // 复制页默认值继承原角色：好感度 88、关系类型情侣
-        assertEquals(88, relation.affinity)
         assertEquals(RelationKind.LOVER, relation.kind)
-        assertEquals("我们是恋人", relation.roleplay)
         assertEquals("女", relation.companionGender)
         assertEquals("男", relation.userGender)
+        assertFalse("好感度字段不应留在复制后的角色里", fresh.personalityJson.contains("affinity"))
     }
 
     @Test
-    fun `copy applies user edits to affinity and kind`() {
+    fun `copy applies user edit to kind`() {
         val fresh = CompanionDuplicator.buildCopy(
             source(),
-            options(kind = RelationKind.BESTIE, affinity = 60),
+            options(kind = RelationKind.BESTIE),
             now = 2_000_000_000_000,
         )
         val relation = RelationCodec.read(fresh.personalityJson)
 
-        assertEquals(60, relation.affinity)
         assertEquals(RelationKind.BESTIE, relation.kind)
-        // 阶段跟好感度档位走，不跟关系类型走
-        assertEquals("熟悉", fresh.relationshipStage)
-    }
-
-    @Test
-    fun `copy clamps affinity into range`() {
-        val high = CompanionDuplicator.buildCopy(
-            source(), options(affinity = 999), now = 2_000_000_000_000,
-        )
-        val low = CompanionDuplicator.buildCopy(
-            source(), options(affinity = -999), now = 2_000_000_000_000,
-        )
-        assertEquals(Affinity.MAX, RelationCodec.read(high.personalityJson).affinity)
-        assertEquals(Affinity.MIN, RelationCodec.read(low.personalityJson).affinity)
+        assertEquals("女", relation.companionGender)
     }
 
     @Test
@@ -96,7 +76,6 @@ class CompanionDuplicatorTest {
         assertTrue(fresh.personalityJson.contains("\"温柔\""))
         assertTrue(fresh.personalityJson.contains("世界观设定"))
 
-        assertEquals("亲密", fresh.relationshipStage)
         assertEquals(2_000_000_000_000, fresh.createdAt)
         assertEquals(2_000_000_000_000, fresh.updatedAt)
         assertFalse(fresh.pinned)
@@ -105,16 +84,17 @@ class CompanionDuplicatorTest {
     }
 
     @Test
-    fun `copy clears hidden cooldown state`() {
-        val withCooldown = source().copy(
+    fun `copy clears obsolete hidden state`() {
+        val withObsolete = source().copy(
             personalityJson = """
                 {"relationKind":"LOVER","affinity":80,
                  "relationCooldownTarget":"FRIEND","relationCooldownTurns":2}
             """.trimIndent(),
         )
-        val fresh = CompanionDuplicator.buildCopy(withCooldown, options(), now = 2_000_000_000_000)
+        val fresh = CompanionDuplicator.buildCopy(withObsolete, options(), now = 2_000_000_000_000)
 
         assertFalse(fresh.personalityJson.contains("relationCooldown"))
+        assertFalse(fresh.personalityJson.contains("affinity"))
     }
 
     @Test
@@ -123,9 +103,10 @@ class CompanionDuplicatorTest {
         val fresh = CompanionDuplicator.buildCopy(source, options(), now = 2_000_000_000_000)
 
         assertTrue(fresh.personalityJson.contains("\"styles\":[\"温柔\"]"))
-        assertTrue(fresh.personalityJson.contains("\"longDoc\":\"世界观设定\""))
-        assertEquals("稳定", source.relationshipStage)
-        assertEquals(88, RelationCodec.read(source.personalityJson).affinity)
+        assertTrue("原扮演资料保留", fresh.personalityJson.contains("世界观设定"))
+        assertTrue("老 roleplay 字段并入 longDoc 不丢字", fresh.personalityJson.contains("我们是恋人"))
+        assertFalse("旧 roleplay 键应已清理", fresh.personalityJson.contains("\"roleplay\""))
+        assertEquals(RelationKind.LOVER, RelationCodec.read(source.personalityJson).kind)
     }
 
     @Test
@@ -137,7 +118,6 @@ class CompanionDuplicatorTest {
             sourceConversation = conv,
             sourceMemories = emptyList(),
             sourceInsights = emptyList(),
-            sourcePoints = emptyList(),
             targetCompanionId = 9,
             targetName = "小糖果 副本",
             now = 2_000_000_000_000,
@@ -171,14 +151,12 @@ class CompanionDuplicatorTest {
     }
 
     @Test
-    fun `memory copy re-keys insights and relation points`() {
+    fun `memory copy re-keys insights`() {
         val insight = SoulInsightEntity(id = 5, companionId = 7, dimension = "沟通方式", description = "直来直去")
-        val point = RelationPointEntity(id = 6, companionId = 7, value = 88, delta = 3, note = "聊得来")
         val copy = CompanionDuplicator.buildMemoryCopy(
             sourceConversation = null,
             sourceMemories = emptyList(),
             sourceInsights = listOf(insight),
-            sourcePoints = listOf(point),
             targetCompanionId = 9,
             targetName = "副本",
             now = 2_000_000_000_000,
@@ -188,8 +166,5 @@ class CompanionDuplicatorTest {
         assertEquals(0, copy.conversation.summaryCursor)
         assertEquals(0L, copy.insights[0].id)
         assertEquals(9L, copy.insights[0].companionId)
-        assertEquals(0L, copy.relationPoints[0].id)
-        assertEquals(9L, copy.relationPoints[0].companionId)
-        assertEquals(88, copy.relationPoints[0].value)
     }
 }

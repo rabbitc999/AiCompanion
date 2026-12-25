@@ -25,7 +25,6 @@ import com.rabbitc.aicompanion.core.data.db.getInt
 import com.rabbitc.aicompanion.core.data.db.setInt
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
-import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
 import com.rabbitc.aicompanion.core.mood.Appraisal
 import com.rabbitc.aicompanion.core.mood.MoodDirective
@@ -34,7 +33,6 @@ import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.mood.MoodState
 import com.rabbitc.aicompanion.core.mood.ProactivePolicy
 import com.rabbitc.aicompanion.core.mood.SilenceController
-import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
@@ -1516,7 +1514,6 @@ class ChatViewModel(
                 role = "assistant",
                 content = body,
                 attachmentIds = generated.joinToString(",") { it.toString() },
-                relationDelta = reply.relation?.delta ?: 0,
                 moodHint = moodHint,
             ),
         )
@@ -1590,7 +1587,7 @@ class ChatViewModel(
     /**
      * 沉默闸门：返回 true 表示这一轮已经被沉默接管，不要再调 API。
      *
-     * 哄成功给 +2 好感度（比平常 +5 小，但比不哄好）；失败只记次数，不假装成功。
+     * 哄成功只缓和对立情绪、记一次安抚次数；失败只记次数，不假装成功。
      */
     private suspend fun handleSilenceGate(
         companion: CompanionEntity,
@@ -1615,7 +1612,6 @@ class ChatViewModel(
             )
             refreshMood(companion)
             if (success) {
-                applyAffinityBonus(companion, 2, "哄好了")
                 return false // 继续正常回复，语气由 MoodPrompt 的「刚缓过来」带余温
             }
             insertSilencePlaceholder(conversationId, "她还没缓过来")
@@ -1645,50 +1641,23 @@ class ChatViewModel(
         db.conversationDao().touch(conversationId)
     }
 
-    /** 把一次关系变化写回档案；好感度变化才记曲线。 */
+    /** 把一次关系类型变化写回档案。 */
     private suspend fun commitRelation(
         fresh: CompanionEntity,
         current: com.rabbitc.aicompanion.core.relation.RelationProfile,
         updated: com.rabbitc.aicompanion.core.relation.RelationProfile,
         note: String,
     ) {
-        val stage = when (updated.tier) {
-            AffinityTier.HOSTILE, AffinityTier.COLD, AffinityTier.STRANGER -> "初识"
-            AffinityTier.ACQUAINTED, AffinityTier.CLOSE -> "熟悉"
-            AffinityTier.INTIMATE -> "亲密"
-            AffinityTier.DEVOTED -> "稳定"
-        }
         db.companionDao().upsert(
             fresh.copy(
                 personalityJson = RelationCodec.write(fresh.personalityJson, updated),
-                relationshipStage = stage,
                 updatedAt = System.currentTimeMillis(),
             ),
         )
-        val diff = updated.affinity - current.affinity
-        if (diff != 0) {
-            db.relationPointDao().insert(
-                RelationPointEntity(
-                    companionId = fresh.id,
-                    value = updated.affinity,
-                    delta = diff,
-                    note = note.take(60),
-                ),
-            )
-        }
-        android.util.Log.i("Relation", "关系演化：${current.summary()} -> ${updated.summary()}（$note）")
-    }
-
-    /** 哄好之后的小额正反馈。 */
-    private suspend fun applyAffinityBonus(companion: CompanionEntity, delta: Int, reason: String) {
-        val fresh = db.companionDao().getById(companion.id) ?: return
-        val current = RelationCodec.read(fresh.personalityJson)
-        val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-        if (locked) return
-        val (updated, note) = RelationRules.apply(
-            current, RelationDirective(delta = delta, reason = reason), RelationPolicy(locked = false),
+        android.util.Log.i(
+            "Relation",
+            "关系变化：${current.displayKindLabel} -> ${updated.displayKindLabel}（$note）",
         )
-        if (updated != current) commitRelation(fresh, current, updated, note)
     }
 
     /**
@@ -1704,11 +1673,11 @@ class ChatViewModel(
         val fresh = db.companionDao().getById(companion.id) ?: return false
         val current = RelationCodec.read(fresh.personalityJson)
         val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-        // 升格要有用户近期表态、降格要走隐藏冷静期：用本轮自己的会话，不受后台期间切换角色影响
+        // 升格 / 降格都要看用户近期表态：用本轮自己的会话，不受后台期间切换角色影响
         val recentUserTexts = db.messageDao().getLatest(conversationId, RECENT_RELATION_TEXTS)
             .asReversed()
             .filter { it.role == "user" }
-            .map { com.rabbitc.aicompanion.core.relation.RelationDirective.parseAndStrip(it.content).first }
+            .map { RelationDirective.parseAndStrip(it.content).first }
         val (updated, note) = RelationRules.apply(
             current, directive, RelationPolicy(locked = locked), recentUserTexts,
         )
@@ -1937,7 +1906,7 @@ class ChatViewModel(
         private const val MAX_TOOL_ROUNDS = 4
         private const val MAX_SKILL_INJECT_CHARS = 3_000
         private const val MAX_TOOL_RESULT_CHARS = 6_000
-        /** 判断升格表态 / 降格冷静期时回看的最近消息条数。 */
+        /** 判断升格表态 / 明确分手降格时回看的最近消息条数。 */
         private const val RECENT_RELATION_TEXTS = 10
         /**
          * 「我去查一下」「帮你搜搜」「我给你画个图」这种只表态不调用工具的短回复。

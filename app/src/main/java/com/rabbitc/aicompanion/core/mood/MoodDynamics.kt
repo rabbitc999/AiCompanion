@@ -154,7 +154,7 @@ object MoodDynamics {
 
     /**
      * 把模型声明的情绪变成一条事件；变化太小就不记。
-     * 同一评价在 6 小时内重复出现，第二次起减半（和好感度 MAX_STEP 同一套防刷思路）。
+     * 同一评价在 6 小时内重复出现，第二次起减半，避免反复同类评价把情绪推满。
      */
     fun applyDirective(
         current: MoodState,

@@ -1,14 +1,14 @@
-package com.rabbitc.aicompanion.ui.relation
+package com.rabbitc.aicompanion.ui.mood
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 曲线插值：平滑但要**如实**。
+ * 情绪曲线插值：平滑但要**如实**。
  *
- * 用户要的是「关系是连续的」那种观感，但平滑不能把数据画错。所以这里钉死两条：
- * 1. **经过每一个原始点**——曲线在节点处必须等于实际好感度；
+ * 平滑不能把数据画错。所以这里钉死两条：
+ * 1. **经过每一个原始点**——曲线在节点处必须等于实际采样值；
  * 2. **不越界**——Catmull-Rom 在急转处会 overshoot，不能把 -95 画到 -105。
  */
 class CurveInterpolatorTest {
@@ -28,11 +28,10 @@ class CurveInterpolatorTest {
 
     @Test
     fun `curve passes through every original point`() {
-        val values = listOf(30, 45, 20, 78, 62)
+        val values = listOf(-80, 45, -20, 78, 62)
         val samples = CurveInterpolator.interpolate(values, samplesPerSegment = 8)
         val n = values.size
 
-        // 每个原始点对应的采样位置是 i/(n-1)
         for (i in 0 until n) {
             val targetX = i.toFloat() / (n - 1)
             val hit = samples.minByOrNull { kotlin.math.abs(it[0] - targetX) }!!
@@ -73,7 +72,6 @@ class CurveInterpolatorTest {
 
     @Test
     fun `smooth curve does not flatten a sharp drop`() {
-        // 从 80 猛跌到 10：插值后必须仍然有明显落差，不能被抹平成缓坡
         val samples = CurveInterpolator.interpolate(listOf(80, 80, 10, 10), 8)
         val minY = samples.minOf { it[1] }
         val maxY = samples.maxOf { it[1] }
@@ -93,7 +91,6 @@ class CurveInterpolatorTest {
         val n = 4
         val per = 8
         val samples = CurveInterpolator.interpolate(List(n) { 10 }, per)
-        // n-1 段 * per + 收尾那一个点
         assertEquals((n - 1) * per + 1, samples.size)
     }
 }

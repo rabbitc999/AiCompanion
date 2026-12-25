@@ -14,7 +14,6 @@ class ConversationListUiTest {
             ChatListRow(
                 companionId = 1L,
                 companionName = "小兔",
-                relationshipStage = "亲密",
                 avatarRef = null,
                 conversationId = 10L,
                 updatedAt = 100L,

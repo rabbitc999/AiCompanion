@@ -4,13 +4,13 @@
 //! ```json
 //! {"text":"正文","silent":false,"image":[{"type":"svg","content":"<svg ...>"}],
 //!  "file":[{"name":"笔记.md","content":"..."}],
-//!  "relation":{"kind":"BRO","delta":2,"reason":"..."},
+//!  "relation":{"kind":"BRO","reason":"..."},
 //!  "mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"..."}}
 //! ```
 //! CLI 端复用同一套协议，保证「提示词和手机一致」时模型输出格式也一致。
 //! 解析必须容错：模型可能套 ```json 围栏、前后加解释、输出被截断、LaTeX 里有非法转义。
 
-use crate::companion::{RelationDirective, RelationKind, AI_MAX_STEP};
+use crate::companion::{RelationDirective, RelationKind};
 use crate::mood::{MoodDirective, MIN_RECORDED_DELTA};
 use serde_json::Value;
 
@@ -308,7 +308,7 @@ fn parse_files(value: Option<&Value>) -> Vec<ReplyFile> {
     }).take(5).collect()
 }
 
-/// 解析 relation 对象，仅接受显式枚举名或中文标签，delta 限制在 ±AI_MAX_STEP。
+/// 解析 relation 对象，仅接受显式枚举名或中文标签；只改称谓，不带好感度增量。
 fn parse_relation(value: Option<&Value>) -> Option<RelationDirective> {
     let o = value?.as_object()?;
     let kind_raw = o.get("kind").and_then(|v| v.as_str()).unwrap_or("").trim();
@@ -320,11 +320,8 @@ fn parse_relation(value: Option<&Value>) -> Option<RelationDirective> {
     } else {
         None
     };
-    let delta = o.get("delta").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-    let delta = delta.clamp(-AI_MAX_STEP, AI_MAX_STEP);
     let reason = o.get("reason").and_then(|v| v.as_str()).unwrap_or("").chars().take(60).collect();
-    let d = RelationDirective { kind: resolved, delta, reason };
-    if d.kind.is_none() && d.delta == 0 { None } else { Some(d) }
+    resolved.map(|kind| RelationDirective { kind: Some(kind), reason })
 }
 
 /// 解析 mood 对象，v/a 变化均不足阈值时视为无变化返回 None。
@@ -462,11 +459,11 @@ mod tests {
     /// 验证完整 JSON 回复能被解析出正文、图片、关系与情绪。
     #[test]
     fn parse_full_json() {
-        let raw = r#"{"text":"你好呀","silent":false,"image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","delta":5,"reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
+        let raw = r#"{"text":"你好呀","silent":false,"image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
         let r = parse(raw);
         assert_eq!(r.text, "你好呀");
         assert_eq!(r.images.len(), 1);
-        assert_eq!(r.relation.as_ref().unwrap().delta, 5);
+        assert_eq!(r.relation.as_ref().unwrap().reason, "够意思");
         assert!(r.mood.is_some());
     }
 
@@ -485,11 +482,11 @@ mod tests {
         assert_eq!(parse("纯文本回复").text, "纯文本回复");
     }
 
-    /// 验证关系变化量被限制在允许范围内。
+    /// 验证旧的 delta-only 关系指令不再产生变化。
     #[test]
-    fn relation_clamps_delta() {
+    fn relation_ignores_legacy_delta() {
         let r = parse(r#"{"text":"x","relation":{"delta":999}}"#);
-        assert_eq!(r.relation.unwrap().delta, AI_MAX_STEP);
+        assert!(r.relation.is_none());
     }
 
     /// 验证气泡拆分不会拆开代码块内的空行。

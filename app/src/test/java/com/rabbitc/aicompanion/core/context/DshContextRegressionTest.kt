@@ -17,12 +17,12 @@ import org.junit.Test
  */
 class DshContextRegressionTest {
 
-    private fun companion(affinity: Int = 50) = CompanionEntity(
+    private fun companion(longDoc: String = "她是我的老朋友") = CompanionEntity(
         id = 1,
         name = "小雪",
         personalityJson = RelationCodec.write(
-            "{}",
-            RelationProfile(RelationKind.BESTIE, affinity, "她是我的老朋友", "FEMALE", "MALE"),
+            """{"longDoc":"$longDoc"}""",
+            RelationProfile(RelationKind.BESTIE, "FEMALE", "MALE"),
         ),
     )
 
@@ -58,18 +58,18 @@ class DshContextRegressionTest {
     )
 
     @Test
-    fun `stable system prefix ignores affinity and history summary`() {
+    fun `stable system prefix ignores roleplay doc and history summary`() {
         val low = plan(emptyList(), historySummary = "喜欢喝美式").system
         val high = DshContext.assemble(
-            companion = companion(affinity = 95),
+            companion = companion(longDoc = "换了扮演资料"),
             relationLocked = false,
             history = emptyList(),
             current = null,
         ).system
 
-        assertEquals("好感度变化不能打穿 system 前缀", low, high)
+        assertEquals("扮演资料与摘要变化不能打穿 system 前缀", low, high)
         assertFalse("记忆不应混进稳定 system", low.contains("喜欢喝美式"))
-        assertFalse("好感度不应混进稳定 system", low.contains("好感度："))
+        assertFalse("扮演资料不应混进稳定 system", low.contains("她是我的老朋友"))
     }
 
     @Test

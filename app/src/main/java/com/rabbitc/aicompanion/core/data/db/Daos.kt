@@ -106,7 +106,6 @@ interface CompanionDao {
 data class ChatListRow(
     val companionId: Long,
     val companionName: String,
-    val relationshipStage: String,
     /** 角色自己选的头像预设下标（为空表示按 id 自动分配）。 */
     val avatarRef: String?,
     val conversationId: Long?,
@@ -134,7 +133,6 @@ interface ConversationDao {
         """
         SELECT p.id AS companionId,
                p.name AS companionName,
-               p.relationshipStage AS relationshipStage,
                p.avatarUri AS avatarRef,
                c.id AS conversationId,
                COALESCE(c.updatedAt, p.updatedAt) AS updatedAt,
@@ -765,37 +763,6 @@ interface AiProviderDao {
     /** 一次删掉多条服务；老版本遗留的本机服务在冷启动时用它清掉。 */
     @Query("DELETE FROM ai_providers WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<Long>)
-}
-
-/** 好感度变化记录：只存变化，不存每轮快照。 */
-@Dao
-interface RelationPointDao {
-
-    /**
-     * 插入一条记录。
-     * @param point 好感度记录
-     */
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(point: RelationPointEntity): Long
-
-    /** 某角色的完整历史，按时间正序（画曲线直接能用）。 */
-    @Query("SELECT * FROM relation_history WHERE companionId = :companionId ORDER BY at ASC")
-    suspend fun getByCompanion(companionId: Long): List<RelationPointEntity>
-
-    /**
-     * 获取最近若干条。
-     * @param companionId 角色 id
-     * @param limit 最多返回条数
-     */
-    @Query("SELECT * FROM relation_history WHERE companionId = :companionId ORDER BY at DESC LIMIT :limit")
-    suspend fun getRecent(companionId: Long, limit: Int): List<RelationPointEntity>
-
-    /**
-     * 清空指定角色的记录。
-     * @param companionId 角色 id
-     */
-    @Query("DELETE FROM relation_history WHERE companionId = :companionId")
-    suspend fun clearFor(companionId: Long)
 }
 
 /** 情绪事件：追加写、按时间读；衰减不是数据库的事。 */

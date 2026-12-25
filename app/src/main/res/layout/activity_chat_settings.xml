@@ -73,14 +73,6 @@
                     style="@style/QqRowDivider" />
 
                 <include
-                    android:id="@+id/rowRelation"
-                    layout="@layout/item_settings_row" />
-
-                <View
-                    android:id="@+id/dividerRelation"
-                    style="@style/QqRowDivider" />
-
-                <include
                     android:id="@+id/rowSummary"
                     layout="@layout/item_settings_row" />
 

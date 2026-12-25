@@ -52,7 +52,7 @@ class MoodPromptTest {
         val profile = MoodProfile.from("{}")
         val lover = MoodPrompt.volatilePart(null, profile, true, RelationKind.LOVER)
         val stranger = MoodPrompt.volatilePart(null, profile, true, RelationKind.STRANGER)
-        // 分寸已合并到统一的状态块，由好感度/关系类型负责，情绪块不再各写一遍
+        // 分寸已合并到统一的状态块，由关系类型负责，情绪块不再各写一遍
         assertFalse("情绪块不该再说够亲近", lover.contains("你们够亲近"))
         assertFalse("情绪块不该再说还不熟", stranger.contains("你们还不熟"))
         assertTrue("情绪块只留状态", lover.contains("此刻心情"))

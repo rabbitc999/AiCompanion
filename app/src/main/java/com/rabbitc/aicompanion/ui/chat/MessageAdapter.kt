@@ -124,18 +124,7 @@ class MessageAdapter(
         if (!batchingDisplayPrefs) notifyItemRangeChanged(0, itemCount)
     }
 
-    /**
-     * 隐藏气泡下方的好感度 ± 提示（只管显示，关系数据照常计算落库）。
-     * 从关系页改完设置回到聊天页时由 Activity 重设，setter 触发全量重绑让旧消息也立刻消失。
-     */
-    var hideAffinityHints: Boolean = true
-        set(value) {
-            if (field == value) return
-            field = value
-            onDisplayPrefsChanged()
-        }
-
-    /** 隐藏气泡下方的心情变化提示；语义同 [hideAffinityHints]。 */
+    /** 隐藏气泡下方的心情变化提示；从设置页改完回到聊天页时由 Activity 重设。 */
     var hideMoodHints: Boolean = true
         set(value) {
             if (field == value) return
@@ -152,19 +141,17 @@ class MessageAdapter(
         }
 
     /**
-     * 一次应用三项显示偏好，整段只重绑一次列表。
+     * 一次应用两项显示偏好，整段只重绑一次列表。
      *
-     * 从设置页改完开关回到聊天页时三项会一起重设；逐个 setter 各发一次
+     * 从设置页改完开关回到聊天页时两项会一起重设；逐个 setter 各发一次
      * `notifyItemRangeChanged(0, itemCount)`，历史一多就连续重绘几次、明显卡顿。
-     * 这里把三次合成一次；值全没变（多数 onResume）时连这一次也省掉。
+     * 这里把两次合成一次；值全没变（多数 onResume）时连这一次也省掉。
      */
-    fun applyDisplayPrefs(hideAffinity: Boolean, hideMood: Boolean, strip: Boolean) {
-        if (hideAffinityHints == hideAffinity &&
-            hideMoodHints == hideMood &&
+    fun applyDisplayPrefs(hideMood: Boolean, strip: Boolean) {
+        if (hideMoodHints == hideMood &&
             stripTrailingPunctuation == strip
         ) return
         batchingDisplayPrefs = true
-        hideAffinityHints = hideAffinity
         hideMoodHints = hideMood
         stripTrailingPunctuation = strip
         batchingDisplayPrefs = false
@@ -267,7 +254,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.affinityHint.isVisible = false
                 b.moodHint.isVisible = false
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
@@ -288,7 +274,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.affinityHint.isVisible = false
                 b.moodHint.isVisible = false
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
@@ -312,7 +297,7 @@ class MessageAdapter(
 
             // 沉默是「发了一条消息」：有占位、没有气泡。关系哨兵也只给客户端看。
             val silenceNote = MoodDirective.silenceNote(msg.content)
-            val (displayText, directive) = RelationDirective.parseAndStrip(msg.content)
+            val (displayText, _) = RelationDirective.parseAndStrip(msg.content)
             val bodyText = if (stripTrailingPunctuation) {
                 ChatDisplayPolicy.stripTrailingPunctuation(displayText)
             } else {
@@ -397,21 +382,7 @@ class MessageAdapter(
             b.fileCards.requestLayout()
             b.codeContainer.requestLayout()
 
-            // 新消息把 delta 存在字段里；旧消息没有字段值，继续从正文哨兵里读
-            val delta = msg.relationDelta.takeIf { it != 0 } ?: (directive?.delta ?: 0)
-            b.affinityHint.isVisible = !isUser && !hideAffinityHints && delta != 0
-            if (delta != 0) {
-                b.affinityHint.text = if (delta > 0) "好感度 +$delta" else "好感度 $delta"
-                b.affinityHint.setTextColor(
-                    if (delta > 0) {
-                        ThemeStyle.color(b.root.context, R.attr.mcAccent)
-                    } else {
-                        ContextCompat.getColor(b.root.context, R.color.qq_danger)
-                    },
-                )
-            }
-
-            // 情绪和好感度一样只挂在 AI 气泡下；没有变化不占行
+            // 情绪提示只挂在 AI 气泡下；没有变化不占行
             b.moodHint.isVisible = !isUser && !hideMoodHints && msg.moodHint.isNotBlank()
             if (b.moodHint.isVisible) b.moodHint.text = msg.moodHint
 
@@ -481,7 +452,6 @@ class MessageAdapter(
             b.imageGrid.isVisible = false
             b.fileCards.isVisible = false
             b.codeContainer.isVisible = false
-            b.affinityHint.isVisible = false
             b.moodHint.isVisible = false
             b.silenceText.isVisible = false
             b.toolCallChip.isVisible = false

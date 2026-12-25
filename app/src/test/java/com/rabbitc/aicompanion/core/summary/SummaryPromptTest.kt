@@ -20,7 +20,7 @@ class SummaryPromptTest {
         name = "小雪",
         personalityJson = RelationCodec.write(
             "{}",
-            RelationProfile(RelationKind.BESTIE, 50, "她是我的老朋友", "FEMALE", "MALE"),
+            RelationProfile(RelationKind.BESTIE, "FEMALE", "MALE"),
         ),
     )
 

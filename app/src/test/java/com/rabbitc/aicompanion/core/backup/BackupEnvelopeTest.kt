@@ -4,7 +4,6 @@ import com.rabbitc.aicompanion.core.companion.CustomTrait
 import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
 import com.rabbitc.aicompanion.core.companion.CustomTraitCategory
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
-import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -20,7 +19,6 @@ class BackupEnvelopeTest {
         val envelope = BackupEnvelope(
             appVersion = "1.7.0",
             exportedAt = 123L,
-            relationPoints = listOf(RelationPointEntity(id = 4, companionId = 3, value = 60, delta = 5)),
             moodEvents = listOf(MoodEventEntity(id = 5, companionId = 3, v = 0.4, a = 0.5, tension = 0.2)),
             customTraits = CustomTraitCatalog(
                 listOf(CustomTrait("uuid", CustomTraitCategory.STYLE, "佛系", "不争不抢", "随便都行")),
@@ -31,7 +29,6 @@ class BackupEnvelopeTest {
             json.encodeToString(BackupEnvelope.serializer(), envelope),
         )
         assertEquals(2, decoded.formatVersion)
-        assertEquals(envelope.relationPoints, decoded.relationPoints)
         assertEquals(envelope.moodEvents, decoded.moodEvents)
         assertEquals("佛系", decoded.customTraits.traits.single().label)
     }
@@ -56,7 +53,7 @@ class BackupEnvelopeTest {
             companions = 1, conversations = 2, messages = 3, memories = 0, insights = 0,
             attachmentsSizeBytes = 0, conflicts = 0, formatVersion = 2,
             appVersion = "1.7.0", exportedAt = 1,
-            relationPoints = 5, moodEvents = 6, favorites = 7, customTraits = 8,
+            moodEvents = 6, favorites = 7, customTraits = 8,
         )
         val decoded = json.decodeFromString(
             ImportPreview.serializer(),

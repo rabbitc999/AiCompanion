@@ -39,7 +39,7 @@ class MockServerFileTest {
         val doc = FileTextExtractor.extract("周报.md", md)
 
         val plan = DshContext.assemble(
-            companion = CompanionEntity(name = "小雪", personalityJson = "{}", relationshipStage = "亲密"),
+            companion = CompanionEntity(name = "小雪", personalityJson = "{}"),
             relationLocked = false,
             history = emptyList(),
             // #file 是 mock 服务器的触发词：让它把「收到几份文件、各多少字」报回来

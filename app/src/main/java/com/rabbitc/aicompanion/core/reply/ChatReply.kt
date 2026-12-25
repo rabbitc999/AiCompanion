@@ -1,7 +1,6 @@
 package com.rabbitc.aicompanion.core.reply
 
 import com.rabbitc.aicompanion.core.mood.MoodDirective
-import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import kotlinx.serialization.SerialName
@@ -53,7 +52,7 @@ data class ToolIntent(
  *   "silent": false,
  *   "image": [{"type": "svg", "content": "<svg ...>"}],
  *   "file": [{"name": "笔记.md", "content": "..."}],
- *   "relation": {"kind": "BRO", "delta": 2, "reason": "一句话"},
+ *   "relation": {"kind": "BRO", "reason": "一句话"},
  *   "mood": {"v": -0.6, "a": 0.7, "cause": "对方", "why": "一句评价"}
  * }
  * ```
@@ -440,7 +439,6 @@ private data class JsonFile(
 @Serializable
 private data class JsonRelation(
     val kind: String? = null,
-    val delta: Int? = null,
     val reason: String = "",
 )
 
@@ -480,7 +478,6 @@ private fun JsonRelation.toDirective(): RelationDirective? {
     }
     val d = RelationDirective(
         kind = resolved,
-        delta = RelationCodec.sanitizeDelta(delta),
         reason = reason.take(60),
     )
     return if (d.isEmpty) null else d

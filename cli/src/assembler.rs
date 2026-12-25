@@ -4,9 +4,9 @@
 //! - **稳定区**（每次请求都相同，命中前缀缓存）：身份 → 关系分寸 → 四类标签 → 强度滑块
 //!   → 自定义标签解释 → 表达规范 → 去模板化 → 画图 → 图片 → 边界 → 工具失败规则 → 工具目录 → JSON 输出规范；
 //! - **动态区**（排在历史之后、当前消息之前，用 `<system-reminder>` 包住）：
-//!   扮演资料 → 补充设定 → 称呼 → 位置 → 天气 → 关系温度 → 情绪 → 聊天摘要 → 语音。
+//!   扮演资料 → 称呼 → 位置 → 天气 → relation 字段说明 → 情绪 → 聊天摘要 → 语音。
 //!
-//! 会变的（好感度、情绪、摘要、昵称、扮演资料）一律不进稳定区，避免打穿缓存前缀。
+//! 会变的（情绪、摘要、昵称、扮演资料）一律不进稳定区，避免打穿缓存前缀。
 
 use crate::companion::{
     self, personality_to_prompt, CustomTraitDef, MoodProfile, Personality, RelationProfile,
@@ -74,21 +74,11 @@ pub fn stable_system(input: &PromptInput<'_>) -> String {
 /// 参数 `input` 为组装入参集合；返回关系、情绪、摘要等动态片段拼接结果。
 pub fn volatile_context(input: &PromptInput<'_>) -> String {
     let p = input.personality;
-    // 扮演资料主来源是关系档案里的 roleplay，老数据的 longDoc 兜底。
-    let roleplay = if input.relation.roleplay.trim().is_empty() {
-        p.long_doc.clone()
-    } else {
-        input.relation.roleplay.clone()
-    };
-    let roleplay_block = if roleplay.trim().is_empty() {
+    // 文字扮演资料统一放在人格的 longDoc（原补充设定 / 旧 roleplay 已迁移进来）
+    let roleplay_block = if p.long_doc.trim().is_empty() {
         String::new()
     } else {
-        template::render("roleplay_block", &json!({"roleplay": roleplay}))
-    };
-    let custom_note = if p.custom_note.trim().is_empty() {
-        String::new()
-    } else {
-        template::render("custom_note", &json!({"note": p.custom_note}))
+        template::render("roleplay_block", &json!({"roleplay": p.long_doc}))
     };
     let nickname = if input.user_nickname.trim().is_empty() {
         String::new()
@@ -105,7 +95,7 @@ pub fn volatile_context(input: &PromptInput<'_>) -> String {
     } else {
         format!("\n{}\n", input.weather_context.trim())
     };
-    let relation_volatile = companion::relation_volatile_prompt(input.relation, input.relation_locked);
+    let relation_directive = companion::relation_directive_prompt(input.relation, input.relation_locked);
     let profile = input.mood_profile.cloned().unwrap_or_else(|| MoodProfile::from_personality(p));
     let mood = mood::volatile_prompt(input.mood_state, &profile, input.mood_enabled, input.relation.kind);
     let summary = if input.history_summary.trim().is_empty() {
@@ -118,11 +108,10 @@ pub fn volatile_context(input: &PromptInput<'_>) -> String {
     };
     let model = json!({
         "roleplay": roleplay_block,
-        "custom_note": custom_note,
         "nickname": nickname,
         "location": location,
         "weather": weather,
-        "relation_volatile": relation_volatile,
+        "relation_directive": relation_directive,
         "mood": mood,
         "summary": summary,
         "care": input.care,
@@ -155,29 +144,29 @@ mod tests {
         }
     }
 
-    /// 验证稳定提示词不含好感度等动态数值。
+    /// 验证稳定提示词不含扮演资料等动态内容。
     #[test]
     fn stable_has_no_volatile_data() {
-        let p = Personality::default();
-        let mut r = RelationProfile::default();
-        r.affinity = 88;
+        let mut p = Personality::default();
+        p.long_doc = "老朋友设定".into();
+        let r = RelationProfile::default();
         let system = stable_system(&input(&p, &r));
         assert!(system.starts_with("你是「小雪」"));
-        // 好感度数值属于动态区，不进稳定 system
-        assert!(!system.contains("88/100"));
+        assert!(!system.contains("老朋友设定"));
         assert!(system.contains("输出格式（必须是合法 json）"));
     }
 
-    /// 验证动态上下文包含好感度与情绪。
+    /// 验证动态上下文包含扮演资料、relation 字段说明与情绪。
     #[test]
-    fn volatile_has_affinity_and_mood() {
-        let p = Personality::default();
-        let mut r = RelationProfile::default();
-        r.affinity = 70;
+    fn volatile_has_roleplay_directive_and_mood() {
+        let mut p = Personality::default();
+        p.long_doc = "老朋友设定".into();
+        let r = RelationProfile::default();
         let volatile = volatile_context(&input(&p, &r));
-        assert!(volatile.contains("好感度：70/100"));
+        assert!(volatile.contains("老朋友设定"));
         assert!(volatile.contains("此刻心情："));
         assert!(volatile.contains("relation 字段"));
+        assert!(!volatile.contains("好感度"));
     }
 
     /// 关心次数块由调用方拼好塞进动态区；空时不占提示词。
@@ -195,7 +184,7 @@ mod tests {
     #[test]
     fn custom_relation_blocks_kind_change() {
         let p = Personality::default();
-        let r = RelationProfile { kind: companion::RelationKind::CUSTOM, custom_label: "师徒".into(), affinity: 50, ..Default::default() };
+        let r = RelationProfile { kind: companion::RelationKind::CUSTOM, custom_label: "师徒".into(), ..Default::default() };
         let volatile = volatile_context(&input(&p, &r));
         assert!(volatile.contains("relation 一律填 null"));
     }

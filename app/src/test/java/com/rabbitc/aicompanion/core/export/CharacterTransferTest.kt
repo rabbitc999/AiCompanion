@@ -177,17 +177,20 @@ class CharacterTransferTest {
     }
 
     @Test
-    fun `reset relation sets stranger and default affinity`() {
+    fun `reset relation sets stranger and migrates legacy customNote`() {
         val p = buildJsonObject {
             put("relationKind", JsonPrimitive("LOVER"))
             put("affinity", JsonPrimitive(100))
             put("relationStability", JsonPrimitive(50))
+            put("customNote", JsonPrimitive("老补充设定"))
             put("styles", kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive("黏人"))))
         }
         val r = CharacterTransfer.resetRelation(p)
         assertEquals("STRANGER", r["relationKind"]!!.jsonPrimitive.content)
-        assertEquals(30, r["affinity"]!!.jsonPrimitive.content.toInt())
+        assertFalse(r.containsKey("affinity"))
         assertFalse(r.containsKey("relationStability"))
+        assertFalse(r.containsKey("customNote"))
+        assertEquals("老补充设定", r["longDoc"]!!.jsonPrimitive.content)
         assertTrue(r.containsKey("styles"))
     }
 
@@ -201,14 +204,12 @@ class CharacterTransferTest {
                 personality = personality("咸鱼"),
                 aiOverrideEnabled = true,
                 aiTemperature = 0.8,
-                relationshipStage = "稳定",
             ),
             customTraits = listOf(traitDef("咸鱼", "不争不抢", "都行")),
             memory = CharacterTransfer.ExportedMemory(
                 summary = "核心信息点：喜欢猫",
                 summaryCursor = 3,
                 messages = listOf(CharacterTransfer.ExportedMessage("user", "你好", 10L)),
-                relationPoints = listOf(CharacterTransfer.ExportedRelationPoint(10L, 60, 5, "聊天")),
                 moodEvents = listOf(CharacterTransfer.ExportedMoodEvent(10L, 0.2, 0.4, 0.0, "开心", "对方", "appraisal", 0, 0)),
             ),
         )

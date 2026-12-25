@@ -9,7 +9,7 @@
 //!   "options": { "includeMemory": false, "includeRelation": true, "includeName": true },
 //!   "character": { "name": "糖糖", "personality": { ... }, ... },
 //!   "customTraits": [ { "category": "style", "label": "咸鱼", "explanation": "...", "examples": "...", "conflicts": [...] } ],
-//!   "memory": { "summary": "...", "summaryCursor": 0, "messages": [...], "relationPoints": [...], "moodEvents": [...] }
+//!   "memory": { "summary": "...", "summaryCursor": 0, "messages": [...], "moodEvents": [...] }
 //! }
 //! ```
 //!
@@ -19,7 +19,7 @@
 
 use crate::builtin_traits;
 use crate::companion::{self, CustomTraitConflict, CustomTraitDef};
-use crate::storage::{CompanionProfile, GlobalSettings, RelationPoint, Store};
+use crate::storage::{CompanionProfile, GlobalSettings, Store};
 use crate::mood::MoodEvent;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -37,9 +37,9 @@ pub const TRAIT_LABEL_MAX: usize = 12;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ExportOptions {
-    /// 是否导出聊天记忆（摘要 / 消息 / 情绪 / 好感变化）。
+    /// 是否导出聊天记忆（摘要 / 消息 / 情绪事件）。
     pub include_memory: bool,
-    /// 是否保留原来的关系类型 / 好感度 / 稳定度。
+    /// 是否保留原来的关系类型。
     pub include_relation: bool,
     /// 是否继承原角色名；关掉时导出文件不带名字，导入用默认名。
     pub include_name: bool,
@@ -61,7 +61,6 @@ pub struct ExportCharacter {
     pub ai_temperature: f64,
     pub ai_thinking_mode: i32,
     pub ai_file_parsing_override: i32,
-    pub relationship_stage: String,
 }
 
 impl Default for ExportCharacter {
@@ -73,7 +72,6 @@ impl Default for ExportCharacter {
             ai_temperature: -1.0,
             ai_thinking_mode: -1,
             ai_file_parsing_override: -1,
-            relationship_stage: String::new(),
         }
     }
 }
@@ -98,16 +96,6 @@ pub struct ExportMessage {
     pub at: i64,
 }
 
-/// 好感度变化点。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-#[serde(default)]
-pub struct ExportRelationPoint {
-    pub at: i64,
-    pub value: i32,
-    pub delta: i32,
-    pub note: String,
-}
-
 /// 情绪事件。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
@@ -130,7 +118,6 @@ pub struct ExportMemory {
     pub summary: String,
     pub summary_cursor: usize,
     pub messages: Vec<ExportMessage>,
-    pub relation_points: Vec<ExportRelationPoint>,
     pub mood_events: Vec<ExportMoodEvent>,
 }
 
@@ -189,8 +176,6 @@ pub fn export_file(store: &Store, settings: &GlobalSettings, name: &str, opts: &
             let at = v.get("at").and_then(|x| x.as_i64()).unwrap_or(0);
             Some(ExportMessage { role: role.to_string(), content, at })
         }).collect();
-        let relation_points: Vec<ExportRelationPoint> = store.load_relation_history(name).unwrap_or_default()
-            .into_iter().map(|p| ExportRelationPoint { at: p.at, value: p.value, delta: p.delta, note: p.note }).collect();
         let mood_events: Vec<ExportMoodEvent> = store.load_mood_events(name).unwrap_or_default()
             .into_iter().map(|e| ExportMoodEvent {
                 at: e.at, v: e.v, a: e.a, tension: e.tension, why: e.why, cause: e.cause,
@@ -200,7 +185,6 @@ pub fn export_file(store: &Store, settings: &GlobalSettings, name: &str, opts: &
             summary: session.summary.clone(),
             summary_cursor: session.summary_cursor,
             messages,
-            relation_points,
             mood_events,
         })
     } else {
@@ -218,7 +202,6 @@ pub fn export_file(store: &Store, settings: &GlobalSettings, name: &str, opts: &
             ai_temperature: profile.ai_temperature,
             ai_thinking_mode: -1,
             ai_file_parsing_override: -1,
-            relationship_stage: String::new(),
         },
         custom_traits: traits,
         memory,
@@ -254,6 +237,11 @@ pub fn import_file(store: &Store, settings: &mut GlobalSettings, file: &Characte
         bail!("不支持的角色文件版本：{}", file.version);
     }
     let mut personality = file.character.personality.clone();
+    // 老文件里的补充设定 / 好感度字段统一迁移，与手机端导入口径一致
+    let stage = personality.get("relationshipStage")
+        .and_then(|v| v.as_str()).unwrap_or("").to_string();
+    companion::migrate_legacy_personality(&mut personality, &stage);
+    personality.remove("relationshipStage");
     if !file.options.include_relation {
         reset_relation(&mut personality);
     }
@@ -305,14 +293,6 @@ pub fn import_file(store: &Store, settings: &mut GlobalSettings, file: &Characte
                 duration_min: e.duration_min, soothe_count: e.soothe_count,
             }).collect();
             store.save_mood_events(&name, &events)?;
-        }
-        if !mem.relation_points.is_empty() {
-            let mut history: Vec<RelationPoint> = Vec::new();
-            for p in &mem.relation_points {
-                history.push(RelationPoint { at: p.at, value: p.value, delta: p.delta, note: p.note.clone() });
-            }
-            // 没有专门的覆盖保存接口：逐点追加。
-            for p in history { store.append_relation_point(&name, p)?; }
         }
     } else {
         store.save_session(&name, &crate::storage::ChatSession::default())?;
@@ -522,12 +502,10 @@ fn unique_character_name(store: &Store, base: &str) -> Result<String> {
     }
 }
 
-/// 重置关系字段为默认（陌生人 / 好感 30 / 稳定度 0），用于「不继承好感度/关系」。
+/// 重置关系字段为默认（陌生人），并清理老版本残留键，用于「不继承关系」。
 fn reset_relation(personality: &mut Map<String, Value>) {
+    companion::migrate_legacy_personality(personality, "");
     personality.insert("relationKind".into(), json!("STRANGER"));
-    personality.insert("affinity".into(), json!(30));
-    personality.remove("relationStability");
-    personality.remove("customLabel");
 }
 
 /// 收集角色选中标签的完整定义（内置 + 本机自定义 + 无定义的占位）。
@@ -601,7 +579,7 @@ mod tests {
     /// 本机已有同名自定义标签但描述不同 → 自动创建「咸鱼2」并改写角色选择。
     #[test]
     fn mismatch_creates_suffixed_custom_trait() {
-        let personality = json!({"styles": ["咸鱼"], "affinity": 50}).as_object().unwrap().clone();
+        let personality = json!({"styles": ["咸鱼"]}).as_object().unwrap().clone();
         let imported = vec![trait_def("咸鱼", "A 描述", "A 示例", vec![])];
         let r = reconcile_traits(&personality, &imported, &base_catalog());
         assert_eq!(r.created, vec!["咸鱼2".to_string()]);
@@ -685,7 +663,6 @@ mod tests {
         let mut personality = Map::new();
         personality.insert("styles".into(), json!(["佛系", "黏人"]));
         personality.insert("relationKind".into(), json!("LOVER"));
-        personality.insert("affinity".into(), json!(88));
         let profile = CompanionProfile { name: "测试".into(), personality, ..Default::default() };
         store.save_companion(&profile).unwrap();
         let session = crate::storage::ChatSession {
@@ -712,7 +689,6 @@ mod tests {
         assert!(settings2.custom_traits.iter().any(|t| t.label == "佛系"));
         let p2 = store2.load_companion("测试").unwrap();
         assert_eq!(p2.personality["relationKind"], json!("LOVER"));
-        assert_eq!(p2.personality["affinity"], json!(88));
         assert_eq!(store2.load_session("测试").unwrap().summary, "核心信息点：测试");
 
         // 同名再导入 → 自动 测试2；关掉继承名字 → 默认名
@@ -732,8 +708,7 @@ mod tests {
         let store = Store::new(dir.path().to_path_buf());
         let mut personality = Map::new();
         personality.insert("relationKind".into(), json!("LOVER"));
-        personality.insert("affinity".into(), json!(100));
-        personality.insert("relationStability".into(), json!(50));
+        personality.insert("customNote".into(), json!("老补充设定"));
         store.save_companion(&CompanionProfile { name: "测试".into(), personality, ..Default::default() }).unwrap();
         store.save_session("测试", &crate::storage::ChatSession { summary: "记忆".into(), ..Default::default() }).unwrap();
         let opts = ExportOptions { include_memory: false, include_relation: false, include_name: false };
@@ -741,10 +716,10 @@ mod tests {
         assert!(file.memory.is_none());
         assert_eq!(file.character.name, "");
         assert_eq!(file.character.personality["relationKind"], json!("STRANGER"));
-        assert_eq!(file.character.personality["affinity"], json!(30));
-        assert!(!file.character.personality.contains_key("relationStability"));
+        assert!(!file.character.personality.contains_key("affinity"));
+        assert_eq!(file.character.personality["longDoc"], json!("老补充设定"));
 
-        // 导入时不继承关系 → 使用默认陌生人/30
+        // 导入时不继承关系 → 使用默认陌生人
         let dir2 = tempfile::tempdir().unwrap();
         let store2 = Store::new(dir2.path().to_path_buf());
         let mut settings2 = GlobalSettings::default();
@@ -752,7 +727,6 @@ mod tests {
         assert_eq!(res.name, "新名字");
         let p = store2.load_companion("新名字").unwrap();
         assert_eq!(p.personality["relationKind"], json!("STRANGER"));
-        assert_eq!(p.personality["affinity"], json!(30));
         assert!(store2.load_session("新名字").unwrap().messages.is_empty());
     }
 }

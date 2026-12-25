@@ -450,21 +450,18 @@ fn handle_command(
   /use <名字>              切换角色\n\
   /list                    列出角色\n\
   /del <名字>              删除角色\n\
-  /show                    查看当前角色人格/关系/数值\n\
+  /show                    查看当前角色人格/关系\n\
 人格定制：\n\
   /tag <类别> +<标签>      添加标签（style/dynamics/emotion/expression）\n\
   /tag <类别> -<标签>      删除标签\n\
   /tags                    查看各类可选标签\n\
   /slider <名称> <0-100>   设置性格强度\n\
   /mbti [类型]             人格类型：16型/无/自定义（无参=列出候选与当前值）\n\
-  /note <文本>             设置补充设定（空=清除）\n\
   /roleplay <文本>         设置文字扮演资料（空=清除）\n\
   /gender self|other <男|女|自定义:…|秘密>\n\
-关系与数值：\n\
+关系：\n\
   /relation <类型> [自定义文字]   设置关系（LOVER/BESTIE/…/CUSTOM）\n\
-  /aff <数值>              直接设置好感度（-100..100）\n\
-  /stable <数值>           直接设置稳定度（0..100）\n\
-  /lock on|off             锁定关系（连数值都不动）\n\
+  /lock on|off             锁定关系（AI 不能再改类型）\n\
   /ai-kind on|off          是否允许 AI 改关系类型\n\
 状态：\n\
   /mood                    查看当前心情与情绪状态\n\
@@ -503,7 +500,7 @@ fn handle_command(
             store.delete_character(name)?;
             println!("已删除角色「{name}」");
         }
-        "/show" => show_companion(companion, settings, store)?,
+        "/show" => show_companion(companion, settings)?,
         "/tags" => show_available_tags(),
         "/tag" => {
             let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -555,15 +552,9 @@ fn handle_command(
             store.save_companion(companion)?;
             println!("人格类型已设为 {}", companion::mbti::label_of(&encoded));
         }
-        "/note" => {
-            if rest.trim().is_empty() { companion.personality.remove("customNote"); }
-            else { companion.personality.insert("customNote".into(), serde_json::json!(rest.trim())); }
-            store.save_companion(companion)?;
-            println!("补充设定已更新");
-        }
         "/roleplay" => {
-            if rest.trim().is_empty() { companion.personality.remove("roleplay"); }
-            else { companion.personality.insert("roleplay".into(), serde_json::json!(rest.trim())); }
+            if rest.trim().is_empty() { companion.personality.remove("longDoc"); }
+            else { companion.personality.insert("longDoc".into(), serde_json::json!(rest.trim())); }
             store.save_companion(companion)?;
             println!("文字扮演资料已更新");
         }
@@ -587,20 +578,6 @@ fn handle_command(
             companion.personality.insert("relationKind".into(), serde_json::json!(encoded));
             store.save_companion(companion)?;
             println!("关系已设为 {}", companion::RelationKind::from_key(&encoded).label());
-        }
-        "/aff" => {
-            let value: i32 = rest.trim().parse().map_err(|_| anyhow!("用法：/aff <数值>"))?;
-            if !(-100..=100).contains(&value) { anyhow::bail!("好感度必须在 -100..100"); }
-            companion.personality.insert("affinity".into(), serde_json::json!(value));
-            store.save_companion(companion)?;
-            println!("好感度已设为 {value}");
-        }
-        "/stable" => {
-            let value: i32 = rest.trim().parse().map_err(|_| anyhow!("用法：/stable <数值>"))?;
-            if !(0..=100).contains(&value) { anyhow::bail!("稳定度必须在 0..100"); }
-            companion.personality.insert("relationStability".into(), serde_json::json!(value));
-            store.save_companion(companion)?;
-            println!("稳定度已设为 {value}");
         }
         "/lock" => {
             settings.relation_locked = parse_bool(&rest)?;
@@ -772,11 +749,10 @@ fn normalize_gender(raw: &str) -> String {
     }
 }
 
-/// 打印当前角色的人格、关系、数值与好感度变化概览。
+/// 打印当前角色的人格与关系概览。
 fn show_companion(
     companion: &CompanionProfile,
     settings: &GlobalSettings,
-    store: &Store,
 ) -> Result<()> {
     let p = companion::parse_personality(&companion.personality);
     let r = companion::parse_relation(&companion.personality);
@@ -790,15 +766,10 @@ fn show_companion(
         println!("  性格强度：{sliders}");
     }
     if !p.mbti.is_empty() { println!("  人格类型：{}", companion::mbti::label_of(&p.mbti)); }
-    if !p.custom_note.is_empty() { println!("  补充设定：{}", p.custom_note); }
-    if !r.roleplay.is_empty() { println!("  扮演资料：{}", r.roleplay); }
-    println!("  关系：{} · {} {}  稳定度 {}", r.display_kind_label(), r.display_tier_label(), r.affinity, r.stability);
+    if !p.long_doc.is_empty() { println!("  文字扮演资料：{}", p.long_doc); }
+    println!("  关系：{}", r.display_kind_label());
     println!("  性别：角色={}  对方={}", if r.companion_gender.is_empty() { "秘密" } else { &r.companion_gender }, if r.user_gender.is_empty() { "秘密" } else { &r.user_gender });
     println!("  关系锁定：{}  AI改类型：{}", settings.relation_locked, settings.allow_kind_change);
-    let history = store.load_relation_history(&companion.name)?;
-    if !history.is_empty() {
-        println!("  好感度变化：{} → {}", history.first().unwrap().value, history.last().unwrap().value);
-    }
     Ok(())
 }
 

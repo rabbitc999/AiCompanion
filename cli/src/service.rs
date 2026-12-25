@@ -742,7 +742,7 @@ impl CompanionService {
             for (k, v) in p { profile.personality.insert(k.clone(), v.clone()); }
         } else if let Some(p) = patch.as_object() {
             // 允许直接传 personality 字段（不含包装）。
-            for k in ["styles", "dynamics", "emotions", "expressions", "sliders", "custom_note", "mbti"] {
+            for k in ["styles", "dynamics", "emotions", "expressions", "sliders", "longDoc", "mbti"] {
                 if let Some(v) = p.get(k) { profile.personality.insert(k.to_string(), v.clone()); }
             }
         }
@@ -1042,12 +1042,12 @@ mod tests {
         assert!(!svc.store.char_dir("qqBot").join("session.json").exists());
         assert!(!svc.store.char_dir("qqBot").join("mood_events.json").exists());
 
-        // 克隆：只复制 profile；显示名保持模板原名（不拼 @hash）；无会话 / 情绪 / 关系历史 / 图片 / 文件
+        // 克隆：只复制 profile；显示名保持模板原名（不拼 @hash）；无会话 / 情绪 / 图片 / 文件
         let cloned = svc.store.load_companion(&a).unwrap();
         assert_eq!(cloned.name, "糖糖", "显示名不应包含技术后缀");
         let dir = svc.store.char_dir(&a);
         assert!(dir.join("meta.json").exists());
-        for f in ["session.json", "mood_events.json", "relation_history.json"] {
+        for f in ["session.json", "mood_events.json"] {
             assert!(!dir.join(f).exists(), "新克隆不应带 {f}");
         }
         assert!(!dir.join("images").exists() && !dir.join("files").exists());
@@ -1069,10 +1069,10 @@ mod tests {
         assert!(svc.store.load_session("qqBot").unwrap().messages.is_empty());
 
         // 模板改人设：只影响之后的新克隆，已有 A 不变
-        svc.patch_character("qqBot", &json!({"personality": {"customNote": "新模板设定"}})).unwrap();
+        svc.patch_character("qqBot", &json!({"personality": {"longDoc": "新模板设定"}})).unwrap();
         let c = svc.ensure_qq_instance("app1", "c2c", "USER-C").unwrap();
-        assert_eq!(svc.store.load_companion(&c).unwrap().personality.get("customNote").and_then(|v| v.as_str()), Some("新模板设定"));
-        assert!(svc.store.load_companion(&a).unwrap().personality.get("customNote").is_none());
+        assert_eq!(svc.store.load_companion(&c).unwrap().personality.get("longDoc").and_then(|v| v.as_str()), Some("新模板设定"));
+        assert!(svc.store.load_companion(&a).unwrap().personality.get("longDoc").is_none());
 
         // 群标记
         assert!(svc.is_group_instance(&g));
@@ -1084,7 +1084,7 @@ mod tests {
         let (svc, _dir, _seen) = test_service_with_mock().await;
         let a = svc.ensure_qq_instance("app1", "c2c", "USER-R").unwrap();
         // 先写入人设标记与关系值
-        svc.patch_character(&a, &json!({"personality": {"affinity": 72, "relationKind": "FRIEND", "customNote": "保留我"}})).unwrap();
+        svc.patch_character(&a, &json!({"personality": {"relationKind": "FRIEND", "longDoc": "保留我"}})).unwrap();
         svc.turn(&a, "你好").await.unwrap();
         assert!(!svc.store.load_session(&a).unwrap().messages.is_empty());
 
@@ -1093,8 +1093,7 @@ mod tests {
         assert!(session.messages.is_empty() && session.summary.is_empty() && session.summary_cursor == 0);
         assert!(svc.store.load_mood_events(&a).unwrap().is_empty());
         let profile = svc.store.load_companion(&a).unwrap();
-        assert_eq!(profile.personality.get("affinity").and_then(|v| v.as_i64()), Some(72));
-        assert_eq!(profile.personality.get("customNote").and_then(|v| v.as_str()), Some("保留我"));
+        assert_eq!(profile.personality.get("longDoc").and_then(|v| v.as_str()), Some("保留我"));
     }
 
     #[tokio::test]
@@ -1193,7 +1192,7 @@ mod tests {
         cfg.app.plugin_paths = vec![dir.path().join("no-plugins").to_string_lossy().to_string()];
         cfg.api.api_key = "sk-test".into();
         let s0 = CompanionService::new(cfg.clone()).unwrap();
-        s0.create_character("阿狸", Some(serde_json::from_value(json!({"customNote":"狐狸","affinity":40})).unwrap())).unwrap();
+        s0.create_character("阿狸", Some(serde_json::from_value(json!({"longDoc":"狐狸"})).unwrap())).unwrap();
         drop(s0);
         cfg.weixin.default_character = "阿狸".into();
         let s1 = CompanionService::new(cfg.clone()).unwrap();
@@ -1201,12 +1200,12 @@ mod tests {
         assert!(c.starts_with("wxBot@"));
         let cp = s1.store.load_companion(&c).unwrap();
         assert_eq!(cp.name, "阿狸", "显示名取自默认角色");
-        assert_eq!(cp.personality.get("customNote").and_then(|v| v.as_str()), Some("狐狸"));
+        assert_eq!(cp.personality.get("longDoc").and_then(|v| v.as_str()), Some("狐狸"));
         // 复制后互不影响：改本地角色 / 新克隆拿新值，已有克隆不变
-        s1.patch_character("阿狸", &json!({"personality": {"customNote": "新狐狸"}})).unwrap();
+        s1.patch_character("阿狸", &json!({"personality": {"longDoc": "新狐狸"}})).unwrap();
         let d = s1.ensure_weixin_instance("bot-1", "wxid-user-d").unwrap();
-        assert_eq!(s1.store.load_companion(&d).unwrap().personality.get("customNote").and_then(|v| v.as_str()), Some("新狐狸"));
-        assert_eq!(s1.store.load_companion(&c).unwrap().personality.get("customNote").and_then(|v| v.as_str()), Some("狐狸"));
+        assert_eq!(s1.store.load_companion(&d).unwrap().personality.get("longDoc").and_then(|v| v.as_str()), Some("新狐狸"));
+        assert_eq!(s1.store.load_companion(&c).unwrap().personality.get("longDoc").and_then(|v| v.as_str()), Some("狐狸"));
         // 配置了不存在的 default_character：回退 wxBot 模板
         cfg.weixin.default_character = "不存在的角色".into();
         let s2 = CompanionService::new(cfg).unwrap();

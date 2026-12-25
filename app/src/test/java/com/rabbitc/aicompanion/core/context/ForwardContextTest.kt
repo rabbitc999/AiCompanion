@@ -19,7 +19,6 @@ class ForwardContextTest {
     private fun companion() = CompanionEntity(
         name = "小雪",
         personalityJson = "{}",
-        relationshipStage = "亲密",
     )
 
     private fun msg(id: Long, role: String, content: String) = MessageEntity(

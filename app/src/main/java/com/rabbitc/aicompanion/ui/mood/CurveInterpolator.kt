@@ -1,21 +1,19 @@
-package com.rabbitc.aicompanion.ui.relation
-
-import com.rabbitc.aicompanion.core.relation.AffinityPoint
+package com.rabbitc.aicompanion.ui.mood
 
 /**
- * 好感度曲线的**平滑插值**（纯计算，可单测）。
+ * 情绪曲线的**平滑插值**（纯计算，可单测）。
  *
  * 用 Catmull-Rom 样条把散点连成连续曲线：
- * - 它**经过每一个数据点**（不像 B 样条会偏离实际值）——曲线必须读得出「那一刻是多少分」；
+ * - 它**经过每一个数据点**（不像 B 样条会偏离实际值）——曲线必须读得出「那一刻的情绪」；
  * - 相邻段在节点处一阶连续（切线一致），看起来是顺滑的一笔，而不是折线的尖角；
  * - 不需要额外依赖，几十行就能写对。
  *
  * 几个刻意的约束：
- * 1. **不越界**：Catmull-Rom 在急转处会冲过头（overshoot），把「-95 分」画到 -105 去。
- *    这里逐点夹回 [-100, 100]，保证曲线永远在语义范围内。
+ * 1. **不越界**：Catmull-Rom 在急转处会冲过头（overshoot），这里逐点夹回 [-100, 100]，
+ *    对应情绪的 [-1, 1] 放大 100 倍，保证曲线永远在语义范围内。
  * 2. **不做过度平滑**：每个原始点都保留，只在两点之间补采样。平滑是为了好看，
- *    不能把「一次吵架的急跌」拉成缓坡。
- * 3. 点太少时直接返回原点（1~2 个点连不成曲线）。
+ *    不能把「一次急转」拉成缓坡。
+ * 3. 点太少时直接返回原点（1 个点连不成曲线）。
  */
 object CurveInterpolator {
 
@@ -25,7 +23,7 @@ object CurveInterpolator {
     /**
      * 返回 (x, y) 采样序列，x 已经归一化到 0..1。
      *
-     * [values] 是按时间顺序的值（-100..100）。
+     * [values] 是按时间顺序的值（-100..100，对应情绪 -1..1 乘 100）。
      */
     fun interpolate(values: List<Int>, samplesPerSegment: Int = SAMPLES_PER_SEGMENT): List<FloatArray> {
         val n = values.size
@@ -69,8 +67,4 @@ object CurveInterpolator {
                 (-p0 + 3f * p1 - 3f * p2 + p3) * t3
             )
     }
-
-    /** 从 [AffinityPoint] 列表取值的便捷入口。 */
-    fun interpolatePoints(points: List<AffinityPoint>, samplesPerSegment: Int = SAMPLES_PER_SEGMENT) =
-        interpolate(points.map { it.value }, samplesPerSegment)
 }

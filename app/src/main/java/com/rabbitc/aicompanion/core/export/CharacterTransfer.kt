@@ -1,19 +1,18 @@
 package com.rabbitc.aicompanion.core.export
 
 import android.content.Context
-import com.rabbitc.aicompanion.core.companion.CompanionDuplicator
 import com.rabbitc.aicompanion.core.companion.CustomConflict
 import com.rabbitc.aicompanion.core.companion.CustomTrait
 import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
 import com.rabbitc.aicompanion.core.companion.CustomTraitCategory
 import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
+import com.rabbitc.aicompanion.core.companion.LegacyPersonalityMigration
 import com.rabbitc.aicompanion.core.companion.SystemTraits
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
-import com.rabbitc.aicompanion.core.data.db.RelationPointEntity
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -26,10 +25,13 @@ import java.util.UUID
  * 角色导入 / 导出（统一 JSON 文件，与 CLI `cli/src/transfer.rs` 同一格式，两端可互导）。
  *
  * 文件内容：角色档案（人格 + AI 覆盖参数）+ 选中性格标签的完整定义 + 可选记忆
- * （摘要 / 消息 / 好感变化 / 情绪事件）。导出选项写进 `options`：
+ * （摘要 / 消息 / 情绪事件）。导出选项写进 `options`：
  * - `includeMemory` 是否带记忆；
- * - `includeRelation` 是否继承原来的关系类型 / 好感度 / 稳定度（关掉则重置为陌生人 30）；
+ * - `includeRelation` 是否继承原来的关系类型（关掉则重置为陌生人）；
  * - `includeName` 是否继承角色名字（关掉时文件不带名字，导入用默认名）。
+ *
+ * 老版本文件里可能带 `customNote` / 好感度字段：解析后统一经
+ * [LegacyPersonalityMigration.migrate] 把补充设定并入 `longDoc` 并清掉废弃字段。
  *
  * 自定义性格规则与 CLI 一致：导入时把文件里每个选中标签的定义和系统内置 / 本机目录比对
  * （类别、描述、示例、矛盾都要一致）。本机没有定义的自动创建；同名但定义不符的自动创建
@@ -64,7 +66,6 @@ object CharacterTransfer {
         val aiTemperature: Double = -1.0,
         val aiThinkingMode: Int = -1,
         val aiFileParsingOverride: Int = -1,
-        val relationshipStage: String = "",
     )
 
     @Serializable
@@ -81,14 +82,6 @@ object CharacterTransfer {
 
     @Serializable
     data class ExportedMessage(val role: String = "", val content: String = "", val at: Long = 0)
-
-    @Serializable
-    data class ExportedRelationPoint(
-        val at: Long = 0,
-        val value: Int = 0,
-        val delta: Int = 0,
-        val note: String = "",
-    )
 
     @Serializable
     data class ExportedMoodEvent(
@@ -108,7 +101,6 @@ object CharacterTransfer {
         val summary: String = "",
         val summaryCursor: Int = 0,
         val messages: List<ExportedMessage> = emptyList(),
-        val relationPoints: List<ExportedRelationPoint> = emptyList(),
         val moodEvents: List<ExportedMoodEvent> = emptyList(),
     )
 
@@ -147,7 +139,11 @@ object CharacterTransfer {
         }
         if (file.format != FORMAT) throw IllegalArgumentException("不是陪伴Ta角色文件（format=${file.format}）")
         if (file.version !in 1..VERSION) throw IllegalArgumentException("不支持的角色文件版本：${file.version}")
-        return file
+        // 老文件里的补充设定 / 好感度字段统一迁移，避免导入后丢失扮演材料
+        val migrated = parsePersonality(
+            LegacyPersonalityMigration.migrate(file.character.personality.toString()),
+        )
+        return file.copy(character = file.character.copy(personality = migrated))
     }
 
     /** 解析 personalityJson 字符串为 JSON 对象；坏数据按空对象处理。 */
@@ -170,15 +166,16 @@ object CharacterTransfer {
         options: ExportOptions,
         now: Long = System.currentTimeMillis(),
     ): CharacterExportFile {
-        val parsed = parsePersonality(companion.personalityJson)
+        // 导出前也走一次迁移，确保老数据里的补充设定已并入 longDoc、好感度键已清掉
+        val parsed = parsePersonality(
+            LegacyPersonalityMigration.migrate(companion.personalityJson),
+        )
         val personality = if (options.includeRelation) parsed else resetRelation(parsed)
         val memory = if (options.includeMemory) {
             val conv = db.conversationDao().getLatest(companion.id)
             val messages = conv?.let { db.messageDao().getByConversation(it.id) }.orEmpty()
                 .filter { it.role == "user" || it.role == "assistant" }
                 .map { ExportedMessage(it.role, it.content, it.createdAt) }
-            val points = db.relationPointDao().getByCompanion(companion.id)
-                .map { ExportedRelationPoint(it.at, it.value, it.delta, it.note) }
             val events = db.moodEventDao().getByCompanion(companion.id)
                 .map {
                     ExportedMoodEvent(
@@ -191,7 +188,6 @@ object CharacterTransfer {
                 summary = conv?.summary.orEmpty(),
                 summaryCursor = conv?.summaryCursor ?: 0,
                 messages = messages,
-                relationPoints = points,
                 moodEvents = events,
             )
         } else {
@@ -209,23 +205,18 @@ object CharacterTransfer {
                 aiTemperature = companion.aiTemperature,
                 aiThinkingMode = companion.aiThinkingMode,
                 aiFileParsingOverride = companion.aiFileParsingOverride,
-                relationshipStage = companion.relationshipStage,
             ),
             customTraits = collectTraits(personality, catalog),
             memory = memory,
         )
     }
 
-    /** 不继承关系时把 personality 里的关系字段重置为默认（陌生人 / 好感 30 / 无稳定度）。 */
+    /** 不继承关系时把 personality 里的关系字段重置为默认（陌生人），并清掉老版本残留键。 */
     fun resetRelation(personality: JsonObject): JsonObject {
-        val merged = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(personality)
+        val merged = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>(
+            parsePersonality(LegacyPersonalityMigration.migrate(personality.toString())),
+        )
         merged["relationKind"] = JsonPrimitive("STRANGER")
-        merged["affinity"] = JsonPrimitive(30)
-        merged.remove("relationStability")
-        merged.remove("cooldown") // 老字段兼容兜底，正常不存在
-        merged.remove("relationCooldownTarget")
-        merged.remove("relationCooldownTurns")
-        merged.remove("relationLabel")
         return JsonObject(merged)
     }
 
@@ -435,7 +426,6 @@ object CharacterTransfer {
      * @param personalityJson 已完成关系编辑后的 personality JSON
      * @param catalog 冲突处理后的全局目录
      * @param copyMemory 是否导入文件里的记忆（文件没记忆时忽略）
-     * @param stage 关系阶段（按最终好感度档位算好传进来）
      */
     suspend fun importIntoDb(
         db: AppDatabase,
@@ -445,13 +435,11 @@ object CharacterTransfer {
         personalityJson: String,
         catalog: CustomTraitCatalog,
         copyMemory: Boolean,
-        stage: String,
         now: Long = System.currentTimeMillis(),
     ): CompanionEntity {
         val entity = CompanionEntity(
             name = name,
-            personalityJson = personalityJson,
-            relationshipStage = stage,
+            personalityJson = LegacyPersonalityMigration.migrate(personalityJson),
             aiOverrideEnabled = file.character.aiOverrideEnabled,
             aiTemperature = file.character.aiTemperature.coerceIn(-1.0, 1.2),
             aiThinkingMode = file.character.aiThinkingMode,
@@ -486,13 +474,6 @@ object CharacterTransfer {
                     )
                 }
             }
-            mem.relationPoints.forEach { p ->
-                db.relationPointDao().insert(
-                    RelationPointEntity(
-                        companionId = id, at = p.at, value = p.value, delta = p.delta, note = p.note,
-                    ),
-                )
-            }
             mem.moodEvents.forEach { e ->
                 db.moodEventDao().insert(
                     MoodEventEntity(
@@ -508,9 +489,6 @@ object CharacterTransfer {
         if (catalog.traits.isNotEmpty()) CustomTraitsStore.save(context, catalog)
         return saved
     }
-
-    /** 阶段文案：和复制角色共用同一套档位映射。 */
-    fun stageFor(affinity: Int): String = CompanionDuplicator.stageFor(affinity)
 
     /** 供测试与校验：按标签名生成唯一序号标签（暴露给单测）。 */
     fun makeUniqueTraitLabel(base: String, existing: Set<String>): String = uniqueTraitLabel(base, existing)

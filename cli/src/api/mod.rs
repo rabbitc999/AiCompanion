@@ -1194,7 +1194,7 @@ mod tests {
 
         let r = client.post(format!("{base}/api/v1/characters"))
             .header("Authorization", auth)
-            .json(&json!({"name":"测试角色","personality":{"styles":["温柔"],"affinity":20}}))
+            .json(&json!({"name":"测试角色","personality":{"styles":["温柔"],"longDoc":"设定A"}}))
             .send().await.unwrap();
         assert_eq!(r.status(), 201);
         let body: Value = r.json().await.unwrap();
@@ -1208,10 +1208,10 @@ mod tests {
         // patch personality 合并写回
         let r = client.patch(format!("{base}/api/v1/characters/测试角色"))
             .header("Authorization", auth)
-            .json(&json!({"personality":{"affinity":66}})).send().await.unwrap();
+            .json(&json!({"personality":{"longDoc":"设定B"}})).send().await.unwrap();
         assert_eq!(r.status(), 200);
         let body: Value = r.json().await.unwrap();
-        assert_eq!(body["data"]["personality"]["affinity"], 66);
+        assert_eq!(body["data"]["personality"]["longDoc"], "设定B");
         assert_eq!(body["data"]["personality"]["styles"][0], "温柔");
 
         // 复制角色：人设照搬、消息不复制

@@ -30,9 +30,9 @@ class MoodDirectiveTest {
 
     @Test
     fun `关系解析顺手剥掉情绪与连发协议`() {
-        val raw = "你好<<MOOD:v=0.3,a=0.4,why=挺开心>>\n<<SPLIT>>\n补一句<<REL:delta=2>>"
+        val raw = "你好<<MOOD:v=0.3,a=0.4,why=挺开心>>\n<<SPLIT>>\n补一句<<REL:kind=BRO,reason=成了兄弟>>"
         val (body, rel) = RelationDirective.parseAndStrip(raw)
-        assertEquals(2, rel?.delta)
+        assertEquals("成了兄弟", rel?.reason)
         assertFalse(body.contains("MOOD"))
         assertFalse(body.contains("SPLIT"))
         assertFalse(body.contains("REL"))

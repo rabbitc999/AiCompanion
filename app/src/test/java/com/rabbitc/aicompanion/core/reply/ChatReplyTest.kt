@@ -30,7 +30,7 @@ class ChatReplyTest {
               "text": "看这张图",
               "image": [{"type": "svg", "content": "<svg viewBox=\"0 0 10 10\"></svg>"}],
               "file": [{"name": "笔记.md", "content": "# 标题"}],
-              "relation": {"kind": "BRO", "delta": 3, "reason": "挺够意思"},
+              "relation": {"kind": "BRO", "reason": "挺够意思"},
               "mood": {"v": -0.6, "a": 0.7, "cause": "对方", "why": "我觉得她不在乎"}
             }
         """.trimIndent()
@@ -43,7 +43,7 @@ class ChatReplyTest {
         assertTrue(reply.displayText.contains("```svg"))
         assertEquals("笔记.md", reply.files[0].name)
         assertEquals(RelationKind.BRO, reply.relation?.kind)
-        assertEquals(3, reply.relation?.delta)
+        assertEquals("挺够意思", reply.relation?.reason)
         assertEquals(-0.6, reply.mood?.v ?: 0.0, 0.001)
     }
 
@@ -203,7 +203,7 @@ class ChatReplyTest {
 
     @Test
     fun `legacy sentinels still parse for old messages`() {
-        val raw = "我在呢。\n<<REL:kind=BRO,delta=2,reason=够意思>>\n" +
+        val raw = "我在呢。\n<<REL:kind=BRO,reason=2,reason=够意思>>\n" +
             "<<MOOD:v=-0.2,a=0.5,cause=对方,why=有点心疼>>"
         val reply = ChatReply.parse(raw)
 
@@ -216,7 +216,7 @@ class ChatReplyTest {
     @Test
     fun `markers inside json text are stripped`() {
         val reply = ChatReply.parse(
-            """{"text":"正文<<REL:delta=2>><<MOOD:v=0.1,a=0.2,why=还行>>"}""",
+            """{"text":"正文<<REL:reason=2>><<MOOD:v=0.1,a=0.2,why=还行>>"}""",
         )
         assertEquals("正文", reply.text)
         assertNull(reply.relation)

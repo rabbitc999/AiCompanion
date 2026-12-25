@@ -10,7 +10,6 @@ import androidx.core.content.ContextCompat
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.mood.MoodCurve
-import com.rabbitc.aicompanion.ui.relation.CurveInterpolator
 
 /**
  * 最近 24 小时的情绪曲线。
@@ -94,7 +93,7 @@ class MoodCurveView @JvmOverloads constructor(
             return
         }
 
-        // 复用好感度曲线那套 Catmull-Rom：把 −1..1 映到 −100..100 再除回来
+        // Catmull-Rom 平滑：把 −1..1 映到 −100..100 再除回来
         val sampled = CurveInterpolator.interpolate(
             points.map { (it.v * 100).toInt() },
             CurveInterpolator.SAMPLES_PER_SEGMENT,

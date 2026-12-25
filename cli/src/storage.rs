@@ -1,4 +1,4 @@
-//! 持久化：角色档案、会话、情绪事件、关系历史、摘要游标、图片文件。
+//! 持久化：角色档案、会话、情绪事件、摘要游标、图片文件。
 //!
 //! 手机端用 Room，CLI 用「一个角色一个目录」的 JSON 文件：
 //! ```text
@@ -8,7 +8,6 @@
 //!       profile.json           # name + personality.json（与手机端 CompanionEntity 同 schema）
 //!       session.json           # 消息 + summary + summary_cursor
 //!       mood_events.json       # append-only 情绪事件
-//!       relation_history.json  # 好感度变化曲线
 //!       images/                # svg/html 图片（按消息落盘）
 //!   settings.json              # 全局：昵称/性别/锁定/开关/自定义标签目录
 //! ```
@@ -110,18 +109,6 @@ impl Default for GlobalSettings {
     }
 }
 
-// ---------- 关系历史点 ----------
-
-/// 关系历史中的一个数据点：时间戳、好感度值、变化量与备注。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RelationPoint {
-    pub at: i64,
-    pub value: i32,
-    pub delta: i32,
-    #[serde(default)]
-    pub note: String,
-}
-
 // ---------- Store ----------
 
 /// 基于文件系统的持久化存储，根目录下一个角色一个子目录。
@@ -191,10 +178,15 @@ impl Store {
     /// 读取指定角色的档案；角色不存在时报错。
     pub fn load_companion(&self, name: &str) -> Result<CompanionProfile> {
         let path = self.char_dir(name).join("profile.json");
-        let profile: CompanionProfile = Self::read_json(&path)?;
+        let mut profile: CompanionProfile = Self::read_json(&path)?;
         if profile.name.is_empty() {
             anyhow::bail!("角色「{name}」不存在，请先用 /new 创建");
         }
+        // 老角色档案载入时统一迁移：补充设定并入 longDoc、清理好感度键
+        let stage = profile.personality.get("relationshipStage")
+            .and_then(|v| v.as_str()).unwrap_or("").to_string();
+        crate::companion::migrate_legacy_personality(&mut profile.personality, &stage);
+        profile.personality.remove("relationshipStage");
         Ok(profile)
     }
 
@@ -233,18 +225,6 @@ impl Store {
     /// 覆盖保存指定角色的情绪事件列表。
     pub fn save_mood_events(&self, name: &str, events: &[crate::mood::MoodEvent]) -> Result<()> {
         Self::write_json(&self.char_dir(name).join("mood_events.json"), &events.to_vec())
-    }
-
-    // --- 关系历史 ---
-    /// 读取指定角色的好感度变化曲线。
-    pub fn load_relation_history(&self, name: &str) -> Result<Vec<RelationPoint>> {
-        Self::read_json(&self.char_dir(name).join("relation_history.json"))
-    }
-    /// 向关系历史追加一个数据点后写回。
-    pub fn append_relation_point(&self, name: &str, point: RelationPoint) -> Result<()> {
-        let mut history = self.load_relation_history(name)?;
-        history.push(point);
-        Self::write_json(&self.char_dir(name).join("relation_history.json"), &history)
     }
 
     // --- 全局设置 ---
@@ -361,11 +341,14 @@ mod tests {
         let store = Store::new(dir.path().to_path_buf());
         let mut profile = CompanionProfile::default();
         profile.name = "小雪".to_string();
+        profile.personality.insert("customNote".into(), json!("补充设定内容"));
         profile.personality.insert("affinity".into(), json!(45));
         store.save_companion(&profile).unwrap();
         let loaded = store.load_companion("小雪").unwrap();
         assert_eq!(loaded.name, "小雪");
-        assert_eq!(loaded.personality["affinity"], 45);
+        assert_eq!(loaded.personality["longDoc"], "补充设定内容");
+        assert!(loaded.personality.get("customNote").is_none());
+        assert!(loaded.personality.get("affinity").is_none());
         assert_eq!(store.list_characters().unwrap(), vec!["小雪"]);
     }
 

@@ -1,6 +1,6 @@
 # ai-reply-cli
 
-一个 **Rust 主体 + Lua 插件** 的命令行 **AI 伴侣**。走 OpenAI 兼容协议，单聊功能从手机端 `ai-companion` **完整移植**：人格标签/数值/回复风格、好感度/关系/情绪/聊天记忆，提示词与手机端逐字一致；SVG/HTML 图片直接落到对应聊天的 `images/` 目录。能力靠 Lua 插件扩展，与手机端插件同一份协议。
+一个 **Rust 主体 + Lua 插件** 的命令行 **AI 伴侣**。走 OpenAI 兼容协议，单聊功能从手机端 `ai-companion` **完整移植**：人格标签/数值/回复风格、关系类型/情绪/聊天记忆，提示词与手机端逐字一致；SVG/HTML 图片直接落到对应聊天的 `images/` 目录。能力靠 Lua 插件扩展，与手机端插件同一份协议。
 
 本目录已合并进 `ai-companion/cli`。**插件默认读项目根 `plugins/`（源码真相源）**，与手机端共用同一份源码。手机端 `app/src/main/assets/plugins/` 是构建产物；CLI 一律读 `plugins/` 源码，不依赖构建产物是否生成。两端引擎同为 mlua vendored Lua 5.4，字节码格式一致。
 
@@ -14,12 +14,12 @@
 
 小雪> 我们在一起吧，我喜欢你
 好呀，我也愿意。
-  · 关系：关系改为「情侣」；好感度 +20 → 50  ｜  心情：高兴
+  · 关系：关系改为「情侣」  ｜  心情：高兴
 ```
 
 ## 特性
 
-- **单聊完整移植**：人格四类标签 + 五个强度滑块、11 种关系（含自定义）、好感度/稳定度、二维情绪（惰性衰减 + 评价 + 沉默）、滚动聊天记忆——全部与手机端同一套 schema 和口径。
+- **单聊完整移植**：人格四类标签 + 五个强度滑块、11 种关系类型（含自定义、可锁定）、文字扮演资料、二维情绪（惰性衰减 + 评价 + 沉默）、滚动聊天记忆——全部与手机端同一套 schema 和口径。
 - **提示词一致**：`prompts/*.tmpl` 直接从手机端复制，编译期嵌进二进制；稳定区/动态区分离、`<system-reminder>` 快照、时间块、按轮压缩，行为与手机端 `DshContext`（DSH）逐条对齐。
 - **图片落盘**：模型 JSON `image` 数组里的 svg/html 自动保存到该角色的 `images/` 目录，正文只留占位，源码不进上下文。
 - **JSON Output 协议**：模型按手机端 `{text,silent,image,file,relation,mood}` 格式回复；带容错（围栏/前后解释/截断/非法转义）。
@@ -86,14 +86,13 @@ plugin_paths = ["../plugins"]
 | 命令 | 作用 |
 | --- | --- |
 | `/new <名字>` / `/use <名字>` / `/list` / `/del <名字>` | 角色管理 |
-| `/show` | 查看当前角色的人格/关系/数值 |
+| `/show` | 查看当前角色的人格/关系/文字扮演资料 |
 | `/tag <类别> +标签` / `-标签` | 增删标签（style/dynamics/emotion/expression），`/tags` 看可选 |
 | `/slider <名称> <0-100>` | 设置性格强度（主动程度/黏人程度/毒舌程度…） |
 | `/mbti [类型]` | 人格类型：16 型 / `无` / 自定义文字（如 `3w5`、`INTP 5w4`）；无参列出候选与当前值 |
-| `/note <文本>` / `/roleplay <文本>` | 补充设定 / 文字扮演资料（空=清除） |
+| `/roleplay <文本>` | 文字扮演资料 `longDoc`（空=清除；老版本「补充设定」升级/导入时自动并入这里） |
 | `/gender self\|other <男\|女\|自定义:…\|秘密>` | 角色/对方性别 |
-| `/relation <类型> [自定义文字]` | 关系（LOVER/BESTIE/BRO/…/CUSTOM） |
-| `/aff <数值>` / `/stable <数值>` | 直接设好感度(-100..100) / 稳定度(0..100) |
+| `/relation <类型> [自定义文字]` | 关系类型（LOVER/BESTIE/BRO/…/CUSTOM） |
 | `/lock on\|off` / `/ai-kind on\|off` | 锁定关系 / 是否允许 AI 改关系类型 |
 | `/mood` | 查看当前心情与情绪状态 |
 | `/summary [show\|edit]` | 查看/改写聊天记忆 |
@@ -110,12 +109,11 @@ plugin_paths = ["../plugins"]
 ├── profile.json           # name + personality（与手机端 CompanionEntity 同 schema）
 ├── session.json           # 消息 + summary + summary_cursor
 ├── mood_events.json       # append-only 情绪事件
-├── relation_history.json  # 好感度变化曲线
 └── images/                # svg/html 图片（按消息落盘）
 .data/settings.json        # 昵称/性别/锁定/开关/自定义标签目录
 ```
 
-角色档案用的是手机端同一套 `personalityJson` schema（`relationKind`/`affinity`/`styles`/`sliders`/`mbti`/…），可以对照手机端备份理解，也方便迁移。
+角色档案用的是手机端同一套 `personalityJson` schema（`relationKind`/`longDoc`/`styles`/`sliders`/`mbti`/…），可以对照手机端备份理解，也方便迁移。老角色的 `customNote` 与 `affinity` 等字段在读取 / 导入时会自动迁移：`customNote` 并入 `longDoc`，旧字段清掉。
 
 ### MBTI 人格类型
 
@@ -141,13 +139,13 @@ plugin_paths = ["../plugins"]
 ```bash
 # REPL 内
 /export 糖糖 --memory --out 糖糖.character.json     # 带聊天记忆导出（默认仅人设）
-/export 糖糖 --no-relation --no-name               # 不继承关系/好感度、不带名字
+/export 糖糖 --no-relation --no-name               # 不继承关系类型、不带名字
 /import 糖糖.character.json                        # 导入（重名自动加序号，如 糖糖2）
 ```
 
 - 本机 API：`GET /api/v1/characters/:id/export?memory=1&relation=1&name=1` 返回 JSON 文件；`POST /api/v1/characters/import?name=新名字`（请求体为导出的 JSON 文本，`name` 可选覆盖）返回 `{name, created_traits, message_count, has_memory}`。
-- 文件格式 `format = "aicompanion.character"`、`version = 1`：`character`（人格 + AI 覆盖参数）、`customTraits`（选中标签的完整定义）、`options`（`includeMemory` / `includeRelation` / `includeName`）、可选 `memory`（摘要、游标、消息、好感变化、情绪事件）。
-- 导出选项：是否带记忆（默认关）、是否继承好感度/关系（默认开，关掉则重置为陌生人 30）、是否继承角色名（默认开，关掉时文件不带名字，导入用默认名「糖糖」）。
+- 文件格式 `format = "aicompanion.character"`、`version = 1`：`character`（人格 + AI 覆盖参数）、`customTraits`（选中标签的完整定义）、`options`（`includeMemory` / `includeRelation` / `includeName`）、可选 `memory`（摘要、游标、消息、情绪事件）。
+- 导出选项：是否带记忆（默认关）、是否继承关系类型（默认开，关掉则重置为陌生人）、是否继承角色名（默认开，关掉时文件不带名字，导入用默认名「糖糖」）。
 - 自定义性格：导入时按类别、描述、示例、矛盾逐项比对系统内置 / 本机自定义定义；本机没有的自动创建；同名但定义不符时自动创建 `咸鱼2`、`咸鱼3`… 并把角色里选中的名字改成新名字后导入；完全一致则复用。
 
 ### 开机自启动（`--install-autostart` / `[server].autostart`）
@@ -320,7 +318,7 @@ end
 cargo test
 ```
 
-191 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、好感度封顶转稳定度、升格降格与冷静期、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
+193 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、旧档案迁移（customNote 并入 longDoc）、升格降格规则、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
 
 端到端冒烟（本地 mock，不联网）：
 

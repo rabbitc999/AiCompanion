@@ -146,7 +146,6 @@ class DebugCommandReceiver : BroadcastReceiver() {
                 CompanionEntity(
                     name = name,
                     personalityJson = p.toString(),
-                    relationshipStage = o.optString("stage").ifBlank { "初识" },
                     boundProviderId = 0,
                 ),
             )

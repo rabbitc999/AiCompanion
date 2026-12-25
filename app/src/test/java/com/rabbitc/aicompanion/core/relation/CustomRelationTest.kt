@@ -9,7 +9,7 @@ import org.junit.Test
 
 /**
  * 1.6.7 三项功能的口径测试：
- * - 自定义关系（填文字 + 只锁类型，好感度照常浮动）；
+ * - 自定义关系（填文字，AI 无权改类型）；
  * - 角色级 AI 属性覆盖；
  * - 最大输出的 k 单位显示。
  */
@@ -41,7 +41,6 @@ class CustomRelationTest {
     fun `codec round trips custom label through personality json`() {
         val profile = RelationProfile(
             kind = RelationKind.CUSTOM,
-            affinity = 66,
             customLabel = "笔友",
         )
         val json = RelationCodec.write("{}", profile)
@@ -60,24 +59,23 @@ class CustomRelationTest {
         assertEquals("师徒", RelationKind.labelOf("CUSTOM:师徒"))
     }
 
-    // ---------- 自定义关系：只锁类型，好感度照常 ----------
+    // ---------- 自定义关系：只允许用户设定 ----------
 
     @Test
-    fun `AI cannot change custom kind but can still move affinity`() {
-        val current = RelationProfile(kind = RelationKind.CUSTOM, affinity = 50, customLabel = "师徒")
-        val directive = RelationDirective(kind = RelationKind.LOVER, delta = 5, reason = "想在一起")
+    fun `AI cannot change custom kind`() {
+        val current = RelationProfile(kind = RelationKind.CUSTOM, customLabel = "师徒")
+        val directive = RelationDirective(kind = RelationKind.LOVER, reason = "想在一起")
         val (updated, note) = RelationRules.apply(current, directive, RelationPolicy())
 
         assertEquals(RelationKind.CUSTOM, updated.kind)
         assertEquals("师徒", updated.customLabel)
-        assertEquals(55, updated.affinity)
         assertTrue(note.contains("自定义关系"))
     }
 
     @Test
     fun `AI cannot turn another kind into custom`() {
-        val current = RelationProfile(kind = RelationKind.FRIEND, affinity = 50)
-        val directive = RelationDirective(kind = RelationKind.CUSTOM, delta = 0, reason = "换个叫法")
+        val current = RelationProfile(kind = RelationKind.FRIEND)
+        val directive = RelationDirective(kind = RelationKind.CUSTOM, reason = "换个叫法")
         val (updated, _) = RelationRules.apply(current, directive, RelationPolicy())
         assertEquals(RelationKind.FRIEND, updated.kind)
     }

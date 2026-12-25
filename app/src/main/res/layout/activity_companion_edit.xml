@@ -162,19 +162,6 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical" />
 
-                <TextView
-                    style="@style/QqFormLabel"
-                    android:text="补充设定（可选）" />
-
-                <EditText
-                    android:id="@+id/customNote"
-                    style="@style/QqInput"
-                    android:hint="口头禅、对用户的称呼、禁忌话题…"
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine"
-                    android:maxLines="4"
-                    android:minHeight="72dp" />
-
                 <!-- 标签冲突只在真的选出来时才占位，平时是 gone -->
                 <LinearLayout
                     android:id="@+id/conflictBox"
@@ -268,36 +255,16 @@
                     app:chipSpacingVertical="@dimen/gap_6"
                     app:singleSelection="true" />
 
-                <LinearLayout
-                    android:id="@+id/affinityRow"
+                <!-- 锁定关系：安全阀，打开后 AI 改不动关系类型（全局开关，与全局设置页同步） -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/relationLockSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/gap_12"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="好感度" />
-
-                    <TextView
-                        android:id="@+id/affinityValue"
-                        style="@style/QqLinkText"
-                        android:layout_width="wrap_content"
-                        android:text="30" />
-                </LinearLayout>
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/affinitySlider"
-                    style="@style/QqSlider"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:stepSize="1"
-                    android:value="30"
-                    android:valueFrom="-100"
-                    android:valueTo="100" />
+                    android:layout_marginTop="@dimen/gap_8"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="锁定关系"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
 
             </LinearLayout>
 

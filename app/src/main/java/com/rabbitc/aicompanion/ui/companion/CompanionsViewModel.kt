@@ -20,7 +20,6 @@ data class PersonalityDraft(
     val emotions: List<String> = emptyList(),
     val expressions: List<String> = emptyList(),
     val sliders: Map<String, Int> = emptyMap(),
-    val customNote: String = "",
     /** MBTI 人格类型：空 = 「无」；标准型存 `INTJ`，自定义存 `CUSTOM:3w5`。 */
     val mbti: String = "",
     /** 文字扮演资料：用户导入的长文本角色设定（世界观 / 人物小传等）。 */
@@ -45,17 +44,15 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
      *
      * @param name name
      * @param draft draft
-     * @param stage stage
      * @param providerId providerId
      * @param onDone onDone
      */
-    fun create(name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
+    fun create(name: String, draft: PersonalityDraft, providerId: Long, onDone: () -> Unit) {
         viewModelScope.launch {
             db.companionDao().upsert(
                 CompanionEntity(
                     name = name.trim(),
                     personalityJson = json.encodeToString(PersonalityDraft.serializer(), draft),
-                    relationshipStage = stage,
                     boundProviderId = providerId,
                 ),
             )
@@ -69,17 +66,15 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
      * @param existing existing
      * @param name name
      * @param draft draft
-     * @param stage stage
      * @param providerId providerId
      * @param onDone onDone
      */
-    fun update(existing: CompanionEntity, name: String, draft: PersonalityDraft, stage: String, providerId: Long, onDone: () -> Unit) {
+    fun update(existing: CompanionEntity, name: String, draft: PersonalityDraft, providerId: Long, onDone: () -> Unit) {
         viewModelScope.launch {
             db.companionDao().upsert(
                 existing.copy(
                     name = name.trim(),
                     personalityJson = json.encodeToString(PersonalityDraft.serializer(), draft),
-                    relationshipStage = stage,
                     boundProviderId = providerId,
                     updatedAt = System.currentTimeMillis(),
                 ),
@@ -91,7 +86,7 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
     /**
      * 复制角色（保留人格设定的简化入口，不带记忆）。
      *
-     * 完整复制走独立的 `CompanionDuplicateActivity`：那边可以改名字 / 关系 / 好感度，
+     * 完整复制走独立的 `CompanionDuplicateActivity`：那边可以改名字 / 关系类型，
      * 还能选是否带走记忆。这里只保留旧式「从头认识」的快捷复制，供非 UI 路径复用。
      */
     fun copy(existing: CompanionEntity, onDone: (CompanionEntity) -> Unit = {}) {
@@ -108,7 +103,6 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
                 com.rabbitc.aicompanion.core.companion.CompanionDuplicator.DuplicateOptions(
                     name = copyName,
                     kind = relation.kind,
-                    affinity = com.rabbitc.aicompanion.core.relation.Affinity.DEFAULT,
                     copyMemory = false,
                 ),
             )
@@ -129,8 +123,6 @@ class CompanionsViewModel(private val db: AppDatabase) : ViewModel() {
         val EMOTION_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.EMOTIONS
         val EXPRESSION_OPTIONS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.EXPRESSIONS
         val SLIDERS get() = com.rabbitc.aicompanion.core.companion.SystemTraits.SLIDERS
-        val STAGES = listOf("初识", "熟悉", "亲密", "稳定")
-
         /** 文字扮演材料存储上限（字符）：可存 10 万字，注入时仍按上下文预算截断。 */
         const val LONG_DOC_LIMIT = 100_000
 

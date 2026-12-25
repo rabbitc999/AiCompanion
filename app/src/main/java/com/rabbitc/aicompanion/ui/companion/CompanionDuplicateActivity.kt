@@ -21,7 +21,6 @@ import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.export.CharacterTransfer
-import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
 import com.rabbitc.aicompanion.core.relation.RelationProfile
@@ -36,10 +35,10 @@ import kotlinx.serialization.json.JsonObject
 /**
  * 复制角色独立页。
  *
- * 从聊天设置「复制这个角色」进来：名字 / 关系类型 / 好感度默认继承原角色，都能在这里改；
- * 「复制记忆」总开关决定要不要整包带走聊天记忆、画像、关系历史（聊天消息永远不带）。
+ * 从聊天设置「复制这个角色」进来：名字 / 关系类型默认继承原角色，都能在这里改；
+ * 「复制记忆」总开关决定要不要整包带走聊天记忆、画像（聊天消息永远不带）。
  *
- * 之所以不做成弹窗：要填的东西不少（输入 + 滑杆 + 芯片 + 开关），一屏滚动比弹窗好操作；
+ * 之所以不做成弹窗：要填的东西不少（输入 + 芯片 + 开关），一屏滚动比弹窗好操作；
  * 而且这页是「复制前最后一次编辑机会」，保存即落库，不设二次确认。
  */
 class CompanionDuplicateActivity : AppCompatActivity() {
@@ -99,10 +98,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
             setRelationControlsEnabled(checked)
         }
 
-        binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
-            if (fromUser) binding.affinityBig.text = value.toInt().toString()
-        }
-
         load()
     }
 
@@ -124,9 +119,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
 
             binding.nameInput.setText(comp.name)
             binding.nameInput.setSelection(binding.nameInput.text?.length ?: 0)
-            // 关系档案里的好感度可能是老数据推导值，这里统一按 profile 的真实值回填
-            binding.affinitySlider.value = profile.affinity.toFloat()
-            binding.affinityBig.text = profile.affinity.toString()
             renderKinds()
             if (exportMode) configureExportMode()
         }
@@ -146,9 +138,8 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         setRelationControlsEnabled(true)
     }
 
-    /** 关闭/开启关系控件（滑杆 + 关系类型芯片）。 */
+    /** 关闭/开启关系类型芯片。 */
     private fun setRelationControlsEnabled(enabled: Boolean) {
-        binding.affinitySlider.isEnabled = enabled
         binding.kindGroup.alpha = if (enabled) 1f else 0.4f
         for (i in 0 until binding.kindGroup.childCount) {
             binding.kindGroup.getChildAt(i).isEnabled = enabled
@@ -202,8 +193,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         }
         binding.nameInput.setText(name)
         binding.nameInput.setSelection(binding.nameInput.text?.length ?: 0)
-        binding.affinitySlider.value = prof.affinity.toFloat().coerceIn(-100f, 100f)
-        binding.affinityBig.text = prof.affinity.toString()
         renderKinds()
     }
 
@@ -256,7 +245,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         binding.btnSave.isEnabled = false
 
         lifecycleScope.launch {
-            val affinity = binding.affinitySlider.value.toInt()
             // 名字可能在填写期间被别的会话占掉，保存时再查一次
             if (withContext(Dispatchers.IO) { db.companionDao().findByName(name).isNotEmpty() }) {
                 name = source.name
@@ -264,7 +252,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
             val options = CompanionDuplicator.DuplicateOptions(
                 name = name,
                 kind = profile.kind,
-                affinity = affinity,
                 copyMemory = binding.copyMemorySwitch.isChecked,
             )
             val created = withContext(Dispatchers.IO) {
@@ -276,10 +263,9 @@ class CompanionDuplicateActivity : AppCompatActivity() {
                 }
                 saved
             }
-            val tier = AffinityTier.of(affinity).label
             Toast.makeText(
                 this@CompanionDuplicateActivity,
-                "已复制「${created.name}」：${profile.displayKindLabel} · $tier" +
+                "已复制「${created.name}」：${profile.displayKindLabel}" +
                     if (binding.copyMemorySwitch.isChecked) "，记忆已带走" else "，从头认识",
                 Toast.LENGTH_LONG,
             ).show()
@@ -287,7 +273,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         }
     }
 
-    /** 导出保存：按页面里的名字 / 关系 / 好感度 / 记忆开关生成 JSON，再交给系统文件选择器。 */
+    /** 导出保存：按页面里的名字 / 关系 / 记忆开关生成 JSON，再交给系统文件选择器。 */
     private fun saveExport() {
         val src = source ?: return
         val includeName = binding.inheritNameSwitch.isChecked
@@ -301,11 +287,10 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         saving = true
         binding.btnSave.isEnabled = false
         lifecycleScope.launch {
-            val affinity = binding.affinitySlider.value.toInt()
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val personalityJson = if (includeRelation) {
-                        RelationCodec.write(src.personalityJson, profile.copy(affinity = affinity))
+                        RelationCodec.write(src.personalityJson, profile)
                     } else {
                         src.personalityJson
                     }
@@ -378,7 +363,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         }
     }
 
-    /** 导入保存：按页面里最终的名字 / 关系 / 好感度 / 记忆开关落库（重名自动加序号）。 */
+    /** 导入保存：按页面里最终的名字 / 关系 / 记忆开关落库（重名自动加序号）。 */
     private fun saveImport() {
         val file = importFile ?: return
         val basePersonality = importPersonality ?: return
@@ -392,12 +377,10 @@ class CompanionDuplicateActivity : AppCompatActivity() {
         binding.btnSave.isEnabled = false
         val copyMemory = binding.copyMemorySwitch.isChecked && file.memory != null
         lifecycleScope.launch {
-            val affinity = binding.affinitySlider.value.toInt()
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val finalName = CharacterTransfer.uniqueName(db, name)
-                    val finalProfile = profile.copy(affinity = affinity)
-                    val personalityJson = RelationCodec.write(basePersonality.toString(), finalProfile)
+                    val personalityJson = RelationCodec.write(basePersonality.toString(), profile)
                     CharacterTransfer.importIntoDb(
                         db = db,
                         context = applicationContext,
@@ -406,7 +389,6 @@ class CompanionDuplicateActivity : AppCompatActivity() {
                         personalityJson = personalityJson,
                         catalog = catalog,
                         copyMemory = copyMemory,
-                        stage = CharacterTransfer.stageFor(affinity),
                     )
                     finalName
                 }
@@ -453,7 +435,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
                 .putExtra(EXTRA_COMPANION_ID, companionId)
 
         /**
-         * 导出角色入口：复用本页选名字 / 关系 / 好感度 / 是否带记忆 / 是否继承。
+         * 导出角色入口：复用本页选名字 / 关系 / 是否带记忆 / 是否继承。
          * @param context 上下文
          * @param companionId 要导出的角色
          */
@@ -463,7 +445,7 @@ class CompanionDuplicateActivity : AppCompatActivity() {
                 .putExtra(EXTRA_EXPORT_MODE, true)
 
         /**
-         * 导入角色入口：复用本页选名字 / 关系 / 好感度 / 是否带记忆。
+         * 导入角色入口：复用本页选名字 / 关系 / 是否带记忆。
          * @param context 上下文
          * @param uri 角色 JSON 文件（SAF content://）
          */

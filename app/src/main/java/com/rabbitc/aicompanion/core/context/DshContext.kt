@@ -19,7 +19,7 @@ import java.time.ZoneId
  * DSH 口径的上下文与发送计划。
  *
  * 对应 DSH 的几条硬约束：
- * 1. **稳定前缀**：system 只放角色稳定设定，动态记忆/好感度不混进去；
+ * 1. **稳定前缀**：system 只放角色稳定设定，扮演长文本 / 动态记忆不混进去；
  * 2. **上下文快照**：动态内容作为 user-role 快照放在历史之后、当前消息之前；
  * 3. **turn enclosure**：只发送完整的 user→assistant 轮，半截轮（只有用户或只有回复）不进上下文；
  * 4. **图片 spill**：历史图片只留 `[图片]` 占位，当前轮才带真正的图片 data-url；
@@ -106,7 +106,7 @@ object DshContext {
         /** 附件 id → 服务商 file_id；开启模型文件解析时，历史里也要把文件块带上。 */
         attachmentFileIds: Map<Long, String> = emptyMap(),
         extraContext: String = "",
-        /** 情绪状态只进动态快照，和称呼/好感度一起放在历史之后。 */
+        /** 情绪状态只进动态快照，和称呼 / 关系类型说明一起放在历史之后。 */
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
         moodEnabled: Boolean = true,

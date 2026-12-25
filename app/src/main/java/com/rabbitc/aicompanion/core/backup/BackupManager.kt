@@ -29,8 +29,8 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
     // ---------- 导出 ----------
 
     /**
-     * 全量收集：角色、会话、消息、好感度/心情历史、收藏、附件、设置、
-     * 自定义性格标签全部导出；只有 AI 服务配置（含 Key 引用）刻意排除。
+ * 全量收集：角色、会话、消息、心情历史、收藏、附件、设置、
+ * 自定义性格标签全部导出；只有 AI 服务配置（含 Key 引用）刻意排除。
      * [customTraits] 由 UI 层从 SharedPreferences 读出后传入——备份层不依赖 Context。
      */
     suspend fun collectEnvelope(
@@ -57,7 +57,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             insightHistory = insights.flatMap { db.insightHistoryDao().getByInsight(it.id) },
             attachments = db.attachmentDao().getAll(),
             providers = emptyList(),
-            relationPoints = companionIds.flatMap { db.relationPointDao().getByCompanion(it) },
             moodEvents = companionIds.flatMap { db.moodEventDao().getByCompanion(it) },
             favorites = db.favoriteDao().getAll(),
             appSettings = db.appSettingsDao().getAll(),
@@ -134,7 +133,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             formatVersion = envelope.formatVersion,
             appVersion = envelope.appVersion,
             exportedAt = envelope.exportedAt,
-            relationPoints = envelope.relationPoints.size,
             moodEvents = envelope.moodEvents.size,
             favorites = envelope.favorites.size,
             customTraits = envelope.customTraits.traits.size,
@@ -161,11 +159,13 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             val existing = if (strategy == ImportStrategy.MERGE) {
                 db.companionDao().findByName(c.name).firstOrNull()
             } else null
+            // 老备份里的补充设定 / 好感度键在导入时并入文字扮演资料，和数据库迁移同口径
+            val migratedJson = com.rabbitc.aicompanion.core.companion.LegacyPersonalityMigration.migrate(c.personalityJson)
             if (existing != null) {
-                db.companionDao().upsert(existing.copy(personalityJson = c.personalityJson, relationshipStage = c.relationshipStage))
+                db.companionDao().upsert(existing.copy(personalityJson = migratedJson))
                 companionIdMap[c.id] = existing.id
             } else {
-                val newId = db.companionDao().upsert(c.copy(id = 0))
+                val newId = db.companionDao().upsert(c.copy(id = 0, personalityJson = migratedJson))
                 companionIdMap[c.id] = newId
             }
         }
@@ -196,12 +196,7 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
             )
         }
 
-        // 好感度曲线 / 心情事件：按角色 id 换。
-        envelope.relationPoints.forEach { point ->
-            db.relationPointDao().insert(
-                point.copy(id = 0, companionId = companionIdMap[point.companionId] ?: point.companionId),
-            )
-        }
+        // 心情事件：按角色 id 换。
         envelope.moodEvents.forEach { event ->
             db.moodEventDao().insert(
                 event.copy(id = 0, companionId = companionIdMap[event.companionId] ?: event.companionId),
@@ -285,7 +280,6 @@ class BackupManager(private val db: AppDatabase, private val appVersion: String 
         db.attachmentDao().getAll().forEach { db.attachmentDao().delete(it.id) }
         db.companionDao().getAll().forEach { c ->
             db.memoryDao().deleteByCompanion(c.id)
-            db.relationPointDao().clearFor(c.id)
             db.moodEventDao().clearFor(c.id)
             db.conversationDao().getByCompanion(c.id).forEach { conv ->
                 db.messageDao().deleteByConversation(conv.id)

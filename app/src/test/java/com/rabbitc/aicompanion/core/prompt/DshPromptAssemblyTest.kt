@@ -9,20 +9,20 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** DSH 的「稳定 system + 动态上下文」拆分：稳定区不能随好感度/记忆变化。 */
+/** DSH 的「稳定 system + 动态上下文」拆分：稳定区不能随扮演资料 / 记忆变化。 */
 class DshPromptAssemblyTest {
 
-    private fun companion(affinity: Int = 50) = CompanionEntity(
+    private fun companion(longDoc: String = "她是我的老朋友") = CompanionEntity(
         id = 1,
         name = "小雪",
         personalityJson = RelationCodec.write(
-            "{}",
-            RelationProfile(RelationKind.BESTIE, affinity, "她是我的老朋友", "FEMALE", "MALE"),
+            """{"longDoc":"$longDoc"}""",
+            RelationProfile(RelationKind.BESTIE, "FEMALE", "MALE"),
         ),
     )
 
     @Test
-    fun `stable prompt excludes affinity and roleplay`() {
+    fun `stable prompt excludes roleplay`() {
         val p = PromptAssembler.buildStableSystemPrompt(companion())
         assertTrue(p.contains("你是「小雪」"))
         assertFalse("扮演长文本不能进稳定区", p.contains("她是我的老朋友"))
@@ -31,23 +31,23 @@ class DshPromptAssemblyTest {
     }
 
     @Test
-    fun `volatile context keeps affinity and roleplay`() {
-        val p = PromptAssembler.buildVolatileContext(companion(72))
+    fun `volatile context keeps roleplay and relation directive`() {
+        val p = PromptAssembler.buildVolatileContext(companion())
         assertTrue("扮演长文本应在动态区最前", p.trimStart().startsWith("角色设定资料"))
         assertTrue(p.contains("她是我的老朋友"))
-        assertTrue(p.contains("好感度：72/100"))
+        assertTrue("动态区应有 relation 字段说明", p.contains("relation 字段"))
         assertFalse("动态区不应重复身份段", p.contains("你是「小雪」"))
     }
 
     @Test
-    fun `affinity changes only the volatile block`() {
-        val stableLow = PromptAssembler.buildStableSystemPrompt(companion(20))
-        val stableHigh = PromptAssembler.buildStableSystemPrompt(companion(90))
-        val volatileLow = PromptAssembler.buildVolatileContext(companion(20))
-        val volatileHigh = PromptAssembler.buildVolatileContext(companion(90))
+    fun `roleplay changes only the volatile block`() {
+        val stableA = PromptAssembler.buildStableSystemPrompt(companion("资料甲"))
+        val stableB = PromptAssembler.buildStableSystemPrompt(companion("资料乙"))
+        val volatileA = PromptAssembler.buildVolatileContext(companion("资料甲"))
+        val volatileB = PromptAssembler.buildVolatileContext(companion("资料乙"))
 
-        assertTrue("稳定区必须逐字一致", stableLow == stableHigh)
-        assertTrue("动态区应随好感度变化", volatileLow != volatileHigh)
+        assertTrue("稳定区必须逐字一致", stableA == stableB)
+        assertTrue("动态区应随扮演资料变化", volatileA != volatileB)
     }
 
     @Test

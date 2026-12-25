@@ -611,7 +611,7 @@ function downloadText(filename        , text        , mime        )       {
 }
 
 /**
- * 按弹窗勾选项（聊天记忆 / 关系与好感度 / 角色名字）导出角色 JSON。
+ * 按弹窗勾选项（聊天记忆 / 关系类型 / 角色名字）导出角色 JSON。
  * 先读取勾选状态并关闭弹窗，再直接 fetch 下载：导出内容可能很大，
  * 不经 api() 的 JSON 解析，也不把角色标识或请求细节展示给用户。
  */
@@ -748,7 +748,7 @@ function bind()       {
     const c = characters.find(x => x.id === id);
     modal('导出角色', `<div class="card-desc">选择要一起带走的内容。</div>
       <label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="optMemory"> 带聊天记忆</label>
-      <label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="optRelation" checked> 继承关系与好感度</label>
+      <label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="optRelation" checked> 继承关系类型</label>
       <label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input type="checkbox" id="optName" checked> 继承角色名字</label>
       <div class="btn-row"><button class="btn primary sm" id="btnDoExport">导出</button><button class="btn sm" onclick="closeModal()">取消</button></div>`);
     el('btnDoExport').onclick = () => { void exportChar(id, c ? c.name : '角色'); };

@@ -21,15 +21,13 @@ pub fn default_personality_json() -> Map<String, Value> {
         "expressions": ["偶尔暧昧", "轻松玩笑", "短句"],
         "sliders": {"主动程度": 100, "黏人程度": 100, "占有强度": 75, "毒舌程度": 0, "服从倾向": 0},
         "relationKind": "LOVER",
-        "affinity": 100,
-        "relationStability": 2,
         "companionGender": "FEMALE"
     }).as_object().cloned().unwrap_or_default()
 }
 
 // ---------- 人格：四类多选标签 + 强度滑块 ----------
 
-/// 人格设定。四类标签 + 五个强度滑块 + 补充设定 + 扮演长文本。
+/// 人格设定。四类标签 + 五个强度滑块 + 文字扮演资料。
 /// 对应手机端 PromptAssembler.Personality。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,10 +38,9 @@ pub struct Personality {
     pub expressions: Vec<String>,
     /// 滑块名 → 0..100。键用中文（与手机端一致）：主动程度/黏人程度/占有强度/毒舌程度/服从倾向。
     pub sliders: BTreeMapCompat,
-    pub custom_note: String,
     /// 人格类型 MBTI：空 =「无」不注入；标准型 / CUSTOM:xxx 进稳定区。
     pub mbti: String,
-    /// 旧版扮演长文本。新数据用关系档案里的 roleplay 字段，这里只做兼容。
+    /// 文字扮演资料（`longDoc`），原「补充设定」与旧 `roleplay` 也迁移到这里。
     pub long_doc: String,
 }
 
@@ -337,71 +334,29 @@ impl RelationKind {
     }
 }
 
-/// 好感度下限。
-pub const AFFINITY_MIN: i32 = -100;
-/// 好感度上限。
-pub const AFFINITY_MAX: i32 = 100;
-/// 好感度初始值。
-pub const AFFINITY_DEFAULT: i32 = 30;
-/// AI 单次可改好感度的最大幅度。
-pub const AI_MAX_STEP: i32 = 25;
-/// 达到该好感度后开始引入稳定度。
-pub const STABILITY_START: i32 = 45;
-/// 稳定度上限。
-pub const STABILITY_MAX: i32 = 100;
-
-/// 把整数限制在 min..=max 区间。
-fn clamp(value: i32, min: i32, max: i32) -> i32 { value.clamp(min, max) }
-
-/// 按好感度算出档位名与七个语气布尔位（hostile/cold/stranger/acquainted/close/intimate/devoted）。
-fn tier_of(value: i32) -> (&'static str, bool, bool, bool, bool, bool, bool, bool) {
-    // 返回 (档位名, hostile, cold, stranger, acquainted, close, intimate, devoted)
-    match value.clamp(AFFINITY_MIN, AFFINITY_MAX) {
-        v if v <= -60 => ("仇人", true, false, false, false, false, false, false),
-        v if v <= -1 => ("冷淡", false, true, false, false, false, false, false),
-        v if v <= 19 => ("陌生人", false, false, true, false, false, false, false),
-        v if v <= 44 => ("眼熟", false, false, false, true, false, false, false),
-        v if v <= 69 => ("亲近", false, false, false, false, true, false, false),
-        v if v <= 89 => ("亲密", false, false, false, false, false, true, false),
-        _ => ("挚爱", false, false, false, false, false, false, true),
-    }
-}
-
-/// 展示用档位：满档（挚爱）时非情侣叫「至交」（手机端 displayTierLabel）。
-fn display_tier(value: i32, kind: RelationKind) -> &'static str {
-    let (label, ..) = tier_of(value);
-    if label == "挚爱" && kind != RelationKind::LOVER { "至交" } else { label }
-}
-
-/// 关系档案：类型 + 好感度 + 稳定度 + 扮演资料 + 性别 + 冷静期。
+/// 关系档案：类型 + 性别 + 自定义称谓（对齐手机端 RelationProfile）。
+///
+/// 删除好感度 / 稳定度 / 冷静期与独立的扮演资料键后，关系档案只剩稳定称谓信息；
+/// 文字扮演资料统一放在人格的 `longDoc` 里。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RelationProfile {
     pub kind: RelationKind,
-    pub affinity: i32,
-    #[serde(default)]
-    pub stability: i32,
-    #[serde(default)]
-    pub roleplay: String,
     #[serde(default)]
     pub companion_gender: String,
     #[serde(default)]
     pub user_gender: String,
     #[serde(default)]
-    pub cooldown_target: Option<RelationKind>,
-    #[serde(default)]
-    pub cooldown_turns: i32,
-    #[serde(default)]
     pub custom_label: String,
 }
 
-/// 关系档案的默认值实现。
 impl Default for RelationProfile {
-    /// 默认陌生人关系，初始好感度 AFFINITY_DEFAULT，稳定度 0。
+    /// 默认陌生人关系，无性别与自定义称谓。
     fn default() -> Self {
         Self {
-            kind: RelationKind::STRANGER, affinity: AFFINITY_DEFAULT, stability: 0,
-            roleplay: String::new(), companion_gender: String::new(), user_gender: String::new(),
-            cooldown_target: None, cooldown_turns: 0, custom_label: String::new(),
+            kind: RelationKind::STRANGER,
+            companion_gender: String::new(),
+            user_gender: String::new(),
+            custom_label: String::new(),
         }
     }
 }
@@ -416,24 +371,6 @@ impl RelationProfile {
         }
     }
 
-    /// 展示用好感度档位（满档非情侣叫「至交」）。
-    pub fn display_tier_label(&self) -> &'static str { display_tier(self.affinity, self.kind) }
-
-    /// 好感度到顶后正向增量转稳定度；负数先扣稳定度再扣好感度（手机端 withGrowth）。
-    pub fn with_growth(&mut self, delta: i32) {
-        if delta == 0 { return; }
-        if delta > 0 && self.affinity >= AFFINITY_MAX {
-            self.stability = clamp(self.stability + delta, 0, STABILITY_MAX);
-        } else if delta < 0 && self.stability > 0 {
-            let absorbed = (-delta).min(self.stability);
-            self.stability -= absorbed;
-            self.affinity = clamp(self.affinity + delta + absorbed, AFFINITY_MIN, AFFINITY_MAX);
-        } else {
-            self.affinity = clamp(self.affinity + delta, AFFINITY_MIN, AFFINITY_MAX);
-        }
-    }
-
-    /// 稳定区片段（relation_stable.tmpl）。
     /// 稳定区片段（relation_stable.tmpl）：性别、关系类型与分寸。
     pub fn stable_prompt(&self) -> String {
         let hint = if self.kind == RelationKind::CUSTOM {
@@ -448,50 +385,17 @@ impl RelationProfile {
             "kindHint": hint,
         }))
     }
-
-    /// 扮演资料片段（relation_roleplay.tmpl）。
-    /// 扮演资料片段（relation_roleplay.tmpl），无资料时为空串。
-    pub fn roleplay_prompt(&self) -> String {
-        if self.roleplay.trim().is_empty() { return String::new(); }
-        crate::template::render("relation_roleplay", &json!({"roleplay": self.roleplay}))
-    }
-
-    /// 可变区：好感度数值 + 档位语气 + relation 字段说明（手机端 volatilePartOfPrompt）。
-    /// `locked` 为关系锁定开关；返回渲染后的动态提示词。
-    pub fn volatile_prompt(&self, locked: bool) -> String {
-        let (_, hostile, cold, stranger, acquainted, close, intimate, devoted) = tier_of(self.affinity);
-        let head = crate::template::render("relation_volatile", &json!({
-            "affinity": self.affinity,
-            "tierLabel": self.display_tier_label(),
-            "stabilityOn": self.affinity >= STABILITY_START,
-            "stability": self.stability,
-            "affinityMaxed": self.affinity >= AFFINITY_MAX,
-            "toneHostile": hostile, "toneCold": cold, "toneStranger": stranger,
-            "toneAcquainted": acquainted, "toneClose": close, "toneIntimate": intimate,
-            "toneDevoted": devoted, "inCooldown": self.cooldown_target.is_some(),
-        }));
-        let effective_lock = locked || self.kind == RelationKind::CUSTOM;
-        let directive = crate::template::render("relation_directive", &json!({
-            "locked": effective_lock,
-            "maxStep": AI_MAX_STEP,
-            "allowKind": !effective_lock,
-            "affinityMaxed": self.affinity >= AFFINITY_MAX,
-            "kinds": RelationKind::ai_candidates(),
-        }));
-        format!("{}{}", head.trim_end(), directive)
-    }
 }
 
-/// AI 的一次关系表态（手机端 RelationDirective）。
+/// AI 的一次关系表态（手机端 RelationDirective）：只改称谓，不带数值。
 #[derive(Debug, Clone, Default)]
 pub struct RelationDirective {
     pub kind: Option<RelationKind>,
-    pub delta: i32,
     pub reason: String,
 }
 
 impl RelationProfile {
-    /// 应用 AI 表态（手机端 RelationRules.apply 的核心：自定义/锁定保护 + 升格表态 + 降格冷静期）。
+    /// 应用 AI 表态（手机端 RelationRules.apply：自定义/锁定保护 + 升格表态 + 明确分手降格）。
     /// recent_user_texts 为空时不启用升格/降格门槛（与手机端一致）。
     pub fn apply_relation(
         &self,
@@ -502,55 +406,31 @@ impl RelationProfile {
     ) -> (RelationProfile, String) {
         let Some(d) = directive else { return (self.clone(), "无指令".into()); };
         if locked { return (self.clone(), "用户锁定了关系，AI 无权修改".into()); }
-        let mut p = self.clone();
-        let mut notes = Vec::new();
+        let Some(to) = d.kind else { return (self.clone(), "无改类型指令".into()); };
+        if to == self.kind { return (self.clone(), "关系没变".into()); }
+        let custom_involved = self.kind == RelationKind::CUSTOM || to == RelationKind::CUSTOM;
+        if custom_involved {
+            return (self.clone(), "自定义关系只能由用户设定，AI 无权改类型".into());
+        }
+        if !allow_kind_change {
+            return (self.clone(), "已关闭 AI 改关系类型".into());
+        }
+        if d.reason.trim().is_empty() {
+            return (self.clone(), "改关系类型没给理由，忽略".into());
+        }
         let has_context = !recent_user_texts.is_empty();
         let breakup = has_context && recent_user_texts.iter().any(|t| wants_breakup(t));
-
-        if let Some(to) = d.kind {
-            if to != self.kind {
-                let custom_involved = self.kind == RelationKind::CUSTOM || to == RelationKind::CUSTOM;
-                if custom_involved {
-                    notes.push("自定义关系只能由用户设定，AI 无权改类型".to_string());
-                } else if !allow_kind_change {
-                    notes.push("已关闭 AI 改关系类型".to_string());
-                } else if d.reason.trim().is_empty() {
-                    notes.push("改关系类型没给理由，忽略".to_string());
-                } else if is_close_group_conversion(self.kind, to) {
-                    if p.stability >= 30 {
-                        p.kind = to; p.cooldown_target = None; p.cooldown_turns = 0;
-                        notes.push(format!("关系够稳，转为「{}」", to.label()));
-                    } else {
-                        notes.push("关系还不够稳，暂不转换称谓".into());
-                    }
-                } else if is_escalation(self.kind, to) && has_context
-                    && !recent_user_texts.iter().any(|t| has_commitment(t)) {
-                    notes.push("升格需要用户明确表态，暂不改类型".into());
-                } else if is_downgrade(self.kind, to) && has_context && !breakup {
-                    let same = p.cooldown_target == Some(to);
-                    let turns = if same { p.cooldown_turns + 1 } else { 1 };
-                    if turns >= 2 {
-                        p.kind = to; p.cooldown_target = None; p.cooldown_turns = 0;
-                        notes.push(format!("连续负向，关系降为「{}」", to.label()));
-                    } else {
-                        p.cooldown_target = Some(to); p.cooldown_turns = turns;
-                        notes.push(format!("先冷一冷，暂不降格（第 {turns} 轮）"));
-                    }
-                } else {
-                    p.kind = to; p.cooldown_target = None; p.cooldown_turns = 0;
-                    notes.push(format!("关系改为「{}」", to.label()));
-                }
-            }
-        } else if p.cooldown_target.is_some() && (d.delta >= 0 || breakup) {
-            p.cooldown_target = None; p.cooldown_turns = 0;
-            notes.push("冷静期结束".into());
+        let note = format!("关系改为「{}」（{}）", to.label(), d.reason);
+        if is_close_group_conversion(self.kind, to) {
+            (RelationProfile { kind: to, ..self.clone() }, note)
+        } else if is_escalation(self.kind, to) && has_context
+            && !recent_user_texts.iter().any(|t| has_commitment(t)) {
+            (self.clone(), "升格需要用户明确表态，暂不改类型".into())
+        } else if is_downgrade(self.kind, to) && has_context && !breakup {
+            (self.clone(), "降格需要用户明确表态，暂不改类型".into())
+        } else {
+            (RelationProfile { kind: to, ..self.clone() }, note)
         }
-        if d.delta != 0 {
-            let sign = if d.delta > 0 { "+" } else { "" };
-            p.with_growth(d.delta);
-            notes.push(format!("好感度 {sign}{} → {}", d.delta, p.affinity));
-        }
-        (p, if notes.is_empty() { "无变化".into() } else { notes.join("；") })
     }
 }
 
@@ -611,7 +491,7 @@ impl MoodProfile {
     /// 从人格 JSON 推导情绪参数（不新增字段，与手机端一致）。
     /// `p` 为角色人格；返回按气质/依恋设定的情绪档案。
     pub fn from_personality(p: &Personality) -> Self {
-        let text = [&p.styles[..], &p.emotions[..], &p.expressions[..]].concat().join(" ") + " " + &p.custom_note;
+        let text = [&p.styles[..], &p.emotions[..], &p.expressions[..]].concat().join(" ") + " " + &p.long_doc;
         let has = |words: &[&str]| words.iter().any(|w| text.contains(w));
         let temperament = if has(&["冷淡", "冷静", "疏离", "淡漠", "克制"]) { Temperament::Cold }
             else if has(&["敏感", "细腻", "情绪化", "玻璃心", "多愁"]) { Temperament::Sensitive }
@@ -635,8 +515,54 @@ impl MoodProfile {
 /// 组装关系稳定区说明（assembler 用的自由函数包装）。
 pub fn relation_stable_prompt(r: &RelationProfile) -> String { r.stable_prompt() }
 
-/// 组装关系动态区说明 + relation 字段指令（assembler 用的自由函数包装）。
-pub fn relation_volatile_prompt(r: &RelationProfile, locked: bool) -> String { r.volatile_prompt(locked) }
+/// 组装动态区 relation 字段用法说明（手机端 RelationCodec.directiveInstruction）。
+/// `locked` 为用户锁定开关；自定义关系强制等价于锁定（不允许 AI 改类型）。
+pub fn relation_directive_prompt(r: &RelationProfile, locked: bool) -> String {
+    let effective_lock = locked || r.kind == RelationKind::CUSTOM;
+    crate::template::render("relation_directive", &json!({
+        "locked": effective_lock,
+        "allowKind": !effective_lock,
+        "kinds": RelationKind::ai_candidates(),
+    }))
+}
+
+// ---------- 老角色设定迁移（对齐手机端 LegacyPersonalityMigration） ----------
+
+/// 迁移老 `personalityJson`：把补充设定与旧 `roleplay` 并入 `longDoc`，清掉好感度键。
+///
+/// 与手机端 v19→v20 数据库迁移同一口径：
+/// - 已有 `longDoc` 保留在前，依次追加 `customNote`、`roleplay`，用换行分隔；
+/// - 清掉 `customNote` / `roleplay` / `affinity` / `relationStability` / `relationCooldown*`；
+/// - 极老角色没有 `relationKind` 时按 `legacy_stage` 推一个关系称谓。
+/// 纯函数（只改传入对象），可在载入、备份导入、角色导入处重复调用且幂等。
+pub fn migrate_legacy_personality(obj: &mut Map<String, Value>, legacy_stage: &str) {
+    let take_text = |key: &str, obj: &mut Map<String, Value>| -> Option<String> {
+        let s = obj.remove(key).and_then(|v| v.as_str().map(|s| s.trim().to_string()))
+            .filter(|s| !s.is_empty());
+        s
+    };
+    let mut appended = Vec::new();
+    if let Some(s) = take_text("customNote", obj) { appended.push(s); }
+    if let Some(s) = take_text("roleplay", obj) { appended.push(s); }
+    if !appended.is_empty() {
+        let existing = obj.get("longDoc").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let mut parts = Vec::new();
+        if !existing.is_empty() { parts.push(existing); }
+        parts.extend(appended);
+        obj.insert("longDoc".into(), json!(parts.join("\n")));
+    }
+    for key in ["affinity", "relationStability", "relationCooldownTarget", "relationCooldownTurns"] {
+        obj.remove(key);
+    }
+    if !obj.contains_key("relationKind") && !legacy_stage.trim().is_empty() {
+        let kind = match legacy_stage.trim() {
+            "稳定" => RelationKind::LOVER,
+            "亲密" | "熟悉" => RelationKind::FRIEND,
+            _ => RelationKind::STRANGER,
+        };
+        obj.insert("relationKind".into(), json!(RelationKind::encode(kind, "")));
+    }
+}
 
 // ---------- 从 personalityJson 对象读写 ----------
 
@@ -667,7 +593,6 @@ pub fn parse_personality(obj: &Map<String, Value>) -> Personality {
         emotions: get_list("emotions"),
         expressions: get_list("expressions"),
         sliders,
-        custom_note: obj.get("customNote").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         mbti: obj.get("mbti").and_then(|v| v.as_str()).unwrap_or("").to_string(),
         long_doc: obj.get("longDoc").and_then(|v| v.as_str()).unwrap_or("").to_string(),
     }
@@ -676,30 +601,20 @@ pub fn parse_personality(obj: &Map<String, Value>) -> Personality {
 /// 从 JSON 对象读取关系档案（缺失时用默认；老数据无 relationKind 时按 relationshipStage 映射）。
 pub fn parse_relation(obj: &Map<String, Value>) -> RelationProfile {
     let str_of = |key: &str| obj.get(key).and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let int_of = |key: &str, default: i32| obj.get(key).and_then(|v| v.as_i64()).unwrap_or(default as i64) as i32;
-    let has_profile = obj.contains_key("relationKind") || obj.contains_key("affinity");
-    if !has_profile {
-        let stage = str_of("relationshipStage");
-        let (kind, affinity) = match stage.as_str() {
-            "稳定" => (RelationKind::LOVER, 85),
-            "亲密" => (RelationKind::FRIEND, 70),
-            "熟悉" => (RelationKind::FRIEND, 45),
-            _ => (RelationKind::STRANGER, AFFINITY_DEFAULT),
-        };
-        return RelationProfile { kind, affinity, ..Default::default() };
-    }
     let kind_raw = str_of("relationKind");
-    let cooldown_target = str_of("relationCooldownTarget");
-    let cooldown = if cooldown_target.is_empty() { None } else { Some(RelationKind::from_key(&cooldown_target)) };
+    let kind = if kind_raw.is_empty() {
+        match str_of("relationshipStage").as_str() {
+            "稳定" => RelationKind::LOVER,
+            "亲密" | "熟悉" => RelationKind::FRIEND,
+            _ => RelationKind::STRANGER,
+        }
+    } else {
+        RelationKind::from_key(&kind_raw)
+    };
     RelationProfile {
-        kind: RelationKind::from_key(&kind_raw),
-        affinity: clamp(int_of("affinity", AFFINITY_DEFAULT), AFFINITY_MIN, AFFINITY_MAX),
-        stability: clamp(int_of("relationStability", 0), 0, STABILITY_MAX),
-        roleplay: str_of("roleplay"),
+        kind,
         companion_gender: str_of("companionGender"),
         user_gender: str_of("userGender"),
-        cooldown_target: cooldown,
-        cooldown_turns: int_of("relationCooldownTurns", 0),
         custom_label: RelationKind::custom_text(&kind_raw),
     }
 }
@@ -707,24 +622,9 @@ pub fn parse_relation(obj: &Map<String, Value>) -> RelationProfile {
 /// 把关系档案写回 JSON 对象（保留其它字段，与手机端 RelationCodec.write 一致）。
 pub fn write_relation(obj: &mut Map<String, Value>, p: &RelationProfile) {
     obj.insert("relationKind".into(), json!(RelationKind::encode(p.kind, &p.custom_label)));
-    obj.insert("affinity".into(), json!(clamp(p.affinity, AFFINITY_MIN, AFFINITY_MAX)));
-    if p.stability > 0 || p.affinity >= STABILITY_START {
-        obj.insert("relationStability".into(), json!(clamp(p.stability, 0, STABILITY_MAX)));
-    } else {
-        obj.remove("relationStability");
-    }
-    if p.roleplay.trim().is_empty() { obj.remove("roleplay"); }
-    else { obj.insert("roleplay".into(), json!(p.roleplay)); }
     for (key, value) in [("companionGender", &p.companion_gender), ("userGender", &p.user_gender)] {
         if value.trim().is_empty() { obj.remove(key); }
         else { obj.insert(key.into(), json!(value)); }
-    }
-    if let Some(target) = p.cooldown_target {
-        obj.insert("relationCooldownTarget".into(), json!(format!("{target:?}")));
-        obj.insert("relationCooldownTurns".into(), json!(p.cooldown_turns.max(0)));
-    } else {
-        obj.remove("relationCooldownTarget");
-        obj.remove("relationCooldownTurns");
     }
 }
 
@@ -742,37 +642,42 @@ mod tests {
         assert_eq!(RelationKind::encode(RelationKind::CUSTOM, "师徒"), "CUSTOM:师徒");
     }
 
-    /// 验证好感度满档后增量转稳定度、负增量先扣稳定度。
+    /// 验证老角色迁移：补充设定并入 longDoc，好感度键清理，幂等。
     #[test]
-    fn affinity_growth_overflow_to_stability() {
-        let mut p = RelationProfile { affinity: 100, ..Default::default() };
-        p.with_growth(5);
-        assert_eq!(p.affinity, 100);
-        assert_eq!(p.stability, 5);
-        p.with_growth(-8);
-        assert_eq!(p.stability, 0);
-        assert_eq!(p.affinity, 97);
+    fn legacy_migration_merges_custom_note_into_long_doc() {
+        let mut obj = json!({
+            "longDoc": "人物小传", "customNote": "口头禅：喵",
+            "affinity": 72, "relationStability": 12, "relationCooldownTurns": 1
+        }).as_object().unwrap().clone();
+        migrate_legacy_personality(&mut obj, "亲密");
+        assert_eq!(obj["longDoc"], "人物小传\n口头禅：喵");
+        assert_eq!(obj["relationKind"], "FRIEND");
+        for key in ["customNote", "affinity", "relationStability", "relationCooldownTurns"] {
+            assert!(obj.get(key).is_none(), "旧键 {key} 应被清理");
+        }
+        let once = obj.clone();
+        migrate_legacy_personality(&mut obj, "亲密");
+        assert_eq!(once, obj);
     }
 
-    /// 验证自定义关系类型 AI 无权改，但好感度仍可变化。
+    /// 验证自定义关系类型 AI 无权改。
     #[test]
-    fn custom_relation_ai_cannot_change_kind_but_can_change_affinity() {
-        let p = RelationProfile { kind: RelationKind::CUSTOM, custom_label: "师徒".into(), affinity: 40, ..Default::default() };
-        let d = RelationDirective { kind: Some(RelationKind::LOVER), delta: 3, reason: "测试".into() };
+    fn custom_relation_ai_cannot_change_kind() {
+        let p = RelationProfile { kind: RelationKind::CUSTOM, custom_label: "师徒".into(), ..Default::default() };
+        let d = RelationDirective { kind: Some(RelationKind::LOVER), reason: "测试".into() };
         let (out, note) = p.apply_relation(Some(&d), false, true, &[]);
         assert_eq!(out.kind, RelationKind::CUSTOM);
-        assert_eq!(out.affinity, 43);
         assert!(note.contains("自定义"));
     }
 
     /// 验证关系写回 JSON 时保留其它无关字段。
     #[test]
     fn parse_write_relation_preserves_other_fields() {
-        let mut obj = json!({"styles": ["温柔"], "relationKind": "FRIEND", "affinity": 50}).as_object().unwrap().clone();
+        let mut obj = json!({"styles": ["温柔"], "relationKind": "FRIEND"}).as_object().unwrap().clone();
         let mut p = parse_relation(&obj);
-        p.affinity = 60;
+        p.kind = RelationKind::LOVER;
         write_relation(&mut obj, &p);
-        assert_eq!(obj["affinity"], 60);
+        assert_eq!(obj["relationKind"], "LOVER");
         assert_eq!(obj["styles"][0], "温柔");
     }
 

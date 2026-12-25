@@ -15,8 +15,8 @@ android {
         applicationId = "com.rabbitc.aicompanion"
         minSdk = 26
         targetSdk = 35
-        versionCode = 87
-        versionName = "1.8.9"
+        versionCode = 88
+        versionName = "1.9.0"
 
         // Lua 插件引擎：由 android-lua/（Rust + mlua）交叉编译成 .so，
         // 放在 src/main/jniLibs/<abi>/，Java 侧 LuaState.java 接口不变。

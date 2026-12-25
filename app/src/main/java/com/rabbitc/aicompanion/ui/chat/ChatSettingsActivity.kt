@@ -32,7 +32,6 @@ import com.rabbitc.aicompanion.ui.MetroInsets
 import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
 import com.rabbitc.aicompanion.ui.mood.MoodActivity
-import com.rabbitc.aicompanion.ui.relation.RelationActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,7 +98,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowCompanionEdit.root.setOnClickListener {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
-        binding.rowRelation.root.setOnClickListener { openRelation() }
         binding.rowMood.root.setOnClickListener {
             if (companionId > 0L) startActivity(MoodActivity.intent(this, companionId))
         }
@@ -165,17 +163,14 @@ class ChatSettingsActivity : AppCompatActivity() {
      */
     private fun render() {
         binding.rowCompanionEdit.root.isVisible = true
-        binding.rowRelation.root.isVisible = true
         binding.rowMood.root.isVisible = true
-        binding.dividerRelation.isVisible = true
         binding.cardMood.root.isVisible = true
         binding.dividerMood.isVisible = true
         binding.rowCopy.root.isVisible = true
         binding.dividerCopy.isVisible = true
         binding.btnDeleteCompanion.isVisible = true
 
-        bindRow(binding.rowCompanionEdit, R.drawable.ic_settings, "编辑角色")
-        bindRow(binding.rowRelation, R.drawable.ic_heart, "关系与好感度")
+        bindRow(binding.rowCompanionEdit, R.drawable.ic_settings, "角色与关系设置")
         bindRow(binding.rowMood, R.drawable.ic_emoji, "状态与心情")
         renderMoodCard()
         bindRow(binding.rowCopy, R.drawable.ic_copy, "复制这个角色")
@@ -224,16 +219,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         row.rowArrow.isVisible = true
     }
 
-    // ---------- 关于 Ta（关系与好感度） ----------
-
-    /**
-     * 关系入口只留在聊天设置——它和这段对话绑得最紧（好感度就是聊出来的），
-     * 聊天时想回看曲线的频率也最高。
-     */
-    private fun openRelation() {
-        if (companionId <= 0L) return
-        startActivity(RelationActivity.intent(this, companionId))
-    }
+    // ---------- 关于 Ta ----------
 
     /** 查找聊天记录：还没有会话行时直接提示，不打开空白页。 */
     private fun openHistorySearch() {

@@ -15,15 +15,12 @@ use serde_json::Value;
 
 /// 全部模板在编译期嵌入。新增模板时在这里加一行即可。
 static TEMPLATES: &[(&str, &str)] = &[
-    ("custom_note", include_str!("../prompts/custom_note.tmpl")),
     ("care_note", include_str!("../prompts/care_note.tmpl")),
     ("custom_traits", include_str!("../prompts/custom_traits.tmpl")),
     ("mood_volatile", include_str!("../prompts/mood_volatile.tmpl")),
     ("nickname", include_str!("../prompts/nickname.tmpl")),
     ("relation_directive", include_str!("../prompts/relation_directive.tmpl")),
-    ("relation_roleplay", include_str!("../prompts/relation_roleplay.tmpl")),
     ("relation_stable", include_str!("../prompts/relation_stable.tmpl")),
-    ("relation_volatile", include_str!("../prompts/relation_volatile.tmpl")),
     ("roleplay_block", include_str!("../prompts/roleplay_block.tmpl")),
     ("rules_boundary", include_str!("../prompts/rules_boundary.tmpl")),
     ("rules_deai", include_str!("../prompts/rules_deai.tmpl")),
@@ -306,10 +303,10 @@ mod tests {
     /// 验证变量替换与空值处理。
     #[test]
     fn variable_and_if() {
-        let out = render("custom_note", &json!({"note": "喜欢猫"}));
-        assert!(out.contains("补充设定：喜欢猫"));
+        let out = render("nickname", &json!({"nickname": "小雪"}));
+        assert!(out.contains("小雪"));
         // 模板本身无 if，判空在调用方（assembler::volatile_context）完成，与手机端一致。
-        assert!(render("custom_note", &json!({})).contains("补充设定："));
+        assert!(!render("nickname", &json!({})).contains("{{"));
     }
 
     /// 验证 include 链完整展开且与手机端一致。
@@ -330,15 +327,15 @@ mod tests {
         assert!(!out.contains("{{"));
     }
 
-    /// 验证关系指令模板渲染出步长与可选关系类型。
+    /// 验证关系指令模板渲染出可选关系类型、理由要求，且不含 delta。
     #[test]
     fn volatile_relation_directive() {
         let out = render("relation_directive", &json!({
-            "locked": false, "maxStep": 25, "allowKind": true,
-            "affinityMaxed": false, "kinds": "LOVER、FRIEND",
+            "locked": false, "allowKind": true, "kinds": "LOVER、FRIEND",
         }));
-        assert!(out.contains("-25~+25"));
         assert!(out.contains("LOVER"));
+        assert!(out.contains("reason"));
+        assert!(!out.contains("delta"));
     }
 
     /// 验证 for 循环渲染多天天气。

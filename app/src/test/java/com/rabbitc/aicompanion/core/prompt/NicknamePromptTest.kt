@@ -21,7 +21,6 @@ class NicknamePromptTest {
     private fun companion() = CompanionEntity(
         name = "小雪",
         personalityJson = "{}",
-        relationshipStage = "亲密",
     )
 
     @Test

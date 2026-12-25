@@ -20,7 +20,6 @@ class AssistantBubbleMigratorTest {
         attachmentIds = "11,12",
         createdAt = 1_700_000_000_000L,
         senderName = "糖糖",
-        relationDelta = 2,
         moodHint = "开心",
         quoteId = 9L,
         quoteSender = "我",
@@ -45,11 +44,9 @@ class AssistantBubbleMigratorTest {
     fun `attachments and protocol fields stay only on the first message`() {
         val planned = AssistantBubbleMigrator.plan(oldReply("甲。\n\n乙。"))
         assertEquals("11,12", planned[0].attachmentIds)
-        assertEquals(2, planned[0].relationDelta)
         assertEquals("开心", planned[0].moodHint)
         assertEquals(9L, planned[0].quoteId)
         assertEquals("", planned[1].attachmentIds)
-        assertEquals(0, planned[1].relationDelta)
         assertEquals("", planned[1].moodHint)
         assertEquals(0L, planned[1].quoteId)
     }

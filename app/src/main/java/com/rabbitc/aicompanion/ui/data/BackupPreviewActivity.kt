@@ -46,7 +46,6 @@ class BackupPreviewActivity : AppCompatActivity() {
             formatVersion = intent.getIntExtra(EXTRA_FORMAT_VERSION, 1),
             appVersion = intent.getStringExtra(EXTRA_APP_VERSION).orEmpty(),
             exportedAt = intent.getLongExtra(EXTRA_EXPORTED_AT, 0L),
-            relationPoints = intent.getIntExtra(EXTRA_RELATION_POINTS, 0),
             moodEvents = intent.getIntExtra(EXTRA_MOOD_EVENTS, 0),
             favorites = intent.getIntExtra(EXTRA_FAVORITES, 0),
             customTraits = intent.getIntExtra(EXTRA_CUSTOM_TRAITS, 0),
@@ -93,7 +92,6 @@ class BackupPreviewActivity : AppCompatActivity() {
             appendLine("角色 ${preview.companions} · 会话 ${preview.conversations} · 消息 ${preview.messages}")
             if (preview.memories > 0) appendLine("旧版记忆数据 ${preview.memories}")
             if (preview.insights > 0) appendLine("旧版画像数据 ${preview.insights}")
-            if (preview.relationPoints > 0) appendLine("好感度记录 ${preview.relationPoints}")
             if (preview.moodEvents > 0) appendLine("心情记录 ${preview.moodEvents}")
             if (preview.favorites > 0) appendLine("收藏 ${preview.favorites}")
             if (preview.customTraits > 0) appendLine("自定义性格标签 ${preview.customTraits}")
@@ -172,7 +170,6 @@ class BackupPreviewActivity : AppCompatActivity() {
         private const val EXTRA_FORMAT_VERSION = "formatVersion"
         private const val EXTRA_APP_VERSION = "appVersion"
         private const val EXTRA_EXPORTED_AT = "exportedAt"
-        private const val EXTRA_RELATION_POINTS = "relationPoints"
         private const val EXTRA_MOOD_EVENTS = "moodEvents"
         private const val EXTRA_FAVORITES = "favorites"
         private const val EXTRA_CUSTOM_TRAITS = "customTraits"
@@ -197,7 +194,6 @@ class BackupPreviewActivity : AppCompatActivity() {
                 .putExtra(EXTRA_FORMAT_VERSION, preview.formatVersion)
                 .putExtra(EXTRA_APP_VERSION, preview.appVersion)
                 .putExtra(EXTRA_EXPORTED_AT, preview.exportedAt)
-                .putExtra(EXTRA_RELATION_POINTS, preview.relationPoints)
                 .putExtra(EXTRA_MOOD_EVENTS, preview.moodEvents)
                 .putExtra(EXTRA_FAVORITES, preview.favorites)
                 .putExtra(EXTRA_CUSTOM_TRAITS, preview.customTraits)

@@ -4,9 +4,9 @@ package com.rabbitc.aicompanion.core.relation
  * 关系类型的「升格 / 降格」判定。
  *
  * 背景：AI 曾仅凭一句 reason 就把关系从朋友改到情侣、或情绪上头单方面降到仇人。
- * 用户要的是——**升格要有用户近期明确表态**，**降格情绪上头时先进隐藏冷静期，
- * 连续两轮仍负向才真降**。两者都只在「AI 主动改类型」时生效；用户自己明确说
- * 分手/绝交的，由 [userWantsBreakup] 判定后照办，不受冷静期拖累。
+ * 用户要的是——**升格要有用户近期明确表态**，**降格也要用户明确说分手 / 绝交**。
+ * 两者都只在「AI 主动改类型」时生效；用户自己明确说分手/绝交的，由 [userWantsBreakup]
+ * 判定后照办。
  *
  * 全部是纯函数，不碰 Android、不落库，方便单测钉死边界。
  */
@@ -44,16 +44,11 @@ object RelationEscalation {
 
     /**
      * 四种亲近关系可以互相转换：情侣 / 闺蜜 / 死党 / 基友。
-     *
-     * 它们之间是「关系形态」的切换，不是疏远的降格，也不要求用户逐次表态；
-     * 只要稳定度足够（处得够稳），AI 就能在同组里换称谓，不必走冷静期。
+     * 它们之间是「关系形态」的切换，不是疏远的降格，也不要求用户逐次表态。
      */
     private val CLOSE_GROUP = setOf(
         RelationKind.LOVER, RelationKind.BESTIE, RelationKind.BRO, RelationKind.BUDDY,
     )
-
-    /** 组内互转所需的最低稳定度。 */
-    const val STABILITY_FOR_CONVERSION = 30
 
     /**
      * 是否为亲近组互转。
@@ -63,13 +58,7 @@ object RelationEscalation {
     fun isCloseGroupConversion(from: RelationKind, to: RelationKind): Boolean =
         from != to && from in CLOSE_GROUP && to in CLOSE_GROUP
 
-    /**
-     * 稳定度是否达标。
-     * @param stability 输入参数 stability
-     */
-    fun hasEnoughStability(stability: Int): Boolean = stability >= STABILITY_FOR_CONVERSION
-
-    /** 用户明确想结束/降级的说法，命中就绕过冷静期立即照办。 */
+    /** 用户明确想结束/降级的说法，命中就绕过降格限制立即照办。 */
     private val BREAKUP = listOf(
         Regex("分手|绝交|分开吧|不想做朋友|不当朋友|别联系了|以后当陌生人|当仇人|拉黑|删除好友"),
         Regex("我们算了|就这么算了|到此为止|再也不见|滚|离我远点"),

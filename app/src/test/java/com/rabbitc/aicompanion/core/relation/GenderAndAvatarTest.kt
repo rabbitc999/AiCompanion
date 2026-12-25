@@ -33,8 +33,8 @@ class GenderAndAvatarTest {
 
     @Test
     fun `gender is just a label in prompt and does not gate relation`() {
-        val text = RelationCodec.describeForPrompt(
-            RelationProfile(RelationKind.BESTIE, 50, companionGender = "MALE"),
+        val text = RelationCodec.stablePartOfPrompt(
+            RelationProfile(RelationKind.BESTIE, companionGender = "MALE"),
         )
         assertTrue("要告诉模型角色性别", text.contains("男"))
         assertTrue("关系称谓照常出现", text.contains("闺蜜"))
@@ -42,26 +42,26 @@ class GenderAndAvatarTest {
 
     @Test
     fun `user gender picks the right pronoun`() {
-        val male = RelationCodec.describeForPrompt(RelationProfile(userGender = "MALE"))
+        val male = RelationCodec.stablePartOfPrompt(RelationProfile(userGender = "MALE"))
         assertTrue(male.contains("他"))
-        val female = RelationCodec.describeForPrompt(RelationProfile(userGender = "FEMALE"))
+        val female = RelationCodec.stablePartOfPrompt(RelationProfile(userGender = "FEMALE"))
         assertTrue(female.contains("她"))
-        val secret = RelationCodec.describeForPrompt(RelationProfile(userGender = "SECRET"))
+        val secret = RelationCodec.stablePartOfPrompt(RelationProfile(userGender = "SECRET"))
         assertTrue(secret.contains("TA"))
-        val custom = RelationCodec.describeForPrompt(RelationProfile(userGender = "CUSTOM:非二元"))
+        val custom = RelationCodec.stablePartOfPrompt(RelationProfile(userGender = "CUSTOM:非二元"))
         assertTrue(custom.contains("非二元"))
     }
 
     @Test
     fun `unspecified gender adds no line`() {
-        val text = RelationCodec.describeForPrompt(RelationProfile(RelationKind.FRIEND, 40))
+        val text = RelationCodec.stablePartOfPrompt(RelationProfile(RelationKind.FRIEND))
         assertFalse("没指定性别就不该写性别行", text.contains("你的性别是"))
     }
 
     @Test
     fun `gender round trips through personality json`() {
         val profile = RelationProfile(
-            RelationKind.LOVER, 80, "设定", companionGender = "FEMALE", userGender = "MALE",
+            RelationKind.LOVER, "FEMALE", "MALE",
         )
         val json = RelationCodec.write("{}", profile)
         val back = RelationCodec.read(json)
@@ -123,14 +123,14 @@ class GenderAndAvatarTest {
 
     @Test
     fun `secret gender tells the model not to guess`() {
-        val text = RelationCodec.describeForPrompt(RelationProfile(userGender = "SECRET"))
+        val text = RelationCodec.stablePartOfPrompt(RelationProfile(userGender = "SECRET"))
         assertTrue("秘密必须要求模型不要猜", text.contains("不要猜测"))
         assertTrue(text.contains("TA"))
     }
 
     @Test
     fun `custom gender words reach the prompt`() {
-        val text = RelationCodec.describeForPrompt(RelationProfile(companionGender = "CUSTOM:非二元"))
+        val text = RelationCodec.stablePartOfPrompt(RelationProfile(companionGender = "CUSTOM:非二元"))
         assertTrue("自定义性别要原样告诉模型", text.contains("非二元"))
     }
 

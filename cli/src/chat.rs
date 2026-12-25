@@ -20,7 +20,7 @@ use crate::context::{self, AssembleInput};
 use crate::mood;
 use crate::plugin::PluginManager;
 use crate::reply::{self, ChatReply, ReplyFile, ReplyImage};
-use crate::storage::{ChatSession, CompanionProfile, GlobalSettings, RelationPoint, Store};
+use crate::storage::{ChatSession, CompanionProfile, GlobalSettings, Store};
 use crate::summary;
 use anyhow::Result;
 use std::sync::Arc;
@@ -236,7 +236,7 @@ impl CompanionEngine {
             "model": self.ai.model(),
             "messages": self.session.messages.len(),
             "companion": name,
-            "affinity": relation.affinity,
+            "relation": relation.display_kind_label(),
         });
         let plugin_context = self.plugins.collect_prompt(&ctx);
 
@@ -422,13 +422,7 @@ impl CompanionEngine {
                 self.settings.allow_kind_change,
                 &recent_user_texts,
             );
-            if updated.affinity != relation.affinity || updated.kind != relation.kind || updated.stability != relation.stability {
-                let delta = updated.affinity - relation.affinity;
-                if delta != 0 {
-                    self.store.append_relation_point(&dir, RelationPoint {
-                        at: now, value: updated.affinity, delta, note: note.clone(),
-                    })?;
-                }
+            if updated.kind != relation.kind {
                 companion::write_relation(&mut self.companion.personality, &updated);
                 relation = updated;
                 outcome.relation_note = note;
@@ -498,7 +492,7 @@ impl CompanionEngine {
         self.plugins.notify_message(&serde_json::json!({
             "input": input.text, "output": &reply.text,
             "tool_rounds": outcome.tool_rounds, "companion": &name,
-            "affinity": relation.affinity,
+            "relation": relation.display_kind_label(),
         }));
         Ok(outcome)
     }

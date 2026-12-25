@@ -24,24 +24,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         AttachmentEntity::class,
         AiProviderEntity::class,
         AppSettingsEntity::class,
-        RelationPointEntity::class,
         MoodEventEntity::class,
         FavoriteEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginSettingEntity::class,
         com.rabbitc.aicompanion.core.plugin.PluginStateEntity::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     /** 获取角色 DAO。 */
     abstract fun companionDao(): CompanionDao
 
-    /**
-     * 获取好感度 DAO。
-     * @return RelationPointDao
-     */
-    abstract fun relationPointDao(): RelationPointDao
     /**
      * 获取情绪事件 DAO。
      * @return MoodEventDao
@@ -595,6 +589,113 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * v19 -> v20：删除补充设定与好感度系统。
+         *
+         * - 逐条迁移角色人格 JSON：原有 `customNote`（和更早的 `roleplay`）并进 `longDoc`
+         *   文字扮演资料，清掉好感度 / 稳定度 / 冷静期键，极老角色按旧阶段补关系类型；
+         *   口径集中在 [LegacyPersonalityMigration]，备份导入复用同一函数。
+         * - 重建 `companions` 去掉 `relationshipStage`、重建 `messages` 去掉 `relationDelta`，
+         *   再丢掉 `relation_history` 表与两处遗留设置开关。
+         * 索引名必须和 Room 生成的一致，否则启动时 schema 校验失败。
+         */
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            /**
+             * 执行数据库迁移。
+             * @param db db
+             */
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // ---- 角色表：迁移人格 JSON + 去掉关系阶段列 ----
+                val cursor = db.query("SELECT id, name, avatarUri, personalityJson, relationshipStage, boundProviderId, createdAt, updatedAt, pinned, unreadCount, hidden, aiOverrideEnabled, aiTemperature, aiThinkingMode, aiFileParsingOverride FROM companions")
+                val rows = ArrayList<Array<Any?>>()
+                cursor.use { c ->
+                    while (c.moveToNext()) {
+                        rows += arrayOf(
+                            c.getLong(0), c.getString(1), c.getString(2),
+                            com.rabbitc.aicompanion.core.companion.LegacyPersonalityMigration.migrate(
+                                c.getString(3), c.getString(4),
+                            ),
+                            c.getLong(5), c.getLong(6), c.getLong(7), c.getInt(8),
+                            c.getInt(9), c.getInt(10), c.getInt(11), c.getDouble(12),
+                            c.getInt(13), c.getInt(14),
+                        )
+                    }
+                }
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `companions_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `avatarUri` TEXT,
+                        `personalityJson` TEXT NOT NULL,
+                        `boundProviderId` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `pinned` INTEGER NOT NULL,
+                        `unreadCount` INTEGER NOT NULL,
+                        `hidden` INTEGER NOT NULL,
+                        `aiOverrideEnabled` INTEGER NOT NULL,
+                        `aiTemperature` REAL NOT NULL,
+                        `aiThinkingMode` INTEGER NOT NULL,
+                        `aiFileParsingOverride` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                rows.forEach { row ->
+                    db.execSQL(
+                        "INSERT INTO `companions_new` (`id`, `name`, `avatarUri`, `personalityJson`, " +
+                            "`boundProviderId`, `createdAt`, `updatedAt`, `pinned`, `unreadCount`, `hidden`, " +
+                            "`aiOverrideEnabled`, `aiTemperature`, `aiThinkingMode`, `aiFileParsingOverride`) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        row,
+                    )
+                }
+                db.execSQL("DROP TABLE `companions`")
+                db.execSQL("ALTER TABLE `companions_new` RENAME TO `companions`")
+
+                // ---- 消息表：去掉好感度增量列 ----
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `messages_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `conversationId` INTEGER NOT NULL,
+                        `role` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `attachmentIds` TEXT NOT NULL,
+                        `analyzed` INTEGER NOT NULL,
+                        `favorite` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `senderName` TEXT NOT NULL,
+                        `moodHint` TEXT NOT NULL,
+                        `quoteId` INTEGER NOT NULL,
+                        `quoteSender` TEXT NOT NULL,
+                        `quoteTime` INTEGER NOT NULL,
+                        `quoteContent` TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "INSERT INTO `messages_new` (`id`, `conversationId`, `role`, `content`, " +
+                        "`attachmentIds`, `analyzed`, `favorite`, `createdAt`, `senderName`, " +
+                        "`moodHint`, `quoteId`, `quoteSender`, `quoteTime`, `quoteContent`) " +
+                        "SELECT `id`, `conversationId`, `role`, `content`, `attachmentIds`, `analyzed`, " +
+                        "`favorite`, `createdAt`, `senderName`, `moodHint`, `quoteId`, `quoteSender`, " +
+                        "`quoteTime`, `quoteContent` FROM `messages`",
+                )
+                db.execSQL("DROP TABLE `messages`")
+                db.execSQL("ALTER TABLE `messages_new` RENAME TO `messages`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_conversationId` ON `messages` (`conversationId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_createdAt` ON `messages` (`createdAt`)")
+
+                // ---- 好感度曲线与遗留开关 ----
+                db.execSQL("DROP TABLE IF EXISTS `relation_history`")
+                db.execSQL(
+                    "DELETE FROM `app_settings` WHERE `key` IN " +
+                        "('chat_hide_affinity_hints', 'relation_manual_change_warning_hidden')",
+                )
+            }
+        }
+
+        /**
          * 读取键值。
          * @param context 上下文
          */
@@ -610,7 +711,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
                         MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12,
                         MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16,
-                        MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19,
+                        MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20,
                     )
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

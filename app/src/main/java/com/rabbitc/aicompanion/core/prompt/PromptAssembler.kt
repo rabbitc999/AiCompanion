@@ -21,7 +21,7 @@ import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
  * 本地 Prompt 组装器。
  *
  * 只有被选入上下文的内容才会发送给 AI 服务商：
- * 系统提示（人格设定 + 关系阶段） + 聊天记忆 + 最近消息 + 当前消息。
+ * 系统提示（人格设定 + 关系分寸） + 聊天记忆 + 最近消息 + 当前消息。
  */
 object PromptAssembler {
 
@@ -33,10 +33,9 @@ object PromptAssembler {
         val expressions: List<String> = emptyList(), // 对话表达
         /** 滑块 0-100：主动程度 / 黏人程度 / 占有强度 / 毒舌程度 / 服从倾向。 */
         val sliders: Map<String, Int> = emptyMap(),
-        val customNote: String = "",
         /** MBTI 人格类型：空 = 「无」不注入；标准型 / `CUSTOM:xxx` 进稳定区。 */
         val mbti: String = "",
-        /** 文字扮演资料：用户导入的长文本角色设定（小传 / 世界观 / 说话范例等）。 */
+        /** 文字扮演资料：用户导入的长文本角色设定，也是补充设定迁移的落点。 */
         val longDoc: String = "",
     )
 
@@ -44,8 +43,6 @@ object PromptAssembler {
 
     /** 单聊历史消息注入上限。聊到 200 轮还全量带回去，单次输入会到几万 tokens。 */
     const val RECENT_MESSAGE_LIMIT = 40
-
-    /** 文字扮演资料注入上下文的上限（字符）：整篇塞进去既贵又容易带偏文风。 */
 
     // 固定文案都在 src/main/resources/prompts/*.tmpl 里（构建时随 APK 打包）；
     // 这里只负责把数据塞进模板，不要再把大段提示词写回 Kotlin。
@@ -76,29 +73,15 @@ object PromptAssembler {
     /**
      * 关系档案的 system 片段。
      *
-     * 老数据兼容：升级上来的角色 personalityJson 里还没有关系档案，
-     * 这时按旧的 relationshipStage 映射一个合理起点，别让用户一升级就变回「陌生人」。
-     * 判断依据看 `relationKind` 这个键在不在——而不是看值等不等于 STRANGER，
-     * 因为用户**可能真的选**了陌生人。
+     * 用户性别优先用设置页存的（描述的是「我」，不属于某个角色）。
      */
     private fun relationBlock(
         companion: CompanionEntity,
-        relationLocked: Boolean,
         userGender: String = "",
     ): RelationProfile {
-        val raw = companion.personalityJson
-        val hasProfile = ARG_PROFILE_KEYS.any { raw.contains("\"$it\"") }
-        val profile = if (hasProfile) {
-            RelationCodec.read(raw)
-        } else {
-            RelationCodec.legacyStageFrom(companion.relationshipStage)
-        }
-        // 用户性别优先用设置页存的（描述的是「我」，不属于某个角色）
+        val profile = RelationCodec.read(companion.personalityJson)
         return if (userGender.isNotBlank()) profile.copy(userGender = userGender) else profile
     }
-
-    /** personalityJson 里「有关系档案」的标志键。 */
-    private val ARG_PROFILE_KEYS = listOf(RelationProfile.KEY_KIND, RelationProfile.KEY_AFFINITY)
 
     /**
      * 称呼块：用户给自己起的昵称（设置页「我的信息」里填的）。
@@ -118,22 +101,18 @@ object PromptAssembler {
      * 扮演长文本单独成块，放在动态区最前。
      *
      * 它容易被用户频繁修改，放进稳定 system 会让整段前缀缓存失效；
-     * 放在动态区开头，既保留「设定优先于称呼/好感度」的阅读顺序，也不打穿缓存。
+     * 放在动态区开头，既保留「设定优先于称呼」的阅读顺序，也不打穿缓存。
      */
     private fun roleplayBlock(longDoc: String): String {
         if (longDoc.isBlank()) return ""
         return "\n" + PromptTemplates.render("roleplay_block", mapOf("roleplay" to longDoc))
     }
 
-    /** 补充设定也会被频繁修改，和扮演长文本一起放动态区，别留在缓存前缀里。 */
-    private fun customNoteBlock(note: String): String =
-        if (note.isBlank()) "" else "\n" + PromptTemplates.render("custom_note", mapOf("note" to note))
-
     /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
      *
-     * 好感度、画像、聊天记忆由 [buildVolatileContext] 单独生成，作为一条
-     * user-role 上下文快照放在历史之后。这样动态内容变化时不会打穿 system 前缀缓存。
+     * 情绪、聊天记忆与 `relation` 字段说明由 [buildVolatileContext] 单独生成，
+     * 作为一条上下文快照放在历史之后。这样动态内容变化时不会打穿 system 前缀缓存。
      */
     fun buildStableSystemPrompt(
         companion: CompanionEntity,
@@ -143,7 +122,7 @@ object PromptAssembler {
         toolCatalog: String = "",
     ): String {
         val p = parsePersonality(companion.personalityJson)
-        val relation = relationBlock(companion, relationLocked, userGender)
+        val relation = relationBlock(companion, userGender)
         return PromptTemplates.render(
             "system_single",
             singleSystemModel(companion, relation, p, json = true, toolCatalog = toolCatalog),
@@ -188,11 +167,10 @@ object PromptAssembler {
     }
 
     /**
-     * DSH 口径的动态上下文：扮演资料 / 称呼 / 好感度 / 情绪 / 聊天记忆。
+     * DSH 口径的动态上下文：扮演资料 / 称呼 / 关系字段说明 / 情绪 / 聊天记忆。
      *
      * 由 [com.rabbitc.aicompanion.core.context.DshContext] 放到历史之后、
-     * 当前用户消息之前，不再混进 system prompt。长期记忆功能已删除，
-     * 这里不再收 memories 参数，调用方也别再用空列表占位。
+     * 当前用户消息之前，不再混进 system prompt。
      */
     fun buildVolatileContext(
         companion: CompanionEntity,
@@ -215,16 +193,14 @@ object PromptAssembler {
         /** 动态区的「关心次数」块（由 [CareFrequency.note] 渲染）；空 = 关闭该功能。 */
         careContext: String = "",
     ): String {
-        val relation = relationBlock(companion, relationLocked, userGender)
+        val relation = relationBlock(companion, userGender)
         val personality = parsePersonality(companion.personalityJson)
         val model = mapOf(
-            "roleplay" to roleplayBlock(relation.roleplay.ifBlank { personality.longDoc }),
-            "custom_note" to customNoteBlock(personality.customNote),
+            "roleplay" to roleplayBlock(personality.longDoc),
             "nickname" to nicknameBlock(userNickname),
             "location" to if (userLocation.isNotBlank()) "\n用户当前所在位置：$userLocation\n" else "",
             "weather" to if (weatherContext.isNotBlank()) "\n${weatherContext.trim()}\n" else "",
-            "relation_volatile" to RelationCodec.volatilePartOfPrompt(
-                relation,
+            "relation_directive" to RelationCodec.directiveInstruction(
                 RelationPolicy(locked = relationLocked),
             ),
             "mood" to MoodPrompt.volatilePart(
@@ -257,19 +233,17 @@ object PromptAssembler {
      * ```
      * 稳定区（同一角色的每次请求都一致，能命中前缀缓存）
      *   1. 身份
-     *   2. 关系档案（性别 / 称谓 / 扮演资料）
-     *   3. 互动风格 / 关系动态 / 情绪特征 / 对话表达 / 性格强度 / 补充设定 / 长文本
+     *   2. 关系档案（性别 / 称谓 / 分寸）
+     *   3. 互动风格 / 关系动态 / 情绪特征 / 对话表达 / 性格强度 / MBTI / 长文本
      *   4. 表达规范
      *   5. 画图能力
      *   6. 边界
      * 可变区（排在最后，变了也只影响自己）
-     *   7. 称呼（我的昵称）          ← 用户改一次就变
-     *   8. 好感度数值 + 档位语气     ← 每轮都可能被 AI 改
-     *   9. 聊天记忆                 ← 归纳更新或用户改写时才变
+     *   7. 扮演资料                     ← 用户随时会改
+     *   8. 称呼（我的昵称）              ← 用户改一次就变
+     *   9. relation 字段说明 / 情绪     ← 随设置与状态变化
+     *  10. 聊天记忆                     ← 归纳更新或用户改写时才变
      * ```
-     *
-     * 原来的写法把「好感度」放在第 2 段，AI 每改一次分，后面全部重算。
-     * 实测一天的用量里，3,550 万「缓存未命中」tokens 花了 64% 的钱。
      */
     fun buildSystemPrompt(
         companion: CompanionEntity,
@@ -284,7 +258,7 @@ object PromptAssembler {
         moodEnabled: Boolean = true,
     ): String {
         val personality = parsePersonality(companion.personalityJson)
-        val relation = relationBlock(companion, relationLocked, userGender)
+        val relation = relationBlock(companion, userGender)
         // 旧兼容入口：稳定区不带 JSON 输出规范（ProactiveWorker 用这一条，它只要一句自然的话）
         val stable = PromptTemplates.render(
             "system_single",
@@ -303,7 +277,7 @@ object PromptAssembler {
     }
 
     /**
-     * **只有可变区**：称呼 + 好感度 + 聊天记忆。
+     * **只有可变区**：称呼 + relation 字段说明 + 聊天记忆。
      *
      * 必须排在所有稳定内容之后。
      */
@@ -311,17 +285,14 @@ object PromptAssembler {
         companion: CompanionEntity,
         userNickname: String = "",
     ): String {
-        val relation = relationBlock(companion, relationLocked = false)
-        val personality = parsePersonality(companion.personalityJson)
         return PromptTemplates.render(
             "volatile_single",
             mapOf(
                 "roleplay" to "",
-                "custom_note" to customNoteBlock(personality.customNote),
                 "nickname" to nicknameBlock(userNickname),
                 "location" to "",
                 "weather" to "",
-                "relation_volatile" to RelationCodec.volatilePartOfPrompt(relation),
+                "relation_directive" to RelationCodec.directiveInstruction(RelationPolicy()),
                 "mood" to "",
                 "summary" to "",
                 "care" to "",

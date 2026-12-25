@@ -17,9 +17,9 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.rabbitc.aicompanion.core.relation.AffinityTier
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
+import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import android.widget.LinearLayout
 import com.rabbitc.aicompanion.ui.avatar.Gender
@@ -29,6 +29,8 @@ import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
+import com.rabbitc.aicompanion.core.data.db.getBool
+import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
 import com.rabbitc.aicompanion.databinding.ActivityCompanionEditBinding
 import com.rabbitc.aicompanion.databinding.ItemSliderBinding
@@ -89,7 +91,7 @@ class CompanionEditActivity : AppCompatActivity() {
             customCatalog, com.rabbitc.aicompanion.core.companion.CustomTraitCategory.SLIDER,
         )
 
-    /** 关系档案：类型 + 好感度 + 扮演资料。保存时写进 personalityJson。 */
+    /** 关系档案：类型 + 性别设定 + 自定义称谓。保存时写进 personalityJson。 */
     private var relation: RelationProfile = RelationProfile()
     /** 自定义关系的文字（kind=CUSTOM 时）。 */
     private var kindCustomLabel: String = ""
@@ -189,7 +191,16 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.rowOpenDoc.setOnClickListener {
             docEditor.launch(RoleplayDocActivity.intent(this, longDoc, binding.nameInput.text?.toString().orEmpty()))
         }
-        autoSave.watch(binding.nameInput, binding.customNote)
+        autoSave.watch(binding.nameInput)
+        // 锁定关系是全局开关（与全局设置页同一键）， toggled 即写 app_settings
+        binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
+                }
+            }
+        }
 
         customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitsStore.load(this)
         allSliderKeys.forEach { sliders[it] = 50 }
@@ -238,26 +249,18 @@ class CompanionEditActivity : AppCompatActivity() {
 
         existing?.let { c ->
             binding.nameInput.setText(c.name)
-            relation = RelationCodec.read(c.personalityJson).let { read ->
-                // 老数据：personalityJson 里还没有关系档案时，按旧的 relationshipStage 推一个起点
-                if (c.personalityJson.contains("\"${RelationProfile.KEY_KIND}\"")) {
-                    read
-                } else {
-                    RelationCodec.legacyStageFrom(c.relationshipStage)
-                }
-            }
+            relation = RelationCodec.read(c.personalityJson)
             kindCustomLabel = relation.customLabel
             applyAiOverrideValues(c)
             providerId = c.boundProviderId
             avatarRef = c.avatarUri
-            val loaded = RelationCodec.read(c.personalityJson)
-            gender = if (loaded.companionGender.isBlank()) {
+            gender = if (relation.companionGender.isBlank()) {
                 // 老数据没存性别：按头像预设猜一个，让头像组落在合理的一边
                 Gender.fromAvatar(c.avatarUri)
             } else {
-                Gender.fromKey(loaded.companionGender)
+                Gender.fromKey(relation.companionGender)
             }
-            genderText = Gender.customText(loaded.companionGender)
+            genderText = Gender.customText(relation.companionGender)
             val p = PromptAssembler.parsePersonality(c.personalityJson)
             styles += p.styles
             dynamics += p.dynamics
@@ -268,8 +271,9 @@ class CompanionEditActivity : AppCompatActivity() {
             }
             mbti = p.mbti
             longDoc = p.longDoc
-            // 角色加载完回填预览行（下面的 renderDoc 统一刷新），正文在独立页里看 / 改。
-            binding.customNote.setText(p.customNote)
+        }
+        binding.relationLockSwitch.isChecked = withContext(Dispatchers.IO) {
+            db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
         }
 
         // 芯片已经在 onCreate 里铺好，这里只把读到的选中项同步上去，不再整组重建。
@@ -322,43 +326,27 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 关系区按「新建 / 编辑」两种口径显示。
+     * 关系区：新建 / 编辑都能直接设定关系类型；「锁定关系」是本页和全局设置页共用的全局开关。
      *
-     * 新建角色时关系类型和好感度是起点，必须能设；编辑角色时这两项已经是聊出来的结果，
-     * 手改会和关系页的记录打架，所以整块藏起来。「锁定关系」不放在本页——
-     * 它是全局开关，入口只在关系页和全局设置页，角色编辑页不该再留第三处。
+     * 关系原本在独立的关系页里改，现在页已删除，角色编辑页就是唯一入口。
      */
     private fun configureRelationSection() {
-        val editing = companionId > 0L
-        binding.relationKindGroup.isVisible = !editing
-        binding.affinityRow.isVisible = !editing
-        binding.affinitySlider.isVisible = !editing
-
-        if (!editing) {
-            fillRelationKinds()
-            binding.affinitySlider.value = relation.affinity.toFloat()
-            renderAffinity()
-            binding.affinitySlider.addOnChangeListener { _, value, fromUser ->
-                if (fromUser) {
-                    relation = relation.withAffinity(value.toInt())
-                    renderAffinity()
-                    autoSave.trigger()
-                }
-            }
-        }
+        fillRelationKinds()
     }
 
     /**
-     * 数据回来后同步四组多选 Chip 的选中态。
+     * 数据回来后同步四组多选 Chip 与关系类型 Chip 的选中态。
      *
      * 不重新 [fillMulti]：那会 removeAllViews + 重新 addView，标签已经显示出来又被拆一遍，
      * 视觉上还是闪一下。直接改 isChecked 最轻，Chip 自己会重绘。
+     * 关系类型是单选，回填时需要重建以反映自定义称谓文本。
      */
     private fun syncChipSelections() {
         syncMulti(binding.styleGroup, styles)
         syncMulti(binding.dynamicsGroup, dynamics)
         syncMulti(binding.emotionGroup, emotions)
         syncMulti(binding.expressionGroup, expressions)
+        fillRelationKinds()
     }
 
     /**
@@ -433,20 +421,43 @@ class CompanionEditActivity : AppCompatActivity() {
                 if (kind == RelationKind.CUSTOM) {
                     askCustomKind(chip)
                 } else {
-                    relation = relation.copy(kind = kind, customLabel = "")
-                    selectOnly(binding.relationKindGroup, chip)
-                    autoSave.trigger()
+                    applyKindSelection(kind, "", chip)
                 }
             }
             binding.relationKindGroup.addView(chip)
         }
     }
 
-    /** ChipGroup 单选：把同组其他的都取消。 */
-    private fun selectOnly(group: android.view.ViewGroup, selected: Chip) {
-        for (i in 0 until group.childCount) {
-            (group.getChildAt(i) as? Chip)?.isChecked = group.getChildAt(i) === selected
+    /**
+     * 应用一次关系类型选择；编辑已有角色时先二次确认，避免手滑把聊出来的关系改掉。
+     *
+     * 这里改的只是「现在的设定」，聊天记忆不会跟着变：直接把仇人改成情侣，
+     * Ta 仍按旧账说话，输出就会前后矛盾。取消时恢复选中态，不留「看着改了其实没存」。
+     */
+    private fun applyKindSelection(kind: RelationKind, customLabel: String, chip: Chip) {
+        val commit = {
+            relation = relation.copy(kind = kind, customLabel = customLabel)
+            kindCustomLabel = customLabel
+            fillRelationKinds()
+            autoSave.trigger()
         }
+        if (companionId <= 0L || (kind == relation.kind && customLabel == kindCustomLabel)) {
+            commit()
+            return
+        }
+        MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
+            .setTitle("要手动改关系了？")
+            .setMessage(
+                "这里改的是现在的设定，Ta 的记忆不会跟着改。" +
+                    "比如把仇人改成情侣，Ta 可能还按旧账跟你拌嘴，说出来的话就对不上。\n\n" +
+                    "想让关系自然转过来，就在聊天里慢慢推动；这里更适合修正写错的地方。",
+            )
+            .setPositiveButton("继续改") { _, _ -> commit() }
+            .setNegativeButton("先不改") { _, _ ->
+                chip.isChecked = false
+                fillRelationKinds()
+            }
+            .show()
     }
 
     /** 自定义关系：弹输入框写称谓，确认后连同 kind=CUSTOM 一起记进草稿。 */
@@ -483,11 +494,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 if (text.isEmpty()) {
                     Toast.makeText(this, "没填内容，按原来的设置", Toast.LENGTH_SHORT).show()
                 } else {
-                    kindCustomLabel = text
-                    relation = relation.copy(kind = RelationKind.CUSTOM, customLabel = text)
-                    chip.text = text
-                    selectOnly(binding.relationKindGroup, chip)
-                    autoSave.trigger()
+                    applyKindSelection(RelationKind.CUSTOM, text, chip)
                 }
             }
             .setNegativeButton("取消", null)
@@ -550,19 +557,6 @@ class CompanionEditActivity : AppCompatActivity() {
         }
         aiFileParsing = c.aiFileParsingOverride == 1
         binding.aiFileParsingSwitch.isChecked = aiFileParsing
-    }
-
-    /** 好感度数值。档位称谓（陌生人/熟悉/亲近…）不显示，避免和关系类型重复。 */
-    private fun renderAffinity() {
-        val tier = AffinityTier.of(relation.affinity)
-        binding.affinityValue.text = relation.affinity.toString()
-        binding.affinityValue.setTextColor(
-            when (tier) {
-                AffinityTier.HOSTILE, AffinityTier.COLD -> getColor(R.color.qq_danger)
-                AffinityTier.STRANGER -> getColor(R.color.qq_muted)
-                else -> ThemeStyle.color(this, R.attr.mcAccentDeep)
-            },
-        )
     }
 
     /**
@@ -867,19 +861,6 @@ class CompanionEditActivity : AppCompatActivity() {
     // ---- 自动保存落库 ----
 
     /**
-     * 好感度 -> 旧的关系阶段字段。
-     *
-     * relationshipStage 还有别的地方在读（角色卡片副标题、分享包、老版本备份），
-     * 所以每次改好感度都顺手同步一下，保证两边不会互相矛盾。
-     */
-    private fun stageFromAffinity(value: Int): String = when (AffinityTier.of(value)) {
-        AffinityTier.HOSTILE, AffinityTier.COLD, AffinityTier.STRANGER -> "初识"
-        AffinityTier.ACQUAINTED, AffinityTier.CLOSE -> "熟悉"
-        AffinityTier.INTIMATE -> "亲密"
-        AffinityTier.DEVOTED -> "稳定"
-    }
-
-    /**
      * 自动保存数据到持久层。
      *
      * 不 finish：用户继续编辑同一页；首次落库后把新 id 回填 [companionId] / [existing]，
@@ -903,7 +884,6 @@ class CompanionEditActivity : AppCompatActivity() {
                 expressions = expressions.toList(),
                 // 内置 + 自定义滑块一起落库；旧「支配倾向 / 掌控感」等键不再写回
                 sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
-                customNote = binding.customNote.text.toString().trim(),
                 mbti = mbti,
                 longDoc = longDoc,
             )
@@ -922,7 +902,6 @@ class CompanionEditActivity : AppCompatActivity() {
                         payload,
                         relation.copy(companionGender = Gender.encode(gender, genderText)),
                     ),
-                    relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                     aiOverrideEnabled = aiOverrideEnabled,
                     aiTemperature = savedTemp,
@@ -937,7 +916,6 @@ class CompanionEditActivity : AppCompatActivity() {
                         payload,
                         relation.copy(companionGender = Gender.encode(gender, genderText)),
                     ),
-                    relationshipStage = stageFromAffinity(relation.affinity),
                     boundProviderId = providerId,
                     updatedAt = System.currentTimeMillis(),
                     aiOverrideEnabled = aiOverrideEnabled,
@@ -948,23 +926,6 @@ class CompanionEditActivity : AppCompatActivity() {
             }
             val saved = withContext(Dispatchers.IO) {
                 val id = db.companionDao().upsert(base)
-                // 手调好感度也进曲线：之前滑杆只改 personalityJson，relation_history 一直是空的，
-                // 曲线画不出来。编辑已有角色且数值真的变了才记一条，note 标明「手动设置」。
-                // 新建角色的 affinity 是起点，不算一次「变化」，不记。
-                if (current != null) {
-                    val before = RelationCodec.read(current.personalityJson).affinity
-                    val diff = relation.affinity - before
-                    if (diff != 0) {
-                        db.relationPointDao().insert(
-                            com.rabbitc.aicompanion.core.data.db.RelationPointEntity(
-                                companionId = id,
-                                value = relation.affinity,
-                                delta = diff,
-                                note = "手动设置",
-                            ),
-                        )
-                    }
-                }
                 base.copy(id = id)
             }
             // 首次落库拿到的 id 回填本页：后续自动保存更新同一条，而不是反复新建角色。
