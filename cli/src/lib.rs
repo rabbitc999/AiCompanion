@@ -27,6 +27,7 @@ pub mod companion;
 pub mod config;
 pub mod context;
 pub mod files;
+pub mod intent;
 pub mod mood;
 pub mod outbox;
 pub mod plugin;

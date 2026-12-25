@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.core.mood
 
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventKind
+import com.rabbitc.aicompanion.core.intent.IntentAppraisal
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sqrt
@@ -17,6 +18,21 @@ data class SilenceState(
     val severity: Double,
     /** 沉默刚过去不久：后面几句要带余温，不能突然若无其事。 */
     val recovering: Boolean,
+)
+
+/**
+ * 沉默期间用户主动修复的证据，全部由事件流推导，不落新表、不进 prompt。
+ *
+ * [rounds] 是去重折叠后的有效主动回合数，[spreadMinutes] 是首末回合跨度，
+ * [categories] 是内容类别数（道歉 / 解释 / 关心 / 闲聊），[hasStrongRepair] 表示出现
+ * 有内容的道歉，[hasHurtful] 表示中途又出现明确伤害（会清空累积证据）。
+ */
+data class RepairEvidence(
+    val rounds: Int = 0,
+    val spreadMinutes: Long = 0,
+    val categories: Int = 0,
+    val hasStrongRepair: Boolean = false,
+    val hasHurtful: Boolean = false,
 )
 
 /** 读取时算出来的当前情绪。数字只在代码里，不注入 prompt、不显示在 UI。 */
@@ -119,14 +135,17 @@ object MoodDynamics {
         // 张力随时间缓慢回落（不再是 latest 原样、也不只靠哄成功清零）
         val tension = latest.tension.coerceIn(0.0, 1.0) *
             exp(-minutes / (profile.tauMinutes * TENSION_TAU_MULTIPLIER))
-        // 评价理由过期：几小时前的旧评价不再跟着状态进 prompt
-        val why = if (minutes > profile.tauMinutes * WHY_EXPIRE_TAU_MULTIPLIER) "" else latest.why
+        // 评价理由过期：几小时前的旧评价不再跟着状态进 prompt；内部证据前缀也在这里剥离
+        val why = if (minutes > profile.tauMinutes * WHY_EXPIRE_TAU_MULTIPLIER) "" else stripEvidencePrefix(latest.why)
 
         val lastSilence = ordered.lastOrNull { it.kind == MoodEventKind.SILENCE && it.at <= now }
         val silence = lastSilence?.let { s ->
             val endsAt = s.at + s.durationMin.coerceIn(3, 15) * 60_000L
-            val afterSilence = ordered.filter { it.kind == MoodEventKind.SOOTHE && it.at > s.at }
-            // 哄成功的 SOOTHE 事件会把 tension 打到很低；这才是「提前结束」的信号
+            val afterSilence = ordered.filter {
+                it.at > s.at && (it.kind == MoodEventKind.SOOTHE ||
+                    (it.kind == MoodEventKind.APPRAISAL && it.why.startsWith(IntentAppraisal.EVIDENCE_PREFIX)))
+            }
+            // 渐进软化或哄成功后 tension 跌破阈值，即为「提前结束」的信号
             val soothedSuccess = afterSilence.any { it.tension < 0.3 }
             val active = !soothedSuccess && now < endsAt
             SilenceState(
@@ -195,8 +214,8 @@ object MoodDynamics {
      *
      * 背景：实测 246 轮里 mood 协议只中 1 次（提示词让模型「大部分轮次填 null」），
      * 于是 Appraisal 识别出的明确伤害/道歉全被丢掉，沉默系统一次都不可能触发。
-     * 这里在用户输入侧兜底：明确伤害就记一条负向评价，明确道歉就记一条缓和，
-     * 模糊输入返回 null（[Appraisal] 已是保守关键词表）。
+     * 这里在用户输入侧兜底：明确伤害记负向评价，强修复或主动靠近记一条带受控证据前缀的
+     * 缓和事件；模糊输入返回 null（[IntentAppraisal] 已是保守判定）。
      *
      * [current] 是这一轮开始前的状态；返回 null 表示这一轮不需要客户端事件。
      */
@@ -205,30 +224,118 @@ object MoodDynamics {
         userInput: String,
         profile: MoodProfile,
         now: Long,
+        /** 确定性扰动种子；缺省时由输入与时间派生，保证同一调用可复现。 */
+        seed: String = "",
     ): MoodEventEntity? {
-        return when (Appraisal.evaluate(userInput)) {
-            Appraisal.Move.HURTFUL -> MoodEventEntity(
+        val verdict = IntentAppraisal.evaluate(userInput)
+        return when (verdict.intent) {
+            IntentAppraisal.Intent.HURTFUL -> MoodEventEntity(
                 companionId = 0,
                 at = now,
                 v = (current.v - 0.35 * profile.variability - 0.1).coerceIn(-1.0, 1.0),
                 a = (current.a + 0.15).coerceIn(0.0, 1.0),
                 tension = (current.tension + 0.35 * profile.variability + 0.2).coerceIn(0.0, 1.0),
-                why = "对方刚才的话让我难受",
+                why = evidenceWhy(IntentAppraisal.Strength.STRONG, IntentAppraisal.Category.NONE, "对方刚才的话让我难受"),
                 cause = "对方",
                 kind = MoodEventKind.APPRAISAL,
             )
-            Appraisal.Move.SOOTHING -> MoodEventEntity(
+            IntentAppraisal.Intent.REPAIR, IntentAppraisal.Intent.APPROACH -> MoodEventEntity(
                 companionId = 0,
                 at = now,
                 v = (current.v + 0.2).coerceIn(-1.0, 1.0),
                 a = (current.a * 0.85).coerceIn(0.0, 1.0),
-                tension = (current.tension * 0.6).coerceIn(0.0, 1.0),
-                why = "对方在主动靠近，我愿意缓下来",
+                // 渐进软化：单轮回落系数带确定性种子扰动，不靠三句「对不起」一键清零
+                tension = (current.tension * approachTensionFactor(profile, seed.ifBlank { "$userInput|$now" }))
+                    .coerceIn(0.0, 1.0),
+                why = evidenceWhy(verdict.strength, verdict.category, "对方在主动靠近，我愿意缓下来"),
                 cause = "对方",
                 kind = MoodEventKind.APPRAISAL,
             )
-            Appraisal.Move.NEUTRAL -> null
+            else -> null
         }
+    }
+
+    /** 单轮有效主动靠近对张力的基准回落系数。 */
+    const val APPROACH_TENSION_FACTOR = 0.88
+
+    /**
+     * 带确定性种子扰动的单轮张力回落系数。
+     *
+     * 扰动幅度由角色 [MoodProfile.variability] 调制（敏感型波动更明显），
+     * 结果夹在 0.78..0.96：既能磨平「固定第 N 次哄好」的配方，又保证张力单调下降、
+     * 不会因扰动卡住。种子相同必得同一系数，与 CLI `mood::approach_tension_factor` 对齐。
+     *
+     * @param profile 角色情绪档案
+     * @param seed 确定性种子
+     * @return 本轮张力乘数
+     */
+    fun approachTensionFactor(profile: MoodProfile, seed: String): Double {
+        val j = IntentAppraisal.jitter(seed)
+        val amp = 0.02 + 0.05 * profile.variability
+        return (APPROACH_TENSION_FACTOR + (j - 0.5) * 2.0 * amp).coerceIn(0.78, 0.96)
+    }
+
+    /**
+     * 从情绪事件流推导沉默期的修复证据。
+     *
+     * 只用 `why` 的受控前缀，不新增数据库列；相邻不足 [IntentAppraisal.MIN_ROUND_GAP_MS]
+     * 的连续靠近折叠为一回合，中途出现明确伤害则清空累积。
+     *
+     * @param events 该角色的全量情绪事件
+     * @param silenceStartedAt 本段沉默的开始时间
+     * @return 去重折叠后的修复证据
+     */
+    fun repairEvidence(events: List<MoodEventEntity>, silenceStartedAt: Long): RepairEvidence {
+        val tail = events.filter {
+            it.at > silenceStartedAt && it.why.startsWith(IntentAppraisal.EVIDENCE_PREFIX)
+        }.sortedBy { it.at }
+        var rounds = 0
+        var firstAt = Long.MAX_VALUE
+        var lastAt = Long.MIN_VALUE
+        var strong = false
+        var hurtful = false
+        val categories = mutableSetOf<String>()
+        for (event in tail) {
+            val body = event.why.removePrefix(IntentAppraisal.EVIDENCE_PREFIX)
+            val closed = body.indexOf(']')
+            if (closed < 0) continue
+            val parts = body.substring(0, closed).split(':')
+            if (parts.size < 2) continue
+            if (parts[0] == "HURTFUL") {
+                hurtful = true
+                rounds = 0
+                categories.clear()
+                strong = false
+                continue
+            }
+            if (firstAt == Long.MAX_VALUE || event.at - lastAt >= IntentAppraisal.MIN_ROUND_GAP_MS) {
+                rounds++
+                if (firstAt == Long.MAX_VALUE) firstAt = event.at
+                lastAt = event.at
+            }
+            if (parts[0] == IntentAppraisal.Strength.STRONG.name) strong = true
+            categories += parts[1]
+        }
+        val spread = if (rounds <= 1) 0L else (lastAt - firstAt) / 60_000L
+        return RepairEvidence(rounds, spread, categories.size, strong, hurtful)
+    }
+
+    /** 给评价理由加内部证据前缀；该前缀在 [at] 里剥离，绝不进 prompt。 */
+    fun evidenceWhy(
+        strength: IntentAppraisal.Strength,
+        category: IntentAppraisal.Category,
+        text: String,
+    ): String = if (strength == IntentAppraisal.Strength.STRONG && category == IntentAppraisal.Category.NONE) {
+        "${IntentAppraisal.EVIDENCE_PREFIX}HURTFUL:NONE]$text"
+    } else {
+        "${IntentAppraisal.EVIDENCE_PREFIX}${strength.name}:${category.name}]$text"
+    }
+
+    /** 剥离内部证据前缀，只保留给用户与 prompt 的自然评价文字。 */
+    fun stripEvidencePrefix(why: String): String {
+        if (!why.startsWith(IntentAppraisal.EVIDENCE_PREFIX)) return why
+        val closed = why.indexOf(']')
+        return if (closed >= 0) why.substring(closed + 1).trim() else why
     }
 
     /** 沉默是一条显式事件，不是「不写消息」；时长 3–15 分钟封顶。 */
@@ -275,7 +382,7 @@ object MoodDynamics {
         }
 
     /** 重复评价判定：字符二元组 Jaccard，和记忆去重用同一套。 */
-    private fun similarWhy(a: String, b: String): Boolean {
+    fun similarWhy(a: String, b: String): Boolean {
         val sa = a.filterNot { it.isWhitespace() }
         val sb = b.filterNot { it.isWhitespace() }
         if (sa == sb) return true

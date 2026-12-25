@@ -1,5 +1,7 @@
 package com.rabbitc.aicompanion.core.relation
 
+import com.rabbitc.aicompanion.core.intent.IntentAppraisal
+
 /**
  * 关系类型的「升格 / 降格」判定。
  *
@@ -58,16 +60,16 @@ object RelationEscalation {
     fun isCloseGroupConversion(from: RelationKind, to: RelationKind): Boolean =
         from != to && from in CLOSE_GROUP && to in CLOSE_GROUP
 
-    /** 用户明确想结束/降级的说法，命中就绕过降格限制立即照办。 */
-    private val BREAKUP = listOf(
-        Regex("分手|绝交|分开吧|不想做朋友|不当朋友|别联系了|以后当陌生人|当仇人|拉黑|删除好友"),
-        Regex("我们算了|就这么算了|到此为止|再也不见|滚|离我远点"),
-    )
     /**
-     * 用户是否明确要求分手。
-     * @param text 文本
+     * 用户是否明确要求结束「当前」关系。
+     *
+     * 交给 [IntentAppraisal] 做指向性判定：「我和前女友分手了」「我兄弟分手了」这类
+     * 第三人称 / 既往叙述不再放行降格，只有用户明确对当前角色表态才生效。
+     *
+     * @param text 用户消息
      */
-    fun userWantsBreakup(text: String): Boolean = BREAKUP.any { it.containsMatchIn(text) }
+    fun userWantsBreakup(text: String): Boolean =
+        IntentAppraisal.evaluate(text).intent == IntentAppraisal.Intent.BREAKUP
 
     /** 用户明确表达想升级/确认关系。升格必须有这样的表态，否则不真改。 */
     private val COMMIT = listOf(
@@ -85,7 +87,15 @@ object RelationEscalation {
     fun recentHasCommitment(recentUserTexts: List<String>): Boolean =
         recentUserTexts.any { hasUserCommitment(it) }
 
-    /** 近期用户消息里有没有明确结束关系（任一命中即可）。 */
+    /**
+     * 近期用户消息里有没有明确结束关系（任一命中即可）。
+     *
+     * 只回看最近 [IntentAppraisal.RECENT_MAX] 条；调用方应把输入限制在最近
+     * [IntentAppraisal.RECENT_WINDOW_MS] 内（见 [IntentAppraisal.recentHasBreakup]），
+     * 避免几小时前一句气话长期放行 AI 降格。
+     *
+     * @param recentUserTexts 近期用户消息，按时间升序
+     */
     fun recentWantsBreakup(recentUserTexts: List<String>): Boolean =
-        recentUserTexts.any { userWantsBreakup(it) }
+        recentUserTexts.takeLast(IntentAppraisal.RECENT_MAX).any { userWantsBreakup(it) }
 }

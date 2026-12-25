@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.9.1**；App 单测 713 项、CLI 193 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.2**；App 单测 727 项、CLI 198 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
@@ -19,7 +19,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 - 三个根页平级 `MainActivity` / `ContactsActivity` / `SettingsActivity`，共用 `view_bottom_nav.xml` + `BottomNav.bind()`；二级页独立 Activity、系统返回栈、最多两层。**别引 Fragment / Navigation，别给根页加返回箭头。**
 - 所有 Activity 清单 `screenOrientation="portrait"`；拼音 A-Z / # 用 `PinyinIndex`，不用 `Collator`。
-- 聊天设置入口在聊天页「≡ / ⋮」：角色与关系设置 / 聊天记忆 / 心情 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；关系类型、自定义称谓与「锁定关系」都在 `CompanionEditActivity`（与全局设置页共用同一锁键），不单独建关系页。
+- 聊天设置入口在聊天页「≡ / ⋮」：角色与关系设置 / 聊天记忆 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；关系类型、自定义称谓与「锁定关系」都在 `CompanionEditActivity`（与全局设置页共用同一锁键），不单独建关系页。
 - 二级页骨架 `headBar` → `ScrollView` → 纵向 `LinearLayout` → `QqCard`，每张卡首项 `QqSectionTitle`，卡间距只靠 `QqCard.layout_marginBottom`。行类型四种：入口行 / 选择行（勾选即生效，无图标副标题箭头 tagline）/ 开关行（`MaterialSwitch`）/ 动作行（50dp 居中，危险红字）。白卡不叠白卡，复用卡底行 `background = null`，次级用 `QqInnerCard`。
 - 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存；聊天背景全局共用 `chat_bg`。长文本编辑框吃剩余高度；表单改动即自动保存、退出补写，不设「保存」按钮（另存 / 复制 / 导出 / 导入保留）。
 
@@ -70,8 +70,9 @@ current = 当前 user + 当前图片
 - 情绪与关系两套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；气泡下只显档位短句、不显数字。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
 - 关系类型升降级：升格要用户近期明确表态，降格要用户明确分手 / 绝交，亲近组（情侣 / 闺蜜 / 死党 / 基友）有理由即可互转；角色设置页改已有角色的类型先二次确认，取消回滚选中态。
 - 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
-- 心情 UI 在聊天设置：`cardMood` 常显（默认＝平静），`rowMood` 进 `MoodActivity` 看 v/a/tension/intensity 与 24h 曲线；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。
+- 心情 UI 只在聊天设置：`cardMood` 档位与 24h 曲线不另设详情页；显隐由「设置 → 聊天设置」页（`ProactiveSettingsActivity`）「聊天全局开关」卡的 `UserPrefs.KEY_SHOW_CHAT_MOOD` 开关控制（**默认 false**，用户主动打开才显示，只影响界面不影响情绪系统），**用户打开该开关时**弹与主动消息同款的确认框（标题「打开心情显示前请确认」+「此刻的心情只是天气，不是给你的评分。」+ 确定 / 取消，取消回滚开关，不带「不再提示」），进本页或恢复勾选状态都不弹；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。点「聊天记忆」入口前弹「你知道得有点太多了，偶尔装作不知道也是一种温柔。」确认框，「同意」或「不再提示」才跳转 `ChatSummaryActivity`，「不看了」留在本页；「不再提示」写 `MindReadingHint.KEY_MEMORY`，页内不再重复提示。
 - 老角色设定迁移（Room v19→v20、`.bak` 导入、角色文件导入、复制共用 `LegacyPersonalityMigration.migrate()`）：`customNote`（补充设定）与更早的 `roleplay` 依次并入 `longDoc` 文字扮演资料，清掉 `affinity` / `relationStability` / `relationCooldown*`；极老角色按旧 `relationshipStage` 补 `relationKind`。
+- 关系与情绪判定统一走意图评价层（`core/intent/IntentAppraisal.kt` / `cli/src/intent.rs`，纯函数、不额外调 API）：`BREAKUP` 只认指向当前对话关系的明确表态，「我和前女友分手了」等第三人称 / 引用不误判；沉默修复靠强修复（有内容的道歉）或跨时间的有效主动靠近（去重折叠 + 内容多样性 + 依恋调制），不再靠固定次数或「三句对不起」计数；门槛与单轮张力回落系数由 FNV-1a 确定性种子扰动（`IntentAppraisal.jitter`，与 CLI 同算法）按角色 `variability` 调制，门槛 2..5 轮 / 1..4 分钟、强修复最小等待 30..120 秒、张力乘数 0.78..0.96，同种子可复现而用户摸不出配方；近期表态窗口最多 5 条 / 10 分钟；修复证据借 `mood_events.why` 的 `[INTENT:...]` 前缀由 `MoodDynamics.repairEvidence()` 推导，不落新表，前缀进 prompt 前剥离，占位气泡按 2 分钟节流。
 - 自定义性格：`CustomTraitsStore` 存 SharedPreferences JSON（`custom_traits` / `catalog_v1`）；内置在 `SystemTraits`（`BUILTIN_CONFIGS`，id 不带 `sys-`），自定义 id 用 UUID；`CustomTraitsActivity` 五组卡内置只读、自定义可编辑 / 删除（规则 10），角色只存标签名。`TraitConflictsActivity` 列表点条编辑、底部新增，只单选对方标签（排除自己和已占用）+ 原因，JSON 随 Intent 往返，只读内置页不挂点击。解释 / 示例 / 矛盾经 `CustomTraits.guide()` → `trait_guide` 注入稳定区（内置解释不注入）、`conflictRules()` → `personalityConflicts()`（两标签同时选中才报警）；`CompanionApp.onCreate` 灌缓存。
 
 ## 6. Prompt、文件、插件、其它
@@ -97,7 +98,7 @@ python tools/release.py --tag vX.Y.Z --notes-file ... --dry-run   # 先 dry-run
 ```
 
 - 改 JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板 / 上下文跑 `PromptAssemblerTest`、`TemplateEngineTest`、`DshContextRegressionTest`。
-- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`。
+- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判或刷「对不起」哄好查 `IntentAppraisal` 与 `RepairEvidence`（改一端须同步 `cli/src/intent.rs` / `cli/src/mood.rs`）。
 - 文档只留当前用法；历史看 `git log`，旧笔记在 `doc/archive/`。
 
 ## 文档与提交规范

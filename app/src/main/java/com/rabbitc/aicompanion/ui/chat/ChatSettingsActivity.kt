@@ -26,12 +26,13 @@ import com.rabbitc.aicompanion.core.mood.MoodDynamics
 import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.export.ConversationExporter
+import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.databinding.ActivityChatSettingsBinding
 import com.rabbitc.aicompanion.databinding.ItemSettingsRowBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
+import com.rabbitc.aicompanion.ui.MindReadingHint
 import com.rabbitc.aicompanion.ui.companion.CompanionDuplicateActivity
 import com.rabbitc.aicompanion.ui.companion.CompanionEditActivity
-import com.rabbitc.aicompanion.ui.mood.MoodActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -98,9 +99,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.rowCompanionEdit.root.setOnClickListener {
             startActivity(CompanionEditActivity.intent(this, companionId))
         }
-        binding.rowMood.root.setOnClickListener {
-            if (companionId > 0L) startActivity(MoodActivity.intent(this, companionId))
-        }
         binding.rowCopy.root.setOnClickListener {
             startActivity(CompanionDuplicateActivity.intent(this, companionId))
         }
@@ -140,7 +138,12 @@ class ChatSettingsActivity : AppCompatActivity() {
             val snap = withContext(Dispatchers.IO) {
                 val comp = db.companionDao().getById(companionId)
                 val conv = db.conversationDao().getLatest(companionId)
-                val events = if (comp == null) emptyList() else db.moodEventDao().getByCompanion(companionId)
+                // 心情卡被设置页关掉时不必读事件，情绪系统本身照常运行
+                val events = if (comp == null || !UserPrefs.showChatMood(this@ChatSettingsActivity)) {
+                    emptyList()
+                } else {
+                    db.moodEventDao().getByCompanion(companionId)
+                }
                 Snapshot(comp, conv, events)
             }
             companion = snap.companion
@@ -163,16 +166,14 @@ class ChatSettingsActivity : AppCompatActivity() {
      */
     private fun render() {
         binding.rowCompanionEdit.root.isVisible = true
-        binding.rowMood.root.isVisible = true
-        binding.cardMood.root.isVisible = true
-        binding.dividerMood.isVisible = true
+        // 心情卡是否展示由全局设置页「聊天设置显示 Ta 的心情」开关控制
+        binding.cardMood.root.isVisible = UserPrefs.showChatMood(this)
         binding.rowCopy.root.isVisible = true
         binding.dividerCopy.isVisible = true
         binding.btnDeleteCompanion.isVisible = true
 
         bindRow(binding.rowCompanionEdit, R.drawable.ic_settings, "角色与关系设置")
-        bindRow(binding.rowMood, R.drawable.ic_emoji, "状态与心情")
-        renderMoodCard()
+        if (binding.cardMood.root.isVisible) renderMoodCard()
         bindRow(binding.rowCopy, R.drawable.ic_copy, "复制这个角色")
         bindRow(binding.rowSummary, R.drawable.ic_chat, "聊天记忆")
         bindRow(binding.rowBackground, R.drawable.ic_palette, "聊天背景")
@@ -183,9 +184,10 @@ class ChatSettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * 顶部心情卡（只展示，不响应点击）：档位由心情事件惰性算出，没有事件也落「平」——
-     * 卡片在单聊一定显示（用户要求，否则人和 AI 都不知道此刻的心情）。
-     * 曲线无事件时整条隐藏，不占版面、也不补空状态说明；进心情页走下方 rowMood 入口行。
+     * 顶部心情卡（只展示，不响应点击）：档位由心情事件惰性算出，没有事件也落「平」。
+     *
+     * 默认显示，但可在「设置 → 聊天显示」里关掉；曲线无事件时整条隐藏，
+     * 不占版面、也不补空状态说明；数值与曲线都只在这一页呈现。
      */
     private fun renderMoodCard() {
         val c = companion ?: return
@@ -193,7 +195,6 @@ class ChatSettingsActivity : AppCompatActivity() {
         val profile = MoodProfile.from(c.personalityJson)
         val badge = MoodBadge.of(MoodDynamics.at(moodEvents, profile, now))
         binding.cardMood.moodFace.setGrade(badge.grade)
-        // 和心情页同一口径：完整写「此刻心情：XXX」，两处展示效果一致。
         binding.cardMood.moodBadge.text = "此刻心情：${badge.label}"
 
         val curve = MoodCurve.from(moodEvents, profile, now)
@@ -230,8 +231,41 @@ class ChatSettingsActivity : AppCompatActivity() {
         startActivity(ChatHistorySearchActivity.intent(this, target.id, companionId))
     }
 
-    /** 聊天摘要单独一页：可开关自动更新、可看全文记忆。 */
+    /**
+     * 聊天记忆入口：跳转前先过一道「读心术」确认框。
+     *
+     * 记忆是 Ta 的摘要而不是聊天记录，先提醒一次分寸；只有「同意」或「不再提示」
+     * 才真正进页，取消则留在聊天设置页。「不再提示」写进 [MindReadingHint]，
+     * 之后点同一入口直接跳转，不再打扰。
+     */
     private fun openChatSummary() {
+        lifecycleScope.launch {
+            val hidden = withContext(Dispatchers.IO) {
+                MindReadingHint.isHidden(db, MindReadingHint.KEY_MEMORY)
+            }
+            if (hidden) {
+                enterChatSummary()
+                return@launch
+            }
+            MaterialAlertDialogBuilder(this@ChatSettingsActivity, R.style.Theme_Companion_Dialog)
+                .setMessage("你知道得有点太多了，偶尔装作不知道也是一种温柔。")
+                .setPositiveButton("同意") { _, _ -> enterChatSummary() }
+                .setNeutralButton("不再提示") { _, _ ->
+                    // 先落库再跳转：否则用户返回后立刻再点入口，可能又弹一次
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            MindReadingHint.hide(db, MindReadingHint.KEY_MEMORY)
+                        }
+                        enterChatSummary()
+                    }
+                }
+                .setNegativeButton("不看了", null)
+                .show()
+        }
+    }
+
+    /** 真正打开聊天记忆页；入口确认和跳过确认都走这里，避免两处拼 Intent。 */
+    private fun enterChatSummary() {
         startActivity(
             ChatSummaryActivity.intent(
                 context = this,

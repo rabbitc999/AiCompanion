@@ -4,7 +4,7 @@
 
     和旧的 item_mood_row 不同：它不是设置列表里的一行，也不是白卡里再嵌一张浅色小卡，
     本身就是一张 QqCard——第一项是 QqSectionTitle，圆脸在上、档位胶囊在下，居中排布 + 24 小时曲线。
-    不放右箭头、不设 clickable：进入心情页的入口是下方单独那张「此刻心情」设置行。
+    不放右箭头、不设 clickable；是否显示由「设置 → 聊天设置」页开关控制。
     根节点不写 id，由 <include android:id="@+id/cardMood"> 提供。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"

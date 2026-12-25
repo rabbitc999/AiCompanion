@@ -85,6 +85,7 @@ class ChatSummaryActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.headTitle.text = "聊天记忆"
 
+        // 读心术提示已前移到聊天设置页的入口确认框，本页不再重复展示
         binding.summarySwitch.setOnCheckedChangeListener { _, checked ->
             if (checked != enabled) setEnabled(checked)
         }

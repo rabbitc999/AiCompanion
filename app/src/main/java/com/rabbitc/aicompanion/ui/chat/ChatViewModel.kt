@@ -26,7 +26,7 @@ import com.rabbitc.aicompanion.core.data.db.setInt
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
-import com.rabbitc.aicompanion.core.mood.Appraisal
+import com.rabbitc.aicompanion.core.intent.IntentAppraisal
 import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.mood.MoodDynamics
 import com.rabbitc.aicompanion.core.mood.MoodProfile
@@ -105,6 +105,9 @@ class ChatViewModel(
 
     private val resolver = AiServiceResolver(db)
     private val client = AiClient()
+
+    /** 沉默占位气泡的进程级节流：同一角色每 2 分钟最多插一条，避免连发刷冷脸。 */
+    private val lastSilencePlaceholderAt = mutableMapOf<Long, Long>()
 
     /** 当前选中的角色 id，0 表示第一个角色。 */
     val selectedCompanionId = MutableStateFlow(initialCompanionId)
@@ -1588,7 +1591,9 @@ class ChatViewModel(
      * 沉默闸门：返回 true 表示这一轮已经被沉默接管，不要再调 API。
      *
      * 允许沉默开启即允许哄好，不再有独立的「允许哄好」开关；
-     * 哄成功只缓和对立情绪、记一次安抚次数；失败只记次数，不假装成功。
+     * 哄好不再靠「三句对不起」计数，而是由 [IntentAppraisal] 判定用户意图后，
+     * 通过 [MoodDynamics.repairEvidence] 累积有效主动回合，交给 [SilenceController.canRecover]
+     * 按强修复或渐进靠近放松。重复/短间隔连发折叠，冷脸占位也做节流。
      */
     private suspend fun handleSilenceGate(
         companion: CompanionEntity,
@@ -1602,21 +1607,46 @@ class ChatViewModel(
         if (!SilenceController.isSilent(state, silenceEnabled)) return false
         val silence = state.silence ?: return false
         val now = System.currentTimeMillis()
-        if (Appraisal.isSoothing(input)) {
-            val success = SilenceController.sootheBreaks(silence)
-            val count = if (success) 0 else silence.sootheCount + 1
-            db.moodEventDao().insert(
-                MoodDynamics.soothe(state, now, success, count).copy(companionId = companion.id),
-            )
-            refreshMood(companion)
-            if (success) {
-                return false // 继续正常回复，语气由 MoodPrompt 的「刚缓过来」带余温
+        val verdict = IntentAppraisal.evaluate(input)
+        val profile = MoodProfile.from(companion.personalityJson)
+        val seed = "${companion.id}|${silence.startedAt}|$now|$input"
+        val events = db.moodEventDao().getByCompanion(companion.id)
+
+        // ---- 有效主动回合去重与折叠 ----
+        val meaningful = verdict.intent == IntentAppraisal.Intent.REPAIR ||
+            verdict.intent == IntentAppraisal.Intent.APPROACH ||
+            verdict.intent == IntentAppraisal.Intent.HURTFUL
+        if (meaningful) {
+            val prev = events.filter {
+                it.at > silence.startedAt && it.why.startsWith(IntentAppraisal.EVIDENCE_PREFIX)
+            }.maxByOrNull { it.at }
+            val hurtful = verdict.intent == IntentAppraisal.Intent.HURTFUL
+            val tooClose = !hurtful && prev != null && now - prev.at < IntentAppraisal.MIN_ROUND_GAP_MS
+            val duplicate = !hurtful && prev != null &&
+                MoodDynamics.similarWhy(MoodDynamics.stripEvidencePrefix(prev.why), input)
+            if (!tooClose && !duplicate) {
+                MoodDynamics.appraiseInput(state, input, profile, now, seed)
+                    ?.copy(companionId = companion.id)
+                    ?.let { db.moodEventDao().insert(it) }
             }
-            insertSilencePlaceholder(conversationId, "她还没缓过来")
-            _generation.value = GenerationState()
-            return true
         }
-        insertSilencePlaceholder(conversationId, "她现在不想说话")
+
+        refreshMood(companion)
+        val freshState = _moodState.value ?: state
+        val freshEvents = db.moodEventDao().getByCompanion(companion.id)
+        val evidence = MoodDynamics.repairEvidence(freshEvents, silence.startedAt)
+        if (SilenceController.canRecover(evidence, profile, silence.startedAt, now, seed) ||
+            !SilenceController.isSilent(freshState, silenceEnabled)
+        ) {
+            return false // 继续正常回复，语气由 MoodPrompt 的「刚缓过来」带余温
+        }
+
+        // ---- 冷脸占位节流：连发不刷屏 ----
+        val lastAt = lastSilencePlaceholderAt[companion.id] ?: 0L
+        if (now - lastAt >= 2 * 60_000L) {
+            insertSilencePlaceholder(conversationId, "她现在不想说话")
+            lastSilencePlaceholderAt[companion.id] = now
+        }
         _generation.value = GenerationState()
         return true
     }

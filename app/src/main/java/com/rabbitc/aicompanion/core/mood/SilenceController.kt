@@ -2,6 +2,7 @@ package com.rabbitc.aicompanion.core.mood
 
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventKind
+import com.rabbitc.aicompanion.core.intent.IntentAppraisal
 import kotlin.math.max
 
 /**
@@ -58,9 +59,70 @@ object SilenceController {
         return silence.active && silence.severity >= 0.35
     }
 
-    /** 轻度一次哄好；重度要两次，或者等时间到。 */
-    fun sootheBreaks(silence: SilenceState): Boolean =
-        silence.severity < 0.5 || silence.sootheCount >= 2
+    /** 由确定性种子扰动算出的本轮修复门槛：轮次、跨度、内容类别与强修复最小等待。 */
+    data class RecoveryThreshold(
+        val needRounds: Int,
+        val needSpreadMinutes: Long,
+        val needCategories: Int,
+        val strongMinGapMs: Long,
+    )
+
+    /**
+     * 计算本轮修复门槛，用 [IntentAppraisal.jitter] 代替固定次数。
+     *
+     * 扰动幅度由 [MoodProfile.variability] 调制，门槛夹在 2..5 轮 / 1..4 分钟，
+     * 保证「认真靠近终会被接住」，但用户摸不出「发满 N 条」的固定配方。
+     * 相同种子必得相同门槛，与 CLI `mood::recovery_threshold` 对齐。
+     *
+     * @param profile 角色情绪档案
+     * @param seed 确定性种子
+     * @return 本轮门槛
+     */
+    fun recoveryThreshold(profile: MoodProfile, seed: String): RecoveryThreshold {
+        val j = IntentAppraisal.jitter(seed)
+        val amp = 0.35 + 0.65 * profile.variability
+        val shift = (j - 0.5) * 2.0 * amp
+        val (baseRounds, baseSpread) = when (profile.attachment) {
+            AttachmentStyle.AVOIDANT -> 4 to 3L
+            AttachmentStyle.ANXIOUS -> 2 to 1L
+            else -> 3 to 2L
+        }
+        return RecoveryThreshold(
+            needRounds = (baseRounds + shift).toInt().coerceIn(2, 5),
+            needSpreadMinutes = (baseSpread + shift * 2.0).toLong().coerceIn(1, 4),
+            needCategories = if (profile.attachment == AttachmentStyle.AVOIDANT) 3 else 2,
+            strongMinGapMs = (IntentAppraisal.MIN_REPAIR_AFTER_SILENCE_MS * (1.0 + shift * 0.4))
+                .toLong().coerceIn(30_000L, 120_000L),
+        )
+    }
+
+    /**
+     * 沉默是否可以被修复行为提前结束。
+     *
+     * 门槛不再固定次数，而是由 [recoveryThreshold] 按确定性种子扰动得出；
+     * 中途出现明确伤害一票否决，到点自动软化由 [MoodDynamics.at] 兜底。
+     *
+     * @param evidence 从事件流推导的修复证据
+     * @param profile 角色情绪档案（决定依恋调制与扰动幅度）
+     * @param silenceStartedAt 本段沉默开始时间
+     * @param now 当前时间
+     * @param seed 确定性种子（角色 id + 沉默起点 + 轮次 + 输入）
+     * @return 是否允许提前结束沉默
+     */
+    fun canRecover(
+        evidence: RepairEvidence,
+        profile: MoodProfile,
+        silenceStartedAt: Long,
+        now: Long,
+        seed: String,
+    ): Boolean {
+        if (evidence.hasHurtful) return false
+        val threshold = recoveryThreshold(profile, seed)
+        if (evidence.hasStrongRepair && now - silenceStartedAt >= threshold.strongMinGapMs) return true
+        return evidence.rounds >= threshold.needRounds &&
+            evidence.spreadMinutes >= threshold.needSpreadMinutes &&
+            evidence.categories >= threshold.needCategories
+    }
 
     /** 沉默严重度：负向情绪和张力谁高取谁。 */
     fun severity(state: MoodState): Double = max(-state.v, state.tension).coerceIn(0.0, 1.0)

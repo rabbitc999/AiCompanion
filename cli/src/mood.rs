@@ -134,12 +134,15 @@ pub fn state_at(events: &[MoodEvent], profile: &MoodProfile, now: i64) -> MoodSt
     let v = profile.home_v + (latest.v - profile.home_v) * factor;
     let a = profile.home_a + (latest.a - profile.home_a) * factor;
     let tension = latest.tension.clamp(0.0, 1.0) * (-minutes / (profile.tau_minutes * 3.0)).exp();
-    let why = if minutes > profile.tau_minutes * 2.0 { String::new() } else { latest.why.clone() };
+    let why = if minutes > profile.tau_minutes * 2.0 { String::new() } else { crate::intent::strip_evidence_prefix(&latest.why).to_string() };
 
     let last_silence = ordered.iter().rev().find(|e| e.kind == KIND_SILENCE && e.at <= now);
     let silence = last_silence.map(|s| {
         let ends_at = s.at + s.duration_min.clamp(3, 15) as i64 * 60_000;
-        let after: Vec<&MoodEvent> = ordered.iter().filter(|e| e.kind == KIND_SOOTHE && e.at > s.at).collect();
+        let after: Vec<&MoodEvent> = ordered.iter().filter(|e| {
+            e.at > s.at && (e.kind == KIND_SOOTHE ||
+                (e.kind == KIND_APPRAISAL && e.why.starts_with(crate::intent::EVIDENCE_PREFIX)))
+        }).collect();
         let soothed = after.iter().any(|e| e.tension < 0.3);
         let active = !soothed && now < ends_at;
         let soothe_count = if soothed { 0 } else {
@@ -203,31 +206,140 @@ pub fn apply_directive(
     })
 }
 
-/// 客户端对"用户这句话"的评价兜底：明确伤害/道歉时直接记事件，
-/// 不等模型自愿填 mood（实测模型 246 轮只填 1 次）。命中则跳过 directive 避免双计。
-/// `user_input` 为用户输入，`current` 当前情绪，`profile` 档案，`now` 时间戳；命中返回事件否则 None。
-pub fn appraise_input(current: &MoodState, user_input: &str, profile: &MoodProfile, now: i64) -> Option<MoodEvent> {
-    let soothing = ["对不起", "抱歉", "我错了", "原谅我", "别生气", "我哄你", "我来哄你", "我担心你", "我很在意你", "我还在乎你", "你还好吗", "怎么了", "还生气吗", "我们和好吧"];
-    let hurtful = ["傻逼", "傻叉", "蠢货", "烦死", "滚开", "闭嘴", "讨厌你", "不要你了", "分手", "删了你", "不在乎你", "随你便", "你根本", "你就是个", "谁理你", "别烦我", "关你什么事"];
-    if soothing.iter().any(|w| user_input.contains(w)) {
-        return Some(MoodEvent {
-            at: now,
-            v: (current.v + 0.2).clamp(-1.0, 1.0),
-            a: (current.a * 0.85).clamp(0.0, 1.0),
-            tension: (current.tension * 0.6).clamp(0.0, 1.0),
-            why: "对方在主动靠近，我愿意缓下来".into(), cause: "对方".into(), kind: KIND_APPRAISAL.into(), ..Default::default()
-        });
+/// 单轮有效主动靠近对张力的温和回落系数（手机端 MoodDynamics.APPROACH_TENSION_FACTOR）。
+pub const APPROACH_TENSION_FACTOR: f64 = 0.88;
+
+/// 沉默期间用户主动修复的证据，全部由事件流推导，不落新表、不进 prompt。
+#[derive(Debug, Clone, Default)]
+pub struct RepairEvidence {
+    pub rounds: usize,
+    pub spread_minutes: i64,
+    pub categories: usize,
+    pub has_strong_repair: bool,
+    pub has_hurtful: bool,
+}
+
+/// 从情绪事件流推导沉默期的修复证据：相邻不足 60 秒的连续靠近折叠为一回合，
+/// 中途出现明确伤害则清空累积。
+pub fn repair_evidence(events: &[MoodEvent], silence_started_at: i64) -> RepairEvidence {
+    let mut tail: Vec<&MoodEvent> = events.iter()
+        .filter(|e| e.at > silence_started_at && e.why.starts_with(crate::intent::EVIDENCE_PREFIX))
+        .collect();
+    tail.sort_by_key(|e| e.at);
+    let mut ev = RepairEvidence::default();
+    let mut first_at: Option<i64> = None;
+    let mut last_at = i64::MIN;
+    let mut categories = std::collections::HashSet::new();
+    for event in tail {
+        let body = event.why.strip_prefix(crate::intent::EVIDENCE_PREFIX).unwrap_or("");
+        let Some(closed) = body.find(']') else { continue };
+        let parts: Vec<&str> = body[..closed].split(':').collect();
+        if parts.len() < 2 { continue; }
+        if parts[0] == "HURTFUL" {
+            ev.has_hurtful = true;
+            ev.rounds = 0;
+            ev.has_strong_repair = false;
+            categories.clear();
+            continue;
+        }
+        if first_at.is_none() || event.at - last_at >= crate::intent::MIN_ROUND_GAP_MS {
+            if first_at.is_none() { first_at = Some(event.at); }
+            last_at = event.at;
+            ev.rounds += 1;
+        }
+        if parts[0] == "STRONG" { ev.has_strong_repair = true; }
+        categories.insert(parts[1]);
     }
-    if hurtful.iter().any(|w| user_input.contains(w)) {
-        return Some(MoodEvent {
+    ev.spread_minutes = if ev.rounds <= 1 { 0 } else { (last_at - first_at.unwrap_or(last_at)) / 60_000 };
+    ev.categories = categories.len();
+    ev
+}
+
+/// 由确定性种子扰动算出的本轮修复门槛（手机端 SilenceController.RecoveryThreshold）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecoveryThreshold {
+    pub need_rounds: i32,
+    pub need_spread_minutes: i64,
+    pub need_categories: usize,
+    pub strong_min_gap_ms: i64,
+}
+
+/// 带确定性种子扰动的单轮张力回落系数（手机端 MoodDynamics.approachTensionFactor）。
+pub fn approach_tension_factor(profile: &MoodProfile, seed: &str) -> f64 {
+    let j = crate::intent::jitter(seed);
+    let amp = 0.02 + 0.05 * profile.variability;
+    (APPROACH_TENSION_FACTOR + (j - 0.5) * 2.0 * amp).clamp(0.78, 0.96)
+}
+
+/// 计算本轮修复门槛，用确定性种子扰动代替固定次数（手机端 SilenceController.recoveryThreshold）。
+pub fn recovery_threshold(profile: &MoodProfile, seed: &str) -> RecoveryThreshold {
+    let j = crate::intent::jitter(seed);
+    let amp = 0.35 + 0.65 * profile.variability;
+    let shift = (j - 0.5) * 2.0 * amp;
+    let (base_rounds, base_spread): (i32, i64) = match profile.attachment {
+        crate::companion::Attachment::Avoidant => (4, 3),
+        crate::companion::Attachment::Anxious => (2, 1),
+        crate::companion::Attachment::Secure => (3, 2),
+    };
+    RecoveryThreshold {
+        need_rounds: ((base_rounds as f64 + shift) as i32).clamp(2, 5),
+        need_spread_minutes: ((base_spread as f64 + shift * 2.0) as i64).clamp(1, 4),
+        need_categories: if profile.attachment == crate::companion::Attachment::Avoidant { 3 } else { 2 },
+        strong_min_gap_ms: ((crate::intent::MIN_REPAIR_AFTER_SILENCE_MS as f64 * (1.0 + shift * 0.4)) as i64)
+            .clamp(30_000, 120_000),
+    }
+}
+
+/// 沉默是否可被修复行为提前结束（手机端 SilenceController.canRecover）。
+pub fn can_recover(
+    evidence: &RepairEvidence,
+    profile: &MoodProfile,
+    silence_started_at: i64,
+    now: i64,
+    seed: &str,
+) -> bool {
+    if evidence.has_hurtful { return false; }
+    let threshold = recovery_threshold(profile, seed);
+    if evidence.has_strong_repair && now - silence_started_at >= threshold.strong_min_gap_ms {
+        return true;
+    }
+    evidence.rounds >= threshold.need_rounds as usize
+        && evidence.spread_minutes >= threshold.need_spread_minutes
+        && evidence.categories >= threshold.need_categories
+}
+
+/// 客户端对"用户这句话"的评价兜底：明确伤害/强修复/主动靠近时直接记事件，
+/// 不等模型自愿填 mood（实测模型 246 轮只填 1 次）。命中则跳过 directive 避免双计。
+/// `seed` 为确定性扰动种子，与手机端 `MoodDynamics.appraiseInput` 对齐；命中返回事件否则 None。
+pub fn appraise_input(
+    current: &MoodState,
+    user_input: &str,
+    profile: &MoodProfile,
+    now: i64,
+    seed: &str,
+) -> Option<MoodEvent> {
+    use crate::intent::{Category, Intent, Strength};
+    let verdict = crate::intent::evaluate(user_input);
+    let effective_seed = if seed.is_empty() { format!("{user_input}|{now}") } else { seed.to_string() };
+    match verdict.intent {
+        Intent::Hurtful => Some(MoodEvent {
             at: now,
             v: (current.v - 0.35 * profile.variability - 0.1).clamp(-1.0, 1.0),
             a: (current.a + 0.15).clamp(0.0, 1.0),
             tension: (current.tension + 0.35 * profile.variability + 0.2).clamp(0.0, 1.0),
-            why: "对方刚才的话让我难受".into(), cause: "对方".into(), kind: KIND_APPRAISAL.into(), ..Default::default()
-        });
+            why: crate::intent::evidence_why(Strength::Strong, Category::None, "对方刚才的话让我难受"),
+            cause: "对方".into(), kind: KIND_APPRAISAL.into(), ..Default::default()
+        }),
+        Intent::Repair | Intent::Approach => Some(MoodEvent {
+            at: now,
+            v: (current.v + 0.2).clamp(-1.0, 1.0),
+            a: (current.a * 0.85).clamp(0.0, 1.0),
+            tension: (current.tension * approach_tension_factor(profile, &effective_seed)).clamp(0.0, 1.0),
+            why: crate::intent::evidence_why(verdict.strength, verdict.category, "对方在主动靠近，我愿意缓下来"),
+            cause: "对方".into(), kind: KIND_APPRAISAL.into(), ..Default::default()
+        }),
+        Intent::Breakup | Intent::Neutral => None,
     }
-    None
 }
 
 /// 沉默是一条显式事件，时长 3–15 分钟封顶（手机端 startSilence）。
@@ -337,9 +449,9 @@ mod tests {
     #[test]
     fn appraise_hurtful_and_soothing() {
         let s = state_at(&[], &profile(), 1000);
-        assert!(appraise_input(&s, "你根本不在乎我，滚开", &profile(), 1000).is_some());
-        assert!(appraise_input(&s, "对不起，我错了，别生气", &profile(), 1000).is_some());
-        assert!(appraise_input(&s, "今天天气不错", &profile(), 1000).is_none());
+        assert!(appraise_input(&s, "你根本不在乎我，滚开", &profile(), 1000, "").is_some());
+        assert!(appraise_input(&s, "对不起，我错了，别生气", &profile(), 1000, "").is_some());
+        assert!(appraise_input(&s, "今天天气不错", &profile(), 1000, "").is_none());
     }
 
     /// 验证动态提示词含档位，且关闭时为空。
@@ -348,5 +460,25 @@ mod tests {
         let out = volatile_prompt(None, &profile(), true, RelationKind::STRANGER);
         assert!(out.contains("此刻心情："));
         assert!(volatile_prompt(None, &profile(), false, RelationKind::STRANGER).is_empty());
+    }
+
+    /// 验证确定性种子扰动让门槛与回落系数随种子变化、同种子可复现且与手机端同值。
+    #[test]
+    fn deterministic_seed_changes_threshold_and_tension_factor() {
+        let p = profile();
+        let a = "1|0|1000|我错了";
+        let b = "1|0|2000|怎么了";
+        let t1 = recovery_threshold(&p, a);
+        let t2 = recovery_threshold(&p, b);
+        assert_eq!(t1, recovery_threshold(&p, a));
+        assert_ne!(t1, t2);
+        assert!((2..=5).contains(&t1.need_rounds));
+        assert!((1..=4).contains(&t1.need_spread_minutes));
+        assert!((30_000..=120_000).contains(&t1.strong_min_gap_ms));
+        let f1 = approach_tension_factor(&p, a);
+        let f2 = approach_tension_factor(&p, b);
+        assert_eq!(f1, approach_tension_factor(&p, a));
+        assert!((f1 - f2).abs() > 0.001);
+        assert!((0.78..=0.96).contains(&f1));
     }
 }

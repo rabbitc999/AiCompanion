@@ -54,6 +54,12 @@
                     android:text="显示关系类型" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/showChatMoodSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="显示 Ta 的心情" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/stripTrailingPunctuationSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

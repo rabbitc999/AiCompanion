@@ -384,7 +384,7 @@ impl CompanionEngine {
         let mut mood_outcome = MoodOutcome::default();
         if self.settings.mood_enabled {
             // 客户端评价兜底优先，命中则跳过模型 directive 避免双计
-            let appraised = mood::appraise_input(&mood_state, &input.text, &mood_profile, now);
+            let appraised = mood::appraise_input(&mood_state, &input.text, &mood_profile, now, "");
             let event = appraised.or_else(|| {
                 reply.mood.as_ref().and_then(|d| mood::apply_directive(&mood_state, d, &mood_profile, now, &events))
             });

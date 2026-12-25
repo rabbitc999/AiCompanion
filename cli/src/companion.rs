@@ -419,7 +419,8 @@ impl RelationProfile {
             return (self.clone(), "改关系类型没给理由，忽略".into());
         }
         let has_context = !recent_user_texts.is_empty();
-        let breakup = has_context && recent_user_texts.iter().any(|t| wants_breakup(t));
+        let breakup = has_context && recent_user_texts.iter().rev()
+            .take(crate::intent::RECENT_MAX).any(|t| wants_breakup(t));
         let note = format!("关系改为「{}」（{}）", to.label(), d.reason);
         if is_close_group_conversion(self.kind, to) {
             (RelationProfile { kind: to, ..self.clone() }, note)
@@ -457,12 +458,13 @@ pub fn has_commitment(text: &str) -> bool {
 /// 升格表态关键词表。
 const WORDS_COMMIT: &[&str] = &["在一起吧", "我们在一起", "做我朋友", "做男朋友", "做女朋友", "当我朋友", "交往吧", "我们交往", "确定关系", "我喜欢你", "我爱你", "爱你", "喜欢你", "想和你在一起", "不想只做朋友", "不想只做闺蜜", "不想只做兄弟", "不只是朋友", "做我对象", "当我对象", "我们试试", "处对象"];
 
-/// 用户明确表达分手/绝交的关键词判定。
+/// 用户是否明确表达结束「当前」关系，统一走意图评价层。
+///
+/// 与手机端 `RelationEscalation.userWantsBreakup` 对齐，「我和前女友分手了」这类
+/// 第三人称 / 既往叙述不再放行降格。
 pub fn wants_breakup(text: &str) -> bool {
-    WORDS_BREAKUP.iter().any(|w| text.contains(w))
+    crate::intent::wants_breakup(text)
 }
-/// 分手/绝交关键词表。
-const WORDS_BREAKUP: &[&str] = &["分手", "绝交", "分开吧", "不想做朋友", "不当朋友", "别联系了", "以后当陌生人", "当仇人", "拉黑", "删除好友", "我们算了", "就这么算了", "到此为止", "再也不见", "离我远点"];
 
 // ---------- 情绪档案（手机端 MoodProfile.from） ----------
 

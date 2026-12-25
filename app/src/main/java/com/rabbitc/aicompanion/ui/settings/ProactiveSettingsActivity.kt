@@ -23,6 +23,7 @@ import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.databinding.ActivityProactiveSettingsBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 import kotlinx.coroutines.launch
@@ -43,6 +44,9 @@ class ProactiveSettingsActivity : AppCompatActivity() {
     private var quietStart = 22
     private var quietEnd = 8
     private var hasNotifPermission = false
+
+    /** 恢复勾选状态时不把「打开开关」的提示误弹出来。 */
+    private var restoringChatMoodSwitch = false
 
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasNotifPermission = granted
@@ -141,6 +145,22 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             ChatSummarySettings.DEFAULT_THINKING,
         )
         loadDisplaySettings()
+        // 心情卡显隐开关：只有用户主动「打开」时才弹确认框，取消则回滚开关，进本页不弹
+        binding.showChatMoodSwitch.isChecked = UserPrefs.showChatMood(this)
+        binding.showChatMoodSwitch.setOnCheckedChangeListener { _, checked ->
+            if (restoringChatMoodSwitch) return@setOnCheckedChangeListener
+            if (checked) {
+                warnTokenUsage(
+                    title = "打开心情显示前请确认",
+                    message = "此刻的心情只是天气，不是给你的评分。",
+                    confirmText = "确定",
+                    onConfirm = { UserPrefs.setShowChatMood(this, true) },
+                    onCancel = { binding.showChatMoodSwitch.isChecked = false },
+                )
+            } else {
+                UserPrefs.setShowChatMood(this, false)
+            }
+        }
 
         observe()
     }
@@ -153,6 +173,12 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         super.onResume()
         // 角色设置页改过同样的开关，回到这里要同步勾选状态
         loadDisplaySettings()
+        val desired = UserPrefs.showChatMood(this)
+        if (binding.showChatMoodSwitch.isChecked != desired) {
+            restoringChatMoodSwitch = true
+            binding.showChatMoodSwitch.isChecked = desired
+            restoringChatMoodSwitch = false
+        }
     }
 
     /** 只写库；勾选状态由 [loadDisplaySettings] 统一回填，避免和监听互相触发。 */
@@ -276,18 +302,27 @@ class ProactiveSettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * warnTokenUsage相关处理。
+     * 二次确认框：主动消息与「显示 Ta 的心情」共用同一套样式（标题 + 说明 + 确定 / 取消）。
+     *
+     * 只在用户点确定后才落偏好；点取消由调用方把开关回滚，避免界面和状态不一致。
      *
      * @param title 标题
      * @param message 消息
-     * @param onConfirm onConfirm
-     * @param onCancel onCancel
+     * @param confirmText 确定按钮文案，默认沿用主动消息的「仍要开启」
+     * @param onConfirm 确认回调
+     * @param onCancel 取消回调
      */
-    private fun warnTokenUsage(title: String, message: String, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    private fun warnTokenUsage(
+        title: String,
+        message: String,
+        confirmText: String = "仍要开启",
+        onConfirm: () -> Unit,
+        onCancel: () -> Unit,
+    ) {
         MaterialAlertDialogBuilder(this, R.style.Theme_Companion_Dialog)
             .setTitle(title)
             .setMessage(message)
-            .setPositiveButton("仍要开启") { _, _ -> onConfirm() }
+            .setPositiveButton(confirmText) { _, _ -> onConfirm() }
             .setNegativeButton("取消") { _, _ -> onCancel() }
             .show()
     }

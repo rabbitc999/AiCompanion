@@ -3,7 +3,7 @@
     聊天设置页（对齐 QQ「聊天设置」的版式：分组白卡片 + 图标行 + 末端危险行）。
 
     从标题栏右上角「≡」进来，不再弹列表菜单。
-    顶部先放一张「心情卡」（圆脸 + 档位 + 24h 曲线），下面才是设置分组。
+    顶部可选放一张「心情卡」（圆脸 + 档位 + 24h 曲线），由「设置 → 聊天设置」页开关控制显隐，下面才是设置分组。
     卡片顺序按用得多少排：关于 Ta → 查找 → 导出；
     最后一张单独放红字，删记录不和良性操作混在一起。
 -->
@@ -44,8 +44,7 @@
             android:orientation="vertical"
             android:padding="@dimen/page_margin">
 
-            <!-- ===== 此刻心情 =====
-                 上方卡片只展示状态；下方单独一行是进心情页的入口。 -->
+            <!-- ===== 此刻心情：显隐由「设置 → 聊天设置」页开关控制，只展示档位与 24 小时曲线 ===== -->
             <include
                 android:id="@+id/cardMood"
                 layout="@layout/card_mood" />
@@ -62,14 +61,6 @@
 
                 <View
                     android:id="@+id/dividerCompanion"
-                    style="@style/QqRowDivider" />
-
-                <include
-                    android:id="@+id/rowMood"
-                    layout="@layout/item_settings_row" />
-
-                <View
-                    android:id="@+id/dividerMood"
                     style="@style/QqRowDivider" />
 
                 <include

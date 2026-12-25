@@ -237,4 +237,15 @@ class RelationRulesTest {
         assertEquals(RelationKind.LOVER, up.kind)
         assertTrue(note.contains("情侣"))
     }
+
+    @Test
+    fun `第三人称分手叙述不放行降格`() {
+        val current = RelationProfile(RelationKind.LOVER)
+        val directive = RelationDirective(kind = RelationKind.STRANGER, reason = "她好像不想聊了")
+        for (text in listOf("我和前女友分手了", "我兄弟分手了", "听说他俩绝交了")) {
+            val (result, note) = RelationRules.apply(current, directive, RelationPolicy(), listOf(text))
+            assertEquals("$text 不应放行降格", RelationKind.LOVER, result.kind)
+            assertTrue(note.contains("明确表态"))
+        }
+    }
 }

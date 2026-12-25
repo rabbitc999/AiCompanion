@@ -36,6 +36,7 @@
             android:orientation="vertical"
             android:padding="@dimen/page_margin">
 
+            <!-- 读心术提示在聊天设置页点「聊天记忆」时弹确认框，本页不再重复展示 -->
             <LinearLayout
                 style="@style/QqCard"
                 android:paddingTop="@dimen/gap_4"
