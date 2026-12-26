@@ -2,7 +2,7 @@
 //!
 //! 手机端用 JSON Output 协议：
 //! ```json
-//! {"text":"正文","silent":false,"image":[{"type":"svg","content":"<svg ...>"}],
+//! {"text":"正文","image":[{"type":"svg","content":"<svg ...>"}],
 //!  "file":[{"name":"笔记.md","content":"..."}],
 //!  "relation":{"kind":"BRO","reason":"..."},
 //!  "mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"..."}}
@@ -57,7 +57,6 @@ impl ToolIntent {
 #[derive(Debug, Clone, Default)]
 pub struct ChatReply {
     pub text: String,
-    pub silent: bool,
     pub images: Vec<ReplyImage>,
     pub files: Vec<ReplyFile>,
     pub relation: Option<RelationDirective>,
@@ -104,16 +103,11 @@ pub fn bubbles(text: &str, max: usize) -> Vec<String> {
     out
 }
 
-/// 主解析入口。
-/// 主解析入口：按沉默标记 → JSON → 旧协议的兜底顺序解析模型输出。
+/// 主解析入口：按 JSON → 旧协议的兜底顺序解析模型输出。
 /// 参数 `raw` 为模型原始输出；返回结构化回复。
 pub fn parse(raw: &str) -> ChatReply {
     let trimmed = raw.trim();
     if trimmed.is_empty() { return ChatReply::default(); }
-    // 老协议沉默标记：[[SILENCE]]
-    if trimmed.starts_with("[[SILENCE]]") {
-        return ChatReply { silent: true, ..Default::default() };
-    }
     if let Some(mut reply) = parse_json(trimmed) {
         rescue_inline_images(&mut reply);
         return reply;
@@ -127,7 +121,6 @@ pub fn parse(raw: &str) -> ChatReply {
 /// ```svg / ```html 围栏直接写进正文（甚至塞进 JSON 的 `text` 里）。这里把这类绘图源码
 /// 从正文中摘出来转成图片，避免把整段源码当文字发给 QQ/微信。
 fn rescue_inline_images(reply: &mut ChatReply) {
-    if reply.silent { return; }
     // 1) 围栏代码块 ```svg / ```html
     loop {
         if reply.images.len() >= 2 { break; }
@@ -232,17 +225,13 @@ fn parse_json(raw: &str) -> Option<ChatReply> {
     let obj = value.as_object()?;
 
     // 形如 JSON 但没有任何可识别字段（含空对象）：不当正文显示。
-    let has_any = ["text", "silent", "image", "file", "relation", "mood"].iter().any(|k| obj.contains_key(*k));
+    let has_any = ["text", "image", "file", "relation", "mood"].iter().any(|k| obj.contains_key(*k));
     if !has_any { return None; }
 
     // 工具意图优先：带 tool_calls 的这一轮 text 应为空，先执行工具再让模型收尾。
     let tool_calls = parse_tool_intents(obj.get("tool_calls"));
     if !tool_calls.is_empty() {
         return Some(ChatReply { tool_calls, ..Default::default() });
-    }
-    let silent = obj.get("silent").and_then(|v| v.as_bool()).unwrap_or(false);
-    if silent {
-        return Some(ChatReply { silent: true, ..Default::default() });
     }
     let text = obj.get("text").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
     let images = parse_images(obj.get("image"));
@@ -252,7 +241,7 @@ fn parse_json(raw: &str) -> Option<ChatReply> {
     if text.is_empty() && images.is_empty() && files.is_empty() && relation.is_none() && mood.is_none() {
         return None;
     }
-    Some(ChatReply { text, silent: false, images, files, relation, mood, tool_calls: Vec::new() })
+    Some(ChatReply { text, images, files, relation, mood, tool_calls: Vec::new() })
 }
 
 /// 解析 JSON tool_calls 数组，兼容旧的单条 tool_call 字段。
@@ -342,6 +331,11 @@ fn parse_mood(value: Option<&Value>) -> Option<MoodDirective> {
 
 /// 解析失败时退回纯文本；顺手剥掉正文里可能残留的旧哨兵与沉默标记。
 fn parse_legacy(raw: &str) -> ChatReply {
+    // 形如完整 JSON 却没有可识别字段（例如旧版 `{"silent":true}`）：别把 JSON 原文摊在气泡里。
+    let trimmed = raw.trim();
+    if trimmed.starts_with('{') && trimmed.ends_with('}') && (trimmed.len() <= 2 || trimmed.contains(':')) {
+        return ChatReply::default();
+    }
     let mut text = strip_pattern(raw, "<<REL:", ">>");
     text = strip_pattern(&text, "<<MOOD:", ">>");
     text = text.replace("[[SILENCE]]", "").replace("<<SPLIT>>", "").trim().to_string();
@@ -404,11 +398,11 @@ fn repair_escapes(raw: &str) -> String {
 }
 
 /// 流式预览：从半截 JSON 里抠 text 字段，避免把 JSON 露给用户（手机端 streamPreview）。
-/// 参数 `raw` 为流式累积文本；返回可展示的正文（沉默时为空）。
+/// 参数 `raw` 为流式累积文本；返回可展示的正文。
 pub fn stream_preview(raw: &str) -> String {
     if raw.trim().is_empty() { return String::new(); }
     if let Some(reply) = parse_json(raw) {
-        return if reply.silent { String::new() } else { reply.text };
+        return reply.text;
     }
     let body = strip_fence(raw);
     if body.trim_start().starts_with('{') {
@@ -459,7 +453,7 @@ mod tests {
     /// 验证完整 JSON 回复能被解析出正文、图片、关系与情绪。
     #[test]
     fn parse_full_json() {
-        let raw = r#"{"text":"你好呀","silent":false,"image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
+        let raw = r#"{"text":"你好呀","image":[{"type":"svg","content":"<svg/>"}],"relation":{"kind":"BRO","reason":"够意思"},"mood":{"v":-0.6,"a":0.7,"cause":"对方","why":"不在乎"}}"#;
         let r = parse(raw);
         assert_eq!(r.text, "你好呀");
         assert_eq!(r.images.len(), 1);
@@ -474,11 +468,11 @@ mod tests {
         assert_eq!(parse(raw).text, "收到");
     }
 
-    /// 验证沉默标记与纯文本兜底解析。
+    /// 验证历史沉默标记被剥掉，纯文本兜底解析仍正常。
     #[test]
-    fn parse_silent_and_legacy() {
-        assert!(parse(r#"{"silent":true,"text":""}"#).silent);
-        assert!(parse("[[SILENCE]]").silent);
+    fn parse_legacy_marker_and_plain_text() {
+        assert!(parse(r#"{"silent":true,"text":""}"#).text.is_empty());
+        assert!(parse("[[SILENCE]]").text.is_empty());
         assert_eq!(parse("纯文本回复").text, "纯文本回复");
     }
 
@@ -501,7 +495,7 @@ mod tests {
     /// 验证流式预览隐藏 JSON 结构、只显示正文。
     #[test]
     fn stream_preview_hides_json() {
-        assert_eq!(stream_preview(r#"{"text":"正在说","silent":false}"#), "正在说");
+        assert_eq!(stream_preview(r#"{"text":"正在说"}"#), "正在说");
         assert_eq!(stream_preview(r#"{"text":"半截"#), "半截");
     }
 

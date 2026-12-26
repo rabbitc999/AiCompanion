@@ -13,7 +13,7 @@ class SilenceContextTest {
     fun `只有沉默回复的轮次不算完整轮`() {
         val history = listOf(
             MessageEntity(id = 1, conversationId = 1, role = "user", content = "zai"),
-            MessageEntity(id = 2, conversationId = 1, role = "assistant", content = MoodDirective.silence()),
+            MessageEntity(id = 2, conversationId = 1, role = "assistant", content = MoodDirective.SILENCE_MARKER),
         )
         assertTrue(DshContext.completeTurns(history, null).isEmpty())
     }

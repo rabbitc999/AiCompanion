@@ -19,7 +19,6 @@ class ChatReplyTest {
         assertTrue(reply.toolCalls.isEmpty())
         assertTrue(reply.files.isEmpty())
         assertTrue(reply.images.isEmpty())
-        assertFalse(reply.silent)
         assertEquals("AI输出信息失败", AiException.EmptyOutput.message)
     }
 
@@ -50,7 +49,7 @@ class ChatReplyTest {
     @Test
     fun `tool intent is parsed without leaking arguments into chat text`() {
         val reply = ChatReply.parse(
-            """{"text":"","silent":false,"tool_call":{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}}""",
+            """{"text":"","tool_call":{"action":"invoke","name":"metro_route","arguments":{"city":"北京"}}}""",
         )
         val intent = reply.toolCall!!
         assertEquals("invoke", intent.action)
@@ -158,7 +157,7 @@ class ChatReplyTest {
     }
 
     @Test
-    fun `images stay on the first bubble and silent reply has none`() {
+    fun `images stay on the first bubble`() {
         val reply = ChatReply.parse(
             """{"text":"第一句\n\n第二句","image":[{"type":"svg","content":"<svg/>"}]}""",
         )
@@ -168,7 +167,6 @@ class ChatReplyTest {
         assertTrue(parts[0].contains("```svg"))
         assertTrue(parts[1].contains("第二句"))
         assertFalse(parts[1].contains("```svg"))
-        assertTrue(ChatReply.parse("""{"silent":true}""").bubbles().isEmpty())
     }
 
     @Test
@@ -196,9 +194,9 @@ class ChatReplyTest {
         assertEquals(listOf("第一段", "第二"), bubbles("""{"text":"第一段\n\n第二"""))
         assertEquals(listOf("第一段", "第二段"), bubbles("""{"text":"第一段\n\n第二段"""))
         // text 字段闭合、后面还有别的字段也不影响——只取 text，绝不把 JSON 露出来
-        val full = bubbles("""{"text":"第一段\n\n第二段","silent":false,"relation":{"kind":"LOVER"}}""")
+        val full = bubbles("""{"text":"第一段\n\n第二段","relation":{"kind":"LOVER"}}""")
         assertEquals(listOf("第一段", "第二段"), full)
-        assertTrue(full.none { it.contains("{") || it.contains("silent") })
+        assertTrue(full.none { it.contains("{") })
     }
 
     @Test
@@ -224,17 +222,10 @@ class ChatReplyTest {
     }
 
     @Test
-    fun `silent flag means read without bubble`() {
-        val reply = ChatReply.parse("""{"silent":true,"text":""}""")
-        assertTrue(reply.silent)
-        assertEquals("", reply.displayText)
-    }
-
-    @Test
-    fun `legacy silence marker still means silent`() {
-        val reply = ChatReply.parse("[[SILENCE]]|她现在不想说话")
-        assertTrue(reply.silent)
-        assertEquals("", reply.displayText)
+    fun `旧版 silent 与历史沉默标记都不产生气泡也不漏协议原文`() {
+        assertTrue(ChatReply.parse("""{"silent":true,"text":""}""").bubbles().isEmpty())
+        val legacy = ChatReply.parse("[[SILENCE]]|她现在不想说话")
+        assertEquals("", legacy.displayText)
     }
 
     @Test

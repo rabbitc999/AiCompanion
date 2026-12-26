@@ -25,13 +25,9 @@ import com.rabbitc.aicompanion.core.data.db.setInt
 import com.rabbitc.aicompanion.core.data.db.AttachmentEntity
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MoodEventEntity
-import com.rabbitc.aicompanion.core.intent.IntentAppraisal
-import com.rabbitc.aicompanion.core.mood.MoodDirective
 import com.rabbitc.aicompanion.core.mood.MoodDynamics
 import com.rabbitc.aicompanion.core.mood.MoodProfile
 import com.rabbitc.aicompanion.core.mood.MoodState
-import com.rabbitc.aicompanion.core.mood.ProactivePolicy
-import com.rabbitc.aicompanion.core.mood.SilenceController
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationDirective
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
@@ -103,9 +99,6 @@ class ChatViewModel(
 
     private val resolver = AiServiceResolver(db)
     private val client = AiClient()
-
-    /** 沉默占位气泡的进程级节流：同一角色每 2 分钟最多插一条，避免连发刷冷脸。 */
-    private val lastSilencePlaceholderAt = mutableMapOf<Long, Long>()
 
     /** 当前选中的角色 id，0 表示第一个角色。 */
     val selectedCompanionId = MutableStateFlow(initialCompanionId)
@@ -249,10 +242,6 @@ class ChatViewModel(
     private val _moodState = MutableStateFlow<MoodState?>(null)
     val moodState: StateFlow<MoodState?> = _moodState
 
-    /** 沉默是否正在生效：已读状态位和「正在输入」都看它。 */
-    private val _silenceActive = MutableStateFlow(false)
-    val silenceActive: StateFlow<Boolean> = _silenceActive
-
     /** 待发送的图片附件。 */
     data class PendingAttachment(
         val attachmentId: Long,
@@ -361,14 +350,7 @@ class ChatViewModel(
         // 情绪系统固定全局启用：始终重算状态，不再读旧开关键
         val events = db.moodEventDao().getByCompanion(companion.id)
         val profile = MoodProfile.from(companion.personalityJson)
-        val state = MoodDynamics.at(events, profile, System.currentTimeMillis())
-        _moodState.value = state
-        _silenceActive.value = SilenceController.isSilent(
-            state,
-            db.appSettingsDao().getBool(
-                ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-            ),
-        )
+        _moodState.value = MoodDynamics.at(events, profile, System.currentTimeMillis())
     }
 
     /**
@@ -769,10 +751,7 @@ class ChatViewModel(
                     id
                 }
 
-                // 沉默是本地状态机，不调用 API；沉默期间也不显示「正在输入」。
-                // 静默复盘轮是系统触发的一次性请求，不该被沉默闸门拦掉。
                 refreshMood(companion)
-                if (!silentUser && handleSilenceGate(companion, input.trim(), conversation.id)) return@launch
 
                 val endpoint = resolver.resolve(companion)
                 val payload = buildPayload(
@@ -1148,7 +1127,7 @@ class ChatViewModel(
      */
     private fun isPromiseWithoutTool(raw: String): Boolean {
         val reply = ChatReply.parse(raw)
-        if (reply.toolCalls.isNotEmpty() || reply.silent) return false
+        if (reply.toolCalls.isNotEmpty()) return false
         // 两类：①整句就是一句短表态；②表态 + 工具失败口径（模型没调用工具却编失败）。
         val text = reply.displayText.replace(Regex("[\\s，。！？、…\\u2014\\u201c\\u201d]+"), "")
         if (text.isEmpty() || text.length > 160) return false
@@ -1298,7 +1277,7 @@ class ChatViewModel(
          */
         fun blank(s: String): Boolean {
             val p = ChatReply.parse(s)
-            return !p.silent && p.toolCalls.isEmpty() && p.displayText.isBlank() &&
+            return p.toolCalls.isEmpty() && p.displayText.isBlank() &&
                 p.files.isEmpty() && p.images.isEmpty()
         }
 
@@ -1343,7 +1322,7 @@ class ChatViewModel(
          */
         fun isEcho(s: String): Boolean {
             val p = ChatReply.parse(s)
-            return !p.silent && p.toolCalls.isEmpty() && p.files.isEmpty() && p.images.isEmpty() &&
+            return p.toolCalls.isEmpty() && p.files.isEmpty() && p.images.isEmpty() &&
                 PlaceholderEcho.isEcho(p.text)
         }
         if (!webSearch && isEcho(raw)) {
@@ -1562,88 +1541,6 @@ class ChatViewModel(
             }
         }
 
-    /**
-     * 沉默闸门：返回 true 表示这一轮已经被沉默接管，不要再调 API。
-     *
-     * 允许沉默开启即允许哄好，不再有独立的「允许哄好」开关；
-     * 哄好不再靠「三句对不起」计数，而是由 [IntentAppraisal] 判定用户意图后，
-     * 通过 [MoodDynamics.repairEvidence] 累积有效主动回合，交给 [SilenceController.canRecover]
-     * 按强修复或渐进靠近放松。重复/短间隔连发折叠，冷脸占位也做节流。
-     */
-    private suspend fun handleSilenceGate(
-        companion: CompanionEntity,
-        input: String,
-        conversationId: Long,
-    ): Boolean {
-        val silenceEnabled = db.appSettingsDao().getBool(
-            ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-        )
-        val state = _moodState.value ?: return false
-        if (!SilenceController.isSilent(state, silenceEnabled)) return false
-        val silence = state.silence ?: return false
-        val now = System.currentTimeMillis()
-        val verdict = IntentAppraisal.evaluate(input)
-        val profile = MoodProfile.from(companion.personalityJson)
-        val seed = "${companion.id}|${silence.startedAt}|$now|$input"
-        val events = db.moodEventDao().getByCompanion(companion.id)
-
-        // ---- 有效主动回合去重与折叠 ----
-        val meaningful = verdict.intent == IntentAppraisal.Intent.REPAIR ||
-            verdict.intent == IntentAppraisal.Intent.APPROACH ||
-            verdict.intent == IntentAppraisal.Intent.HURTFUL
-        if (meaningful) {
-            val prev = events.filter {
-                it.at > silence.startedAt && it.why.startsWith(IntentAppraisal.EVIDENCE_PREFIX)
-            }.maxByOrNull { it.at }
-            val hurtful = verdict.intent == IntentAppraisal.Intent.HURTFUL
-            val tooClose = !hurtful && prev != null && now - prev.at < IntentAppraisal.MIN_ROUND_GAP_MS
-            val duplicate = !hurtful && prev != null &&
-                MoodDynamics.similarWhy(MoodDynamics.stripEvidencePrefix(prev.why), input)
-            if (!tooClose && !duplicate) {
-                MoodDynamics.appraiseInput(state, input, profile, now, seed)
-                    ?.copy(companionId = companion.id)
-                    ?.let { db.moodEventDao().insert(it) }
-            }
-        }
-
-        refreshMood(companion)
-        val freshState = _moodState.value ?: state
-        val freshEvents = db.moodEventDao().getByCompanion(companion.id)
-        val evidence = MoodDynamics.repairEvidence(freshEvents, silence.startedAt)
-        if (SilenceController.canRecover(evidence, profile, silence.startedAt, now, seed) ||
-            !SilenceController.isSilent(freshState, silenceEnabled)
-        ) {
-            return false // 继续正常回复，语气由 MoodPrompt 的「刚缓过来」带余温
-        }
-
-        // ---- 冷脸占位节流：连发不刷屏 ----
-        val lastAt = lastSilencePlaceholderAt[companion.id] ?: 0L
-        if (now - lastAt >= 2 * 60_000L) {
-            insertSilencePlaceholder(conversationId, "她现在不想说话")
-            lastSilencePlaceholderAt[companion.id] = now
-        }
-        _generation.value = GenerationState()
-        return true
-    }
-
-    /**
-     * insert静默占位相关处理。
-     *
-     * @param conversationId 会话标识
-     * @param note note
-     */
-    private suspend fun insertSilencePlaceholder(conversationId: Long, note: String) {
-        db.messageDao().upsert(
-            MessageEntity(
-                conversationId = conversationId,
-                role = "assistant",
-                content = MoodDirective.silence(note),
-                analyzed = true, // 沉默占位不进记忆提取
-            ),
-        )
-        db.conversationDao().touch(conversationId)
-    }
-
     /** 把一次关系类型变化写回档案。 */
     private suspend fun commitRelation(
         fresh: CompanionEntity,
@@ -1708,16 +1605,8 @@ class ChatViewModel(
             TAG,
             "ChatReply: text=${reply.text.length} bubbles=${reply.bubbles().size} " +
                 "images=${reply.images.size} files=${reply.files.size} " +
-                "relation=${reply.relation} mood=${reply.mood} silent=${reply.silent}",
+                "relation=${reply.relation} mood=${reply.mood}",
         )
-        // 模型主动选择沉默已读：只落一条占位，不显示气泡，也不跑情绪 / 关系 / 记忆
-        if (reply.silent) {
-            // 沉默轮没有正式气泡：临时气泡（若有）连同生成态一起清空。
-            _generation.value = GenerationState()
-            _silenceActive.value = true
-            insertSilencePlaceholder(conversationId, "")
-            return
-        }
         if (reply.displayText.isBlank() && reply.files.isEmpty()) {
             android.util.Log.e(TAG, "解析后正文为空，原始回复=${rawReply.take(1500)}")
         }
@@ -1729,47 +1618,23 @@ class ChatViewModel(
         var moodHint = ""
 
         if (!skipBackgroundLearning) {
-            val silenceEnabled = db.appSettingsDao().getBool(
-                ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-            )
             val now = System.currentTimeMillis()
-            var events = db.moodEventDao().getByCompanion(companion.id)
+            val events = db.moodEventDao().getByCompanion(companion.id)
             val profile = MoodProfile.from(companion.personalityJson)
 
             // 情绪系统固定全局启用：伤害/道歉评价与模型 directive 照常落库
             val state = MoodDynamics.at(events, profile, now)
-            // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议
-            // （实测 246 轮只中 1 次，导致沉默系统形同虚设）。命中则本轮只记这一条，
-            // 跳过模型 directive，避免同一轮双重计入。
+            // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议。
+            // 命中则本轮只记这一条，跳过模型 directive，避免同一轮双重计入。
             val appraised = MoodDynamics.appraiseInput(state, userInput, profile, now)
                 ?.copy(companionId = companion.id)
-            val directive = reply.mood
-            val event = appraised ?: directive?.let { d ->
+            val event = appraised ?: reply.mood?.let { d ->
                 MoodDynamics.applyDirective(state, d, profile, now, events)
                     ?.copy(companionId = companion.id)
             }
             if (event != null) {
                 db.moodEventDao().insert(event)
-                events = events + event
-                val after = MoodDynamics.at(events, profile, now)
-                // 沉默判定：客户端评价命中时 synthesize 一个等价 directive；
-                // 否则用模型 directive。两者都为空时不会走到这里（event==null）。
-                val forSilence = directive ?: MoodDirective(
-                    v = event.v, a = event.a, cause = event.cause, why = event.why,
-                )
-                moodHint = after.label
-                if (SilenceController.shouldStart(
-                        after, forSilence, profile, companion.id, events, now, silenceEnabled,
-                    )) {
-                    db.moodEventDao().insert(
-                        MoodDynamics.startSilence(
-                            after, now, SilenceController.severity(after),
-                        ).copy(companionId = companion.id),
-                    )
-                    insertSilencePlaceholder(conversationId, "她现在不想说话")
-                    refreshMood(companion)
-                    return
-                }
+                moodHint = MoodDynamics.at(events + event, profile, now).label
             }
         }
 
@@ -1815,7 +1680,6 @@ class ChatViewModel(
             _generation.value = GenerationState(generating = true)
             try {
                 refreshMood(companion)
-                if (handleSilenceGate(companion, lastUser.content, lastUser.conversationId)) return@launch
                 val endpoint = resolver.resolve(companion)
                 val payload = buildPayload(
                     companion = companion,

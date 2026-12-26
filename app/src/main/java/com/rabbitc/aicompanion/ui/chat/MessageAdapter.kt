@@ -100,20 +100,6 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount, PAYLOAD_AVATAR)
         }
 
-    /**
-     * 「已读」落在哪一条用户消息上（消息 id）；-1 表示不显示。
-     *
-     * 只存布尔不够：连发多条时 DiffUtil 只重绑新增项，旧消息会停留在「它曾是最新一条」
-     * 时的已读状态不刷新，于是好几条都挂着「已读」。改成显式记目标 id，由列表提交方
-     * 每次算出最新用户消息 id 传进来；id 一变就全量重绑，把旧的已读清掉。
-     */
-    var readReceiptTargetId: Long = -1L
-        set(value) {
-            if (field == value) return
-            field = value
-            notifyItemRangeChanged(0, itemCount)
-        }
-
     /** 显示时去掉正文末尾标点；数据库里的原文不动。setter 重绑历史气泡。 */
     var stripTrailingPunctuation: Boolean = ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION
         set(value) {
@@ -218,7 +204,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
                 b.selectionCheck.isVisible = false
@@ -237,7 +222,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
                 b.selectionCheck.isVisible = false
@@ -347,10 +331,6 @@ class MessageAdapter(
             // 气泡下方的「心情变化」提示固定隐藏（全局开启、不可设置）：
             // 情绪仍照常计算并写进 messages.moodHint，只是不再在聊天页画出来。
 
-            // 只落在列表提交方指定的那一条用户消息上（一般是最新一条真实用户消息）。
-            // 目标 id 变化时 setter 会全量重绑，旧消息的已读标记随之清掉。
-            b.readReceipt.isVisible = isUser && msg.id > 0 && msg.id == readReceiptTargetId
-
             val attachments = msg.attachmentIds.split(",")
                 .mapNotNull { it.trim().toLongOrNull() }
                 .mapNotNull { attachmentPaths[it] }
@@ -415,7 +395,6 @@ class MessageAdapter(
             b.codeContainer.isVisible = false
             b.silenceText.isVisible = false
             b.toolCallChip.isVisible = false
-            b.readReceipt.isVisible = false
             b.quoteBlock.isVisible = false
             b.avatarAi.isVisible = false
             b.avatarUser.isVisible = true

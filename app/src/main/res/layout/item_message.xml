@@ -189,18 +189,6 @@
             android:textColor="@color/qq_text"
             android:textSize="12sp"
             android:visibility="gone" />
-
-        <!-- 已读：只在最新一条用户消息上闪一下；AI 一开口就隐藏 -->
-        <TextView
-            android:id="@+id/readReceipt"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="end"
-            android:layout_marginTop="2dp"
-            android:text="已读"
-            android:textColor="@color/qq_muted"
-            android:textSize="11sp"
-            android:visibility="gone" />
     </LinearLayout>
 
     <com.google.android.material.imageview.ShapeableImageView

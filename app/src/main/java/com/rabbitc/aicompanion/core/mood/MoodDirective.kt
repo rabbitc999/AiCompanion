@@ -25,16 +25,12 @@ data class MoodDirective(
 ) {
     companion object {
         const val SENTINEL = "<<MOOD:"
+
+        /** 老版本协议标记，历史消息与模型手滑时可能还有；只负责剥掉，不再生成。 */
+        private const val LEGACY_SPLIT = "<<SPLIT>>"
         const val SILENCE_MARKER = "[[SILENCE]]"
 
-        /** 老版本连发协议，历史消息里可能还有；只负责剥掉，不再生成。 */
-        private const val LEGACY_SPLIT = "<<SPLIT>>"
-
-        /** 沉默消息：空正文 + 特殊标记，不是「干脆不发消息」。 */
-        fun silence(note: String = ""): String =
-            if (note.isBlank()) SILENCE_MARKER else "$SILENCE_MARKER|$note"
-
-        /** 从原始消息里取沉默提示；不是沉默消息返回 null。 */
+        /** 从原始消息里识别历史沉默占位；不是占位返回 null。 */
         fun silenceNote(content: String): String? {
             if (!content.startsWith(SILENCE_MARKER)) return null
             val rest = content.removePrefix(SILENCE_MARKER)

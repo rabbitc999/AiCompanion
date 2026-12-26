@@ -201,7 +201,6 @@ impl WxState {
         };
         match self.service.turn_input(&instance, input).await {
             Ok(out) => {
-                if out.silent { return; }
                 let mut reply = out.text.trim().to_string();
                 // 微信通道当前只发文本（iLink 发图/文件协议未接）：明确告知用户结果在本地
                 if !out.image_paths.is_empty() || !out.file_paths.is_empty() {

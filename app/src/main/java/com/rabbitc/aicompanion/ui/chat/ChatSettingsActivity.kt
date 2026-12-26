@@ -178,8 +178,11 @@ class ChatSettingsActivity : AppCompatActivity() {
     }
 
     /**
-     * 顶部心情卡（只展示，不响应点击）：档位由心情事件惰性算出，没有事件也落「平」。
+     * 顶部心情卡（只展示，不响应点击）：由心情事件惰性算出，没有事件也落「平静」。
      *
+     * 圆脸按三档 [com.rabbitc.aicompanion.core.mood.MoodGrade] 画表情，文字则取 [MoodBadge.detail] 的具体心情词
+     * （如「雀跃」「有点在意」「闷住了」），比「好 / 平静 / 差」更贴近当下状态；
+     * 提示词仍读三档 [MoodBadge.label]，UI 文案与模型口径互不牵动。
      * 默认显示，但可在「设置 → 聊天显示」里关掉；曲线无事件时整条隐藏，
      * 不占版面、也不补空状态说明；数值与曲线都只在这一页呈现。
      */
@@ -189,11 +192,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         val profile = MoodProfile.from(c.personalityJson)
         val badge = MoodBadge.of(MoodDynamics.at(moodEvents, profile, now))
         binding.cardMood.moodFace.setGrade(badge.grade)
-        binding.cardMood.moodBadge.text = "此刻心情：${badge.label}"
-
-        val curve = MoodCurve.from(moodEvents, profile, now)
-        binding.cardMood.moodCurve.setData(curve)
-        binding.cardMood.moodCurve.isVisible = !curve.isEmpty
+        binding.cardMood.moodBadge.text = "此刻心情：${badge.detail}"
     }
 
     /** 一行的通用绑定：图标 + 标题 +（可选）右侧值 + 箭头。 */

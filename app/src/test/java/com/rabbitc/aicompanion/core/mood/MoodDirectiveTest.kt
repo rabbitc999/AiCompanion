@@ -45,11 +45,11 @@ class MoodDirectiveTest {
     }
 
     @Test
-    fun `沉默消息有占位不为空`() {
-        val note = MoodDirective.silenceNote(MoodDirective.silence("她还没缓过来"))
+    fun `历史沉默占位仍被剥掉不漏进气泡`() {
+        val note = MoodDirective.silenceNote("${MoodDirective.SILENCE_MARKER}|她还没缓过来")
         assertEquals("她还没缓过来", note)
-        assertEquals("她现在不想说话", MoodDirective.silenceNote(MoodDirective.silence()))
+        assertEquals("她现在不想说话", MoodDirective.silenceNote(MoodDirective.SILENCE_MARKER))
         assertNull(MoodDirective.silenceNote("普通回复"))
-        assertTrue(MoodDirective.stripAll(MoodDirective.silence()).isBlank())
+        assertTrue(MoodDirective.stripAll(MoodDirective.SILENCE_MARKER).isBlank())
     }
 }

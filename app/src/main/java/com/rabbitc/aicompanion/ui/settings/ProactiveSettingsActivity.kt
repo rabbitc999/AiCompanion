@@ -18,7 +18,6 @@ import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
-import com.rabbitc.aicompanion.core.mood.ProactivePolicy
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.user.UserPrefs
@@ -120,7 +119,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
         )
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
-        bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
         // 情绪系统、聊天摘要与减少关心频率固定全局启用、不可设置，不再读写旧开关键
         loadDisplaySettings()
         // 心情卡显隐开关：只有用户主动「打开」时才弹确认框，取消则回滚开关，进本页不弹
@@ -190,15 +188,11 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                         ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
                     ),
                     locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
-                    silenceEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-                    ),
                 )
             }
             binding.showRelationKindSwitch.isChecked = s.kind
             binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
             binding.lockSwitch.isChecked = s.locked
-            binding.silenceSwitch.isChecked = s.silenceEnabled
         }
     }
 
@@ -209,7 +203,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         val kind: Boolean,
         val stripPunctuation: Boolean,
         val locked: Boolean,
-        val silenceEnabled: Boolean,
     )
 
     /**

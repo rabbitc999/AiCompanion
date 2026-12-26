@@ -22,7 +22,7 @@
 - **单聊完整移植**：人格四类标签 + 五个强度滑块、11 种关系类型（含自定义、可锁定）、文字扮演资料、二维情绪（惰性衰减 + 评价 + 沉默）、滚动聊天记忆——全部与手机端同一套 schema 和口径。
 - **提示词一致**：`prompts/*.tmpl` 直接从手机端复制，编译期嵌进二进制；稳定区/动态区分离、`<system-reminder>` 快照、时间块、按轮压缩，行为与手机端 `DshContext`（DSH）逐条对齐。
 - **图片落盘**：模型 JSON `image` 数组里的 svg/html 自动保存到该角色的 `images/` 目录，正文只留占位，源码不进上下文。
-- **JSON Output 协议**：模型按手机端 `{text,silent,image,file,relation,mood}` 格式回复；带容错（围栏/前后解释/截断/非法转义）。
+- **JSON Output 协议**：模型按手机端 `{text,image,file,relation,mood}` 格式回复；带容错（围栏/前后解释/截断/非法转义）。
 - **流式 + function calling**：边生成边打印；同时支持 OpenAI 工具调用和手机端 JSON `tool_calls`，都桥接到 Lua 插件，最多 8 轮防死循环。
 - **Lua 插件**：`manifest.json` 声明权限与能力，`main.lua` 实现 hook / 工具；脚本报错被隔离，不会拖垮 CLI。
 - **权限门控**：没在清单里声明的权限，对应的 `host_*` 函数根本不注册进 Lua 环境。
@@ -98,7 +98,7 @@ plugin_paths = ["../plugins"]
 | `/summary [show\|edit]` | 查看/改写聊天记忆（固定全局启用） |
 | `/summary-thinking [on\|off]` | 角色专属「压缩时开启思考」，默认关；无参查看当前值 |
 | `/images` | 列出已保存的图片 |
-| `/set <mood\|silence\|voice> <on\|off>` | 全局开关 |
+| `/set <mood\|voice> <on\|off>` | 全局开关 |
 | `/plugins` `/model <名字>` `/tokens` `/settings` `/clear` `/exit` | 其它（`/set care on|off` 开关「减少关心频率」，默认开） |
 
 ## 数据存哪

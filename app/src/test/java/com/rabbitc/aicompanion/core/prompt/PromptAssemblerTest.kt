@@ -112,8 +112,8 @@ class PromptAssemblerTest {
         val prompt = PromptAssembler.buildStableSystemPrompt(companion())
         assertTrue(prompt.contains("不要使用 Markdown"))
         assertTrue(prompt.contains("text 不要 Markdown"))
-        assertTrue(prompt.contains("silent"))
-        assertTrue(prompt.contains("沉默已读"))
+        assertFalse(prompt.contains("silent"))
+        assertFalse(prompt.contains("沉默已读"))
         // 语音通话已删除，prompt 里不能再出现「通话能力 / 你帮我看看」这类已失效的客户端能力
         assertFalse(prompt.contains("通话能力"))
         assertFalse(prompt.contains("你帮我看看"))

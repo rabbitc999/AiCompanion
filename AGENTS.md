@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.9.6**；App 单测 732 项、CLI 199 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.7**；App 单测 728 项、CLI 199 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
@@ -73,13 +73,13 @@ current = 当前 user + 当前图片
 - 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
 - 心情 UI 只在聊天设置：`cardMood` 档位与 24h 曲线不另设详情页；显隐由「设置 → 聊天设置」页（`ProactiveSettingsActivity`）「聊天全局开关」卡的 `UserPrefs.KEY_SHOW_CHAT_MOOD` 开关控制（**默认 false**，用户主动打开才显示，只影响界面不影响情绪系统），**用户打开该开关时**弹与主动消息同款的确认框（标题「打开心情显示前请确认」+「此刻的心情只是天气，不是给你的评分。」+ 确定 / 取消，取消回滚开关，不带「不再提示」），进本页或恢复勾选状态都不弹；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。点「聊天记忆」入口前弹「你知道得有点太多了，偶尔装作不知道也是一种温柔。」确认框，「同意」或「不再提示」才跳转 `ChatSummaryActivity`，「不看了」留在本页；「不再提示」写 `MindReadingHint.KEY_MEMORY`，页内不再重复提示。
 - 老角色设定迁移（Room v19→v20、`.bak` 导入、角色文件导入、复制共用 `LegacyPersonalityMigration.migrate()`）：`customNote`（补充设定）与更早的 `roleplay` 依次并入 `longDoc` 文字扮演资料，清掉 `affinity` / `relationStability` / `relationCooldown*`；极老角色按旧 `relationshipStage` 补 `relationKind`。
-- 关系与情绪判定统一走意图评价层（`core/intent/IntentAppraisal.kt` / `cli/src/intent.rs`，纯函数、不额外调 API）：`BREAKUP` 只认指向当前对话关系的明确表态，「我和前女友分手了」等第三人称 / 引用不误判；沉默修复靠强修复（有内容的道歉）或跨时间的有效主动靠近（去重折叠 + 内容多样性 + 依恋调制），不再靠固定次数或「三句对不起」计数；门槛与单轮张力回落系数由 FNV-1a 确定性种子扰动（`IntentAppraisal.jitter`，与 CLI 同算法）按角色 `variability` 调制，门槛 2..5 轮 / 1..4 分钟、强修复最小等待 30..120 秒、张力乘数 0.78..0.96，同种子可复现而用户摸不出配方；近期表态窗口最多 5 条 / 10 分钟；修复证据借 `mood_events.why` 的 `[INTENT:...]` 前缀由 `MoodDynamics.repairEvidence()` 推导，不落新表，前缀进 prompt 前剥离，占位气泡按 2 分钟节流。
+- 关系与情绪判定统一走意图评价层（`core/intent/IntentAppraisal.kt` / `cli/src/intent.rs`，纯函数、不额外调 API）：`BREAKUP` 只认指向当前对话关系的明确表态，「我和前女友分手了」等第三人称 / 引用不误判；单轮张力回落系数由 FNV-1a 确定性种子扰动（`IntentAppraisal.jitter`，与 CLI 同算法）按角色 `variability` 调制，夹在 0.78..0.96，同种子可复现而用户摸不出配方；近期表态窗口最多 5 条 / 10 分钟。已读不回功能已整体移除：不再有沉默事件、修复证据、`[INTENT:]` 前缀、已读占位与开关；旧库残留的 `[INTENT:]` 前缀与 `[[SILENCE]]` 消息只读兼容剥离，不生成新的。
 - 自定义性格：`CustomTraitsStore` 存 SharedPreferences JSON（`custom_traits` / `catalog_v1`）；内置在 `SystemTraits`（`BUILTIN_CONFIGS`，id 不带 `sys-`），自定义 id 用 UUID；`CustomTraitsActivity` 五组卡内置只读、自定义可编辑 / 删除（规则 10），角色只存标签名。`TraitConflictsActivity` 列表点条编辑、底部新增，只单选对方标签（排除自己和已占用）+ 原因，JSON 随 Intent 往返，只读内置页不挂点击。解释 / 示例 / 矛盾经 `CustomTraits.guide()` → `trait_guide` 注入稳定区（内置解释不注入）、`conflictRules()` → `personalityConflicts()`（两标签同时选中才报警）；`CompanionApp.onCreate` 灌缓存。
 
 ## 6. Prompt、文件、插件、其它
 
 - 提示词全在 `app/src/main/resources/prompts/*.tmpl`，`TemplateEngine` 渲染；`PromptAssembler` 只塞数据，别把成段提示词写回 Kotlin。`{% if %}` 独占行多换行，相邻条件块写 `{% endif %}{% if x %}`。温度夹 `0.0..1.2`，`frequency_penalty=0.3`、`presence_penalty=0.2`；402＝`AiException.Balance` 不重试。角色级 AI 覆盖（`aiOverrideEnabled` 打开后 3 项覆盖服务，-1=跟随）统一在 `AiServiceResolver.resolve()` 应用（Room v18，纯计算 `AiPropertyOverride`）；最大输出 400000（`TOKENS_MAX`），显示 >1000 用 k。
-- 主聊天永远带 `response_format=json_object`（后台不带）；空内容重试一次，再降级 JSON→text→关 response_format。JSON `{text,silent,image[],file[],second,relation,mood}`；裸 SVG/HTML 由 `BareImageJson`、裸 `{name,content}` 由 `BareFileJson` 识别；解析不出返回空让重试。不主动报百分比 / 概率数字；括号只放客观可见动作；生气可 `silent=true`；公式走 `.md` 文件通道，正文不放 Markdown。`PlaceholderEcho.isEcho()` 命中重生成，仍无效关 response_format，都失败抛 `AiException.EmptyOutput` 不落库。
+- 主聊天永远带 `response_format=json_object`（后台不带）；空内容重试一次，再降级 JSON→text→关 response_format。JSON `{text,image[],file[],relation,mood,tool_calls}`；裸 SVG/HTML 由 `BareImageJson`、裸 `{name,content}` 由 `BareFileJson` 识别；解析不出返回空让重试。不主动报百分比 / 概率数字；括号只放客观可见动作；AI 每轮都正常回复，不再有 `silent` 字段与已读占位；公式走 `.md` 文件通道，正文不放 Markdown。`PlaceholderEcho.isEcho()` 命中重生成，仍无效关 response_format，都失败抛 `AiException.EmptyOutput` 不落库。
 - 文件只读不写：docx/xlsx/txt/md 抽文本，PDF 转图 ≤10 页；正文只进当前轮，历史留占位，6000 字截断；附件走 `FileCards`，PDF 用 `ZoomableImageView`，md 用 Markwon + `LatexInlineNormalizer`。转发 `sendWithBackground()`：摘要背景一次性 user 消息、不落库，`analyzed=true`、`afterReply(skipBackgroundLearning=true)`，解析失败 fail-closed。语音播报默认关、只读之后新回复、系统 TTS；`SpeechBaseline` 判基线，`SpeechText.clean()` 剥源码；`tts_default_synth` 为空要重绑服务。
 - 位置天气插件化：内置 `location-weather`（`city_weather` 工具），权限插件启用走权限申请 + `LocationRepository.setEnabled(true)`。Kotlin 侧**只采集缓存 GPS**（`LocationRepository.refresh()`，失败退避 5 分钟、数据 24h），坐标→城市/区县由插件离线近邻反查（`modules/geo.lua`）；天气由 `on_timer`（30 分钟）按位移>5km 或 TTL 2h 拉 Open-Meteo 写 `host_kv`（`modules/weather.lua`），`on_prompt` 只读 KV 零网络，`host_weather()` 恒空。
 - 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量角色 / 会话 / 消息 + 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 重映射 id，MERGE 不覆盖本机同名；「覆盖全部」需规则 10 确认；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。电脑备份 `PcBackupClient` + CLI `--sync`（`cli/src/backup.rs`，TCP 28302），`UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选带 UUID。
@@ -102,7 +102,7 @@ python tools/release.py --tag vX.Y.Z --notes-file ... --dry-run   # 先 dry-run
 
 - **发布前必须过一遍 CI 门禁**：本地跑 `python tools/ci_gate.py` 全绿（GitHub Actions `.github/workflows/ci.yml` 用 `--online` 跑同一脚本：密钥扫描、版本文档一致、CLI 单测、Lua JNI 冒烟、插件测试与 release 字节码编译、App 单测）；`tools/release.py` 默认会先自动跑一遍，失败直接停止，只有紧急情况才允许 `--skip-gate`。别跳过门禁直接发版。
 - 改 JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板 / 上下文跑 `PromptAssemblerTest`、`TemplateEngineTest`、`DshContextRegressionTest`。
-- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判或刷「对不起」哄好查 `IntentAppraisal` 与 `RepairEvidence`（改一端须同步 `cli/src/intent.rs` / `cli/src/mood.rs`）。
+- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判查 `IntentAppraisal`（改一端须同步 `cli/src/intent.rs`）。
 - 文档只留当前用法；历史看 `git log`。
 
 ## 文档与提交规范

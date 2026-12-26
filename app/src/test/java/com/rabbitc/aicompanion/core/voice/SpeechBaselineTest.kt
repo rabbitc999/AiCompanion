@@ -81,7 +81,7 @@ class SpeechBaselineTest {
         baseline.consume(emptyList())
         baseline.consume(history)
         val withSilence = history + listOf(
-            msg(3, "assistant", com.rabbitc.aicompanion.core.mood.MoodDirective.silence("不想说话")),
+            msg(3, "assistant", "${com.rabbitc.aicompanion.core.mood.MoodDirective.SILENCE_MARKER}|不想说话"),
         )
         assertEquals(emptyList<String>(), baseline.consumeAll(withSilence))
     }

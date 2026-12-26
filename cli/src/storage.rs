@@ -84,7 +84,6 @@ pub struct GlobalSettings {
     /// 允许 AI 改关系类型（锁定为 false 时此开关也失效）
     pub allow_kind_change: bool,
     pub mood_enabled: bool,
-    pub silence_enabled: bool,
     pub voice_enabled: bool,
     /// 减少关心频率：动态区注入「已关心多少次」，默认开启。
     pub reduce_care_frequency: bool,
@@ -96,11 +95,11 @@ pub struct GlobalSettings {
 
 /// 全局设置的默认值实现。
 impl Default for GlobalSettings {
-    /// 默认允许改关系类型、开启情绪与摘要，沉默与语音关闭。
+    /// 默认允许改关系类型、开启情绪与摘要，语音关闭。
     fn default() -> Self {
         Self {
             user_nickname: String::new(), user_gender: String::new(), relation_locked: false,
-            allow_kind_change: true, mood_enabled: true, silence_enabled: false,
+            allow_kind_change: true, mood_enabled: true,
             voice_enabled: false, reduce_care_frequency: true,
             user_location: String::new(),
             weather_context: String::new(), custom_traits: Vec::new(),

@@ -210,7 +210,6 @@ object DsmlToolCall {
         }
         return buildJsonObject {
             put("text", "")
-            put("silent", false)
             put("tool_calls", calls)
         }.toString()
     }

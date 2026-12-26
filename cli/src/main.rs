@@ -1,5 +1,5 @@
 // 部分结构体字段 / 函数是刻意保留的公共 API：与手机端 schema 对齐（如 MoodState.at/cause、
-// SilenceState 的时长字段）、供手动摘要改写等后续命令使用（build_rewrite_messages/soothe），
+// MoodEvent 的历史遗留字段）、供手动摘要改写等后续命令使用（build_rewrite_messages/soothe），
 // 或被测试覆盖但生产路径暂不调用（stream_preview/plan_tokens）。统一在此收敛 dead_code 告警。
 #![allow(dead_code)]
 
@@ -599,7 +599,6 @@ fn handle_command(
             let (grade, _) = mood::badge(Some(&state));
             println!("此刻心情：{grade}（{state_label}）", state_label = mood::mood_label(state.v, state.a, state.tension));
             println!("  v={:.2}  a={:.2}  张力={:.2}  事件数={}", state.v, state.a, state.tension, events.len());
-            if let Some(s) = &state.silence { println!("  沉默中：{}（严重度 {:.2}）", s.active, s.severity); }
         }
         "/summary" => {
             let session = store.load_session(&companion.name)?;
@@ -663,10 +662,9 @@ fn handle_command(
             println!("当前会话约 {count} tokens / {} 条消息", session.messages.len());
         }
         "/settings" => {
-            println!("关系锁定={}  AI改类型={}  情绪={}  沉默={}  语音={}  减少关心={}",
+            println!("关系锁定={}  AI改类型={}  情绪={}  语音={}  减少关心={}",
                 settings.relation_locked, settings.allow_kind_change, settings.mood_enabled,
-                settings.silence_enabled, settings.voice_enabled,
-                settings.reduce_care_frequency);
+                settings.voice_enabled, settings.reduce_care_frequency);
             println!("用户昵称={}  性别={}  位置={}", settings.user_nickname, settings.user_gender, settings.user_location);
         }
         "/set" => {
@@ -675,7 +673,6 @@ fn handle_command(
             let b = parse_bool(parts[1])?;
             match parts[0] {
                 "mood" => settings.mood_enabled = b,
-                "silence" => settings.silence_enabled = b,
                 "voice" => settings.voice_enabled = b,
                 "care" => settings.reduce_care_frequency = b,
                 "lock" => settings.relation_locked = b,

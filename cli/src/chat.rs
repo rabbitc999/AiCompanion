@@ -5,7 +5,7 @@
 //! 用户输入
 //!   → 组装 DSH 上下文（稳定 system + 完整轮历史 + 动态快照 + 时间块 + 当前）
 //!   → 工具循环（OpenAI function calling + 手机端 JSON tool_calls，都桥接到 Lua 插件）
-//!   → 解析 JSON 回复（text / silent / image / file / relation / mood）
+//!   → 解析 JSON 回复（text / image / file / relation / mood）
 //!   → afterReply 演化：情绪落表 → 沉默判定 → 关系演化 → 滚动摘要 → 图片落盘
 //!   → 写会话历史并保存
 //! ```
@@ -37,7 +37,6 @@ pub const STREAM_ROUND_RESET: &str = "\u{1}__round_reset__";
 pub struct TurnOutcome {
     pub text: String,
     pub bubbles: Vec<String>,
-    pub silent: bool,
     pub tool_rounds: usize,
     /// 本轮实际调用过的插件工具名，按首次出现顺序去重（给 UI 显示灰色工具提示）。
     pub tool_names: Vec<String>,
@@ -340,11 +339,6 @@ impl CompanionEngine {
 
         // ---- 4. 解析最终回复 ----
         let reply = direct.unwrap_or_else(|| reply::parse(&raw_reply));
-        if reply.silent {
-            outcome.silent = true;
-            self.persist()?;
-            return Ok(outcome);
-        }
         outcome.text = reply.text.clone();
         outcome.bubbles = reply::bubbles(&reply.text, 6);
 
@@ -380,8 +374,7 @@ impl CompanionEngine {
             }
         }
 
-        // ---- 6. afterReply：情绪 → 沉默 → 关系 → 摘要 ----
-        let mut mood_outcome = MoodOutcome::default();
+        // ---- 6. afterReply：情绪 → 关系 → 摘要 ----
         if self.settings.mood_enabled {
             // 客户端评价兜底优先，命中则跳过模型 directive 避免双计
             let appraised = mood::appraise_input(&mood_state, &input.text, &mood_profile, now, "");
@@ -389,19 +382,11 @@ impl CompanionEngine {
                 reply.mood.as_ref().and_then(|d| mood::apply_directive(&mood_state, d, &mood_profile, now, &events))
             });
             if let Some(e) = event {
-                events.push(e.clone());
+                events.push(e);
                 let after = mood::state_at(&events, &mood_profile, now);
-                mood_outcome.label = mood::mood_label(after.v, after.a, after.tension).to_string();
-                // 沉默判定
-                if let Some(d) = reply.mood.as_ref() {
-                    if mood::should_start_silence(&after, d, &mood_profile, &events, now, self.settings.silence_enabled) {
-                        events.push(mood::start_silence(&after, now, mood::silence_severity(&after)));
-                        mood_outcome.silent_started = true;
-                    }
-                }
+                outcome.mood_label = mood::mood_label(after.v, after.a, after.tension).to_string();
             }
         }
-        outcome.mood_label = mood_outcome.label.clone();
         self.store.save_mood_events(&dir, &events)?;
 
         // 关系演化
@@ -448,46 +433,37 @@ impl CompanionEngine {
                 }
             }
         }
-        if mood_outcome.silent_started {
-            // 沉默轮落已读占位，不显示气泡（手机端 [[SILENCE]]，不进模型上下文）
-            self.session.messages.push(stored_message(Message::assistant(mood::SILENCE_MARKER), now)?);
-            outcome.silent = true;
-            outcome.bubbles.clear();
-        } else {
-            for part in &display_parts {
-                self.session.messages.push(stored_message(Message::assistant(part), now)?);
-            }
+        for part in &display_parts {
+            self.session.messages.push(stored_message(Message::assistant(part), now)?);
         }
 
         // 滚动摘要固定全局启用（与手机端一致）：基于已落库的完整历史判断（rollIfDue 在 persistReply 之后）
         // 思考模式按本角色档案里的 summaryThinking 决定，只影响摘要、不进聊天请求。
         let mut summary_updated = false;
-        if !mood_outcome.silent_started {
-            let user_count = self.session.messages.iter()
-                .filter(|v| v.get("role").and_then(|r| r.as_str()) == Some("user")).count();
-            if summary::should_roll(user_count, self.session.summary_cursor, summary::RECOMMENDED_STEP) {
-                let cutoff = user_count.saturating_sub(crate::context::MAX_TURNS);
-                let msgs: Vec<Message> = self.session.messages.iter()
-                    .filter_map(|v| serde_json::from_value::<Message>(v.clone()).ok()).collect();
-                let to_summarize = summary::slice_turns(&msgs, self.session.summary_cursor, cutoff);
-                let transcript = summary::transcript(&to_summarize);
-                if !transcript.is_empty() {
-                    let recent = summary::recent_transcript(&msgs, crate::context::MAX_TURNS);
-                    let summary_messages = summary::build_roll_messages(&self.session.summary, &transcript, &recent);
-                    let thinking_mode = summary::thinking_mode(
-                        summary::thinking_of(&self.companion.personality),
-                    );
-                    match self.ai.complete(&summary_messages, summary::SUMMARY_LIMIT as u32 * 2, thinking_mode).await {
-                        Ok(raw) => {
-                            let new_summary = summary::sanitize(&raw);
-                            if !new_summary.is_empty() {
-                                self.session.summary = new_summary;
-                                self.session.summary_cursor = cutoff;
-                                summary_updated = true;
-                            }
+        let user_count = self.session.messages.iter()
+            .filter(|v| v.get("role").and_then(|r| r.as_str()) == Some("user")).count();
+        if summary::should_roll(user_count, self.session.summary_cursor, summary::RECOMMENDED_STEP) {
+            let cutoff = user_count.saturating_sub(crate::context::MAX_TURNS);
+            let msgs: Vec<Message> = self.session.messages.iter()
+                .filter_map(|v| serde_json::from_value::<Message>(v.clone()).ok()).collect();
+            let to_summarize = summary::slice_turns(&msgs, self.session.summary_cursor, cutoff);
+            let transcript = summary::transcript(&to_summarize);
+            if !transcript.is_empty() {
+                let recent = summary::recent_transcript(&msgs, crate::context::MAX_TURNS);
+                let summary_messages = summary::build_roll_messages(&self.session.summary, &transcript, &recent);
+                let thinking_mode = summary::thinking_mode(
+                    summary::thinking_of(&self.companion.personality),
+                );
+                match self.ai.complete(&summary_messages, summary::SUMMARY_LIMIT as u32 * 2, thinking_mode).await {
+                    Ok(raw) => {
+                        let new_summary = summary::sanitize(&raw);
+                        if !new_summary.is_empty() {
+                            self.session.summary = new_summary;
+                            self.session.summary_cursor = cutoff;
+                            summary_updated = true;
                         }
-                        Err(e) => eprintln!("[summary] 滚动失败，下次再试：{e}"),
                     }
+                    Err(e) => eprintln!("[summary] 滚动失败，下次再试：{e}"),
                 }
             }
         }
@@ -508,13 +484,6 @@ impl CompanionEngine {
     }
 }
 
-/// 本轮情绪演化的结果：情绪标签与是否触发沉默。
-#[derive(Debug, Default)]
-struct MoodOutcome {
-    label: String,
-    silent_started: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,6 +493,6 @@ mod tests {
     fn outcome_defaults() {
         let o = TurnOutcome::default();
         assert!(o.bubbles.is_empty());
-        assert!(!o.silent);
+        assert!(o.text.is_empty());
     }
 }

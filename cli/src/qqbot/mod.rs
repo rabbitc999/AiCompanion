@@ -457,15 +457,10 @@ impl QqState {
         match outcome {
             Ok(out) => {
                 if let Some(s) = stream.as_mut() {
-                    if out.silent {
-                        s.close_partial().await;
-                        stream_ok = s.started;
-                    } else {
-                        let final_shown = if display_cfg.strip_trailing_punctuation {
-                            strip_trailing_punctuation(&out.text)
-                        } else { out.text.clone() };
-                        stream_ok = s.finish(&final_shown).await;
-                    }
+                    let final_shown = if display_cfg.strip_trailing_punctuation {
+                        strip_trailing_punctuation(&out.text)
+                    } else { out.text.clone() };
+                    stream_ok = s.finish(&final_shown).await;
                     if !stream_ok && s.failed {
                         eprintln!("[qq] 流式失败，回退静态文本发送");
                     }
@@ -641,7 +636,6 @@ impl QqState {
 
     /// 发送一轮结果：文本气泡 → 图片 → 文件。`skip_text` 为 true 表示文本已通过 C2C 流式送达。
     async fn send_outcome(&self, scope: ScopeKind, peer_id: &str, msg_id: &str, out: &crate::chat::TurnOutcome, skip_text: bool) -> Result<()> {
-        if out.silent { return Ok(()); }
         let display = self.service.display();
         let bubbles = if skip_text {
             Vec::new()
@@ -1228,7 +1222,7 @@ mod tests {
         async fn mock_chat(State(seen): State<Arc<StdMutex<Vec<Value>>>>, Json(body): Json<Value>) -> Json<Value> {
             seen.lock().unwrap().push(body);
             Json(json!({
-                "choices": [{ "message": { "role": "assistant", "content": "{\"text\":\"收到啦\",\"silent\":false}" }, "finish_reason": "stop" }]
+                "choices": [{ "message": { "role": "assistant", "content": "{\"text\":\"收到啦\"}" }, "finish_reason": "stop" }]
             }))
         }
         let app = Router::new().route("/v1/chat/completions", post(mock_chat)).with_state(seen.clone());

@@ -39,7 +39,6 @@ object MoodPrompt {
                 // 档位和聊天设置里的心情卡读同一份；没有状态时也是「平静」，绝不空着让 AI 猜。
                 "badge" to MoodBadge.of(state).label,
                 "stateText" to (state?.describe().orEmpty()),
-                "recovering" to (state?.silence?.recovering == true),
                 "displayClose" to displayClose,
                 "displayUnfamiliar" to displayUnfamiliar,
                 "displayRival" to displayRival,

@@ -49,7 +49,6 @@ data class ToolIntent(
  * ```json
  * {
  *   "text": "正文",
- *   "silent": false,
  *   "image": [{"type": "svg", "content": "<svg ...>"}],
  *   "file": [{"name": "笔记.md", "content": "..."}],
  *   "relation": {"kind": "BRO", "reason": "一句话"},
@@ -63,8 +62,6 @@ data class ToolIntent(
  */
 data class ChatReply(
     val text: String,
-    /** 模型选择沉默已读：不写正文、不显示气泡，只留已读占位。 */
-    val silent: Boolean = false,
     val images: List<ReplyImage> = emptyList(),
     val files: List<ReplyFile> = emptyList(),
     val relation: RelationDirective? = null,
@@ -81,7 +78,6 @@ data class ChatReply(
     /** 落库 / 显示用：正文 + 图片代码块。 */
     val displayText: String
         get() {
-            if (silent) return ""
             val body = text.trim()
             val fences = images.mapNotNull { it.fence().takeIf(String::isNotBlank) }
             return when {
@@ -100,7 +96,6 @@ data class ChatReply(
      * 图片 / 文件卡片只挂第一段，不跟着正文重复。
      */
     fun bubbles(): List<String> {
-        if (silent) return emptyList()
         val fences = images.mapNotNull { it.fence().takeIf(String::isNotBlank) }
         val body = text.trim()
         if (body.isEmpty()) {
@@ -133,9 +128,6 @@ data class ChatReply(
         fun parse(raw: String): ChatReply {
             val trimmed = raw.trim()
             if (trimmed.isEmpty()) return ChatReply("")
-            if (MoodDirective.silenceNote(trimmed) != null) {
-                return ChatReply("", silent = true)
-            }
 
             // DSML 是 DeepSeek 在 Chat Completion 下偶发的工具标记，客户端协议只认 JSON。
             // 先把它归一成 ToolIntent，别让 `<｜｜DSML｜｜...>` 原样出现在气泡里。
@@ -228,8 +220,6 @@ data class ChatReply(
             if (calls.isNotEmpty()) {
                 return ChatReply("", toolCalls = calls, toolCall = toolCall)
             }
-            if (dto.silent) return ChatReply("", silent = true)
-
             val first = clean(dto.text)
             val images = dto.image.orEmpty().mapNotNull { it.toReplyImage() }.take(2)
             val files = dto.file.orEmpty().mapNotNull { it.toReplyFile() }.take(5)
@@ -354,9 +344,6 @@ data class ChatReply(
 
         /** 旧协议回退：正文 + `<<REL:>>` / `<<MOOD:>>` / `<<SPLIT>>`。 */
         private fun parseLegacy(raw: String): ChatReply {
-            if (MoodDirective.silenceNote(raw.trim()) != null) {
-                return ChatReply("", silent = true)
-            }
             val relation = RelationDirective.parseAndStrip(raw).second
             val mood = MoodDirective.parseAndStrip(raw).second
             // 老回复里可能残留 `<<SPLIT>>`：parseAndStrip 已经剥掉，分段统一走正文空行。
@@ -368,7 +355,6 @@ data class ChatReply(
 @Serializable
 private data class JsonReply(
     val text: String = "",
-    val silent: Boolean = false,
     val image: List<JsonImage>? = null,
     val file: List<JsonFile>? = null,
     val relation: JsonRelation? = null,

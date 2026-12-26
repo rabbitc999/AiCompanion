@@ -4,10 +4,10 @@ package com.rabbitc.aicompanion.core.intent
  * 用户意图评价层：把「关键词命中」升级为「指向性 + 优先级」的语义判断。
  *
  * 背景：关系降格（[com.rabbitc.aicompanion.core.relation.RelationEscalation]）与情绪评价
- * （[com.rabbitc.aicompanion.core.mood.Appraisal]）原先各自维护一份关键词表，导致三类误判：
- * 「我和前女友分手了」被当成结束关系、三句「对不起」凑够计数就自动哄好、沉默期连发的主动
- * 靠近被当作空气。这里把两处共用的判定收成一份纯函数，不碰 Android、不落库、不额外调 API，
- * 方便单测钉死边界；桌面端 `cli/src/intent.rs` 对齐同一套规则。
+ * （[com.rabbitc.aicompanion.core.mood.MoodDynamics]）原先各自维护一份关键词表，导致误判：
+ * 「我和前女友分手了」被当成结束关系、连发的主动靠近被当作空气。这里把两处共用的判定收成
+ * 一份纯函数，不碰 Android、不落库、不额外调 API，方便单测钉死边界；
+ * 桌面端 `cli/src/intent.rs` 对齐同一套规则。
  */
 object IntentAppraisal {
 
@@ -38,15 +38,6 @@ object IntentAppraisal {
     /** 近期表态最多回看的用户消息条数。 */
     const val RECENT_MAX = 5
 
-    /** 有效主动回合的最小时间间隔：更密的连发折叠为一回合，防止刷屏绕过。 */
-    const val MIN_ROUND_GAP_MS = 60L * 1000
-
-    /** 强修复生效所需的最小沉默时长：防止零间隔机械放行。 */
-    const val MIN_REPAIR_AFTER_SILENCE_MS = 60L * 1000
-
-    /** 相关评价理由的受控前缀，供 [com.rabbitc.aicompanion.core.mood.MoodDynamics] 从事件流推导修复证据。 */
-    const val EVIDENCE_PREFIX = "[INTENT:"
-
     // ---- 词表 ----
 
     /** 明确结束当前关系的说法。仅在 Target.SELF 时生效。 */
@@ -61,7 +52,7 @@ object IntentAppraisal {
         Regex("你根本|你就是个|谁理你|别烦我|关你什么事"),
     )
 
-    /** 道歉词：光秃秃的道歉只算弱靠近，不能单独解锁沉默。 */
+    /** 道歉词：光秃秃的道歉只算弱靠近，有内容的才算强修复。 */
     private val APOLOGY = Regex("对不起|抱歉|我错了|原谅我|别生气|别不理我|不要不理我|我哄你|我来哄你|我们和好吧")
 
     /** 实质道歉标记：说明「错在哪 / 以后怎么办」，与道歉词共现才构成强修复。 */
@@ -144,11 +135,12 @@ object IntentAppraisal {
     /**
      * 由种子生成稳定的 0..1 扰动值（FNV-1a 64 位取低 48 位）。
      *
-     * 用哈希代替真随机：同一段沉默 + 同一角色 + 同一串输入必得同一结果，单测可钉死、
-     * 双端可对齐；但用户无法靠「发满 N 条 + 隔 M 分钟」的固定配方稳定解锁。
-     * Kotlin `Long` 乘法溢出与 Rust `wrapping_mul` 等价，故与 `cli/src/intent.rs::jitter` 同值。
+     * 用哈希代替真随机：同一角色 + 同一串输入必得同一结果，单测可钉死、双端可对齐；
+     * 配上 [com.rabbitc.aicompanion.core.mood.MoodProfile.variability] 调制情绪门槛，
+     * 用户摸不出固定配方。Kotlin `Long` 乘法溢出与 Rust `wrapping_mul` 等价，
+     * 故与 `cli/src/intent.rs::jitter` 同值。
      *
-     * @param seed 种子串，建议由角色 id、沉默开始时间、轮次与输入拼接
+     * @param seed 种子串
      * @return 0.0..1.0 的确定性扰动
      */
     fun jitter(seed: String): Double {

@@ -777,13 +777,6 @@ class ChatActivity : AppCompatActivity() {
                     }
                 }
                 launch {
-                    vm.silenceActive.collect {
-                        // 已读落点由 renderMessages 统一按「沉默中 + 最新用户消息」算，
-                        // 避免这里直接设布尔值时旧消息不重绑、残留已读标记。
-                        renderMessages()
-                    }
-                }
-                launch {
                     // 消息里存的是附件 id，这里拿到 id → 路径映射后才能把图片真的画出来。
                     vm.attachments.collect {
                         adapter.attachmentPaths = it
@@ -979,7 +972,7 @@ class ChatActivity : AppCompatActivity() {
      * 渲染消息。
      */
     private fun renderMessages() {
-        // 沉默在 UI 上只表现为「已读」：占位消息连空行都不占，直接不进列表。
+        // 兼容旧库残留的沉默占位消息：不占行、不进列表，新版本不再生成。
         val items = messages.filter {
             com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
         }.toMutableList()
@@ -996,12 +989,6 @@ class ChatActivity : AppCompatActivity() {
             )
         }
         adapter.submitList(items) {
-            // 列表提交后再定已读落点：只给最新一条真实用户消息挂「已读」，且仅在沉默期。
-            // 放在 submitList 回调里，setter 的 notifyItemRangeChanged 才作用在新列表上，
-            // 把旧消息残留的已读一并重绑清掉（连发多条时 DiffUtil 本不会重绑旧项）。
-            adapter.readReceiptTargetId = if (vm.silenceActive.value) {
-                items.lastOrNull { it.id > 0 && it.role == "user" }?.id ?: -1L
-            } else -1L
             // 生成中有临时气泡时持续跟随底部，让用户看到气泡一段段长出来。
             restoreOrStick(items, stick = generation.generating || generation.streamBubbles.isNotEmpty())
         }

@@ -1,19 +1,15 @@
 //! 用户意图评价层：手机端 `core/intent/IntentAppraisal.kt` 的 Rust 等价实现。
 //!
 //! 关系降格与情绪评价原先各维护一份关键词表，导致「我和前女友分手了」被误判、
-//! 三句「对不起」凑够计数就自动哄好、沉默期连发的主动靠近被当作空气。
-//! 本模块只做纯函数判定，不依赖外部 regex crate，用 `contains` 对齐手机端词表与优先级。
+//! 连发的主动靠近被当作空气。本模块只做纯函数判定，不依赖外部 regex crate，
+//! 用 `contains` 对齐手机端词表与优先级。
 
-/// 事件 `why` 字段的内部证据前缀；进 prompt 前会被剥离。
-pub const EVIDENCE_PREFIX: &str = "[INTENT:";
+/// 历史事件 `why` 字段可能残留的内部证据前缀；进 prompt 前会被剥离。
+const EVIDENCE_PREFIX: &str = "[INTENT:";
 /// 近期表态窗口上限：10 分钟。
 pub const RECENT_WINDOW_MS: i64 = 10 * 60 * 1000;
 /// 近期表态最多回看的用户消息条数。
 pub const RECENT_MAX: usize = 5;
-/// 有效主动回合的最小时间间隔：更密的连发折叠为一回合。
-pub const MIN_ROUND_GAP_MS: i64 = 60 * 1000;
-/// 强修复生效所需的最小沉默时长。
-pub const MIN_REPAIR_AFTER_SILENCE_MS: i64 = 60 * 1000;
 
 /// 用户意图。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,17 +238,7 @@ pub fn recent_has_breakup(recent_user_texts: &[(String, i64)], now: i64) -> bool
     })
 }
 
-/// 给评价理由加内部证据前缀；进 prompt 前由 `mood::strip_evidence_prefix` 剥离。
-pub fn evidence_why(strength: Strength, category: Category, text: &str) -> String {
-    if strength == Strength::Strong && category == Category::None {
-        format!("{EVIDENCE_PREFIX}HURTFUL:NONE]{text}")
-    } else {
-        let s = if strength == Strength::Strong { "STRONG" } else { "WEAK" };
-        format!("{EVIDENCE_PREFIX}{s}:{}]{text}", category.as_str())
-    }
-}
-
-/// 剥离内部证据前缀，只保留自然评价文字。
+/// 剥离旧库事件里可能残留的内部证据前缀，只保留自然评价文字。
 pub fn strip_evidence_prefix(why: &str) -> &str {
     if let Some(rest) = why.strip_prefix(EVIDENCE_PREFIX) {
         if let Some(idx) = rest.find(']') { return rest[idx + 1..].trim_start(); }

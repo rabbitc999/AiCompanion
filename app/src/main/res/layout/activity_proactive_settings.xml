@@ -60,12 +60,6 @@
                     android:text="不让 Ta 修改关系" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/silenceSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="允许 Ta 已读不回" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/stripTrailingPunctuationSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

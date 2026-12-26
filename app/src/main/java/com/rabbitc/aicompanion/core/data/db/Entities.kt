@@ -38,11 +38,9 @@ data class CompanionEntity(
     val aiFileParsingOverride: Int = -1,
 )
 
-/** 情绪事件类型：评价、沉默开始、被哄。表是纯 append，状态变化也靠新事件表达。 */
+/** 情绪事件类型：只写评价；表是纯 append，状态变化也靠新事件表达。 */
 object MoodEventKind {
     const val APPRAISAL = "appraisal"
-    const val SILENCE = "silence"
-    const val SOOTHE = "soothe"
 }
 
 /**
@@ -73,9 +71,9 @@ data class MoodEventEntity(
     /** 责任归属：对方 / 自己 / 无主体。 */
     val cause: String = "",
     val kind: String = MoodEventKind.APPRAISAL,
-    /** 仅 [kind] = SILENCE 时有效：这次沉默持续几分钟。 */
+    /** 历史遗留列（旧沉默事件用），新版本不写入；保留以免改动 Room schema。 */
     val durationMin: Int = 0,
-    /** 仅 [kind] = SILENCE 时有效：已经哄过几次。 */
+    /** 历史遗留列（旧沉默事件用），新版本不写入；保留以免改动 Room schema。 */
     val sootheCount: Int = 0,
 )
 

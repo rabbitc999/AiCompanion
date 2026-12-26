@@ -42,7 +42,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # 工具轮：工具结果已回填就正常作答
         elif any(m.get("role") == "tool" for m in messages):
-            content = json.dumps({"text": "查好了，是下午三点。", "silent": False}, ensure_ascii=False)
+            content = json.dumps({"text": "查好了，是下午三点。"}, ensure_ascii=False)
 
         # 画图
         elif "画" in head:
@@ -51,7 +51,6 @@ class Handler(BaseHTTPRequestHandler):
                    '<text x="100" y="68" font-size="18" text-anchor="middle" fill="#0096D6">给你画的小猫</text></svg>')
             content = json.dumps({
                 "text": "给你画了一只小猫～",
-                "silent": False,
                 "image": [{"type": "svg", "content": svg}],
             }, ensure_ascii=False)
 
@@ -59,14 +58,13 @@ class Handler(BaseHTTPRequestHandler):
         elif "在一起" in head or "表白" in head:
             content = json.dumps({
                 "text": "好呀，我也愿意。",
-                "silent": False,
                 "relation": {"kind": "LOVER", "delta": 20, "reason": "用户明确表白"},
                 "mood": {"v": 0.8, "a": 0.6, "cause": "对方", "why": "对方终于说出来了"},
             }, ensure_ascii=False)
 
         # 伤害输入 → 客户端 appraise 兜底（模型只给普通文本）
         elif "滚开" in head or "讨厌你" in head:
-            content = json.dumps({"text": "……", "silent": False}, ensure_ascii=False)
+            content = json.dumps({"text": "……"}, ensure_ascii=False)
 
         # 默认回复：把看到的人格要点回显，验证提示词注入
         else:
@@ -78,7 +76,6 @@ class Handler(BaseHTTPRequestHandler):
             prefix = " [system人格:" + "|".join(tags) + "]" if tags else ""
             content = json.dumps({
                 "text": "嗯，我在听。" + head[:20] + prefix,
-                "silent": False,
             }, ensure_ascii=False)
 
         if stream:

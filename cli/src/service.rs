@@ -53,7 +53,7 @@ impl ServiceEvent {
                 let files: Vec<String> = outcome.file_paths.iter().map(|p| p.to_string_lossy().to_string()).collect();
                 json!({
                     "type": "turn.final", "conversation": conversation, "turn_id": turn_id,
-                    "text": outcome.text, "bubbles": outcome.bubbles, "silent": outcome.silent,
+                    "text": outcome.text, "bubbles": outcome.bubbles,
                     "images": images, "files": files,
                     "relation_note": outcome.relation_note, "mood_label": outcome.mood_label,
                     "tool_names": outcome.tool_names, "tool_rounds": outcome.tool_rounds,
@@ -634,7 +634,7 @@ impl CompanionService {
         if let Some(p) = patch.as_object() {
             for k in [
                 "user_nickname", "user_gender", "relation_locked", "allow_kind_change",
-                "mood_enabled", "silence_enabled", "voice_enabled",
+                "mood_enabled", "voice_enabled",
                 "reduce_care_frequency", "user_location", "weather_context", "custom_traits",
             ] {
                 if let Some(v) = p.get(k) {

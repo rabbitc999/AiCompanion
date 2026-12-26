@@ -5,8 +5,8 @@ import org.junit.Test
 
 class MoodBadgeTest {
 
-    private fun state(v: Double, tension: Double = 0.0) = MoodState(
-        at = 0, v = v, a = 0.5, tension = tension, why = "", cause = "",
+    private fun state(v: Double, a: Double = 0.5, tension: Double = 0.0) = MoodState(
+        at = 0, v = v, a = a, tension = tension, why = "", cause = "",
     )
 
     @Test
@@ -29,5 +29,22 @@ class MoodBadgeTest {
     fun `张力顶住又偏负直接算差`() {
         assertEquals(MoodGrade.BAD, MoodBadge.of(state(-0.1, tension = 0.8)).grade)
         assertEquals(MoodGrade.CALM, MoodBadge.of(state(-0.1, tension = 0.6)).grade)
+    }
+
+    @Test
+    fun `卡片具体心情取十五格标签而非三档`() {
+        val excited = MoodBadge.of(state(0.8, a = 0.8))
+        assertEquals("兴奋", excited.detail)
+        assertEquals("好", excited.label)
+        assertEquals("雀跃", MoodBadge.of(state(0.4, a = 0.8)).detail)
+        assertEquals("有点在意", MoodBadge.of(state(0.0, a = 0.8)).detail)
+        assertEquals("委屈", MoodBadge.of(state(-0.8, a = 0.5)).detail)
+    }
+
+    @Test
+    fun `张力顶住时卡片显示闷住了`() {
+        val badge = MoodBadge.of(state(-0.1, tension = 0.8))
+        assertEquals(MoodGrade.BAD, badge.grade)
+        assertEquals("闷住了", badge.detail)
     }
 }

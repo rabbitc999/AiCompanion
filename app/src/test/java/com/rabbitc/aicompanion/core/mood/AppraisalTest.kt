@@ -23,17 +23,4 @@ class AppraisalTest {
         assertFalse(Appraisal.isSoothing("今天天气不错"))
         assertFalse(Appraisal.isHurtful("我们周末去哪儿"))
     }
-
-    @Test
-    fun `沉默时正在输入不该出现`() {
-        val state = MoodState(
-            at = 0, v = -0.7, a = 0.8, tension = 0.9, why = "不在乎", cause = "对方",
-            silence = SilenceState(
-                active = true, startedAt = 0, endsAt = 600_000,
-                sootheCount = 0, severity = 0.8, recovering = false,
-            ),
-        )
-        assertTrue(SilenceController.isSilent(state, enabled = true))
-        assertFalse(SilenceController.isSilent(state, enabled = false)) // 默认关
-    }
 }
