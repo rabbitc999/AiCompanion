@@ -103,7 +103,7 @@ python tools/release.py --tag vX.Y.Z --notes-file ... --dry-run   # 先 dry-run
 - **发布前必须过一遍 CI 门禁**：本地跑 `python tools/ci_gate.py` 全绿（GitHub Actions `.github/workflows/ci.yml` 用 `--online` 跑同一脚本：密钥扫描、版本文档一致、CLI 单测、Lua JNI 冒烟、插件测试与 release 字节码编译、App 单测）；`tools/release.py` 默认会先自动跑一遍，失败直接停止，只有紧急情况才允许 `--skip-gate`。别跳过门禁直接发版。
 - 改 JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板 / 上下文跑 `PromptAssemblerTest`、`TemplateEngineTest`、`DshContextRegressionTest`。
 - 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判或刷「对不起」哄好查 `IntentAppraisal` 与 `RepairEvidence`（改一端须同步 `cli/src/intent.rs` / `cli/src/mood.rs`）。
-- 文档只留当前用法；历史看 `git log`，旧笔记在 `doc/archive/`。
+- 文档只留当前用法；历史看 `git log`。
 
 ## 文档与提交规范
 
