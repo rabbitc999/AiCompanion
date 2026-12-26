@@ -128,8 +128,14 @@ fn resolve_character(st: &AppState, body: &Value) -> Result<String> {
 /// 粗略 token 估算（仅用于填充 OpenAI 响应的 usage 字段，不参与内核计费或上下文裁剪）。
 fn est_tokens(text: &str) -> u64 { ((text.chars().count() + 3) / 4) as u64 }
 
-/// 组装非流式 `chat.completion` 响应体。
-fn completion_response(id: &str, created: i64, model: &str, text: &str, prompt: u64) -> Value {
+/// 组装非流式 `chat.completion` 响应体；`reasoning` 仅落在 JSON 的 `reasoning_content`，
+/// 不混入 `content`，因此任何聊天界面都不会把思维链显示出来。
+fn completion_response(id: &str, created: i64, model: &str, text: &str, reasoning: &str, prompt: u64) -> Value {
+    let message = if reasoning.is_empty() {
+        json!({ "role": "assistant", "content": text })
+    } else {
+        json!({ "role": "assistant", "content": text, "reasoning_content": reasoning })
+    };
     json!({
         "id": id,
         "object": "chat.completion",
@@ -137,7 +143,7 @@ fn completion_response(id: &str, created: i64, model: &str, text: &str, prompt: 
         "model": model,
         "choices": [{
             "index": 0,
-            "message": { "role": "assistant", "content": text },
+            "message": message,
             "finish_reason": "stop"
         }],
         "usage": {
@@ -209,7 +215,7 @@ pub async fn chat_completions(State(st): State<AppState>, Json(body): Json<Value
         };
         let id = format!("chatcmpl-{:x}", rand::random::<u64>());
         return (StatusCode::OK, Json(completion_response(
-            &id, created, &model, &outcome.text, prompt,
+            &id, created, &model, &outcome.text, &outcome.reasoning, prompt,
         ))).into_response();
     }
 

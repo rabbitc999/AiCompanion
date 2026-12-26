@@ -17,7 +17,7 @@ path = "src/main.rs"
 # Lua 运行时：vendored 自带 Lua 5.4 源码，Windows 上不依赖外部 DLL；send 让每实例可跨任务持有。
 mlua = { version = "0.10", features = ["lua54", "vendored", "serialize", "send"] }
 # 异步运行时 + HTTP：chat 流式输出、插件网络与本地 API / QQ 共用。
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util", "io-std", "sync", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "io-util", "io-std", "sync", "net", "signal", "process", "fs"] }
 reqwest = { version = "0.12", features = ["json", "stream"] }
 futures = "0.3"
 # 配置 / 序列化。

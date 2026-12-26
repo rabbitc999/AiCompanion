@@ -117,13 +117,99 @@ impl ToolDef {
 }
 
 /// 一次请求的结果：正文 + 工具调用 + 思考长度。
-/// `reasoning_chars` 只用于识别「推理模型思考了却没产出正文」，不参与提示词或展示。
+/// `reasoning` / `reasoning_chars` 只用于 JSON 存储与识别「推理模型思考了却没产出正文」，
+/// 不参与提示词或聊天展示（无论远端还是本机模型）。
 #[derive(Debug, Clone, Default)]
 pub struct Reply {
     pub text: String,
     pub tool_calls: Vec<ToolCall>,
     pub finish_reason: Option<String>,
+    pub reasoning: String,
     pub reasoning_chars: usize,
+}
+
+/// 本机模型下发到 OpenAI 兼容协议的策略，由 `local_llm::policy_for` 生成。
+///
+/// 云端服务商保持全默认（不注入任何本机专属字段），避免影响既有线上链路。
+#[derive(Debug, Clone)]
+pub struct LocalPolicy {
+    /// 是否处于本机模型模式。
+    pub enabled: bool,
+    /// 是否允许 `response_format=json_object`（超小模型自动降级为文本容错）。
+    pub allow_json_mode: bool,
+    /// 是否允许暴露插件工具定义。
+    pub allow_tools: bool,
+    /// 是否把稳定区 system 消息并入首条用户消息（仅用于模板不支持 system 角色的模型）。
+    pub fold_system_into_user: bool,
+    /// 是否合并相邻 user 消息（DeepSeek-R1-Distill 等模板不插轮次分隔符，连续 user 会导致提示词回显）。
+    pub merge_consecutive_user_messages: bool,
+    /// 是否开启思考；关闭时通过 `chat_template_kwargs` 通知支持该变量的模板。
+    pub thinking: bool,
+    /// 推理 token 预算；0=关闭思考，-1=不限。
+    pub reasoning_budget: i64,
+}
+
+impl Default for LocalPolicy {
+    fn default() -> Self {
+        Self {
+            enabled: false, allow_json_mode: true, allow_tools: true,
+            fold_system_into_user: false, merge_consecutive_user_messages: false,
+            thinking: true, reasoning_budget: -1,
+        }
+    }
+}
+
+/// 把开头的 system 消息并入首条用户消息，供不使用 system prompt 的模型家族使用。
+pub fn fold_system_into_user(messages: &[Message]) -> Vec<Message> {
+    let mut systems = Vec::new();
+    let mut rest = Vec::new();
+    for m in messages {
+        match m.role {
+            Role::System => systems.push(m.text().to_string()),
+            _ => rest.push(m.clone()),
+        }
+    }
+    if systems.is_empty() { return messages.to_vec(); }
+    let block = format!("[角色与对话规则]\n{}\n\n[本轮消息]\n", systems.join("\n\n"));
+    if let Some(first_user) = rest.iter_mut().find(|m| m.role == Role::User) {
+        let old = first_user.content.clone().unwrap_or_default();
+        first_user.content = Some(format!("{block}{old}"));
+    } else {
+        rest.insert(0, Message::user(block));
+    }
+    rest
+}
+
+/// 合并相邻 user 消息为单条，避免提示词回显。
+///
+/// DeepSeek-R1-Distill-Qwen 的 GGUF chat template 对每条 user 直接输出
+/// `<｜User｜>` + content、中间不插 `<｜end▁of▁sentence｜>`；动态快照、时间块、
+/// 当前消息若拆成三条连续 user，模型会把 `<system-reminder>` 当成待续写的提示词，
+/// 把整段规则原样吐回来（实测被拆成多条 QQ 气泡）。合并后每轮只有一条 user，
+/// 与手机端 `DshContext.completeTurns` 的连续 user 合并口径一致。
+pub fn merge_consecutive_user_messages(messages: &[Message]) -> Vec<Message> {
+    let mut out: Vec<Message> = Vec::with_capacity(messages.len());
+    for m in messages {
+        if m.role == Role::User {
+            if let Some(last) = out.last_mut() {
+                if last.role == Role::User {
+                    let prev = last.text().to_string();
+                    let next = m.text();
+                    last.content = Some(if prev.trim().is_empty() {
+                        next.to_string()
+                    } else if next.trim().is_empty() {
+                        prev
+                    } else {
+                        format!("{prev}\n\n{next}")
+                    });
+                    last.images.extend(m.images.iter().cloned());
+                    continue;
+                }
+            }
+        }
+        out.push(m.clone());
+    }
+    out
 }
 
 // ---------- 请求体 ----------
@@ -144,6 +230,12 @@ struct ChatRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
     stream: bool,
+    /// 本机思考模型的模板变量（如 Qwen3 的 `enable_thinking`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chat_template_kwargs: Option<serde_json::Value>,
+    /// 本机推理预算（llama-server 支持时按请求下发）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_budget: Option<i64>,
 }
 
 /// 把内部消息转成请求 JSON（有图 → 多模态 content parts）。
@@ -204,6 +296,10 @@ pub struct AiClient {
     /// 推理模型（如 deepseek-flash）常把 token 全花在 reasoning_content 上、正文只回空白，
     /// 每轮都重试会白等一两倍时间；命中一次就在本进程内对该模型关闭 JSON 模式。
     json_mode_blocked: std::sync::RwLock<std::collections::HashSet<String>>,
+    /// 本机模型策略（云端模式下为默认值，不注入任何本机字段）。
+    local: std::sync::RwLock<LocalPolicy>,
+    /// 本机回环端点允许空 api_key（llama-server 默认无需鉴权）。
+    allow_empty_key: bool,
 }
 
 impl AiClient {
@@ -211,16 +307,30 @@ impl AiClient {
     /// 失败原因：HTTP 客户端构建失败。
     pub fn new(cfg: &crate::config::ApiConfig) -> Result<Self> {
         let timeout = Duration::from_secs(cfg.timeout_secs.max(1));
+        let base_url = cfg.base_url.trim_end_matches('/').trim_end_matches("/chat/completions").to_string();
+        let allow_empty_key = is_loopback_url(&base_url);
         Ok(Self {
             http: reqwest::Client::builder().timeout(timeout).build()?,
-            base_url: cfg.base_url.trim_end_matches('/').trim_end_matches("/chat/completions").to_string(),
+            base_url,
             api_key: cfg.api_key.clone(),
             model: std::sync::RwLock::new(cfg.model.clone()),
             temperature: cfg.temperature.clamp(0.0, 2.0),
             max_tokens: cfg.max_tokens,
             stream: cfg.stream,
             json_mode_blocked: std::sync::RwLock::new(std::collections::HashSet::new()),
+            local: std::sync::RwLock::new(LocalPolicy::default()),
+            allow_empty_key,
         })
+    }
+
+    /// 下发本机模型策略（由 `/local use` 或启动时的 `[local]` 配置调用）。
+    pub fn set_local_policy(&self, policy: LocalPolicy) {
+        if let Ok(mut p) = self.local.write() { *p = policy; }
+    }
+
+    /// 读取当前本机策略的快照。
+    pub fn local_policy(&self) -> LocalPolicy {
+        self.local.read().map(|p| p.clone()).unwrap_or_default()
     }
 
     /// 读取当前模型名；锁被占用时返回空串。
@@ -272,13 +382,33 @@ impl AiClient {
     where
         F: FnMut(&str),
     {
-        if self.api_key.trim().is_empty() {
+        if self.api_key.trim().is_empty() && !self.allow_empty_key {
             return Err(anyhow!("未配置 API Key：在 config.toml 里填 api.api_key，或设 AI_REPLY_API_KEY"));
         }
         if let Some(c) = cancel {
             if c.is_cancelled() { return Err(crate::cancel::CancelledError.into()); }
         }
-        let json_mode = std::env::var("AI_REPLY_NO_JSON_MODE").map(|v| v != "1").unwrap_or(true)
+        let policy = self.local_policy();
+        // 稳定区并入首条用户消息（仅模板不支持 system 角色时）；
+        // 本机链路统一合并相邻 user 消息，避免 R1-Distill 模板把连续 user 拼成一段待续写提示词。
+        let prepared;
+        let merged;
+        let messages: &[Message] = if policy.fold_system_into_user {
+            prepared = fold_system_into_user(messages);
+            if policy.merge_consecutive_user_messages {
+                merged = merge_consecutive_user_messages(&prepared);
+                &merged
+            } else {
+                &prepared
+            }
+        } else if policy.merge_consecutive_user_messages {
+            merged = merge_consecutive_user_messages(messages);
+            &merged
+        } else {
+            messages
+        };
+        let json_mode = policy.allow_json_mode
+            && std::env::var("AI_REPLY_NO_JSON_MODE").map(|v| v != "1").unwrap_or(true)
             && std::env::var("AI_REPLY_JSON_MODE").map(|v| v != "0").unwrap_or(true)
             && self.json_mode_allowed();
         let mut result = match self.round_once(messages, tools, on_delta, cancel, json_mode).await {
@@ -321,6 +451,17 @@ impl AiClient {
             eprintln!("[warn] response_format=json_object 下持续空内容，关闭 JSON 模式重试");
             on_delta("");
             result = self.round_once(messages, tools, on_delta, cancel, false).await;
+        }
+        // 模型把 `<system-reminder>` / 关系与情绪规则原样吐回：先关 JSON 模式重试一次，
+        // 仍回显则丢弃本轮产出，避免提示词泄漏到 QQ / 微信并被写进历史。
+        if matches!(&result, Ok(r) if crate::reply::is_prompt_leak(&r.text)) {
+            eprintln!("[warn] 检测到模型回显提示词，关闭 JSON 模式重试一次");
+            on_delta("");
+            result = self.round_once(messages, tools, on_delta, cancel, false).await;
+            if matches!(&result, Ok(r) if crate::reply::is_prompt_leak(&r.text)) {
+                eprintln!("[warn] 模型仍回显提示词，本轮不发送任何内容");
+                result = Ok(Reply::default());
+            }
         }
         result
     }
@@ -395,15 +536,40 @@ impl AiClient {
     }
 
     /// 组装请求体：工具为空时省略 tools 字段，max_tokens 为 0 时省略。
+    /// 本机模式下按能力等级裁剪工具 / JSON 约束，并附加思考与推理预算字段。
     fn request_body<'a>(&'a self, messages: &'a [Message], tools: &'a [ToolDef], stream: bool, json_mode: bool) -> ChatRequest<'a> {
+        let policy = self.local_policy();
+        let (chat_template_kwargs, reasoning_budget) = if policy.enabled {
+            let kwargs = if !policy.thinking {
+                Some(serde_json::json!({ "enable_thinking": false }))
+            } else { None };
+            // R1-Distill 模板没有 enable_thinking 变量：关思考时同时按请求把预算压到 0。
+            let effective_budget = if !policy.thinking && policy.fold_system_into_user {
+                0
+            } else {
+                policy.reasoning_budget
+            };
+            let budget = if effective_budget >= 0 { Some(effective_budget) } else { None };
+            (kwargs, budget)
+        } else {
+            (None, None)
+        };
+        // llama.cpp 不允许 response_format 与 tools 同时出现（400: Cannot use
+        // response_format or json_schema with tools）。本机模式下同时启用两者时
+        // 优先保留插件工具，JSON 输出约束由提示词与文本容错解析兜底。
+        let tools_value = if tools.is_empty() || !policy.allow_tools { None } else { Some(tools) };
+        let want_json = json_mode && policy.allow_json_mode
+            && !(policy.enabled && tools_value.is_some());
         ChatRequest {
             model: self.model(),
             messages: messages.iter().map(message_to_request_json).collect(),
-            tools: if tools.is_empty() { None } else { Some(tools) },
-            response_format: if json_mode { Some(serde_json::json!({ "type": "json_object" })) } else { None },
+            tools: tools_value,
+            response_format: if want_json { Some(serde_json::json!({ "type": "json_object" })) } else { None },
             temperature: self.temperature,
             max_tokens: if self.max_tokens > 0 { Some(self.max_tokens) } else { None },
             stream,
+            chat_template_kwargs,
+            reasoning_budget,
         }
     }
 
@@ -411,20 +577,36 @@ impl AiClient {
     /// 摘要属于这段关系，用当前模型即可；max_tokens 由调用方按目标 Token 给。
     /// `thinking_mode`：1 = 显式关思考，2 = 开思考，0 = 不发送该字段（与手机端一致）。
     pub async fn complete(&self, messages: &[Message], max_tokens: u32, thinking_mode: i32) -> Result<String> {
-        if self.api_key.trim().is_empty() {
+        if self.api_key.trim().is_empty() && !self.allow_empty_key {
             return Err(anyhow!("未配置 API Key：无法调用摘要"));
         }
+        let policy = self.local_policy();
+        let effective_messages = if policy.fold_system_into_user {
+            fold_system_into_user(messages)
+        } else {
+            messages.to_vec()
+        };
         let mut body = serde_json::json!({
             "model": self.model(),
-            "messages": messages,
+            "messages": effective_messages,
             "temperature": 0.3,
             "max_tokens": max_tokens,
             "stream": false,
         });
-        match thinking_mode {
-            1 => { body["thinking"] = serde_json::json!({ "type": "disabled" }); }
-            2 => { body["thinking"] = serde_json::json!({ "type": "enabled" }); }
-            _ => {}
+        if policy.enabled {
+            // 摘要压缩是角色级开关：thinking_mode 1=关思考，2=开思考，0=跟随服务端默认。
+            if thinking_mode == 1 {
+                body["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": false });
+                body["reasoning_budget"] = serde_json::json!(0);
+            } else if policy.reasoning_budget >= 0 && thinking_mode == 2 {
+                body["reasoning_budget"] = serde_json::json!(policy.reasoning_budget);
+            }
+        } else {
+            match thinking_mode {
+                1 => { body["thinking"] = serde_json::json!({ "type": "disabled" }); }
+                2 => { body["thinking"] = serde_json::json!({ "type": "enabled" }); }
+                _ => {}
+            }
         }
         let resp = self.http.post(self.url()).bearer_auth(&self.api_key).json(&body).send().await
             .context("摘要请求失败")?;
@@ -457,9 +639,16 @@ impl AiClient {
         let choice = body.choices.into_iter().next().ok_or_else(|| anyhow!("响应里没有 choices"))?;
         let mut reply = Reply { finish_reason: choice.finish_reason, ..Default::default() };
         if let Some(msg) = choice.message {
-            reply.text = msg.content.unwrap_or_default();
+            let (inline_think, clean) = crate::reply::split_thinking(&msg.content.unwrap_or_default());
+            reply.text = clean;
             reply.tool_calls = msg.tool_calls.unwrap_or_default();
-            reply.reasoning_chars = msg.reasoning_content.as_deref().map(|s| s.chars().count()).unwrap_or(0);
+            let mut reasoning = msg.reasoning_content.unwrap_or_default();
+            if !inline_think.is_empty() {
+                if !reasoning.is_empty() { reasoning.push('\n'); }
+                reasoning.push_str(&inline_think);
+            }
+            reply.reasoning_chars = reasoning.chars().count();
+            reply.reasoning = reasoning;
         }
         on_delta(&reply.text);
         Ok(reply)
@@ -520,7 +709,7 @@ impl AiClient {
                 }
             }
         }
-        Ok(Reply { text, tool_calls, finish_reason, reasoning_chars })
+        Ok(Reply { text, tool_calls, finish_reason, reasoning: String::new(), reasoning_chars })
     }
 }
 
@@ -664,6 +853,12 @@ struct StreamFunction {
     arguments: Option<String>,
 }
 
+/// 判断端点是否为本机回环地址（本机模型无需真实 API Key）。
+pub fn is_loopback_url(base_url: &str) -> bool {
+    let s = base_url.trim().to_ascii_lowercase();
+    s.starts_with("http://127.0.0.1") || s.starts_with("http://localhost") || s.starts_with("http://[::1]")
+}
+
 /// 粗略 Token 估算：中文约 1 字 1 token，英文约 4 字符 1 token。
 /// CLI 只用来提示上下文长度，不用于计费。
 pub fn estimate_tokens(text: &str) -> usize {
@@ -778,5 +973,109 @@ mod tests {
         assert_eq!(deltas, vec!["嗯", "好"]);
         assert_eq!(reasoning, 1);
         assert_eq!(finish.as_deref(), Some("stop"));
+    }
+
+    /// 验证本机策略：折叠 system、裁剪工具与思考预算。
+    #[test]
+    fn local_policy_gates_request_body() {
+        let cfg = crate::config::ApiConfig {
+            base_url: "http://127.0.0.1:8080/v1".into(),
+            api_key: String::new(),
+            model: "qwen3-4b".into(),
+            temperature: 0.6, max_tokens: 1024, stream: false, timeout_secs: 30,
+        };
+        let client = AiClient::new(&cfg).unwrap();
+        assert!(client.allow_empty_key);
+        client.set_local_policy(LocalPolicy {
+            enabled: true, allow_json_mode: false, allow_tools: false,
+            fold_system_into_user: true, merge_consecutive_user_messages: true,
+            thinking: false, reasoning_budget: 0,
+        });
+        let msgs = vec![Message::system("你是军师"), Message::user("怎么回老板")];
+        let tools = vec![ToolDef::new("clock", "时间", serde_json::json!({}))];
+        let folded = fold_system_into_user(&msgs);
+        let body = client.request_body(&folded, &tools, false, true);
+        let json = serde_json::to_value(&body).unwrap();
+        assert!(json.get("tools").is_none());
+        assert!(json.get("response_format").is_none());
+        assert_eq!(json["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(json["reasoning_budget"], 0);
+        assert!(json["messages"][0]["content"].as_str().unwrap().contains("你是军师"));
+        assert_eq!(json["messages"].as_array().unwrap().len(), 1);
+    }
+
+    /// 验证本机模型同时允许工具与 JSON 时，不会同时发送两者（llama.cpp 限制）。
+    #[test]
+    fn local_policy_drops_json_format_when_tools_present() {
+        let cfg = crate::config::ApiConfig {
+            base_url: "http://127.0.0.1:8080/v1".into(),
+            api_key: String::new(),
+            model: "deepseek-r1-distill-qwen-7b-q4_k_m".into(),
+            temperature: 0.6, max_tokens: 0, stream: false, timeout_secs: 30,
+        };
+        let client = AiClient::new(&cfg).unwrap();
+        client.set_local_policy(LocalPolicy {
+            enabled: true, allow_json_mode: true, allow_tools: true,
+            fold_system_into_user: true, merge_consecutive_user_messages: true,
+            thinking: true, reasoning_budget: 4096,
+        });
+        let msgs = vec![Message::user("怎么回老板")];
+        let tools = vec![ToolDef::new("clock", "时间", serde_json::json!({}))];
+        let with_tools = serde_json::to_value(client.request_body(&msgs, &tools, false, true)).unwrap();
+        assert!(with_tools.get("tools").is_some());
+        assert!(with_tools.get("response_format").is_none());
+        let without_tools = serde_json::to_value(client.request_body(&msgs, &[], false, true)).unwrap();
+        assert_eq!(without_tools["response_format"]["type"], "json_object");
+    }
+
+    /// 验证相邻 user 消息合并，避免 R1-Distill 模板把动态快照拼成待续写提示词。
+    #[test]
+    fn merge_consecutive_user_messages_keeps_single_turn() {
+        let msgs = vec![
+            Message::system("稳定设定"),
+            Message::user("上一轮"),
+            Message::assistant("上一答"),
+            Message::user("<system-reminder>动态上下文</system-reminder>"),
+            Message::user("<system-reminder>时间块</system-reminder>"),
+            Message::user("嘿嘿"),
+        ];
+        let merged = merge_consecutive_user_messages(&msgs);
+        assert_eq!(merged.len(), 4);
+        assert_eq!(merged[0].role, Role::System);
+        assert_eq!(merged[3].role, Role::User);
+        let content = merged[3].text();
+        assert!(content.contains("动态上下文"));
+        assert!(content.contains("时间块"));
+        assert!(content.ends_with("嘿嘿"));
+    }
+
+    /// 验证云端默认策略不注入本机专属字段。
+    #[test]
+    fn cloud_policy_keeps_wire_shape_unchanged() {
+        let cfg = crate::config::ApiConfig {
+            base_url: "https://api.example.com/v1".into(),
+            api_key: "sk-test".into(),
+            model: "gpt-4o-mini".into(),
+            temperature: 0.7, max_tokens: 0, stream: false, timeout_secs: 30,
+        };
+        let client = AiClient::new(&cfg).unwrap();
+        assert!(!client.allow_empty_key);
+        let msgs = vec![Message::system("sys"), Message::user("hi")];
+        let tools = vec![ToolDef::new("clock", "时间", serde_json::json!({}))];
+        let json = serde_json::to_value(client.request_body(&msgs, &tools, false, true)).unwrap();
+        assert!(json.get("chat_template_kwargs").is_none());
+        assert!(json.get("reasoning_budget").is_none());
+        assert!(json.get("tools").is_some());
+        assert_eq!(json["response_format"]["type"], "json_object");
+        assert_eq!(json["messages"].as_array().unwrap().len(), 2);
+    }
+
+    /// 验证回环地址识别。
+    #[test]
+    fn loopback_url_detection() {
+        assert!(is_loopback_url("http://127.0.0.1:8080/v1"));
+        assert!(is_loopback_url("http://localhost:8080/v1"));
+        assert!(!is_loopback_url("https://127.0.0.1/v1"));
+        assert!(!is_loopback_url("https://api.openai.com/v1"));
     }
 }

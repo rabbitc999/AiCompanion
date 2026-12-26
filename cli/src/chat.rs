@@ -47,6 +47,8 @@ pub struct TurnOutcome {
     pub image_paths: Vec<std::path::PathBuf>,
     /// 模型产出的文档文件（file[]）与 image[type=html] 落盘后的路径。
     pub file_paths: Vec<std::path::PathBuf>,
+    /// 思维链原文（可存 JSON，绝不进入聊天气泡与聊天展示）。
+    pub reasoning: String,
 }
 
 /// 一轮对话的输入：用户打的字 + 当前轮文件正文 + 当前轮图片（data URL）+ 落库展示文本。
@@ -285,6 +287,10 @@ impl CompanionEngine {
                 self.ai.chat_cancellable(&working, &tools, &mut on_delta, &cancel).await?
             };
             raw_reply = reply.text.clone();
+            // 思维链随 ai::Reply 一起带出，仅落 JSON，不进气泡。
+            if !reply.reasoning.is_empty() {
+                outcome.reasoning = reply.reasoning.clone();
+            }
             if std::env::var("AI_REPLY_DEBUG_RAW").map(|v| v == "1").unwrap_or(false) {
                 eprintln!("[debug] round={round} text_len={} tool_calls={} head={:?}",
                     reply.text.len(), reply.tool_calls.len(),
@@ -353,7 +359,13 @@ impl CompanionEngine {
         }
 
         // ---- 4. 解析最终回复 ----
-        let reply = direct.unwrap_or_else(|| reply::parse(&raw_reply));
+        // 思维链只留 JSON（`reasoning_content`），不参与气泡拆分与上屏。
+        let (raw_think, display_raw) = reply::split_thinking(&raw_reply);
+        let reply = direct.unwrap_or_else(|| reply::parse(&display_raw));
+        if !raw_think.is_empty() {
+            if !outcome.reasoning.is_empty() { outcome.reasoning.push('\n'); }
+            outcome.reasoning.push_str(&raw_think);
+        }
         outcome.text = reply.text.clone();
         outcome.bubbles = reply::bubbles(&reply.text, 6);
 
@@ -450,8 +462,14 @@ impl CompanionEngine {
                 }
             }
         }
-        for part in &display_parts {
-            self.session.messages.push(stored_message(Message::assistant(part), now)?);
+        for (i, part) in display_parts.iter().enumerate() {
+            let mut stored = stored_message(Message::assistant(part), now)?;
+            // 思维链只写进 session.json 的 reasoning_content 字段；不进 content，
+            // 因此既不会显示到 QQ / 微信，也不会在下一轮被拼进模型上下文。
+            if i == 0 && !outcome.reasoning.is_empty() {
+                stored["reasoning_content"] = serde_json::json!(outcome.reasoning);
+            }
+            self.session.messages.push(stored);
         }
 
         // 滚动摘要固定全局启用（与手机端一致）：基于已落库的完整历史判断（rollIfDue 在 persistReply 之后）

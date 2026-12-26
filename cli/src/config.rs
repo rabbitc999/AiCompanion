@@ -35,6 +35,12 @@ pub struct Config {
     /// 限流 / 风控时的持久化待发队列（QQ 与微信共用）。
     #[serde(default)]
     pub outbox: crate::outbox::OutboxConfig,
+    /// 手机 OpenAI 兼容端点（独立端口，与管理 API 互斥）。
+    #[serde(default)]
+    pub openai: OpenAiServerConfig,
+    /// 本机模型部署（llama.cpp / llama-server）：运行时探测、权重路径与进程托管。
+    #[serde(default)]
+    pub local: LocalConfig,
     /// plugin id → 插件配置（enabled + 自定义 settings）。
     #[serde(default)]
     pub plugins: HashMap<String, PluginConfig>,
@@ -234,6 +240,30 @@ impl Default for ServerConfig {
     }
 }
 
+/// 手机 OpenAI 兼容端点：物理隔离出独立端口，只暴露 `POST /chat/completions`，
+/// 手机端 Base URL 直接填 `http://<host>:<port>`（客户端自动补 `/chat/completions`）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct OpenAiServerConfig {
+    /// 是否启用独立 OpenAI 端点。
+    #[serde(default)]
+    pub enabled: bool,
+    /// 监听地址；默认 0.0.0.0 供手机局域网访问（仍受 Bearer token 保护）。
+    #[serde(default = "default_openai_bind")]
+    pub bind: String,
+    /// 端口；必须与管理 API 端口不同，否则启动报错。
+    #[serde(default = "default_openai_port")]
+    pub port: u16,
+}
+
+impl Default for OpenAiServerConfig {
+    fn default() -> Self {
+        Self { enabled: false, bind: default_openai_bind(), port: default_openai_port() }
+    }
+}
+
+fn default_openai_bind() -> String { "0.0.0.0".into() }
+fn default_openai_port() -> u16 { 8894 }
+
 /// 微信 ClawBot（iLink）通道配置。
 /// 登录后拿到的是个人 ClawBot 的 `bot_token`，不是 AppID/Secret；凭据只存在 `data_dir/weixin/credentials.json`。
 ///
@@ -380,6 +410,69 @@ pub struct ApiConfig {
     pub timeout_secs: u64,
 }
 
+/// 本机模型部署配置：将外部 llama-server 托管为本机 OpenAI 兼容端点。
+///
+/// 只保存参数与路径，不打包推理引擎与模型权重；`[api]` 由 `--local-setup` 或
+/// `/local use` 改写为 `127.0.0.1:<port>/v1`，从而复用现有 AiClient 全链路。
+#[derive(Debug, Clone, Deserialize)]
+pub struct LocalConfig {
+    /// 是否启用本机模型部署（为 true 时允许本地回环端点省略 api_key）。
+    #[serde(default)]
+    pub enabled: bool,
+    /// llama-server 路径；"auto" 表示按环境变量与 PATH 查找。
+    #[serde(default = "default_local_runtime")]
+    pub runtime: String,
+    /// 当前 GGUF 权重路径（相对路径解析到当前工作目录）。
+    #[serde(default)]
+    pub model_path: String,
+    /// 指定后端设备名（来自 --list-devices）；空表示自动选择。
+    #[serde(default)]
+    pub devices: Vec<String>,
+    /// 卸载到 GPU 的层数：-1=all，0=纯 CPU，N=指定层数。
+    #[serde(default = "default_local_n_gpu_layers")]
+    pub n_gpu_layers: i32,
+    /// 上下文长度（KV cache 大小，直接决定显存占用）。
+    #[serde(default = "default_local_ctx_size")]
+    pub ctx_size: u32,
+    /// 是否启用 Flash Attention（省显存，张量并行 / 量化 KV 需要）。
+    #[serde(default = "default_true")]
+    pub flash_attn: bool,
+    /// 是否默认开启模型思考（Qwen3 / DeepSeek-R1-Distill）。
+    #[serde(default = "default_true")]
+    pub thinking: bool,
+    /// 推理 token 预算；0=关闭思考，-1=不限。
+    #[serde(default = "default_local_reasoning_budget")]
+    pub reasoning_budget: i64,
+    /// llama-server 监听端口（固定只绑 127.0.0.1，被占用时自动顺延）。
+    #[serde(default = "default_local_port")]
+    pub port: u16,
+    /// CLI 启动时自动拉起 llama-server（若 /health 已有服务则直接接管）。
+    #[serde(default = "default_true")]
+    pub auto_start: bool,
+    /// 模型加载等待上限（秒）：大模型从磁盘 mmap 到显存可能需要几分钟。
+    #[serde(default = "default_local_startup_timeout")]
+    pub startup_timeout_secs: u64,
+}
+
+impl Default for LocalConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            runtime: default_local_runtime(),
+            model_path: String::new(),
+            devices: Vec::new(),
+            n_gpu_layers: default_local_n_gpu_layers(),
+            ctx_size: default_local_ctx_size(),
+            flash_attn: true,
+            thinking: true,
+            reasoning_budget: default_local_reasoning_budget(),
+            port: default_local_port(),
+            auto_start: true,
+            startup_timeout_secs: default_local_startup_timeout(),
+        }
+    }
+}
+
 /// 应用行为配置：系统提示词、历史上限、会话与插件目录。
 #[derive(Debug, Clone, Deserialize)]
 pub struct AppConfig {
@@ -502,6 +595,18 @@ fn default_weixin_chunk() -> usize { 1500 }
 fn default_weixin_interval() -> u64 { 2000 }
 /// 微信长轮询超时（毫秒）。
 fn default_weixin_poll_timeout() -> u64 { 35_000 }
+/// 本机推理运行时默认自动查找。
+fn default_local_runtime() -> String { "auto".into() }
+/// 默认把全部层卸载到 GPU。
+fn default_local_n_gpu_layers() -> i32 { -1 }
+/// 本机默认上下文长度。
+fn default_local_ctx_size() -> u32 { 8192 }
+/// 本机默认推理预算（防止小模型把 max_tokens 烧光在思考里）。
+fn default_local_reasoning_budget() -> i64 { 4096 }
+/// llama-server 默认端口（显式传给 --port，不依赖二进制版本默认值）。
+fn default_local_port() -> u16 { 8080 }
+/// 模型加载等待上限（秒）。
+fn default_local_startup_timeout() -> u64 { 180 }
 
 // ---- Default 实现 ----
 
@@ -521,7 +626,9 @@ impl Default for Config {
             qq: QqConfig::default(),
             server: ServerConfig::default(),
             weixin: WeixinConfig::default(),
+            openai: OpenAiServerConfig::default(),
             outbox: crate::outbox::OutboxConfig::default(),
+            local: LocalConfig::default(),
             plugins: HashMap::new(),
         }
     }
@@ -595,6 +702,15 @@ impl Config {
         if let Ok(v) = std::env::var("WEIXIN_DEFAULT_CHARACTER") {
             if !v.trim().is_empty() { self.weixin.default_character = v.trim().to_string(); }
         }
+        if let Ok(v) = std::env::var("AI_REPLY_LLAMA_SERVER") {
+            if !v.trim().is_empty() { self.local.runtime = v.trim().to_string(); }
+        }
+        if let Ok(v) = std::env::var("AI_REPLY_LOCAL_MODEL") {
+            if !v.trim().is_empty() {
+                self.local.model_path = v.trim().to_string();
+                self.local.enabled = true;
+            }
+        }
         if let Ok(v) = std::env::var("AI_REPLY_BASE_URL") { self.api.base_url = v; }
         if let Ok(v) = std::env::var("AI_REPLY_MODEL") { self.api.model = v; }
         if let Ok(v) = std::env::var("AI_REPLY_TEMPERATURE") {
@@ -625,9 +741,17 @@ impl Config {
         }
     }
 
+    /// 判断 API 端点是否指向本机回环地址（本机模型无需真实 API Key）。
+    pub fn is_local_endpoint(&self) -> bool {
+        let base = self.api.base_url.trim().to_lowercase();
+        (base.starts_with("http://127.0.0.1") || base.starts_with("http://localhost")
+            || base.starts_with("http://[::1]"))
+            && (self.local.enabled || self.local.model_path.trim().len() > 0)
+    }
+
     /// 缺 Key / 端点非法时给出可操作报错，而不是等到第一次请求才失败。
     pub fn validate(&self) -> Result<()> {
-        if self.api.api_key.trim().is_empty() {
+        if self.api.api_key.trim().is_empty() && !self.is_local_endpoint() {
             anyhow::bail!("缺少 API Key：在 config.toml 的 [api].api_key 填写，或设置环境变量 AI_REPLY_API_KEY");
         }
         if !(self.api.base_url.starts_with("https://") || self.api.base_url.starts_with("http://")) {

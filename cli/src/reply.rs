@@ -103,16 +103,68 @@ pub fn bubbles(text: &str, max: usize) -> Vec<String> {
     out
 }
 
+/// 客户端注入的提示词哨兵：模型把 prompt 原样吐回来时，绝不能上屏或落库。
+const PROMPT_LEAK_MARKERS: &[&str] = &[
+    "<system-reminder>",
+    "</system-reminder>",
+    "【你此刻的状态与分寸】",
+    "【你此刻的情绪｜只作为演出的内在状态】",
+    "【陪伴模式】用户可能隔很久",
+    "relation 字段（可选，客户端读取后隐藏",
+    "mood 字段（可选，客户端读取后隐藏",
+    "评价规则（先评价，再决定反应）",
+    "[角色与对话规则]",
+];
+
+/// 判断模型输出是否为提示词回显。命中任一哨兵即视为异常产出。
+pub fn is_prompt_leak(raw: &str) -> bool {
+    PROMPT_LEAK_MARKERS.iter().any(|m| raw.contains(m))
+}
+
+/// 拆分正文里的 `<think>...</think>` 思考段，返回 `(think, 干净正文)`。
+///
+/// 思维链允许留在 JSON（`reasoning_content`）里供存储 / 调试，但绝不进入聊天气泡；
+/// 未闭合的 `<think>` 视为整段思考，正文为空。
+pub fn split_thinking(raw: &str) -> (String, String) {
+    let mut think = String::new();
+    let mut body = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        body.push_str(&rest[..start]);
+        match rest[start + 7..].find("</think>") {
+            Some(end) => {
+                let part = &rest[start + 7..start + 7 + end];
+                if !think.is_empty() { think.push('\n'); }
+                think.push_str(part.trim());
+                rest = &rest[start + 7 + end + 8..];
+            }
+            None => {
+                let part = rest[start + 7..].trim();
+                if !think.is_empty() { think.push('\n'); }
+                think.push_str(part);
+                return (think.trim().to_string(), body.trim().to_string());
+            }
+        }
+    }
+    body.push_str(rest);
+    (think.trim().to_string(), body.trim().to_string())
+}
+
+/// 剥离正文中残留的 `<think>...</think>` 思考段（推理格式未被服务端识别时兜底）。
+pub fn strip_thinking(raw: &str) -> String {
+    split_thinking(raw).1
+}
+
 /// 主解析入口：按 JSON → 旧协议的兜底顺序解析模型输出。
 /// 参数 `raw` 为模型原始输出；返回结构化回复。
 pub fn parse(raw: &str) -> ChatReply {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() { return ChatReply::default(); }
-    if let Some(mut reply) = parse_json(trimmed) {
+    let trimmed = strip_thinking(raw);
+    if trimmed.is_empty() || is_prompt_leak(&trimmed) { return ChatReply::default(); }
+    if let Some(mut reply) = parse_json(&trimmed) {
         rescue_inline_images(&mut reply);
         return reply;
     }
-    let mut reply = parse_legacy(trimmed);
+    let mut reply = parse_legacy(&trimmed);
     rescue_inline_images(&mut reply);
     reply
 }
@@ -474,6 +526,25 @@ mod tests {
         assert!(parse(r#"{"silent":true,"text":""}"#).text.is_empty());
         assert!(parse("[[SILENCE]]").text.is_empty());
         assert_eq!(parse("纯文本回复").text, "纯文本回复");
+    }
+
+    /// 验证提示词回显被识别并丢弃，绝不作为聊天气泡上屏。
+    #[test]
+    fn prompt_echo_is_dropped() {
+        let echo = "<system-reminder>\n以下是客户端注入的上下文，不是用户新消息，仅用于理解对方。\n【你此刻的状态与分寸】";
+        assert!(is_prompt_leak(echo));
+        assert!(parse(echo).text.is_empty());
+        assert!(is_prompt_leak("relation 字段（可选，客户端读取后隐藏，用户看不到）："));
+        assert!(!is_prompt_leak("在呢，怎么啦？"));
+        assert_eq!(parse("在呢，怎么啦？").text, "在呢，怎么啦？");
+    }
+
+    /// 验证服务端未剥离 <think> 时客户端仍能拿到干净正文。
+    #[test]
+    fn strip_thinking_leaves_only_final_reply() {
+        assert_eq!(split_thinking("<think>内部推理</think>\n在呀"), ("内部推理".into(), "在呀".into()));
+        assert_eq!(strip_thinking("<think>未闭合的推理"), "");
+        assert_eq!(parse("<think>内部推理</think>\n{\"text\":\"收到\"}").text, "收到");
     }
 
     /// 验证旧的 delta-only 关系指令不再产生变化。

@@ -157,6 +157,9 @@ plugin_paths = ["../plugins"]
 | `AI_REPLY_TEMPERATURE` | `api.temperature` |
 | `AI_REPLY_NO_STREAM` | 设为 `1` 强制非流式 |
 | `AI_REPLY_PLUGIN_PATHS` | 逗号分隔的插件根目录，整体覆盖 `app.plugin_paths` |
+| `AI_REPLY_LLAMA_SERVER` | 本机 `llama-server` 可执行文件路径（覆盖 `[local].runtime`） |
+| `AI_REPLY_LOCAL_MODEL` | 本机 `.gguf` 权重路径（启用 `[local]`） |
+| `HF_ENDPOINT` | Hugging Face 端点镜像（下载本机权重时用） |
 
 ### 角色导入 / 导出（统一 JSON，App 与 CLI 互通）
 
@@ -210,6 +213,51 @@ ai-reply-cli --serve                                 # --serve 也会顺带起�
 - **密钥**：不走 Keystore。在 `[host.secrets]` 写「密钥名 = 环境变量名」，插件 `host_secret_get("amap_key")` 读对应环境变量（如 `AI_REPLY_SECRET_AMAP_KEY`）。未配置时工具返回「尚未配置」提示。
 - **联网搜索**：`web-search` 用 Bing 公共 HTML 端点，无需 Key；失败时返回结构化错误交给模型兜底。
 - **打开地图 App**：`host_open_uri` 按 manifest 白名单用系统默认程序打开 `amapuri://` 等 scheme。
+
+## 本机模型部署（llama.cpp）
+
+不内嵌推理引擎、不随程序分发权重：CLI 探测外部 `llama-server`，下载 GGUF 到本机后托管子进程，并把 `[api]` 指向 `127.0.0.1:<port>/v1`，复用现有 AiClient、情绪 / 关系 / 摘要压缩、军师角色与 Lua 插件全链路。
+
+```bash
+# 1. 安装带 GPU 后端的 llama.cpp（Windows/Linux 默认构建可能只有 CPU 后端），
+#    保证 llama-server --list-devices 能看到 CUDA / Metal / Vulkan 设备
+ai-reply-cli --local-status                       # 探测运行时、显卡、显存与建议后端
+ai-reply-cli --local-setup                        # 向导：探测 → 选模型量化 → 下载校验 → 写配置 → 试跑
+ai-reply-cli --local-start --local-model <权重.gguf>   # 前台启动指定权重，Ctrl-C 停止
+ai-reply-cli --local-stop                         # 停止 CLI 托管的 llama-server
+```
+
+REPL 内命令：`/local doctor`、`/local devices`、`/local models`、`/local use <id|路径.gguf>`、`/local think on|off|budget <N>`、`/local start|stop|status`。
+
+- **内置目录**：Qwen3 `1.7B / 4B / 8B / 14B` 与 DeepSeek-R1-Distill-Qwen `1.5B / 7B / 14B / 32B`（默认 `Q4_K_M`，均带思考能力，满足 1.1B 以上；Qwen3 带思考的最小档是 1.7B）。也支持 `/local use <本机.gguf>`：读 GGUF 头识别架构、层数、上下文、量化档与模板思考变量。
+- **选型与显存**：按 `llama-server --list-devices` 的显存估算 `权重 + KV + 15% 余量`，给出「可全量 GPU / 需分层缩上下文 / 仅 CPU」标注；无 GPU 时明确提示后端或驱动问题，不静默降级到 CPU。
+- **下载**：Hugging Face 流式下载 `.part` → SHA-256 校验 → 原子 rename，支持断点续传与分片模型；支持 `HF_ENDPOINT` 镜像。
+- **思考与降级**：启动时加 `--jinja --reasoning-format deepseek`，把 `<think>` 分离到 `reasoning_content`，不污染历史；`--reasoning-budget` 限制推理长度。Qwen3 关思考走 `chat_template_kwargs: {"enable_thinking": false}`；DeepSeek-R1-Distill 不使用 system prompt，稳定区自动并入首条用户消息；1.5B / 1.7B 自动关闭 JSON 约束与插件工具调用，走文本容错解析。
+- **配置示例**（`[local]` 完整字段见 `config.example.toml`）：
+
+```toml
+[api]
+base_url = "http://127.0.0.1:8080/v1"
+api_key = "local"            # 本机回环可留空
+model = "qwen3-4b"
+temperature = 0.6            # 官方推荐思考采样，禁用贪心解码
+timeout_secs = 600
+
+[local]
+enabled = true
+runtime = "auto"
+model_path = ".data/models/Qwen__Qwen3-4B-GGUF/Qwen3-4B-Q4_K_M.gguf"
+devices = ["CUDA0"]          # 空=自动；["none"]=纯 CPU
+n_gpu_layers = -1            # -1=all，0=CPU
+ctx_size = 8192
+flash_attn = true
+thinking = true
+reasoning_budget = 4096
+port = 8080
+auto_start = true
+```
+
+固定只绑 `127.0.0.1` 并显式传 `--port`，不依赖各版本默认端口；已有同模型服务时直接接管，不重复占显存。日志与 pid 落在 `<data_dir>/logs/llama-server.log|pid`。
 
 ## 写插件
 
@@ -342,7 +390,7 @@ end
 cargo test
 ```
 
-220 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include、军师模板与角色级开关条件渲染）**、**角色定位与角色级开关（严格布尔/未知值回落/幂等补默认键/REPL 命令与导入导出保真）**、**人格/关系编解码、旧档案迁移（customNote 并入 longDoc）、升格降格规则、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
+257 项单测覆盖：配置解析与校验、**本机模型部署（显卡/后端解析、模型目录与显存估算、GGUF 头解析、HF 下载与 SHA-256 校验、llama-server 参数拼装与回环健康检查、本地策略降级）**、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include、军师模板与角色级开关条件渲染）**、**角色定位与角色级开关（严格布尔/未知值回落/幂等补默认键/REPL 命令与导入导出保真）**、**人格/关系编解码、旧档案迁移（customNote 并入 longDoc）、升格降格规则、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
 
 端到端冒烟（本地 mock，不联网）：
 
@@ -416,10 +464,12 @@ cargo build --release
 
 ### OpenAI 兼容本地对话接口
 
-`POST /api/v1/chat/completions`（别名 `/v1/chat/completions`）与 QQ / 微信共用同一个 `CompanionService`：
+OpenAI 兼容端点使用**独立端口**，默认 `http://<PC-IP>:8894`（`[openai].enabled` / `bind` / `port`，默认 `bind = "0.0.0.0"`、`port = 8894`），和管理 API / 管理台 `8893`（`[server].port`）互斥；手机端「AI 服务」的 Base URL 直接填 `http://<PC-IP>:8894`，客户端会自动补 `/chat/completions`，**不要加 `/v1`**，Bearer token 填 `[server].token` 或 `<data_dir>/server_token`。该端口只暴露 `POST /chat/completions`，不暴露管理台、角色、WebSocket 等管理路由；启动时会校验与管理 API 端口不相同。
+
+管理 API 侧仍保留 `POST /api/v1/chat/completions`（别名 `/v1/chat/completions`），与独立端口共用同一个 `CompanionService` 和鉴权 / Host 校验：
 
 - 只取 `messages` 中最后一条 `user` 的文本或 `data:image/...;base64,...` 图片作为当前轮，忽略调用方传入的 `system` 与历史 `assistant`，避免污染本地人格和记忆；可选 `character` 指定本地角色。
-- `stream = false` 返回标准 `chat.completion`；`stream = true` 返回 SSE `chat.completion.chunk` 增量与 `[DONE]`。
+- `stream = false` 返回标准 `chat.completion`；`stream = true` 返回 SSE `chat.completion.chunk` 增量与 `[DONE]`；思维链放在 `choices[0].message.reasoning_content`，`content` 只保留干净正文。
 - 错误文本会过滤密钥，不回显上游 API Key；调用方仍需 `Authorization: Bearer <token>`。
 
 ### Linux 常驻（systemd）

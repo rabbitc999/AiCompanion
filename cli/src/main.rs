@@ -15,13 +15,14 @@
 //!   cargo run -- --serve --install-autostart   登记开机自启动后退出
 //!   cargo run -- --bridge              stdio JSON 帧桥（给其它语言宿主）
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use clap::Parser;
 use companion_core::ai::AiClient;
 use companion_core::backup;
 use companion_core::chat::CompanionEngine;
 use companion_core::companion;
 use companion_core::config::Config;
+use companion_core::local_llm;
 use companion_core::mood;
 use companion_core::persona;
 use companion_core::plugin::PluginManager;
@@ -31,7 +32,7 @@ use companion_core::summary;
 use companion_core::{ai, chat};
 use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// 命令行参数：配置文件、单次提问、模型、插件开关、角色操作与各运行模式。
@@ -91,6 +92,21 @@ struct Cli {
     /// Windows 下隐藏控制台窗口（仅在进程独占控制台时生效，从终端启动不会隐藏终端）。
     #[arg(long)]
     hide_console: bool,
+    /// 本机模型部署向导：探测显卡 → 选模型与量化 → 下载校验 → 写配置 → 试跑。
+    #[arg(long)]
+    local_setup: bool,
+    /// 打印本机模型环境诊断（llama-server 后端、显卡、显存与配置）。
+    #[arg(long)]
+    local_status: bool,
+    /// 前台启动本机 llama-server（Ctrl-C 停止，供其它程序复用）。
+    #[arg(long)]
+    local_start: bool,
+    /// 停止本机 llama-server（按 pid 文件）后退出。
+    #[arg(long)]
+    local_stop: bool,
+    /// 直接指定本机 GGUF 权重路径（覆盖 [local].model_path）。
+    #[arg(long)]
+    local_model: Option<PathBuf>,
 }
 
 /// 程序入口：运行主流程，出错时打印并退出码 1。
@@ -151,11 +167,68 @@ fn auto_launch_spec(cli: &Cli, cfg: &Config) -> Result<companion_core::autostart
     Ok(companion_core::autostart::LaunchSpec { workdir: cwd, program: exe, args, launcher })
 }
 
+/// 读取 pid 文件并停止 CLI 托管的 llama-server（外部接管的进程不碰）。
+fn stop_local_pid(cfg: &Config) -> Result<()> {
+    let pid_file = cfg.resolve_path(&cfg.app.data_dir).join("logs").join("llama-server.pid");
+    if !pid_file.is_file() {
+        println!("未找到本机模型进程记录：{}", pid_file.display());
+        return Ok(());
+    }
+    let content = std::fs::read_to_string(&pid_file)?.trim().to_string();
+    if content == "adopted" {
+        let _ = std::fs::remove_file(&pid_file);
+        println!("当前服务由外部程序启动，CLI 不停止它");
+        return Ok(());
+    }
+    let pid: u32 = content.parse().context("pid 文件内容非法")?;
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).status()?;
+        println!("停止 llama-server（PID {pid}）：{status}");
+    }
+    #[cfg(not(windows))]
+    {
+        let status = std::process::Command::new("kill").arg(pid.to_string()).status()?;
+        println!("停止 llama-server（PID {pid}）：{status}");
+    }
+    let _ = std::fs::remove_file(&pid_file);
+    Ok(())
+}
+
+/// 若启用了本机模型，按当前配置拉起服务并把本地策略下发给 AiClient。
+/// 返回的 `LocalRuntime` 必须由调用方持有到进程退出，Drop 时会自动清理子进程。
+async fn prepare_local_runtime(cfg: &mut Config, ai: &AiClient) -> Result<local_llm::LocalRuntime> {
+    let mut rt = local_llm::LocalRuntime::new(cfg.local.clone());
+    if !cfg.local.enabled || cfg.local.model_path.trim().is_empty() {
+        return Ok(rt);
+    }
+    let path = PathBuf::from(&cfg.local.model_path);
+    if !path.is_file() {
+        eprintln!("[local] 权重不存在：{}（跳过自动启动）", path.display());
+        return Ok(rt);
+    }
+    let selection = local_llm::inspect_selection(&path)?;
+    ai.set_local_policy(local_llm::policy_for(&selection, &cfg.local));
+    if cfg.local.auto_start {
+        let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+        let port = rt.start_server(&selection, &data_dir).await?;
+        if port != cfg.local.port {
+            anyhow::bail!("本机服务端口由 {} 变为 {}，请重启 CLI 以重建客户端端点", cfg.local.port, port);
+        }
+        cfg.api.base_url = format!("http://127.0.0.1:{port}/v1");
+        cfg.api.model = selection.alias.clone();
+        ai.set_model(selection.alias.clone());
+        println!("[local] llama-server 已就绪：{}（{}）", cfg.api.base_url, selection.alias);
+    }
+    Ok(rt)
+}
+
 /// 主流程：解析参数与配置 → 同步服务分流 → 初始化服务 → 全量服务 / 桥 / 单次问答 / REPL。
 async fn run() -> Result<()> {
     let cli = Cli::parse();
     let headless = cli.sync || cli.serve || cli.bridge || cli.qq_bind || cli.wx_bind
-        || cli.install_autostart || cli.uninstall_autostart;
+        || cli.install_autostart || cli.uninstall_autostart
+        || cli.local_setup || cli.local_status || cli.local_start || cli.local_stop;
     // 无头模式只解析配置、不校验 API Key（GUI 可能只是来看设置；QQ 缺 Key 时 turn 会报 AUTH）。
     let mut cfg = if headless { Config::parse(&cli.config)? } else { Config::load(&cli.config)? };
     // --serve 启动全量服务；[server].enabled = true 等价。
@@ -166,9 +239,54 @@ async fn run() -> Result<()> {
         return backup::run(&backup_config(&cli, &cfg));
     }
 
+    // ---- 本机模型独立命令（--local-*）：不进入聊天，直接管理 llama-server ----
+    if cli.local_status {
+        println!("{}", local_llm::doctor(&cfg));
+        return Ok(());
+    }
+    if cli.local_stop {
+        return stop_local_pid(&cfg);
+    }
+    if cli.local_setup {
+        return local_llm::setup_wizard(&cli.config, &mut cfg).await;
+    }
+    if cli.local_start {
+        let path = cli.local_model.clone()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| cfg.local.model_path.clone());
+        if path.trim().is_empty() {
+            anyhow::bail!("未配置本机权重：先用 --local-setup 或在 [local].model_path 指定 .gguf");
+        }
+        let selection = local_llm::inspect_selection(std::path::Path::new(&path))?;
+        let mut rt = local_llm::LocalRuntime::new(cfg.local.clone());
+        let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+        let port = rt.start_server(&selection, &data_dir).await?;
+        println!("本机模型已启动：http://127.0.0.1:{port}/v1（{}），按 Ctrl-C 停止", selection.alias);
+        let _ = tokio::signal::ctrl_c().await;
+        rt.stop().await?;
+        return Ok(());
+    }
+
     // ---- 命令行覆盖配置（模型 / 端口 / 绑定地址 / 禁用插件）----
     if let Some(model) = &cli.model {
         cfg.api.model = model.clone();
+    }
+    if let Some(path) = &cli.local_model {
+        cfg.local.model_path = path.to_string_lossy().to_string();
+        cfg.local.enabled = true;
+    }
+    // 本机模型模式下先探测端口并校正 [api] 端点，再构造 AiClient（其 base_url 构造后不可变）。
+    if cfg.local.enabled && !cfg.local.model_path.trim().is_empty() {
+        if !ai::is_loopback_url(&cfg.api.base_url) {
+            cfg.api.base_url = format!("http://127.0.0.1:{}/v1", cfg.local.port);
+        }
+        if cfg.api.api_key.trim().is_empty() { cfg.api.api_key = "local".into(); }
+        let resolved = local_llm::supervisor::resolve_port(cfg.local.port).await;
+        if resolved != cfg.local.port {
+            eprintln!("[local] 端口 {} 已被占用，顺延到 {}", cfg.local.port, resolved);
+            cfg.local.port = resolved;
+            cfg.api.base_url = format!("http://127.0.0.1:{resolved}/v1");
+        }
     }
     if let Some(port) = cli.port { cfg.server.port = port; }
     if let Some(bind) = &cli.bind { cfg.server.bind = bind.clone(); }
@@ -212,6 +330,8 @@ async fn run() -> Result<()> {
     let service = CompanionService::new(cfg.clone())?;
     let store = service.store.clone();
     let ai = service.ai.clone();
+    // 本机模型：拉起 llama-server 并下发能力策略（--serve / REPL / 单次问答共享）。
+    let mut local_rt = prepare_local_runtime(&mut cfg, &ai).await?;
 
     // ---- QQ 扫码绑定（独立命令，绑定完退出）----
     if cli.qq_bind {
@@ -273,7 +393,8 @@ async fn run() -> Result<()> {
         let config_abs = if cli.config.is_absolute() { cli.config.clone() }
             else { std::env::current_dir()?.join(&cli.config) };
         return companion_core::api::serve(
-            service.clone(), cfg.server.clone(), qq_handle.clone(), weixin_handle.clone(), config_abs,
+            service.clone(), cfg.server.clone(), cfg.openai.clone(),
+            qq_handle.clone(), weixin_handle.clone(), config_abs,
         ).await;
     }
 
@@ -350,7 +471,8 @@ async fn run() -> Result<()> {
             let _ = editor.add_history_entry(trimmed);
             let quit = handle_command(
                 trimmed, &mut companion, &store, &mut settings, &ai, &plugins,
-            )?;
+                &mut cfg, &cli.config, &mut local_rt,
+            ).await?;
             if quit { break; }
             continue;
         }
@@ -431,13 +553,16 @@ pub(crate) fn default_companion(name: &str) -> CompanionProfile {
 
 /// 处理 REPL 中的一条斜杠命令，按命令名分派到角色/人格/关系/状态等处理分支。
 /// 参数 `input` 为整行命令；返回是否应退出 REPL。
-fn handle_command(
+async fn handle_command(
     input: &str,
     companion: &mut CompanionProfile,
     store: &Store,
     settings: &mut GlobalSettings,
     ai: &AiClient,
     plugins: &PluginManager,
+    cfg: &mut Config,
+    config_path: &Path,
+    local_rt: &mut local_llm::LocalRuntime,
 ) -> Result<bool> {
     // 命令分派：拆出命令名与参数，下面按 cmd 匹配到各子命令。
     let mut it = input.split_whitespace();
@@ -475,6 +600,11 @@ fn handle_command(
   /summary [show|edit]     查看/改写聊天记忆\n\
   /summary-thinking [on|off]  角色专属「压缩时开启思考」（默认关）\n\
   /images                  列出已保存的图片\n\
+本机模型（llama.cpp）：\n\
+  /local doctor|devices|models|status      查看显卡/后端/适配模型/服务状态\n\
+  /local use <id|路径.gguf>                选择或下载模型并启动本机服务\n\
+  /local think on|off|budget <N>           思考开关与推理预算\n\
+  /local start|stop                        启动 / 停止本机服务\n\
 其它：\n\
   /plugins  列出插件   /model <名字>  切换模型   /tokens  估算 token\n\
   /export [角色] [--memory] [--no-relation] [--no-name] [--out 文件]  导出角色 JSON\n\
@@ -651,6 +781,111 @@ fn handle_command(
             if list.is_empty() { println!("(没有启用任何插件)"); }
             for (id, name, tools) in list {
                 println!("  {id} — {}{}", name, if tools.is_empty() { String::new() } else { format!("  工具: {}", tools.join(", ")) });
+            }
+        }
+        "/local" => {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            let sub = parts.first().copied().unwrap_or("status");
+            let arg = parts.get(1).copied().unwrap_or("");
+            match sub {
+                "doctor" => println!("{}", local_llm::doctor(cfg)),
+                "devices" => {
+                    let info = local_rt.info.as_ref()
+                        .ok_or_else(|| anyhow!("未找到 llama-server，请先执行 /local doctor"))?;
+                    if info.devices.is_empty() { println!("(无可用加速设备，仅 CPU)"); }
+                    for d in &info.devices { println!("  {}", d.display()); }
+                    println!("推荐 --device：{}", local_llm::gpu::recommend_devices(&info.devices).join(","));
+                }
+                "models" => {
+                    let vram = local_rt.info.as_ref()
+                        .map(|i| local_llm::gpu::max_vram_mib(&i.devices)).unwrap_or(0);
+                    println!("当前显存：{:.1} GiB", vram as f64 / 1024.0);
+                    for (m, fit) in local_llm::catalog::recommended_for_vram(vram) {
+                        println!("  {:<22} {:.1}B  {:<7}  {:<14} {}",
+                            m.id, m.params_b, m.quant, fit.label(), m.note);
+                    }
+                }
+                "status" => {
+                    let port = local_rt.server.as_ref().map(|s| s.port).unwrap_or(cfg.local.port);
+                    println!("本机服务端口：{port}  ｜  /health={}",
+                        if local_llm::supervisor::health(port).await { "ok" } else { "未启动" });
+                    println!("{}", local_llm::doctor(cfg));
+                }
+                "start" => {
+                    let selection = local_llm::inspect_selection(Path::new(&cfg.local.model_path))?;
+                    let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+                    let port = local_rt.start_server(&selection, &data_dir).await?;
+                    cfg.local.port = port;
+                    cfg.api.base_url = format!("http://127.0.0.1:{port}/v1");
+                    cfg.api.model = selection.alias.clone();
+                    ai.set_model(selection.alias.clone());
+                    ai.set_local_policy(local_llm::policy_for(&selection, &cfg.local));
+                    println!("本机模型已启动：{}（{}）", cfg.api.base_url, selection.alias);
+                }
+                "stop" => {
+                    local_rt.stop().await?;
+                    println!("本机模型已停止");
+                }
+                "use" => {
+                    if arg.is_empty() { anyhow::bail!("用法：/local use <模型id|路径.gguf>"); }
+                    let data_dir = cfg.resolve_path(&cfg.app.data_dir);
+                    let selection = if Path::new(arg).is_file() {
+                        local_llm::inspect_selection(Path::new(arg))?
+                    } else if let Some(entry) = local_llm::catalog::by_id(arg) {
+                        let dest_dir = data_dir.join("models").join(entry.repo.replace('/', "__"));
+                        let cached = dest_dir.join(entry.file);
+                        let path = if cached.is_file() {
+                            cached
+                        } else {
+                            println!("目录中没有该模型，开始下载 {}…", entry.id);
+                            local_llm::deploy_entry(entry, &data_dir, None).await?
+                        };
+                        local_llm::selection_for_entry(entry, path)
+                    } else {
+                        anyhow::bail!("未知模型 id 或文件不存在：{arg}（用 /local models 查看候选）");
+                    };
+                    // 先停旧服务再拉新模型，避免两份权重同时占显存。
+                    local_rt.stop().await?;
+                    cfg.local.enabled = true;
+                    cfg.local.model_path = selection.model_path.to_string_lossy().to_string();
+                    cfg.local.ctx_size = selection.ctx_size;
+                    cfg.api.api_key = "local".into();
+                    cfg.api.timeout_secs = cfg.api.timeout_secs.max(600);
+                    cfg.api.model = selection.alias.clone();
+                    ai.set_model(selection.alias.clone());
+                    ai.set_local_policy(local_llm::policy_for(&selection, &cfg.local));
+                    let port = local_rt.start_server(&selection, &data_dir).await?;
+                    cfg.local.port = port;
+                    cfg.api.base_url = format!("http://127.0.0.1:{port}/v1");
+                    local_llm::save_config(config_path, &cfg.api, &cfg.local)?;
+                    println!("已切换到本机模型：{}（{}，思考={}，工具={}）",
+                        selection.alias, cfg.api.base_url, cfg.local.thinking,
+                        selection.capability.allow_tools());
+                }
+                "think" => {
+                    let mode = parts.get(1).copied().unwrap_or("");
+                    match mode {
+                        "on" => { cfg.local.thinking = true; }
+                        "off" => {
+                            cfg.local.thinking = false;
+                            if cfg.local.reasoning_budget < 0 { cfg.local.reasoning_budget = 0; }
+                        }
+                        "budget" => {
+                            let n = parts.get(2).ok_or_else(|| anyhow!("用法：/local think budget <N|0|-1>"))?;
+                            cfg.local.reasoning_budget = n.parse::<i64>().context("推理预算必须是整数")?;
+                        }
+                        "" => {}
+                        _ => anyhow::bail!("用法：/local think on|off|budget <N>"),
+                    }
+                    local_llm::save_config(config_path, &cfg.api, &cfg.local)?;
+                    if Path::new(&cfg.local.model_path).is_file() {
+                        let selection = local_llm::inspect_selection(Path::new(&cfg.local.model_path))?;
+                        ai.set_local_policy(local_llm::policy_for(&selection, &cfg.local));
+                    }
+                    println!("思考={}  推理预算={}（重启服务或 /local start 后命令行参数完全生效）",
+                        cfg.local.thinking, cfg.local.reasoning_budget);
+                }
+                _ => anyhow::bail!("未知 /local 子命令：{sub}（用 /help 查看）"),
             }
         }
         "/model" => {

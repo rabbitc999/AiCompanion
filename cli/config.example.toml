@@ -146,6 +146,14 @@ autostart = false
 # Windows 下隐藏控制台（仅独占控制台时生效；从已有终端启动不会藏掉终端）
 hide_console = false
 
+# 手机 OpenAI 兼容端点：独立端口，只暴露 POST /chat/completions，与 [server] 端口互斥。
+# 手机端 Base URL 直接填 http://<PC-IP>:8894（客户端自动补 /chat/completions），
+# API Key 填 <data_dir>/server_token 的内容。
+[openai]
+enabled = false
+bind = "0.0.0.0"
+port = 8894
+
 # ───────────── 微信 ClawBot / iLink（--serve 全量服务自动启动）─────────────
 # 先运行 `ai-reply-cli --wx-bind` 扫码登录，或用管理台「机器人管理」扫码
 # （凭据写入 data_dir/weixin/credentials.json，0600）。
@@ -172,3 +180,20 @@ poll_secs = 10            # 补发轮询间隔（秒）
 max_age_secs = 21600      # 单条最长存活 6 小时
 max_attempts = 12         # 单条最多补发次数，避免无限重试触发平台处罚
 max_items = 256           # 队列容量上限
+
+# ───────────── 本机模型部署（llama.cpp / llama-server）─────────────
+# 不内嵌推理引擎、不分发权重；先安装带 GPU 后端的 llama.cpp，再运行
+# `ai-reply-cli --local-status` 与 `--local-setup` 自动探测并下载。
+[local]
+enabled = false
+runtime = "auto"          # 或 llama-server 绝对路径 / AI_REPLY_LLAMA_SERVER
+model_path = ""           # 本机 .gguf 路径，支持 /local use <id|路径> 切换
+devices = []              # 来自 --list-devices，如 ["CUDA0"]；["none"]=纯 CPU
+n_gpu_layers = -1         # -1=all，0=CPU
+ctx_size = 8192
+flash_attn = true
+thinking = true
+reasoning_budget = 4096   # 0=关闭思考，-1=不限
+port = 8080
+auto_start = true
+startup_timeout_secs = 180

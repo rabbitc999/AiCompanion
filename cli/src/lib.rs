@@ -28,6 +28,7 @@ pub mod config;
 pub mod context;
 pub mod files;
 pub mod intent;
+pub mod local_llm;
 pub mod mood;
 pub mod outbox;
 pub mod persona;

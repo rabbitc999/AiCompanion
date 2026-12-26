@@ -4,11 +4,12 @@
 
 ## 0. 基本盘
 
-- 版本 **1.9.8**；App 单测 744 项、CLI 220 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.8**；App 单测 745 项、CLI 257 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
 - `cli/` 是 Rust + mlua（Lua 5.4）桌面复刻，读根 `plugins/`；`[app].plugin_paths` / `AI_REPLY_PLUGIN_PATHS` 控制扫描。**只对齐引擎版本、不共享运行时**：`android-lua/` 与 `cli/` 无关联 Cargo 工程，别抽公共 crate。
+- 文档与提交规范（参考 https://github.com/rabbitc999/Haresay/blob/master/AGENTS.md）：README 与文档的段落、介绍类文字不要用「标签：说明」式写法（`LABEL：XXX`），直接写成自然完整的句子；项目符号条目（`- **功能**：说明`）不在此限。提交信息用简短中文直接说清改了什么，不加 emoji，不写 `feat:` / `chore:` 之类无意义前缀。
 
 ```bash
 JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:assembleDebug --offline --console=plain

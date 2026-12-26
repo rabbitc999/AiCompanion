@@ -52,7 +52,7 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 python tools/test_lua_stack.py plugins          # Lua 插件冒烟（lua54 解释器），无需模拟器
 ```
 
-单测 744 项，0 失败 / 0 跳过。
+单测 745 项，0 失败 / 0 跳过。
 
 ## 数据与隐私
 

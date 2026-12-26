@@ -102,8 +102,11 @@ class OpenAiCompatibleClient(
                         throw classifyHttpError(response.code, errBody)
                     }
                     val parsed = json.decodeFromString(ChatCompletionResponse.serializer(), errBody)
-                    val content = parsed.choices.firstOrNull()?.message?.content.orEmpty()
-                    logd( "非流式完成 chars=${content.length} body=${content.take(1000)}")
+                    val msg = parsed.choices.firstOrNull()?.message
+                    // 思维链允许留在 JSON 的 reasoning_content 字段里，但无论远端还是本机模型，
+                    // content 中残留的 <think>...</think> 一律剥离，绝不进入聊天气泡或历史正文。
+                    val content = stripThinking(msg?.content.orEmpty())
+                    logd( "非流式完成 chars=${content.length} think=${msg?.reasoningContent?.length ?: 0} body=${content.take(1000)}")
                     content
                 }
             } catch (e: IOException) {
@@ -111,6 +114,22 @@ class OpenAiCompatibleClient(
                 throw AiException.Network("网络错误：${e.message}", e)
             }
         }
+
+    /** 剥离正文里的 `<think>...</think>` 思考段；未闭合的 `<think>` 视为整段思考一并丢弃。 */
+    internal fun stripThinking(raw: String): String {
+        val out = StringBuilder(raw.length)
+        var rest = raw
+        while (true) {
+            val start = rest.indexOf("<think>")
+            if (start < 0) break
+            out.append(rest, 0, start)
+            val end = rest.indexOf("</think>", start + 7)
+            if (end < 0) return out.toString().trim()
+            rest = rest.substring(end + 8)
+        }
+        out.append(rest)
+        return out.toString().trim()
+    }
 
     /**
      * 主聊天统一走 JSON Output；后台任务保持普通文本请求。

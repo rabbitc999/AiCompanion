@@ -192,6 +192,17 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
+    fun `completeChat strips inline think from content for remote and local models`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"id":"1","choices":[{"index":0,"message":{"role":"assistant","content":"<think>内部推理</think>你好呀","reasoning_content":"内部推理"},"finish_reason":"stop"}]}""",
+            ),
+        )
+        val text = client.completeChat(config(), listOf(ChatMessage("user", "hi")))
+        assertEquals("你好呀", text)
+    }
+
+    @Test
     fun `completeChat throws Auth on 401`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"message":"bad key"}}"""))
         try {

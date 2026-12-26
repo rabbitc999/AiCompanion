@@ -7,7 +7,7 @@
 
 use crate::autostart::{self, LaunchSpec};
 use crate::backup;
-use crate::config::ServerConfig;
+use crate::config::{OpenAiServerConfig, ServerConfig};
 use crate::outbox::Outbox;
 use crate::qqbot::bind::QqLoginManager;
 use crate::qqbot::QqHandle;
@@ -15,7 +15,7 @@ use crate::service::CompanionService;
 use crate::weixin::bind::WxLoginManager;
 use crate::weixin::WxHandle;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, Query, Request, State};
+use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::{header, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
@@ -53,6 +53,8 @@ pub struct AppState {
     pub token_file: std::path::PathBuf,
     /// 当前启动使用的配置文件绝对路径（管理台切换自启动时复用）。
     pub config_path: PathBuf,
+    /// 独立 OpenAI 兼容端口配置（启用时用于按实际到达端口校验 Host / Origin）。
+    pub openai: Option<OpenAiServerConfig>,
 }
 
 impl AppState {
@@ -116,14 +118,30 @@ fn internal(e: impl std::fmt::Display) -> Response {
     err(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", e.to_string())
 }
 
-/// 路径参数里可能带 `@` / 中文；axum 已做 percent-decoding。
-fn host_allowed(host: &str, st: &AppState) -> bool {
+/// 判断绑定地址是否为回环（回环绑定时拒绝非回环 Host，防 DNS rebinding）。
+fn is_loopback_bind(bind: &str) -> bool {
+    matches!(bind.trim(), "127.0.0.1" | "localhost" | "::1")
+}
+
+/// 校验 Host 头：回环绑定只允许回环 Host；局域网绑定允许任意 Host。
+fn host_allowed(host: &str, bind: &str) -> bool {
     let hostname = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(host).trim_matches('[').trim_matches(']');
     if matches!(hostname, "127.0.0.1" | "localhost" | "::1") {
         return true;
     }
-    let bind = st.cfg.bind.trim();
-    !matches!(bind, "127.0.0.1" | "localhost" | "::1")
+    !is_loopback_bind(bind)
+}
+
+/// 路由级绑定范围：管理 API 与独立 OpenAI 端口各自注入自己的 bind，供 guard 校验 Host。
+#[derive(Clone)]
+struct BindScope(String);
+
+/// 按请求所在路由取绑定口径：独立 OpenAI 端口 8894 与 8893 可以各自不同。
+fn effective_bind<'a>(req: &'a Request, st: &'a AppState) -> &'a str {
+    req.extensions()
+        .get::<BindScope>()
+        .map(|b| b.0.as_str())
+        .unwrap_or(st.cfg.bind.as_str())
 }
 
 fn origin_allowed(origin: &str, st: &AppState) -> bool {
@@ -154,6 +172,7 @@ fn query_param(query: Option<&str>, key: &str) -> Option<String> {
 
 /// 认证 + Host/Origin 校验 + CORS 响应头，统一在一层里做。
 async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response {
+    let bind = effective_bind(&req, &st).to_string();
     let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     let host_header = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).map(|s| s.to_string());
     if let Some(o) = &origin {
@@ -179,7 +198,7 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
         return resp;
     }
     if let Some(host) = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()) {
-        if !host_allowed(host, &st) {
+        if !host_allowed(host, &bind) {
             return err(StatusCode::FORBIDDEN, "HOST_FORBIDDEN", "host not allowed");
         }
     }
@@ -188,7 +207,7 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
         let header_tok = req.headers().get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
             .and_then(|s| s.strip_prefix("Bearer "));
         let query_tok = query_param(req.uri().query(), "token");
-        let loopback_bind = matches!(st.cfg.bind.trim(), "127.0.0.1" | "localhost" | "::1");
+        let loopback_bind = is_loopback_bind(&bind);
         // 用户管理台在 /；/admin、/login、/qq、/weixin 旧地址回落到同一页面（二维码登录在「机器人管理」里）
         let page_path = matches!(path.as_str(), "/" | "/admin" | "/login" | "/qq" | "/weixin");
         // 静态资源不含密钥，GET 免 token（仍经过 Host/Origin 校验）
@@ -275,16 +294,36 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
+/// 手机 OpenAI 兼容专用路由：只暴露 `POST /chat/completions`，不与管理台端口混用。
+/// 手机端 Base URL 填 `http://<host>:<port>`，`OpenAiCompatibleClient.normalizeUrl()`
+/// 会自动补 `/chat/completions`；鉴权与 Host 校验复用 `guard`。
+pub fn openai_router(state: AppState) -> Router {
+    let bind = state.openai.as_ref()
+        .map(|o| o.bind.clone())
+        .unwrap_or_else(|| state.cfg.bind.clone());
+    Router::new()
+        .route("/chat/completions", post(chat_completions::chat_completions))
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+        .layer(Extension(BindScope(bind)))
+}
+
 /// 启动本地 API 服务（`--serve` 全量服务的一部分），直到进程退出。
 /// `qq` / `weixin` 为启动时已建立的通道句柄；可为 `None`，扫码登录后由 `AppState` 热更新。
 /// `config_path` 用于管理台切换开机自启动时复用当前配置文件。
+/// `openai` 启用时另起一个互斥端口，仅暴露手机端 OpenAI 兼容对话接口。
 pub async fn serve(
     service: Arc<CompanionService>,
     cfg: ServerConfig,
+    openai: OpenAiServerConfig,
     qq: Option<Arc<QqHandle>>,
     weixin: Option<Arc<WxHandle>>,
     config_path: PathBuf,
 ) -> Result<()> {
+    // 两个端口必须互斥：同一端口既开管理台又开纯 OpenAI 端点会让鉴权与路由口径混乱。
+    if openai.enabled && openai.port == cfg.port {
+        anyhow::bail!("[openai] 端口 {} 与管理 API 端口相同，请使用不同端口", openai.port);
+    }
     let (token, token_file) = resolve_token(&service, &cfg)?;
     let addr = format!("{}:{}", cfg.bind, cfg.port);
     let listener = tokio::net::TcpListener::bind(&addr).await
@@ -306,8 +345,23 @@ pub async fn serve(
         started: Instant::now(),
         token_file,
         config_path,
+        openai: if openai.enabled { Some(openai.clone()) } else { None },
     };
-    axum::serve(listener, router(state)).await?;
+    if openai.enabled {
+        let oa_addr = format!("{}:{}", openai.bind, openai.port);
+        let oa_listener = tokio::net::TcpListener::bind(&oa_addr).await
+            .map_err(|e| anyhow!("OpenAI 兼容端点绑定 {oa_addr} 失败：{e}"))?;
+        let oa_local = oa_listener.local_addr()?;
+        let oa_state = state.clone();
+        tokio::spawn(async move {
+            if let Err(e) = axum::serve(oa_listener, openai_router(oa_state)).await {
+                eprintln!("[openai] 服务异常退出：{e}");
+            }
+        });
+        eprintln!("[openai] listening on http://{oa_local}/chat/completions");
+    }
+    let main_bind = state.cfg.bind.clone();
+    axum::serve(listener, router(state).layer(Extension(BindScope(main_bind)))).await?;
     Ok(())
 }
 
@@ -1148,12 +1202,86 @@ mod tests {
             started: Instant::now(),
             token_file,
             config_path: PathBuf::new(),
+            openai: None,
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let app = router(state);
         tokio::spawn(async move { let _ = axum::serve(listener, app).await; });
         format!("http://{addr}")
+    }
+
+    /// 独立 OpenAI 端口与管理 API 绑定不同时，按实际到达端口分别应用 Host 校验口径。
+    #[tokio::test]
+    async fn effective_bind_is_scoped_to_openai_port() {
+        let (svc, _dir) = test_service();
+        let mut cfg = ServerConfig::default();
+        cfg.bind = "127.0.0.1".into();
+        cfg.port = 8893;
+        let (token, token_file) = resolve_token(&svc, &cfg).unwrap();
+        let mut oa = OpenAiServerConfig::default();
+        oa.enabled = true;
+        oa.bind = "0.0.0.0".into();
+        oa.port = 8894;
+        let state = AppState {
+            service: svc,
+            cfg,
+            token,
+            qq: Arc::new(RwLock::new(None)),
+            weixin: Arc::new(RwLock::new(None)),
+            qq_login: Arc::new(AsyncMutex::new(None)),
+            wx_login: Arc::new(AsyncMutex::new(None)),
+            started: Instant::now(),
+            token_file,
+            config_path: PathBuf::new(),
+            openai: Some(oa),
+        };
+        let mut oa_req = Request::builder().uri("/chat/completions")
+            .body(axum::body::Body::empty()).unwrap();
+        oa_req.extensions_mut().insert(BindScope("0.0.0.0".into()));
+        assert_eq!(effective_bind(&oa_req, &state), "0.0.0.0");
+        assert!(host_allowed("10.105.226.49:8894", effective_bind(&oa_req, &state)));
+
+        let mut api_req = Request::builder().uri("/api/v1/health")
+            .body(axum::body::Body::empty()).unwrap();
+        api_req.extensions_mut().insert(BindScope("127.0.0.1".into()));
+        assert_eq!(effective_bind(&api_req, &state), "127.0.0.1");
+        assert!(!host_allowed("10.105.226.49:8893", effective_bind(&api_req, &state)));
+    }
+
+    /// 独立 OpenAI 端点只暴露 `/chat/completions`，且与管理台共用同一套 token 鉴权。
+    #[tokio::test]
+    async fn openai_router_only_exposes_chat_completions() {
+        let (svc, _dir) = test_service();
+        let mut cfg = ServerConfig::default();
+        cfg.token = "tok-test".into();
+        let (token, token_file) = resolve_token(&svc, &cfg).unwrap();
+        let state = AppState {
+            service: svc,
+            cfg,
+            token: token.clone(),
+            qq: Arc::new(RwLock::new(None)),
+            weixin: Arc::new(RwLock::new(None)),
+            qq_login: Arc::new(AsyncMutex::new(None)),
+            wx_login: Arc::new(AsyncMutex::new(None)),
+            started: Instant::now(),
+            token_file,
+            config_path: PathBuf::new(),
+            openai: None,
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { let _ = axum::serve(listener, openai_router(state)).await; });
+        let base = format!("http://{addr}");
+        let client = reqwest::Client::new();
+        assert_eq!(client.post(format!("{base}/chat/completions")).send().await.unwrap().status(), 401);
+        let auth = format!("Bearer {token}");
+        assert_ne!(client.post(format!("{base}/chat/completions"))
+            .header("Authorization", &auth).send().await.unwrap().status(), 404);
+        assert_eq!(client.get(format!("{base}/api/v1/health"))
+            .header("Authorization", &auth).send().await.unwrap().status(), 404);
+        assert_eq!(client.post(format!("{base}/v1/chat/completions"))
+            .header("Authorization", &auth).send().await.unwrap().status(), 404);
     }
 
     #[tokio::test]

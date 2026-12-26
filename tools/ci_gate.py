@@ -7,7 +7,7 @@
 检查项（按快慢排序，失败即停）：
 1. 密钥与签名文件扫描：追踪文件里不能出现真实 `sk-...`，也不能混进 `.jks` / `.keystore`。
 2. 版本文档一致：`app/build.gradle.kts` 的 `versionName` 必须与 README / AGENTS / 开发指南一致。
-3. CLI 单测：`cargo test`（220 项）。
+3. CLI 单测：`cargo test`（257 项）。
 4. Lua 引擎 JNI 冒烟：Windows 上编 host 库并跑 `android-lua/host-test/run.sh`（61 项）。
 5. 插件测试：公共工具库单测 + 12 个内置插件冒烟 + 棋类/RPS/地铁/位置天气。
 6. 插件 release 编译：用 `luac54` 把每个插件入口编成字节码（校验 0x54 版本字节）。
