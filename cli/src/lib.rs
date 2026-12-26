@@ -11,6 +11,22 @@
 //! - [`outbox`]：QQ / 微信共用的持久化限流待发队列，进程重启后自动续发。
 //! - [`autostart`] / [`backup`]：开机自启动与手机备份同步；`installed` / `latest_backup`
 //!   公开为只读查询，供管理台回显状态，不修改系统或文件。
+//! - [`local_llm`]：本机 llama.cpp 推理托管（显卡探测、GGUF 解析与 HF 下载校验、
+//!   `llama-server` 进程托管与降级策略）；`--serve` 另起独立 OpenAI 兼容端口时由
+//!   `api::openai_router` 只暴露 `POST /chat/completions`。
+
+// ---- 同步锁容错 ----
+
+/// 获取 `Mutex` 守卫；若先前持有者 panic 导致锁中毒，则恢复内部数据继续运行，
+/// 避免机器人通道、待发队列或管理台因一次异常彻底不可用。
+pub(crate) fn lock_or_recover<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 获取 `RwLock` 写守卫；锁中毒时恢复内部数据（口径同 [`lock_or_recover`]）。
+pub(crate) fn write_or_recover<T>(lock: &std::sync::RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write().unwrap_or_else(|e| e.into_inner())
+}
 
 pub mod ai;
 pub mod api;

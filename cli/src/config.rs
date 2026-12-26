@@ -240,6 +240,8 @@ impl Default for ServerConfig {
     }
 }
 
+// ---- 手机 OpenAI 兼容端点与本机模型配置 ----
+
 /// 手机 OpenAI 兼容端点：物理隔离出独立端口，只暴露 `POST /chat/completions`，
 /// 手机端 Base URL 直接填 `http://<host>:<port>`（客户端自动补 `/chat/completions`）。
 #[derive(Debug, Clone, Deserialize)]
@@ -255,13 +257,16 @@ pub struct OpenAiServerConfig {
     pub port: u16,
 }
 
+/// 独立 OpenAI 端点的默认配置：关闭、监听所有网卡、端口 8894。
 impl Default for OpenAiServerConfig {
     fn default() -> Self {
         Self { enabled: false, bind: default_openai_bind(), port: default_openai_port() }
     }
 }
 
+/// 独立 OpenAI 端点默认监听地址（0.0.0.0，供手机局域网访问）。
 fn default_openai_bind() -> String { "0.0.0.0".into() }
+/// 独立 OpenAI 端点默认端口（与管理 API 8893 互斥）。
 fn default_openai_port() -> u16 { 8894 }
 
 /// 微信 ClawBot（iLink）通道配置。

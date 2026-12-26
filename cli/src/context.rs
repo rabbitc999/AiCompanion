@@ -135,17 +135,18 @@ pub fn complete_turns(history: &[Message]) -> Vec<Turn> {
                 // 连发消息被同一轮合并处理时，历史里会有连续多条 user 消息：
                 // 在模型上下文里并成同一条 user 轮（换行拼接），避免前一条被当半截轮丢弃。
                 if user.is_some() && replies.is_empty() {
-                    let merged = user.take().unwrap();
-                    let mut combined = merged.clone();
-                    let prev = merged.text().trim();
-                    let extra = msg.text().trim();
-                    let content = match (prev.is_empty(), extra.is_empty()) {
-                        (true, _) => extra.to_string(),
-                        (false, true) => prev.to_string(),
-                        (false, false) => format!("{prev}\n{extra}"),
-                    };
-                    combined.content = Some(content);
-                    user = Some(combined);
+                    if let Some(merged) = user.take() {
+                        let mut combined = merged.clone();
+                        let prev = merged.text().trim();
+                        let extra = msg.text().trim();
+                        let content = match (prev.is_empty(), extra.is_empty()) {
+                            (true, _) => extra.to_string(),
+                            (false, true) => prev.to_string(),
+                            (false, false) => format!("{prev}\n{extra}"),
+                        };
+                        combined.content = Some(content);
+                        user = Some(combined);
+                    }
                 } else {
                     flush(&mut user, &mut replies, &mut out);
                     user = Some(msg.clone());
@@ -160,7 +161,9 @@ pub fn complete_turns(history: &[Message]) -> Vec<Turn> {
     }
     // 尾部的半截 user 轮（只有 user 没有 assistant）在 flush 时自然被丢弃。
     if user.is_some() && !replies.is_empty() {
-        out.push(Turn { user_msg: user.take().unwrap(), replies });
+        if let Some(u) = user.take() {
+            out.push(Turn { user_msg: u, replies });
+        }
     }
     out
 }

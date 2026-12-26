@@ -237,6 +237,7 @@ pub fn save_config(path: &Path, api: &ApiConfig, local: &LocalConfig) -> Result<
 
 // ---- 交互向导（P1） ----
 
+/// 终端交互读取一行输入；空行或读取失败时返回默认值。
 fn prompt_line(prompt: &str, default: &str) -> String {
     print!("{prompt}");
     let _ = std::io::stdout().flush();

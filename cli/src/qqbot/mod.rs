@@ -141,16 +141,16 @@ impl QqState {
 
     fn set_connected(&self, v: bool) {
         self.connected.store(v, Ordering::SeqCst);
-        if v { *self.last_error.lock().unwrap() = None; }
+        if v { *crate::lock_or_recover(&self.last_error) = None; }
         self.service.emit(crate::service::ServiceEvent::QqStatus {
             connected: v,
-            last_error: self.last_error.lock().unwrap().clone(),
+            last_error: crate::lock_or_recover(&self.last_error).clone(),
             app_id_masked: mask_app_id(&self.cfg.app_id),
         });
     }
 
     fn set_error(&self, msg: Option<String>) {
-        *self.last_error.lock().unwrap() = msg.clone();
+        *crate::lock_or_recover(&self.last_error) = msg.clone();
         self.service.emit(crate::service::ServiceEvent::QqStatus {
             connected: self.connected.load(Ordering::SeqCst),
             last_error: msg,
@@ -165,7 +165,7 @@ impl QqState {
         let received_at = Instant::now();
         // 1. 去重（5 秒窗口）
         {
-            let mut d = self.dedupe.lock().unwrap();
+            let mut d = crate::lock_or_recover(&self.dedupe);
             let now = Instant::now();
             d.retain(|_, t| now.duration_since(*t) < Duration::from_secs(5));
             if d.contains_key(&ev.message_id) { return; }
@@ -202,7 +202,7 @@ impl QqState {
                 sender: sender.clone(),
                 content: content.clone(),
             };
-            let mut hist = self.group_history.lock().unwrap();
+            let mut hist = crate::lock_or_recover(&self.group_history);
             let dq = hist.entry(ev.peer_id.clone()).or_default();
             dq.push_back(entry);
             while dq.len() > 10 { dq.pop_front(); }
@@ -273,7 +273,7 @@ impl QqState {
         // 不再为每条消息独立阻塞 peer 锁，避免两条消息同时到达时互相等待/打断。
         let queue_key = peer_key.clone();
         let start_worker = {
-            let mut map = self.inboxes.lock().unwrap();
+            let mut map = crate::lock_or_recover(&self.inboxes);
             let inbox = map.entry(queue_key.clone()).or_default();
             if inbox.queue.len() >= self.cfg.max_queue.max(1) {
                 eprintln!("[qq] 排队消息过多（peer={}），丢弃新消息", short_id(&ev.peer_id));
@@ -308,7 +308,7 @@ impl QqState {
             let wait_start = Instant::now();
             loop {
                 let (empty, quiet, elapsed) = {
-                    let map = self.inboxes.lock().unwrap();
+                    let map = crate::lock_or_recover(&self.inboxes);
                     match map.get(&key) {
                         Some(inbox) => (inbox.queue.is_empty(), inbox.last_push.elapsed(), wait_start.elapsed()),
                         None => (true, Duration::ZERO, wait_start.elapsed()),
@@ -318,7 +318,7 @@ impl QqState {
                 tokio::time::sleep(Duration::from_millis(40)).await;
             }
             let batch: Vec<QueuedInbound> = {
-                let mut map = self.inboxes.lock().unwrap();
+                let mut map = crate::lock_or_recover(&self.inboxes);
                 let Some(inbox) = map.get_mut(&key) else { return; };
                 let limit = match inbox.queue.front() {
                     Some(item) if item.ev.kind != ScopeKind::C2c => 1,
@@ -451,7 +451,7 @@ impl QqState {
         };
 
         if scope == ScopeKind::Group {
-            self.group_history.lock().unwrap().remove(&peer_id);
+            crate::lock_or_recover(&self.group_history).remove(&peer_id);
         }
 
         match outcome {
@@ -583,7 +583,7 @@ impl QqState {
             out.push_str(group_settings.rules.trim());
             out.push_str("\n\n");
         }
-        let history = self.group_history.lock().unwrap().get(&ev.peer_id).cloned().unwrap_or_default();
+        let history = crate::lock_or_recover(&self.group_history).get(&ev.peer_id).cloned().unwrap_or_default();
         if history.len() > 1 {
             out.push_str("[Chat history begins]\n");
             for h in history.iter().take(history.len() - 1) {
@@ -922,7 +922,7 @@ impl QqHandle {
             "group_mode": cfg.group_mode,
             "require_mention": cfg.require_mention,
             "outbox_pending": self.state.outbox.pending_count(Some("qq")),
-            "last_error": self.state.last_error.lock().unwrap().clone(),
+            "last_error": crate::lock_or_recover(&self.state.last_error).clone(),
         })
     }
 

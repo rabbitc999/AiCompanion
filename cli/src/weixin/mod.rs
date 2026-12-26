@@ -58,12 +58,12 @@ impl WxState {
     }
 
     fn peer_lock(&self, key: &str) -> Arc<AsyncMutex<()>> {
-        let mut map = self.peer_locks.lock().unwrap();
+        let mut map = crate::lock_or_recover(&self.peer_locks);
         map.entry(key.to_string()).or_insert_with(|| Arc::new(AsyncMutex::new(()))).clone()
     }
 
     fn set_error(&self, msg: Option<String>) {
-        *self.last_error.lock().unwrap() = msg;
+        *crate::lock_or_recover(&self.last_error) = msg;
     }
 
     /// 发送节流：在锁内等到距上次发送 ≥ `send_interval_ms` 再放行，保证全局发送间隔。
@@ -260,9 +260,9 @@ impl WxState {
             "base_url": self.api.base_url,
             "users": user_count,
             "default_character": self.cfg.default_character,
-            "last_event_at": *self.last_event_at.lock().unwrap(),
+            "last_event_at": *crate::lock_or_recover(&self.last_event_at),
             "outbox_pending": self.outbox.pending_count(Some("weixin")),
-            "last_error": self.last_error.lock().unwrap().clone(),
+            "last_error": crate::lock_or_recover(&self.last_error).clone(),
         })
     }
 }
@@ -435,7 +435,7 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
         let mut failures = 0usize;
         loop {
             if cancel_task.is_cancelled() { break; }
-            let current_buf = st.buf.lock().unwrap().clone();
+            let current_buf = crate::lock_or_recover(&st.buf).clone();
             let res = tokio::select! {
                 _ = cancel_task.cancelled() => break,
                 r = st.api.get_updates(&current_buf, st.cfg.poll_timeout_ms) => r,
@@ -445,10 +445,10 @@ pub async fn start(service: Arc<CompanionService>) -> Result<Arc<WxHandle>> {
                     failures = 0;
                     st.connected.store(true, Ordering::SeqCst);
                     st.set_error(None);
-                    *st.last_event_at.lock().unwrap() = Some(chrono::Local::now().timestamp_millis());
+                    *crate::lock_or_recover(&st.last_event_at) = Some(chrono::Local::now().timestamp_millis());
                     if let Some(nb) = resp.get("get_updates_buf").and_then(|v| v.as_str()) {
                         if !nb.is_empty() {
-                            *st.buf.lock().unwrap() = nb.to_string();
+                            *crate::lock_or_recover(&st.buf) = nb.to_string();
                             bind::save_buf(&st.data_dir, nb);
                         }
                     }

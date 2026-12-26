@@ -297,14 +297,14 @@ impl Outbox {
 
     /// 当前排队条数（可按通道过滤）。
     pub fn pending_count(&self, channel: Option<&str>) -> usize {
-        self.items.lock().unwrap().iter()
+        crate::lock_or_recover(&self.items).iter()
             .filter(|it| channel.map(|c| it.payload.channel() == c).unwrap_or(true))
             .count()
     }
 
     /// 待发快照（本地 API / 排障用，不含密钥）。
     pub fn snapshot(&self) -> Vec<Value> {
-        self.items.lock().unwrap().iter().map(|it| serde_json::json!({
+        crate::lock_or_recover(&self.items).iter().map(|it| serde_json::json!({
             "id": it.id,
             "channel": it.payload.channel(),
             "attempts": it.attempts,
@@ -318,7 +318,7 @@ impl Outbox {
 
     /// 管理台用的待发快照：附带消息摘要（仍不含密钥 / 目标 ID / 文件路径）。
     pub fn snapshot_full(&self) -> Vec<Value> {
-        self.items.lock().unwrap().iter().map(|it| serde_json::json!({
+        crate::lock_or_recover(&self.items).iter().map(|it| serde_json::json!({
             "id": it.id,
             "channel": it.payload.channel(),
             "attempts": it.attempts,
@@ -343,7 +343,7 @@ impl Outbox {
     /// 手动触发全部待发条目立即重试，返回条目数。
     pub fn retry_all(&self) -> usize {
         let now = now_secs();
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         let n = items.len();
         for it in items.iter_mut() { it.next_try_at = now; }
         drop(items);
@@ -354,7 +354,7 @@ impl Outbox {
     /// 手动触发单条待发消息立即重试。
     pub fn retry_one(&self, id: &str) -> bool {
         let now = now_secs();
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         let Some(it) = items.iter_mut().find(|it| it.id == id) else { return false };
         it.next_try_at = now;
         drop(items);
@@ -364,7 +364,7 @@ impl Outbox {
 
     /// 清空待发队列（用户主动放弃补发），返回清除条数。
     pub fn clear(&self) -> usize {
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         let n = items.len();
         if n > 0 { items.clear(); }
         drop(items);
@@ -390,7 +390,7 @@ impl Outbox {
             Payload::Qq(p) if p.msg_id.is_some() || p.event_id.is_some() => (self.cfg.max_age_secs).min(3300),
             _ => self.cfg.max_age_secs,
         };
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         // 顺手清理过期条目，并去掉同一条消息的旧记录，避免重复补发。
         items.retain(|it| it.expire_at > now && it.dedupe_key() != key);
         // 容量满时淘汰最旧的一条，防止队列文件无限增长。
@@ -418,7 +418,7 @@ impl Outbox {
     /// 实测 iLink 每回合 10 条上限由新入站消息重置，旧 token 光靠等待不会恢复。
     pub fn refresh_wx_token(&self, to_user_id: &str, token: Option<&str>) -> usize {
         let now = now_secs();
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         let mut n = 0;
         for it in items.iter_mut() {
             if let Payload::Wx(p) = &mut it.payload {
@@ -446,7 +446,7 @@ impl Outbox {
         if !self.cfg.enabled { return (0, 0); }
         let now = now_secs();
         let due: Vec<OutboxItem> = {
-            let mut items = self.items.lock().unwrap();
+            let mut items = crate::lock_or_recover(&self.items);
             let mut expired = 0;
             items.retain(|it| {
                 if it.expire_at <= now || it.attempts >= self.cfg.max_attempts {
@@ -482,7 +482,7 @@ impl Outbox {
     /// 仍需等待时按新的分类退避基数与已尝试次数重算 `next_try_at`，并刷新 `last_error`。
     fn complete(&self, id: &str, ok: bool, err: &str) -> bool {
         let now = now_secs();
-        let mut items = self.items.lock().unwrap();
+        let mut items = crate::lock_or_recover(&self.items);
         let Some(pos) = items.iter().position(|it| it.id == id) else { return true };
         let drop_it = ok
             || items[pos].attempts + 1 >= self.cfg.max_attempts
@@ -507,7 +507,7 @@ impl Outbox {
     /// 先写 `.json.tmp` 再 rename 覆盖，保证崩溃 / 掉电时不会留下半截 JSON 导致重启读回失败。
     fn persist(&self) {
         let Some(path) = &self.path else { return };
-        let items = self.items.lock().unwrap();
+        let items = crate::lock_or_recover(&self.items);
         if let Some(parent) = path.parent() { let _ = std::fs::create_dir_all(parent); }
         let tmp = path.with_extension("json.tmp");
         if std::fs::write(&tmp, serde_json::to_string_pretty(&*items).unwrap_or_default()).is_ok() {

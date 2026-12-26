@@ -103,6 +103,8 @@ pub fn bubbles(text: &str, max: usize) -> Vec<String> {
     out
 }
 
+// ---- 提示词回显拦截与思维链分离（昨日本机模型适配新增） ----
+
 /// 客户端注入的提示词哨兵：模型把 prompt 原样吐回来时，绝不能上屏或落库。
 const PROMPT_LEAK_MARKERS: &[&str] = &[
     "<system-reminder>",
@@ -154,6 +156,8 @@ pub fn split_thinking(raw: &str) -> (String, String) {
 pub fn strip_thinking(raw: &str) -> String {
     split_thinking(raw).1
 }
+
+// ---- 主解析入口 ----
 
 /// 主解析入口：按 JSON → 旧协议的兜底顺序解析模型输出。
 /// 参数 `raw` 为模型原始输出；返回结构化回复。
@@ -213,6 +217,7 @@ fn rescue_inline_images(reply: &mut ChatReply) {
     }
 }
 
+/// 大小写不敏感查找子串字节位置（用于容错识别 JSON 字段名）。
 fn find_ci(hay: &str, needle: &str) -> Option<usize> {
     let h = hay.to_ascii_lowercase();
     let n = needle.to_ascii_lowercase();

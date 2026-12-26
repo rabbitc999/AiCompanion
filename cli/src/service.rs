@@ -448,7 +448,7 @@ impl CompanionService {
         let tmp = self.data_dir.join("qq_config.json.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, &path)?;
-        *self.display.write().unwrap() = cfg.clone();
+        *crate::write_or_recover(&self.display) = cfg.clone();
         self.emit(ServiceEvent::QqConfigChanged { config: cfg.clone() });
         Ok(cfg)
     }
@@ -646,7 +646,7 @@ impl CompanionService {
         }
         let updated: GlobalSettings = serde_json::from_value(value).context("设置字段类型不合法")?;
         self.store.save_settings(&updated)?;
-        *self.settings.write().unwrap() = updated.clone();
+        *crate::write_or_recover(&self.settings) = updated.clone();
         self.emit(ServiceEvent::SettingsChanged { keys });
         Ok(updated)
     }
@@ -906,7 +906,7 @@ impl CompanionService {
     /// 运行时启停插件（覆盖值落 data_dir，重启后仍保留；下次新建实例生效）。
     pub fn set_plugin_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let snapshot = {
-            let mut g = self.plugin_overrides.write().unwrap();
+            let mut g = crate::write_or_recover(&self.plugin_overrides);
             g.insert(id.to_string(), enabled);
             g.clone()
         };

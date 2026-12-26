@@ -42,10 +42,11 @@ fn sanitize_error(msg: &str, secret: &str) -> String {
                 i += 1;
             }
             if i > start + 3 { out.push_str("sk-***"); } else { out.push_str(&s[start..i]); }
-        } else {
-            let ch = s[i..].chars().next().unwrap();
+        } else if let Some(ch) = s[i..].chars().next() {
             out.push(ch);
             i += ch.len_utf8();
+        } else {
+            break;
         }
     }
     out

@@ -161,7 +161,10 @@ pub fn decrypt_wx_image(ciphertext: &[u8], aes_key_b64: &str) -> Result<Vec<u8>>
         cipher.decrypt_block(aes::cipher::generic_array::GenericArray::from_mut_slice(block));
     }
     // 去 PKCS7 padding
-    let pad = *out.last().unwrap() as usize;
+    let Some(&pad_byte) = out.last() else {
+        anyhow::bail!("PKCS7 padding 非法：密文为空");
+    };
+    let pad = pad_byte as usize;
     if pad == 0 || pad > 16 || pad > out.len() || out[out.len() - pad..].iter().any(|b| *b as usize != pad) {
         anyhow::bail!("PKCS7 padding 非法");
     }

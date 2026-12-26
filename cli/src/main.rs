@@ -783,6 +783,7 @@ async fn handle_command(
                 println!("  {id} — {}{}", name, if tools.is_empty() { String::new() } else { format!("  工具: {}", tools.join(", ")) });
             }
         }
+        // ---- /local：本机模型显卡/模型/服务/思考预算管理 ----
         "/local" => {
             let parts: Vec<&str> = rest.split_whitespace().collect();
             let sub = parts.first().copied().unwrap_or("status");

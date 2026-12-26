@@ -159,40 +159,50 @@ pub fn parse_header(buf: &[u8]) -> Result<GgufInfo> {
     })
 }
 
+// ---- GGUF 小端二进制读取（只扫描头部元数据，不加载张量） ----
+
+/// KV 元数据值：仅需读取字符串与数值，其余按类型宽度跳过。
 #[derive(Debug)]
 enum Value { Text(String), Number(u64), Skip }
 
+/// 读取 1 字节无符号整数。
 fn read_u8(c: &mut Cursor<&[u8]>) -> Result<u8> {
     let mut b = [0u8; 1];
     c.read_exact(&mut b)?;
     Ok(b[0])
 }
+/// 读取 2 字节小端无符号整数。
 fn read_u16(c: &mut Cursor<&[u8]>) -> Result<u16> {
     let mut b = [0u8; 2];
     c.read_exact(&mut b)?;
     Ok(u16::from_le_bytes(b))
 }
+/// 读取 4 字节小端无符号整数（GGUF 类型枚举与数组元素类型均为 u32）。
 fn read_u32(c: &mut Cursor<&[u8]>) -> Result<u32> {
     let mut b = [0u8; 4];
     c.read_exact(&mut b)?;
     Ok(u32::from_le_bytes(b))
 }
+/// 读取 8 字节小端无符号整数（长度字段与 u64 元数据）。
 fn read_u64(c: &mut Cursor<&[u8]>) -> Result<u64> {
     let mut b = [0u8; 8];
     c.read_exact(&mut b)?;
     Ok(u64::from_le_bytes(b))
 }
+/// 读取 4 字节小端浮点数。
 fn read_f32(c: &mut Cursor<&[u8]>) -> Result<f32> {
     let mut b = [0u8; 4];
     c.read_exact(&mut b)?;
     Ok(f32::from_le_bytes(b))
 }
+/// 读取 8 字节小端浮点数。
 fn read_f64(c: &mut Cursor<&[u8]>) -> Result<f64> {
     let mut b = [0u8; 8];
     c.read_exact(&mut b)?;
     Ok(f64::from_le_bytes(b))
 }
 
+/// 读取 GGUF 长度前缀字符串（上限 4 MiB，防止损坏权重触发超大分配）。
 fn read_string(c: &mut Cursor<&[u8]>) -> Result<String> {
     let len = read_u64(c)?;
     if len > 4 * 1024 * 1024 { return Err(anyhow!("GGUF 字符串长度异常：{len}")); }
@@ -212,6 +222,7 @@ fn fixed_width(kind: u32) -> Option<u64> {
     }
 }
 
+/// 按 GGUF 类型读取一个 KV 值；不支持或超长数组返回 `Value::Skip` 并跳过其字节。
 fn read_value(c: &mut Cursor<&[u8]>, kind: u32) -> Result<Value> {
     match kind {
         TYPE_UINT8 => Ok(Value::Number(read_u8(c)? as u64)),

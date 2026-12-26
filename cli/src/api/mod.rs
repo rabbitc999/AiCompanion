@@ -16,7 +16,7 @@ use crate::weixin::bind::WxLoginManager;
 use crate::weixin::WxHandle;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Extension, Path, Query, Request, State};
-use axum::http::{header, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -118,6 +118,8 @@ fn internal(e: impl std::fmt::Display) -> Response {
     err(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", e.to_string())
 }
 
+// ---- Host / Origin 安全校验（支持管理 API 与 OpenAI 端口各自绑定） ----
+
 /// 判断绑定地址是否为回环（回环绑定时拒绝非回环 Host，防 DNS rebinding）。
 fn is_loopback_bind(bind: &str) -> bool {
     matches!(bind.trim(), "127.0.0.1" | "localhost" | "::1")
@@ -144,6 +146,7 @@ fn effective_bind<'a>(req: &'a Request, st: &'a AppState) -> &'a str {
         .unwrap_or(st.cfg.bind.as_str())
 }
 
+/// 校验 `Origin` 是否在 CORS 白名单内；未配置时只允许本机前端来源。
 fn origin_allowed(origin: &str, st: &AppState) -> bool {
     let list = &st.cfg.cors_origins;
     if list.is_empty() {
@@ -191,9 +194,9 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
         if let Some(o) = &origin {
             let h = resp.headers_mut();
             if let Ok(v) = o.parse() { h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v); }
-            h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, "GET,POST,PATCH,DELETE,OPTIONS".parse().unwrap());
-            h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, "authorization,content-type".parse().unwrap());
-            h.insert(header::VARY, "Origin".parse().unwrap());
+            h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("GET,POST,PATCH,DELETE,OPTIONS"));
+            h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("authorization,content-type"));
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
         }
         return resp;
     }
@@ -229,8 +232,8 @@ async fn guard(State(st): State<AppState>, req: Request, next: Next) -> Response
     if let Some(o) = &origin {
         let h = resp.headers_mut();
         if let Ok(v) = o.parse() { h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, v); }
-        h.insert(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, "true".parse().unwrap());
-        h.insert(header::VARY, "Origin".parse().unwrap());
+        h.insert(header::ACCESS_CONTROL_ALLOW_CREDENTIALS, HeaderValue::from_static("true"));
+        h.insert(header::VARY, HeaderValue::from_static("Origin"));
     }
     resp
 }
@@ -293,6 +296,8 @@ pub fn router(state: AppState) -> Router {
         .layer(middleware::from_fn_with_state(state.clone(), guard))
         .with_state(state)
 }
+
+// ---- 独立 OpenAI 兼容端点（手机端直连，与管理 API 端口互斥） ----
 
 /// 手机 OpenAI 兼容专用路由：只暴露 `POST /chat/completions`，不与管理台端口混用。
 /// 手机端 Base URL 填 `http://<host>:<port>`，`OpenAiCompatibleClient.normalizeUrl()`

@@ -116,6 +116,8 @@ impl ToolDef {
     }
 }
 
+// ---------- 回复结果、本机策略与连续 user 合并（本机模型适配） ----------
+
 /// 一次请求的结果：正文 + 工具调用 + 思考长度。
 /// `reasoning` / `reasoning_chars` 只用于 JSON 存储与识别「推理模型思考了却没产出正文」，
 /// 不参与提示词或聊天展示（无论远端还是本机模型）。
@@ -776,10 +778,12 @@ fn apply_stream_payload(
     }
 }
 
+/// 判断一次上游回复既没有正文也没有工具调用（用于触发重试或降级）。
 fn is_empty_reply(r: &Reply) -> bool {
     r.text.trim().is_empty() && r.tool_calls.is_empty()
 }
 
+/// 判断上游错误是否由 `response_format` / JSON 模式不受支持导致（用于关闭 JSON 约束重试）。
 fn is_json_mode_error(e: &anyhow::Error) -> bool {
     let s = e.to_string().to_lowercase();
     s.contains("response_format") || s.contains("json_object") || s.contains("json mode") || s.contains("json_mode")
