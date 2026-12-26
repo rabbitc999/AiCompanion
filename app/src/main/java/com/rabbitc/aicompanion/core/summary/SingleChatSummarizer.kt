@@ -283,7 +283,10 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
-        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
+        /** 思考模式：1 = 关、2 = 开；默认按本角色档案里的「压缩时开启思考」推导。 */
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(
+            ChatSummarySettings.thinkingOf(companion.personalityJson),
+        ),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
         val existing = conversation.summary.trim()
@@ -327,7 +330,10 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
-        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
+        /** 思考模式：1 = 关、2 = 开；默认按本角色档案里的「压缩时开启思考」推导。 */
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(
+            ChatSummarySettings.thinkingOf(companion.personalityJson),
+        ),
     ): String? {
         val conversation = db.conversationDao().getById(conversationId) ?: return null
         val existing = conversation.summary.trim()
@@ -367,7 +373,10 @@ object SingleChatSummarizer {
         resolver: AiServiceResolver,
         companion: CompanionEntity,
         conversationId: Long,
-        thinkingMode: Int = ChatSummarySettings.thinkingMode(ChatSummarySettings.DEFAULT_THINKING),
+        /** 思考模式：1 = 关、2 = 开；默认按本角色档案里的「压缩时开启思考」推导。 */
+        thinkingMode: Int = ChatSummarySettings.thinkingMode(
+            ChatSummarySettings.thinkingOf(companion.personalityJson),
+        ),
     ): Boolean {
         val conversation = db.conversationDao().getById(conversationId) ?: return false
         val userCount = db.messageDao().countUserMessages(conversationId)

@@ -8,6 +8,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 应用内下载新版本 APK 后拉起系统安装器；安装仍需用户在系统弹窗里确认 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- 位置默认关闭；开启后只在前台取一次，离线反查城市/区县 -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -107,11 +109,6 @@
         <!-- 设置里的两块独立二级页：主动消息 / 更新 -->
         <activity
             android:name=".ui.settings.ProactiveSettingsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
-        <activity
-            android:name=".ui.settings.UpdateActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
 
@@ -291,8 +288,8 @@
             </intent-filter>
         </receiver>
 
-        <!-- 聊天页相机：把应用私有文件临时授权给系统相机写入，拍完即成普通本地附件。
-             authorities 用 applicationId，和 takePhoto() 里 FileProvider.getUriForFile 一致。 -->
+        <!-- 相机拍照与更新 APK 安装：把应用私有目录临时授权给系统相机 / 安装器。
+             authorities 用 applicationId，和 takePhoto() / installApk() 里 FileProvider.getUriForFile 一致。 -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

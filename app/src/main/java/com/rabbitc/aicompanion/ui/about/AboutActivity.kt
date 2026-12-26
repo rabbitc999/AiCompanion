@@ -13,17 +13,18 @@ import com.rabbitc.aicompanion.BuildConfig
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.about.AboutStory
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.update.UpdateChecker
 import com.rabbitc.aicompanion.databinding.ActivityAboutBinding
 import com.rabbitc.aicompanion.ui.MetroInsets
 
 /**
- * 关于页：作者 / 作者的故事 / 相关链接。
+ * 关于与更新页：版本检查 / 作者 / 相关链接 / 作者的故事 / 使用声明。
  *
+ * 原独立的「更新」页合并到这里，设置页只留一个「关于」入口。
  * 独立 Activity 而不是弹窗：这一页里有一篇两千多字的文章，塞进 AlertDialog 里读不下去，
  * 而且它和设置页是「同一层级的说明」，不是一次需要确认的操作。
  *
- * 页面里没有「检查更新」——那个动作已经在设置页有了入口，同一个动作开两个入口，
- * 只会让人怀疑哪个才是真的。
+ * 「自动更新」开关控制每次启动时是否静默检查并提醒新版本；本页不设手动检查入口。
  */
 class AboutActivity : AppCompatActivity() {
 
@@ -64,7 +65,19 @@ class AboutActivity : AppCompatActivity() {
         binding.rowGithub.setOnClickListener { openUrl(REPO_URL) }
         binding.rowBilibili.setOnClickListener { openBilibiliSpace() }
 
+        bindUpdate()
         bindStory()
+    }
+
+    /**
+     * 更新开关：打开时每次启动检查新版本并弹窗（下载 / 跳过此版本 / 关闭），
+     * 关闭则启动时不检查；页面不另设手动检查按钮。
+     */
+    private fun bindUpdate() {
+        binding.updateAutoSwitch.isChecked = UpdateChecker.isEnabled(this)
+        binding.updateAutoSwitch.setOnCheckedChangeListener { _, checked ->
+            UpdateChecker.setEnabled(this, checked)
+        }
     }
 
     /**
@@ -112,7 +125,7 @@ class AboutActivity : AppCompatActivity() {
 
     companion object {
         /**
-         * 设置页那一行「关于」的跳转入口，统一在此构造以免各处散落 Intent 拼装。
+         * 设置页那一行「关于与更新」的跳转入口，统一在此构造以免各处散落 Intent 拼装。
          * @param context 启动来源上下文
          * @return 打开关于页的 Intent
          */

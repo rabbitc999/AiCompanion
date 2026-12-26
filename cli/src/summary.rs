@@ -7,7 +7,7 @@
 use crate::ai::{estimate_tokens, Message, Role};
 use crate::context::{complete_turns, MAX_TURNS};
 use crate::template;
-use serde_json::json;
+use serde_json::{json, Map, Value};
 
 /// 摘要 Token 上限。
 pub const SUMMARY_LIMIT: usize = 1200;
@@ -17,10 +17,23 @@ pub const COMPRESS_TRIGGER: usize = SUMMARY_LIMIT * 80 / 100;
 pub const RECOMMENDED_STEP: usize = 8;
 /// 摘要中「核心信息点」固定标签。
 pub const CORE_LABEL: &str = "核心信息点：";
+/// 角色档案 `personality` 里的「压缩时开启思考」键，与手机端 `ChatSummarySettings.JSON_KEY_THINKING` 一致。
+pub const JSON_KEY_THINKING: &str = "summaryThinking";
+/// 默认关闭：压缩是把旧事压短，不需要思维链，开着更慢更费。
+pub const DEFAULT_THINKING: bool = false;
 /// 压缩用转录文本的总字符上限。
 const TRANSCRIPT_LIMIT: usize = 6000;
 /// 单条消息进入转录时的字符上限。
 const PER_MESSAGE_LIMIT: usize = 200;
+
+/// 从角色档案读取「压缩时开启思考」；旧角色缺键或字段类型不对时按默认关闭。
+/// 参数 `personality` 为角色人格 JSON 对象；返回该角色自己的压缩思考开关。
+pub fn thinking_of(personality: &Map<String, Value>) -> bool {
+    personality.get(JSON_KEY_THINKING).and_then(Value::as_bool).unwrap_or(DEFAULT_THINKING)
+}
+
+/// 把开关翻译成服务端 `thinkingMode`：1 = 显式关闭，2 = 开启（与手机端一致）。
+pub fn thinking_mode(enabled: bool) -> i32 { if enabled { 2 } else { 1 } }
 
 /// 估算文本的 Token 数（复用 ai 模块的粗估口径）。
 pub fn token_count(text: &str) -> usize { estimate_tokens(text) }
@@ -195,5 +208,19 @@ mod tests {
         assert_eq!(msgs.len(), 2);
         assert!(msgs[0].text().contains("核心信息点"));
         assert!(msgs[1].text().contains("聊了猫"));
+    }
+
+    /// 验证压缩思考是角色级字段：缺省 / 非布尔按默认关，开启映射到 thinkingMode 2。
+    #[test]
+    fn thinking_is_per_character() {
+        let empty = Map::new();
+        assert!(!thinking_of(&empty));
+        assert_eq!(thinking_mode(thinking_of(&empty)), 1);
+        let mut p = empty;
+        p.insert(JSON_KEY_THINKING.into(), json!(true));
+        assert!(thinking_of(&p));
+        assert_eq!(thinking_mode(thinking_of(&p)), 2);
+        p.insert(JSON_KEY_THINKING.into(), json!("true"));
+        assert!(!thinking_of(&p)); // 类型不对不误当开启
     }
 }

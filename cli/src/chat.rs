@@ -459,9 +459,10 @@ impl CompanionEngine {
             }
         }
 
-        // 滚动摘要：基于已落库的完整历史判断（手机端 rollIfDue 在 persistReply 之后）
+        // 滚动摘要固定全局启用（与手机端一致）：基于已落库的完整历史判断（rollIfDue 在 persistReply 之后）
+        // 思考模式按本角色档案里的 summaryThinking 决定，只影响摘要、不进聊天请求。
         let mut summary_updated = false;
-        if self.settings.summary_enabled && !mood_outcome.silent_started {
+        if !mood_outcome.silent_started {
             let user_count = self.session.messages.iter()
                 .filter(|v| v.get("role").and_then(|r| r.as_str()) == Some("user")).count();
             if summary::should_roll(user_count, self.session.summary_cursor, summary::RECOMMENDED_STEP) {
@@ -473,7 +474,10 @@ impl CompanionEngine {
                 if !transcript.is_empty() {
                     let recent = summary::recent_transcript(&msgs, crate::context::MAX_TURNS);
                     let summary_messages = summary::build_roll_messages(&self.session.summary, &transcript, &recent);
-                    match self.ai.complete(&summary_messages, summary::SUMMARY_LIMIT as u32 * 2).await {
+                    let thinking_mode = summary::thinking_mode(
+                        summary::thinking_of(&self.companion.personality),
+                    );
+                    match self.ai.complete(&summary_messages, summary::SUMMARY_LIMIT as u32 * 2, thinking_mode).await {
                         Ok(raw) => {
                             let new_summary = summary::sanitize(&raw);
                             if !new_summary.is_empty() {

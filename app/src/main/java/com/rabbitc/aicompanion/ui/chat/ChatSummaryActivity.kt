@@ -22,7 +22,6 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
-import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.summary.SummaryEntropy
 import com.rabbitc.aicompanion.core.summary.SummarySections
@@ -53,12 +52,8 @@ class ChatSummaryActivity : AppCompatActivity() {
 
     private var conversation: ConversationEntity? = null
     private var companion: CompanionEntity? = null
-    private var thinking = ChatSummarySettings.DEFAULT_THINKING
     private var summary = ""
     private var saving = false
-
-    /** 当前摘要调用要用的思考模式；开关只影响摘要，不动聊天的思考设置。 */
-    private val summaryThinkingMode: Int get() = ChatSummarySettings.thinkingMode(thinking)
 
     /**
      * 初始化页面：设置主题、加载布局、绑定视图与监听器。
@@ -86,10 +81,7 @@ class ChatSummaryActivity : AppCompatActivity() {
         binding.headTitle.text = "聊天记忆"
 
         // 读心术提示已前移到聊天设置页的入口确认框，本页不再重复展示；
-        // 自动更新固定全局启用、无开关，这里只保留压缩思考模式设置
-        binding.thinkingSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked != thinking) setThinking(checked)
-        }
+        // 自动更新固定全局启用，压缩思考是角色级设置（见角色编辑页），本页只做查看与记忆操作
         binding.btnCompress.setOnClickListener { compressMemory() }
         binding.btnEdit.setOnClickListener { guardMemoryEdit { openMemoryEditor() } }
         binding.btnDelete.setOnClickListener { guardMemoryEdit { confirmDelete() } }
@@ -130,14 +122,10 @@ class ChatSummaryActivity : AppCompatActivity() {
                     else -> null
                 }
                 val comp = if (companionId > 0L) db.companionDao().getById(companionId) else null
-                val think = db.appSettingsDao().getBool(
-                    ChatSummarySettings.KEY_THINKING, ChatSummarySettings.DEFAULT_THINKING,
-                )
-                Snapshot(conv, comp, think)
+                Snapshot(conv, comp)
             }
             conversation = snapshot.conversation
             companion = snapshot.companion
-            thinking = snapshot.thinking
             summary = snapshot.conversation?.summary.orEmpty()
             render()
         }
@@ -148,13 +136,6 @@ class ChatSummaryActivity : AppCompatActivity() {
      * 状态集中渲染，避免多处零散更新导致不一致。
      */
     private fun render() {
-        binding.thinkingRow.isVisible = true
-        binding.thinkingSwitch.setOnCheckedChangeListener(null)
-        binding.thinkingSwitch.isChecked = thinking
-        binding.thinkingSwitch.setOnCheckedChangeListener { _, checked ->
-            if (checked != thinking) setThinking(checked)
-        }
-
         // 摘要按「当前仍成立 / 过往 / 核心信息点」拆成三块看；没有标签的旧摘要整段看。
         // 只是显示方式，库里和 prompt 里仍是一行，不动游标。
         val sections = SummarySections.parse(summary)
@@ -207,7 +188,8 @@ class ChatSummaryActivity : AppCompatActivity() {
     /**
      * AI 压缩记忆：不读新消息、不推进游标，只把已有记忆压短。
      *
-     * 达到压缩阈值（960 Token）才真正调模型，低于门槛只提示，免得白花一次调用；思考模式跟随本页开关。
+     * 达到压缩阈值（960 Token）才真正调模型，低于门槛只提示，免得白花一次调用；
+     * 思考模式跟随该角色自己在角色编辑页的设置（见 [SingleChatSummarizer.compressNow]）。
      */
     private fun compressMemory() {
         val comp = companion ?: return
@@ -227,7 +209,7 @@ class ChatSummaryActivity : AppCompatActivity() {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     SingleChatSummarizer.compressNow(
-                        db, AiServiceResolver(db), comp, conv.id, summaryThinkingMode,
+                        db, AiServiceResolver(db), comp, conv.id,
                     )
                 }
             }
@@ -368,29 +350,12 @@ class ChatSummaryActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 记忆归纳思考开关：只存设置，下一次自动滚动生效。 */
-    private fun setThinking(checked: Boolean) {
-        lifecycleScope.launch {
-            withContext(Dispatchers.IO) {
-                db.appSettingsDao().setBool(ChatSummarySettings.KEY_THINKING, checked)
-            }
-            thinking = checked
-            render()
-            Toast.makeText(
-                this@ChatSummaryActivity,
-                if (checked) "记忆归纳已开启思考" else "记忆归纳已关闭思考",
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
-    }
-
     /**
      * Snapshot 类。
      */
     private class Snapshot(
         val conversation: ConversationEntity?,
         val companion: CompanionEntity?,
-        val thinking: Boolean,
     )
 
     companion object {

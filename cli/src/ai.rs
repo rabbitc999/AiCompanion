@@ -409,17 +409,23 @@ impl AiClient {
 
     /// 一次性补全（非流式、无工具），用于滚动摘要等后台任务。
     /// 摘要属于这段关系，用当前模型即可；max_tokens 由调用方按目标 Token 给。
-    pub async fn complete(&self, messages: &[Message], max_tokens: u32) -> Result<String> {
+    /// `thinking_mode`：1 = 显式关思考，2 = 开思考，0 = 不发送该字段（与手机端一致）。
+    pub async fn complete(&self, messages: &[Message], max_tokens: u32, thinking_mode: i32) -> Result<String> {
         if self.api_key.trim().is_empty() {
             return Err(anyhow!("未配置 API Key：无法调用摘要"));
         }
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "model": self.model(),
             "messages": messages,
             "temperature": 0.3,
             "max_tokens": max_tokens,
             "stream": false,
         });
+        match thinking_mode {
+            1 => { body["thinking"] = serde_json::json!({ "type": "disabled" }); }
+            2 => { body["thinking"] = serde_json::json!({ "type": "enabled" }); }
+            _ => {}
+        }
         let resp = self.http.post(self.url()).bearer_auth(&self.api_key).json(&body).send().await
             .context("摘要请求失败")?;
         let resp = check_status(resp).await?;

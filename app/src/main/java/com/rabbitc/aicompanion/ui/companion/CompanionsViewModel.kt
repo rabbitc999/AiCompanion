@@ -24,6 +24,8 @@ data class PersonalityDraft(
     val mbti: String = "",
     /** 文字扮演资料：用户导入的长文本角色设定（世界观 / 人物小传等）。 */
     val longDoc: String = "",
+    /** 压缩聊天记忆时是否开启思考：角色级专属，默认关闭（只影响摘要，不影响聊天）。 */
+    val summaryThinking: Boolean = false,
 )
 
 /**

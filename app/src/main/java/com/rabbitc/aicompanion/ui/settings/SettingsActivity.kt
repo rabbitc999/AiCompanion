@@ -125,10 +125,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowProactive.setOnClickListener {
             startActivity(Intent(this, ProactiveSettingsActivity::class.java))
         }
-        binding.rowUpdate.setOnClickListener {
-            startActivity(Intent(this, UpdateActivity::class.java))
-        }
-        binding.updateSummary.text = "检查与自动更新"
         binding.rowPlugins.setOnClickListener {
             startActivity(Intent(this, com.rabbitc.aicompanion.ui.plugin.PluginListActivity::class.java))
         }
@@ -147,7 +143,7 @@ class SettingsActivity : AppCompatActivity() {
             renderAvatar()
         }
 
-        binding.aboutSubtitle.text = "陪伴Ta"
+        binding.aboutSubtitle.text = "版本、更新与作者"
         renderAvatar()
     }
 

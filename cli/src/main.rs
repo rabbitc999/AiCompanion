@@ -26,6 +26,7 @@ use companion_core::mood;
 use companion_core::plugin::PluginManager;
 use companion_core::service::CompanionService;
 use companion_core::storage::{CompanionProfile, GlobalSettings, Store};
+use companion_core::summary;
 use companion_core::{ai, chat};
 use rustyline::error::ReadlineError;
 use rustyline::DefaultEditor;
@@ -466,6 +467,7 @@ fn handle_command(
 状态：\n\
   /mood                    查看当前心情与情绪状态\n\
   /summary [show|edit]     查看/改写聊天记忆\n\
+  /summary-thinking [on|off]  角色专属「压缩时开启思考」（默认关）\n\
   /images                  列出已保存的图片\n\
 其它：\n\
   /plugins  列出插件   /model <名字>  切换模型   /tokens  估算 token\n\
@@ -613,6 +615,20 @@ fn handle_command(
                 _ => anyhow::bail!("用法：/summary [show|edit]"),
             }
         }
+        "/summary-thinking" => {
+            // 角色专属的「压缩时开启思考」：只影响本角色摘要归纳，默认关
+            let arg = rest.trim();
+            if arg.is_empty() {
+                println!("压缩时开启思考（角色专属，当前：{}）",
+                    if summary::thinking_of(&companion.personality) { "开" } else { "关" });
+                println!("  用法：/summary-thinking on|off");
+                return Ok(true);
+            }
+            let b = parse_bool(arg)?;
+            companion.personality.insert(summary::JSON_KEY_THINKING.into(), serde_json::json!(b));
+            store.save_companion(companion)?;
+            println!("压缩时开启思考已设为 {}", if b { "开" } else { "关" });
+        }
         "/images" => {
             let dir = store.image_dir(&companion.name);
             if !dir.exists() { println!("(还没有图片)"); }
@@ -647,9 +663,9 @@ fn handle_command(
             println!("当前会话约 {count} tokens / {} 条消息", session.messages.len());
         }
         "/settings" => {
-            println!("关系锁定={}  AI改类型={}  情绪={}  沉默={}  记忆={}  语音={}  减少关心={}",
+            println!("关系锁定={}  AI改类型={}  情绪={}  沉默={}  语音={}  减少关心={}",
                 settings.relation_locked, settings.allow_kind_change, settings.mood_enabled,
-                settings.silence_enabled, settings.summary_enabled, settings.voice_enabled,
+                settings.silence_enabled, settings.voice_enabled,
                 settings.reduce_care_frequency);
             println!("用户昵称={}  性别={}  位置={}", settings.user_nickname, settings.user_gender, settings.user_location);
         }
@@ -660,7 +676,6 @@ fn handle_command(
             match parts[0] {
                 "mood" => settings.mood_enabled = b,
                 "silence" => settings.silence_enabled = b,
-                "summary" => settings.summary_enabled = b,
                 "voice" => settings.voice_enabled = b,
                 "care" => settings.reduce_care_frequency = b,
                 "lock" => settings.relation_locked = b,

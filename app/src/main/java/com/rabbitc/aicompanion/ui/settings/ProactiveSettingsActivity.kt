@@ -130,7 +130,7 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             if (checked) {
                 warnTokenUsage(
                     title = "打开心情显示前请确认",
-                    message = "此刻的心情只是天气，不是给你的评分。",
+                    message = "此刻 Ta 的心情可不想直接给你查看，你是否需要使用读心术查看 Ta 的心情呢。",
                     confirmText = "确定",
                     onConfirm = { UserPrefs.setShowChatMood(this, true) },
                     onCancel = { binding.showChatMoodSwitch.isChecked = false },

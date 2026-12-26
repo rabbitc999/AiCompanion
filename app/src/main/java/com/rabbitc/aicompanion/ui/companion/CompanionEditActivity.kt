@@ -32,6 +32,7 @@ import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.prompt.PromptAssembler
+import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.databinding.ActivityCompanionEditBinding
 import com.rabbitc.aicompanion.databinding.ItemSliderBinding
 import com.rabbitc.aicompanion.ui.AutoSaveText
@@ -48,7 +49,7 @@ import kotlinx.serialization.json.Json
 /**
  * 角色创建 / 编辑页。
  *
- * 这是一个长表单（基础信息 + 四类性格标签 + 六个强度滑块 + 文字扮演长文本 + 预览 + 绑定服务），
+ * 这是一个长表单（基础信息 + 性格 + 文字扮演资料 + 关系 + 角色专属记忆压缩思考 + 预览 + 绑定服务），
  * 放在独立 Activity 里整屏滚动，不设「保存」按钮：改动任意输入或选项即自动落库，
  * 退出页面时补写最后一笔，列表页由 Room 的 Flow 自动刷新，无需回调。
  */
@@ -103,6 +104,8 @@ class CompanionEditActivity : AppCompatActivity() {
     private var aiTemperature = 0.8
     private var aiFileParsing = false
     private var longDoc: String = ""
+    /** 角色专属「压缩时开启思考」：默认关，只影响本角色摘要归纳，不进全局设置。 */
+    private var summaryThinking: Boolean = ChatSummarySettings.DEFAULT_THINKING
 
     /** 选中的头像预设下标；null 表示交给角色 id 自动分配。 */
     private var avatarRef: String? = null
@@ -192,6 +195,12 @@ class CompanionEditActivity : AppCompatActivity() {
             docEditor.launch(RoleplayDocActivity.intent(this, longDoc, binding.nameInput.text?.toString().orEmpty()))
         }
         autoSave.watch(binding.nameInput)
+        // 压缩思考是本角色专属设置，改动随表单一起写进 personalityJson，与其他角色互不影响
+        binding.summaryThinkingSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            summaryThinking = checked
+            autoSave.trigger()
+        }
         // 锁定关系是全局开关（与全局设置页同一键）， toggled 即写 app_settings
         binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
             if (loading) return@setOnCheckedChangeListener
@@ -271,7 +280,9 @@ class CompanionEditActivity : AppCompatActivity() {
             }
             mbti = p.mbti
             longDoc = p.longDoc
+            summaryThinking = ChatSummarySettings.thinkingOf(c.personalityJson)
         }
+        binding.summaryThinkingSwitch.isChecked = summaryThinking
         binding.relationLockSwitch.isChecked = withContext(Dispatchers.IO) {
             db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
         }
@@ -886,6 +897,7 @@ class CompanionEditActivity : AppCompatActivity() {
                 sliders = allSliderKeys.associateWith { sliders[it] ?: 50 },
                 mbti = mbti,
                 longDoc = longDoc,
+                summaryThinking = summaryThinking,
             )
             val payload = json.encodeToString(PersonalityDraft.serializer(), draft)
             val current = existing

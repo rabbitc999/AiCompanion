@@ -85,7 +85,6 @@ pub struct GlobalSettings {
     pub allow_kind_change: bool,
     pub mood_enabled: bool,
     pub silence_enabled: bool,
-    pub summary_enabled: bool,
     pub voice_enabled: bool,
     /// 减少关心频率：动态区注入「已关心多少次」，默认开启。
     pub reduce_care_frequency: bool,
@@ -102,7 +101,7 @@ impl Default for GlobalSettings {
         Self {
             user_nickname: String::new(), user_gender: String::new(), relation_locked: false,
             allow_kind_change: true, mood_enabled: true, silence_enabled: false,
-            summary_enabled: true, voice_enabled: false, reduce_care_frequency: true,
+            voice_enabled: false, reduce_care_frequency: true,
             user_location: String::new(),
             weather_context: String::new(), custom_traits: Vec::new(),
         }

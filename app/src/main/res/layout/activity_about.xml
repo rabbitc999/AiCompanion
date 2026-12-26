@@ -1,13 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    关于页：作者 / 相关链接 / 作者的故事。
+    关于与更新页：版本检查 / 基础信息 / 相关链接 / 作者的故事 / 使用声明。
 
-    整页沿用 MetroAndroid 的关于页结构：四张卡、字段行两端对齐、故事卡底部一颗「读全文」。
+    原「更新」页已合并进这里，设置页只留一个「关于」入口。
+    「自动更新」开关打开时每次启动检查并提醒新版本，页面不另设手动检查入口。
+    整页沿用 MetroAndroid 的关于页结构：字段行两端对齐、故事卡底部一颗「读全文」。
     「相关链接」用字段行（左标签 + 右值）而不是图标底块那套行式卡：这两个链接是同一类东西，
     摆在一起比拆成两张卡更像一张「联系方式」，也不会让页面看起来有四个入口。
-
-    页面里没有「检查更新」——那个动作已经在设置页有了入口，
-    同一个动作开两个入口，只会让人怀疑哪个才是真的。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -95,6 +94,20 @@
                         android:id="@+id/aboutVersion"
                         style="@style/QqFieldValue"
                         android:text="v1.3.2" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/QqRow">
+
+                    <TextView
+                        style="@style/QqFieldLabel"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:text="自动更新" />
+
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/updateAutoSwitch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content" />
                 </LinearLayout>
             </LinearLayout>
 

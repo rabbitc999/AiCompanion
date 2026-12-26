@@ -446,61 +446,7 @@
                 style="@style/QqRowDivider"
                 android:layout_marginTop="@dimen/gap_8" />
 
-            <!-- 更新：入口卡，具体开关在 UpdateActivity -->
-            <LinearLayout
-                android:id="@+id/rowUpdate"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/gap_8"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_update"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="更新"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/updateSummary"
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="检查版本与自动更新"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
-            <View
-                style="@style/QqRowDivider"
-                android:layout_marginTop="@dimen/gap_8" />
-
-            <!-- 关于：同样是一行一张卡。
-                 原来这里是一段写给谁看都不明确的说明文字，现在只留入口，说明搬进了关于页。 -->
+            <!-- 关于与更新：原来「更新」与「关于」各占一行，现在合并成一个入口。 -->
             <LinearLayout
                 android:id="@+id/rowAbout"
                 android:layout_width="match_parent"
@@ -537,7 +483,7 @@
                         style="@style/QqMuted"
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
-                        android:text="陪伴Ta"
+                        android:text="关于这个软件"
                         android:textSize="12sp" />
                 </LinearLayout>
 

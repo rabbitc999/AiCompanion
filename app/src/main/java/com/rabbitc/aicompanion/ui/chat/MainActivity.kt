@@ -157,8 +157,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 开机后在主界面静默查一次更新。必须传 Activity：弹窗拿 Application 上下文没有 token，
-        // 之前挂在 Application.onCreate 时查到了也弹不出来。限频和同版本只提示一次都在
-        // checkOnLaunch 内部，onCreate 调一次不会重复打扰。
+        // 之前挂在 Application.onCreate 时查到了也弹不出来。自动检查开着时每次启动都会提醒，
+        // 除非用户点了「跳过此版本」；开关关闭或版本已跳过时 checkOnLaunch 自己早退。
         UpdateChecker.checkOnLaunch(this)
 
         // 冷启动扫到的低余额服务：以 Activity 上下文弹窗（Application 没有 token）。

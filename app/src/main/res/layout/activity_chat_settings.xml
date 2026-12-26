@@ -72,13 +72,6 @@
                     style="@style/QqRowDivider" />
 
                 <include
-                    android:id="@+id/rowBackground"
-                    layout="@layout/item_settings_row" />
-
-                <View
-                    style="@style/QqRowDivider" />
-
-                <include
                     android:id="@+id/rowSearch"
                     layout="@layout/item_settings_row" />
 
@@ -96,22 +89,11 @@
                 <include
                     android:id="@+id/rowExportCharacter"
                     layout="@layout/item_settings_row" />
-            </LinearLayout>
-
-            <!-- ===== 导出 ===== -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
-
-                <include
-                    android:id="@+id/rowExportMd"
-                    layout="@layout/item_settings_row" />
 
                 <View style="@style/QqRowDivider" />
 
                 <include
-                    android:id="@+id/rowExportTxt"
+                    android:id="@+id/rowExportMd"
                     layout="@layout/item_settings_row" />
             </LinearLayout>
 

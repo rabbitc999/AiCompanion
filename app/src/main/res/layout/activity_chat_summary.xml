@@ -36,29 +36,9 @@
             android:orientation="vertical"
             android:padding="@dimen/page_margin">
 
-            <!-- 读心术提示在聊天设置页点「聊天记忆」时弹确认框，本页不再重复展示 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:paddingTop="@dimen/gap_4"
-                android:paddingBottom="@dimen/gap_4">
-
-                <!-- 摘要压缩思考模式：默认关；开着归纳更细但更慢更费；自动更新本身固定全局启用 -->
-                <LinearLayout
-                    android:id="@+id/thinkingRow"
-                    style="@style/QqRow"
-                    android:visibility="gone">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="压缩时开启思考" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/thinkingSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+            <!-- 读心术提示在聊天设置页点「聊天记忆」时弹确认框，本页不再重复展示；
+                 「压缩时开启思考」是角色级设置，已移到角色编辑页 -->
+            <LinearLayout style="@style/QqCard">
 
                 <!-- 单聊三段式记忆：当前仍成立 / 过往 / 核心信息点，各自成块，别再挤成一大段 -->
                 <LinearLayout

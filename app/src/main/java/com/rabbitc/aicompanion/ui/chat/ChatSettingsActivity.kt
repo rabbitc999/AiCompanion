@@ -105,11 +105,7 @@ class ChatSettingsActivity : AppCompatActivity() {
         binding.btnDeleteCompanion.setOnClickListener { confirmDeleteCompanion() }
         binding.rowSearch.root.setOnClickListener { openHistorySearch() }
         binding.rowSummary.root.setOnClickListener { openChatSummary() }
-        binding.rowBackground.root.setOnClickListener {
-            startActivity(ChatBackgroundActivity.intent(this))
-        }
         binding.rowExportMd.root.setOnClickListener { startExport(asMarkdown = true) }
-        binding.rowExportTxt.root.setOnClickListener { startExport(asMarkdown = false) }
         binding.rowExportCharacter.root.setOnClickListener {
             startActivity(CompanionDuplicateActivity.intentExport(this, companionId))
         }
@@ -176,10 +172,8 @@ class ChatSettingsActivity : AppCompatActivity() {
         if (binding.cardMood.root.isVisible) renderMoodCard()
         bindRow(binding.rowCopy, R.drawable.ic_copy, "复制这个角色")
         bindRow(binding.rowSummary, R.drawable.ic_chat, "聊天记忆")
-        bindRow(binding.rowBackground, R.drawable.ic_palette, "聊天背景")
         bindRow(binding.rowSearch, R.drawable.ic_search, "查找聊天记录")
-        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出聊天记录（Markdown）")
-        bindRow(binding.rowExportTxt, R.drawable.ic_text, "导出聊天记录（纯文本）")
+        bindRow(binding.rowExportMd, R.drawable.ic_export, "导出聊天记录")
         bindRow(binding.rowExportCharacter, R.drawable.ic_robot, "导出角色信息")
     }
 
@@ -248,8 +242,9 @@ class ChatSettingsActivity : AppCompatActivity() {
                 return@launch
             }
             MaterialAlertDialogBuilder(this@ChatSettingsActivity, R.style.Theme_Companion_Dialog)
-                .setMessage("你知道得有点太多了，偶尔装作不知道也是一种温柔。")
-                .setPositiveButton("同意") { _, _ -> enterChatSummary() }
+                .setTitle("你是否决定查看Ta的聊天记录")
+                .setMessage("我怕你知道得有点太多了，偶尔装作不知道也是一种温柔。")
+                .setPositiveButton("同意查看") { _, _ -> enterChatSummary() }
                 .setNeutralButton("不再提示") { _, _ ->
                     // 先落库再跳转：否则用户返回后立刻再点入口，可能又弹一次
                     lifecycleScope.launch {

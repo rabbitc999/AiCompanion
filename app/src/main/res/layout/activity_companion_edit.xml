@@ -6,7 +6,7 @@
     卡片里再按「标题 + 说明 + 控件」排。原来是一整条平铺长表单，
     字段一多就分不清哪几项是一组的。
 
-    卡片顺序：基本信息 → 关系 → 性格 → 文字扮演资料 → 人格预览 → 绑定服务。
+    卡片顺序：基本信息 → 性格 → 文字扮演资料 → 你们的关系 → 聊天记忆 → 人格预览 → 绑定服务。
     修改任意输入即自动保存，不设「保存」按钮。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -266,6 +266,24 @@
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
+            </LinearLayout>
+
+            <!-- ===== 聊天记忆（角色专属） ===== -->
+            <!-- 压缩思考只作用于本角色的摘要归纳，默认关：开着归纳更细但更慢更费 -->
+            <LinearLayout style="@style/QqCard">
+
+                <TextView
+                    style="@style/QqSectionTitle"
+                    android:text="聊天记忆" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/summaryThinkingSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/list_row_min_height"
+                    android:text="压缩时开启思考"
+                    android:textColor="@color/qq_text"
+                    android:textSize="14sp" />
             </LinearLayout>
 
             <!-- ===== 人格预览 ===== -->

@@ -634,7 +634,7 @@ impl CompanionService {
         if let Some(p) = patch.as_object() {
             for k in [
                 "user_nickname", "user_gender", "relation_locked", "allow_kind_change",
-                "mood_enabled", "silence_enabled", "summary_enabled", "voice_enabled",
+                "mood_enabled", "silence_enabled", "voice_enabled",
                 "reduce_care_frequency", "user_location", "weather_context", "custom_traits",
             ] {
                 if let Some(v) = p.get(k) {
