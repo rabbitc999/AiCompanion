@@ -127,15 +127,11 @@ data class RelationDirective(
  * prompt 的软约束判断（见 [RelationCodec.directiveInstruction]），代码只认「给了理由」。
  */
 data class RelationPolicy(
-    /** 用户锁住关系：AI 改不了类型。 */
+    /** 用户锁住关系：AI 改不了类型；由角色级 `PersonaSettings.KEY_RELATION_LOCKED` 提供。 */
     val locked: Boolean = false,
     /** 允许 AI 自己改关系类型（用户没锁的前提下）。 */
     val allowKindChange: Boolean = true,
-) {
-    companion object {
-        const val KEY_LOCKED = "relationLocked"
-    }
-}
+)
 
 object RelationRules {
 

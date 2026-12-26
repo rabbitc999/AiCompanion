@@ -514,9 +514,10 @@ impl CompanionService {
             engine.companion = profile;
         }
         let mut settings = self.settings();
-        // 群聊默认不演化关系（除非配置打开）。
+        // 群聊默认不演化关系（除非配置打开）：关系锁定已改为角色级，
+        // 这里用全局 allow_kind_change 兜住群聊，避免 AI 在群里改关系类型。
         if self.is_group_instance(instance) && !self.config.qq.group_relation_evolve {
-            settings.relation_locked = true;
+            settings.allow_kind_change = false;
         }
         engine.settings = settings;
 
@@ -633,7 +634,7 @@ impl CompanionService {
         let mut keys = Vec::new();
         if let Some(p) = patch.as_object() {
             for k in [
-                "user_nickname", "user_gender", "relation_locked", "allow_kind_change",
+                "user_nickname", "user_gender", "allow_kind_change",
                 "mood_enabled", "voice_enabled",
                 "reduce_care_frequency", "user_location", "weather_context", "custom_traits",
             ] {
@@ -699,16 +700,25 @@ impl CompanionService {
         Ok(())
     }
 
-    /// 新建本地角色（基础角色目录）。`personality` 可选，缺省空对象。
+    /// 新建本地角色（基础角色目录）。`personality` 可选，缺省用默认人格兜底。
+    /// 传入自定义 personality 时只补 8 个角色定位/开关键，不注入默认标签，
+    /// 保持 API 原有「自定义人格不夹带糖糖预设」的口径，且显式 `false` 不被覆盖。
     pub fn create_character(&self, name: &str, personality: Option<Map<String, Value>>) -> Result<Value> {
         Self::validate_character_name(name)?;
         let dir = self.store.char_dir(name);
         if dir.join("profile.json").exists() {
             anyhow::bail!("角色「{name}」已存在");
         }
+        let mut merged = personality.unwrap_or_else(crate::companion::default_personality_json);
+        let had_persona_kind = merged.contains_key(crate::persona::KEY_PERSONA_KIND);
+        crate::persona::fill_defaults(&mut merged);
+        // API 新建角色若未显式指定类型，留空等待首次选择（不选则自动陪伴）。
+        if !had_persona_kind {
+            merged.insert(crate::persona::KEY_PERSONA_KIND.into(), Value::String(String::new()));
+        }
         let profile = CompanionProfile {
             name: name.to_string(),
-            personality: personality.unwrap_or_default(),
+            personality: merged,
             ..CompanionProfile::default()
         };
         self.store.save_companion_at(name, &profile)?;
@@ -736,13 +746,48 @@ impl CompanionService {
 
     /// 修改角色档案的 `personality` 字段（顶层 key 合并写回，保留未提字段）。
     /// 模板（qqBot/qqGroup）也允许改：只影响之后新建的克隆，已有克隆不变。
+    /// `personaKind` 与手机端一致：首次可写，选定后拒绝二次修改。
     pub fn patch_character(&self, id: &str, patch: &Value) -> Result<Value> {
         let mut profile = self.store.load_companion(id)?;
+        let incoming_kind = patch.get("personality").and_then(|v| v.get(crate::persona::KEY_PERSONA_KIND))
+            .or_else(|| patch.get(crate::persona::KEY_PERSONA_KIND))
+            .and_then(Value::as_str)
+            .and_then(|s| crate::persona::PersonaKind::from_key_opt(s));
+        if let (Some(existing), Some(requested)) = (
+            crate::persona::selected_kind_of(&profile.personality), incoming_kind,
+        ) {
+            if existing != requested {
+                anyhow::bail!("角色类型已选定为 {}，不可二次修改", existing.as_key());
+            }
+        }
+        // 军师定位下禁用情绪 / 关系系统，陪伴模式与关系锁定也仅陪伴类型有效：
+        // API 同样不允许为军师打开这些能力。
+        let effective_kind = incoming_kind.unwrap_or_else(|| crate::persona::kind_of(&profile.personality));
+        if effective_kind.is_advisor() {
+            for key in [
+                crate::persona::KEY_MOOD_ENABLED, crate::persona::KEY_RELATION_ENABLED,
+                crate::persona::KEY_RELATION_LOCKED,
+            ] {
+                let forced = patch.get("personality").and_then(|v| v.get(key))
+                    .or_else(|| patch.get(key))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if forced {
+                    anyhow::bail!("军师角色已禁用情绪系统和关系系统，不可开启 {key}");
+                }
+            }
+        }
         if let Some(p) = patch.get("personality").and_then(|v| v.as_object()) {
             for (k, v) in p { profile.personality.insert(k.clone(), v.clone()); }
         } else if let Some(p) = patch.as_object() {
-            // 允许直接传 personality 字段（不含包装）。
-            for k in ["styles", "dynamics", "emotions", "expressions", "sliders", "longDoc", "mbti"] {
+            // 允许直接传 personality 字段（不含包装）；白名单含 8 个角色定位/开关与军师参数，
+            // 便于管理台/API 直接 PATCH，未列入的键不会误写进人格档案。
+            for k in [
+                "styles", "dynamics", "emotions", "expressions", "sliders", "longDoc", "mbti",
+                "personaKind", "moodEnabled", "relationEnabled",
+                "advisorScene", "advisorTone", "advisorProfile",
+                "companionMode", "relationLocked",
+            ] {
                 if let Some(v) = p.get(k) { profile.personality.insert(k.to_string(), v.clone()); }
             }
         }
@@ -1094,6 +1139,54 @@ mod tests {
         assert!(svc.store.load_mood_events(&a).unwrap().is_empty());
         let profile = svc.store.load_companion(&a).unwrap();
         assert_eq!(profile.personality.get("longDoc").and_then(|v| v.as_str()), Some("保留我"));
+    }
+
+    // ---- 角色定位/开关在角色 CRUD 中的默认兜底与裸字段白名单 ----
+
+    /// 验证 create_character 给新角色补齐 6 个默认键，patch_character 裸字段白名单可改定位与开关。
+    #[tokio::test]
+    async fn character_crud_supports_persona_keys() {
+        let (svc, _dir, _seen) = test_service_with_mock().await;
+        svc.create_character("军师甲", json!({"moodEnabled": false}).as_object().cloned()).unwrap();
+        let p = svc.store.load_companion("军师甲").unwrap().personality;
+        assert_eq!(p["personaKind"], json!(""), "新角色未选角色类型，留待首次选择");
+        assert_eq!(p["moodEnabled"], json!(false), "显式 false 不应被默认兜底覆盖");
+        assert_eq!(p["relationEnabled"], json!(true));
+        assert_eq!(p["advisorScene"], json!(""));
+        assert_eq!(p["companionMode"], json!(true));
+        assert_eq!(p["relationLocked"], json!(false));
+
+        // 裸字段白名单写入 8 个新键；未知键不写入
+        svc.patch_character("军师甲", &json!({
+            "personaKind": "ADVISOR",
+            "relationEnabled": false,
+            "advisorScene": "回老板",
+            "advisorTone": "稳妥",
+            "advisorProfile": "简历要点",
+            "companionMode": false,
+            "unknownKey": "不写入",
+        })).unwrap();
+        let p = svc.store.load_companion("军师甲").unwrap().personality;
+        assert_eq!(p["personaKind"], json!("ADVISOR"));
+        assert_eq!(p["moodEnabled"], json!(false));
+        assert_eq!(p["relationEnabled"], json!(false));
+        assert_eq!(p["advisorScene"], json!("回老板"));
+        assert_eq!(p["advisorTone"], json!("稳妥"));
+        assert_eq!(p["advisorProfile"], json!("简历要点"));
+        assert_eq!(p["companionMode"], json!(false));
+        assert_eq!(p["relationLocked"], json!(false), "军师不应写入关系锁定");
+        assert!(p.get("unknownKey").is_none());
+        // 角色类型选定后不可二次修改，API PATCH 同样拒绝
+        assert!(svc.patch_character("军师甲", &json!({"personaKind": "COMPANION"})).is_err());
+        assert!(svc.patch_character("军师甲", &json!({"moodEnabled": true})).is_err());
+        assert!(svc.patch_character("军师甲", &json!({"relationEnabled": true})).is_err());
+        assert!(svc.patch_character("军师甲", &json!({"relationLocked": true})).is_err());
+        // 陪伴模式与关系锁定白名单可写，但仅陪伴类型有效
+        svc.create_character("陪伴乙", json!({"companionMode": false, "relationLocked": true}).as_object().cloned()).unwrap();
+        let p = svc.store.load_companion("陪伴乙").unwrap().personality;
+        assert_eq!(p["companionMode"], json!(false));
+        assert_eq!(p["relationLocked"], json!(true));
+        assert_eq!(svc.store.load_companion("军师甲").unwrap().personality["personaKind"], json!("ADVISOR"));
     }
 
     #[tokio::test]

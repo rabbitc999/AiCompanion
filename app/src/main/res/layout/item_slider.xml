@@ -14,7 +14,7 @@
         style="@style/QqMuted"
         android:layout_width="76dp"
         android:textColor="@color/qq_text"
-        android:textSize="13sp" />
+        android:textSize="14sp" />
 
     <com.google.android.material.slider.Slider
         style="@style/QqSlider"

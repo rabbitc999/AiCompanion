@@ -177,29 +177,6 @@ data class ChatReply(
             return parseLegacy(body)
         }
 
-        /** 流式预览：只取 JSON 的 text 字段，没解析出正文时返回空，避免把 JSON 露在气泡里。 */
-        fun streamPreview(raw: String): String {
-            if (raw.isBlank()) return ""
-            // 流式时 DSML 可能还没闭合：先剥标记，别把 `<｜｜DSML｜｜` 一点一点吐给用户。
-            val source = if (DsmlToolCall.contains(raw)) DsmlToolCall.strip(raw) else raw
-            if (source.isBlank()) return ""
-            if (DsmlToolCall.contains(raw) && DsmlToolCall.parse(raw).isNotEmpty()) return ""
-            if (DsmlToolCall.isToolIntentOnly(source)) return ""
-            val preview = parseJson(source)?.text ?: run {
-                val body = stripFence(source)
-                // 裸图片 / 裸文件对象都没有可上屏的文字；流式期间别把 JSON 露出来
-                if (BareImageJson.parse(body) != null || BareFileJson.parse(body) != null) return ""
-                if (body.trimStart().startsWith("{")) {
-                    clean(extractString(body, "text") ?: return "")
-                } else {
-                    clean(body)
-                }
-            }
-            // 占位符回显（[文件] / [图片] / 半截 `[文`）不上屏：
-            // 这类正文会被 requestReply 判为无效强制重生成，先别让它闪一下再被覆盖。
-            return if (PlaceholderEcho.isEchoOrPending(preview)) "" else preview
-        }
-
         /**
          * 解析 JSON。
          * @param raw 原始输入

@@ -18,6 +18,7 @@ use crate::cancel::{CancelToken, CancelledError};
 use crate::companion;
 use crate::context::{self, AssembleInput};
 use crate::mood;
+use crate::persona::{self, PersonaSettings};
 use crate::plugin::PluginManager;
 use crate::reply::{self, ChatReply, ReplyFile, ReplyImage};
 use crate::storage::{ChatSession, CompanionProfile, GlobalSettings, Store};
@@ -192,35 +193,49 @@ impl CompanionEngine {
             current_text = input.display_text().to_string();
         }
         let (personality, mut relation, mood_profile) = assembler::parse_all(&self.companion.personality);
+        // 角色定位与角色级开关：与手机端 PersonaSettings 同键同默认值（缺键 -> 陪伴 + 双开）。
+        // 情绪开关收敛到角色级：只认角色键，老角色缺省 true；旧全局 settings.mood_enabled 不再参与本轮判定。
+        let persona: PersonaSettings = persona::parse_persona(&self.companion.personality);
 
-        // ---- 1. 情绪：读取当前状态（惰性衰减），评价用户输入伤害/道歉 ----
+        // ---- 1. 情绪：读取当前状态（惰性衰减）；角色级关闭时不注入与演化 ----
         let mut events = self.store.load_mood_events(&dir)?;
         let mood_state = mood::state_at(&events, &mood_profile, now);
 
         // ---- 2. 组装稳定区 + 动态区 ----
         let tool_catalog = self.plugins.catalog_text();
-        // 关心次数（动态区）：从历史消息统计，开关默认开启；关闭时不注入。
-        let history_for_care: Vec<Message> = self.session.messages.iter()
-            .filter_map(|v| serde_json::from_value::<Message>(v.clone()).ok())
-            .collect();
-        let care_note = crate::care::note(
-            &crate::care::stats_from_messages(&history_for_care),
-            self.settings.reduce_care_frequency,
-        );
+        // 关心次数（动态区）：从历史消息统计；按角色级情绪/关系开关门控，
+        // 任一关闭就不算也不注入，与手机端 DshContext 的 careContext 口径一致。
+        let care_note = if persona.mood_enabled && persona.relation_enabled {
+            let history_for_care: Vec<Message> = self.session.messages.iter()
+                .filter_map(|v| serde_json::from_value::<Message>(v.clone()).ok())
+                .collect();
+            crate::care::note(
+                &crate::care::stats_from_messages(&history_for_care),
+                self.settings.reduce_care_frequency,
+            )
+        } else {
+            String::new()
+        };
         let prompt_input = PromptInput {
             name: &name,
             personality: &personality,
             relation: &relation,
             custom_traits: &self.settings.custom_traits,
             tool_catalog: tool_catalog.clone(),
-            relation_locked: self.settings.relation_locked,
+            relation_locked: persona.relation_lock_applies(),
             user_nickname: self.settings.user_nickname.clone(),
             user_location: self.settings.user_location.clone(),
             weather_context: self.settings.weather_context.clone(),
             history_summary: self.session.summary.clone(),
             mood_state: Some(&mood_state),
             mood_profile: Some(&mood_profile),
-            mood_enabled: self.settings.mood_enabled,
+            mood_enabled: persona.mood_enabled,
+            persona_kind: persona.kind,
+            relation_enabled: persona.relation_enabled,
+            advisor_scene: persona.advisor_scene.clone(),
+            advisor_tone: persona.advisor_tone.clone(),
+            advisor_profile: persona.advisor_profile.clone(),
+            companion_mode: persona.companion_mode_applies(),
             voice_enabled: self.settings.voice_enabled,
             care: care_note,
         };
@@ -375,7 +390,9 @@ impl CompanionEngine {
         }
 
         // ---- 6. afterReply：情绪 → 关系 → 摘要 ----
-        if self.settings.mood_enabled {
+        // 角色级 moodEnabled 关闭时既不演化也不落 mood_events，避免冷数据继续堆积；
+        // 全局 settings.mood_enabled 不再参与本轮判定（老角色缺省 true，行为不变）。
+        if persona.mood_enabled {
             // 客户端评价兜底优先，命中则跳过模型 directive 避免双计
             let appraised = mood::appraise_input(&mood_state, &input.text, &mood_profile, now, "");
             let event = appraised.or_else(|| {
@@ -386,11 +403,11 @@ impl CompanionEngine {
                 let after = mood::state_at(&events, &mood_profile, now);
                 outcome.mood_label = mood::mood_label(after.v, after.a, after.tension).to_string();
             }
+            self.store.save_mood_events(&dir, &events)?;
         }
-        self.store.save_mood_events(&dir, &events)?;
 
-        // 关系演化
-        if !self.settings.relation_locked {
+        // 关系演化：角色级 relationEnabled 关闭或「不让 Ta 修改关系」打开时完全跳过
+        if persona.relation_enabled && !persona.relation_lock_applies() {
             // 升格要有用户近期表态：必须包含当前这句（手机端在写入当前消息后才读近期文本）。
             // 否则「我们在一起吧」这类当场表态会因为不在历史里而被判为无表态、拒绝升格。
             let mut recent_user_texts: Vec<String> = history.iter()
@@ -403,7 +420,7 @@ impl CompanionEngine {
             recent_user_texts.retain(|t| !t.starts_with("[[SILENCE]]"));
             let (updated, note) = relation.apply_relation(
                 reply.relation.as_ref(),
-                self.settings.relation_locked,
+                persona.relation_lock_applies(),
                 self.settings.allow_kind_change,
                 &recent_user_texts,
             );

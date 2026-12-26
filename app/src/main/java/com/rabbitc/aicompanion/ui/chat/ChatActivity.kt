@@ -33,6 +33,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
 import com.rabbitc.aicompanion.core.chat.ChatDisplayPolicy
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.data.db.FavoriteEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
@@ -861,6 +862,10 @@ class ChatActivity : AppCompatActivity() {
 
     /**
      * 渲染标题栏。
+     *
+     * 副标题边界：只有「陪伴角色且关系系统开启」才显示关系称谓；
+     * 军师角色或关系系统关闭时绝不再顶着「恋人」等关系类型，
+     * 军师若填了场景就改显示场景（点副标题仍能进角色设置），没填则整行隐藏、不占位。
      */
     private fun renderHeader() {
         val c = active
@@ -871,13 +876,20 @@ class ChatActivity : AppCompatActivity() {
         } else {
             c?.name ?: "聊天"
         }
-        // 关系类型可藏：藏起来时空副标题不占位，名字独占标题栏（点副标题进角色设置的入口也随之消失）。
-        // 生成期间标题让位给「正在输入中」，关系副标题一并隐藏，避免两行提示叠在一起。
-        binding.subtitle.isVisible = showRelationKind && !generation.generating
-        binding.subtitle.text = when {
+        // ---- 关系 / 场景副标题 ----
+        // showRelationKind 是全局显示开关；生成期间一并隐藏，避免两行提示叠在一起。
+        val personaJson = c?.personalityJson.orEmpty()
+        val isAdvisor = PersonaSettings.isAdvisor(personaJson)
+        val relationOn = PersonaSettings.relationEnabledOf(personaJson)
+        val advisorScene = PersonaSettings.advisorSceneOf(personaJson)
+        val subtitleText = when {
             c == null -> "还没有角色"
-            else -> com.rabbitc.aicompanion.core.relation.RelationCodec.read(c.personalityJson).displayKindLabel
+            isAdvisor || !relationOn -> advisorScene
+            else -> com.rabbitc.aicompanion.core.relation.RelationCodec.read(personaJson).displayKindLabel
         }
+        binding.subtitle.text = subtitleText
+        binding.subtitle.isVisible = showRelationKind && !generation.generating &&
+            (c == null || subtitleText.isNotEmpty())
         binding.emptyHint.isVisible = messages.isEmpty() && !generation.generating
     }
 
@@ -977,20 +989,8 @@ class ChatActivity : AppCompatActivity() {
             com.rabbitc.aicompanion.core.mood.MoodDirective.silenceNote(it.content) == null
         }.toMutableList()
         if (selectMode) retainSelection()
-        // 流式临时气泡：按空行分段、id 用负数（不入库），只在生成期间上屏。
-        // 正文落库后 ViewModel 会清空这些段，正式气泡无缝替换，绝不会同时出现两条。
-        generation.streamBubbles.forEachIndexed { index, body ->
-            if (body.isBlank()) return@forEachIndexed
-            items += MessageEntity(
-                id = -(index + 1L),
-                conversationId = 0L, // 纯 UI 临时气泡，不入库
-                role = "assistant",
-                content = body,
-            )
-        }
         adapter.submitList(items) {
-            // 生成中有临时气泡时持续跟随底部，让用户看到气泡一段段长出来。
-            restoreOrStick(items, stick = generation.generating || generation.streamBubbles.isNotEmpty())
+            restoreOrStick(items, stick = generation.generating)
         }
         binding.emptyHint.isVisible = items.isEmpty()
     }

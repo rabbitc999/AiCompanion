@@ -119,14 +119,6 @@ class ChatReplyTest {
     }
 
     @Test
-    fun `stream preview hides bare image json`() {
-        assertEquals(
-            "",
-            ChatReply.streamPreview("""{"type":"svg","content":"<svg></svg>"}"""),
-        )
-    }
-
-    @Test
     fun `fenced json and surrounding prose are tolerated`() {
         val raw = "好的，这是 json：\n```json\n{\"text\":\"收到\",\"name\":\"无关的字段\"}\n```"
         val reply = ChatReply.parse(raw)
@@ -173,30 +165,6 @@ class ChatReplyTest {
     fun `truncated json still salvages text`() {
         val reply = ChatReply.parse("""{"text": "还没说完""")
         assertEquals("还没说完", reply.text)
-        assertEquals("还没说完", ChatReply.streamPreview("""{"text": "还没说完"""))
-    }
-
-    @Test
-    fun `stream preview hides json shell`() {
-        assertEquals("", ChatReply.streamPreview("""{"te"""))
-        assertEquals("你好", ChatReply.streamPreview("""{"text":"你好"""))
-    }
-
-    @Test
-    fun `streaming bubbles grow segment by segment from text only`() {
-        // 模拟流式：raw 逐步累积，每帧只取 text 再按空行分段。
-        fun bubbles(raw: String) = com.rabbitc.aicompanion.core.reply.BubbleSplitter
-            .split(ChatReply.streamPreview(raw))
-
-        assertEquals(listOf("第一"), bubbles("""{"text":"第一"""))
-        assertEquals(listOf("第一段"), bubbles("""{"text":"第一段"""))
-        // 双换行出现后第一段定型，第二段开始生长；已定段内容稳定不抖
-        assertEquals(listOf("第一段", "第二"), bubbles("""{"text":"第一段\n\n第二"""))
-        assertEquals(listOf("第一段", "第二段"), bubbles("""{"text":"第一段\n\n第二段"""))
-        // text 字段闭合、后面还有别的字段也不影响——只取 text，绝不把 JSON 露出来
-        val full = bubbles("""{"text":"第一段\n\n第二段","relation":{"kind":"LOVER"}}""")
-        assertEquals(listOf("第一段", "第二段"), full)
-        assertTrue(full.none { it.contains("{") })
     }
 
     @Test
@@ -259,12 +227,6 @@ class ChatReplyTest {
     }
 
     @Test
-    fun `stream preview hides bare file json`() {
-        assertEquals("", ChatReply.streamPreview("""{"name":"a.md","content":"# 标题"}"""))
-        assertEquals("", ChatReply.streamPreview("""{"name":"a.md","content":"# 标"""))
-    }
-
-    @Test
     fun `full json with illegal latex escapes still yields text and file`() {
         // \i / \l / \, 都不是合法 JSON 转义，严格解析会整条失败并丢掉 file 数组
         val raw = """{"text":"写成文档了","file":[{"name":"推导.md","content":"\int_0^1 x\,dx = 1/2"}]}"""
@@ -301,7 +263,6 @@ class ChatReplyTest {
         assertEquals(1, reply.toolCalls.size)
         assertTrue(reply.toolCalls[0].isLoadSkill)
         assertEquals("metro_route", reply.toolCalls[0].name)
-        assertEquals("", ChatReply.streamPreview(raw))
     }
 
     @Test
@@ -344,7 +305,6 @@ class ChatReplyTest {
         assertEquals("metro_route", reply.toolCalls[0].name)
         assertTrue(reply.toolCalls[0].arguments.contains("松岗地铁站"))
         assertEquals("", reply.displayText)
-        assertEquals("", ChatReply.streamPreview(raw))
         assertTrue(DsmlToolCall.isToolIntentOnly(raw))
         assertTrue(DsmlToolCall.normalizeForHistory(raw).contains("\"tool_calls\""))
     }
@@ -354,7 +314,6 @@ class ChatReplyTest {
         // 用户实拍的第一条白条：只剩两个孤立闭标签，不该显示任何字符。
         val raw = "</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>"
         assertEquals("", ChatReply.parse(raw).displayText)
-        assertEquals("", ChatReply.streamPreview(raw))
         assertTrue(DsmlToolCall.isToolIntentOnly(raw))
     }
 

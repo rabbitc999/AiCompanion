@@ -30,7 +30,7 @@ data class CompanionEntity(
      * 默认关：老角色行为完全不变。
      */
     val aiOverrideEnabled: Boolean = false,
-    /** 覆盖温度；-1 = 跟随服务。有效区间 0.0..1.2。 */
+    /** 覆盖温度；-1 = 跟随服务。有效区间 0.0..2.0（与 OpenAiCompatibleClient.MAX_TEMPERATURE 一致）。 */
     val aiTemperature: Double = -1.0,
     /** 覆盖思考模式；-1 = 跟随服务，0 = 关，2 = 开。 */
     val aiThinkingMode: Int = -1,
@@ -276,6 +276,7 @@ data class AiProviderEntity(
     val model: String,
     val temperature: Double = 0.8,
     val maxOutputTokens: Int = 2048,
+    /** 历史列，流式输出已整体移除；保留兼容旧库与备份，保存时恒为 false。 */
     val streaming: Boolean = true,
     val supportsVision: Boolean = false,
     /** 是否声明服务端联网搜索工具（DeepSeek 的 deepseek_web_search / read_url）。 */

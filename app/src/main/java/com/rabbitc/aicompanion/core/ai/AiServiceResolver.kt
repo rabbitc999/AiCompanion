@@ -54,7 +54,6 @@ class AiServiceResolver(private val db: AppDatabase) {
             model = provider.model,
             temperature = t.temperature,
             maxOutputTokens = provider.maxOutputTokens,
-            streaming = provider.streaming,
             apiKey = key,
             thinkingMode = t.thinkingMode,
             supportsVision = provider.supportsVision,
@@ -87,7 +86,11 @@ object AiPropertyOverride {
             return Result(providerTemperature, providerThinkingMode, providerFileParsing)
         }
         return Result(
-            temperature = if (temperature >= 0) temperature.coerceIn(0.0, 1.2) else providerTemperature,
+            temperature = if (temperature >= 0) {
+                temperature.coerceIn(0.0, OpenAiCompatibleClient.MAX_TEMPERATURE)
+            } else {
+                providerTemperature
+            },
             thinkingMode = if (thinkingMode >= 0) thinkingMode else providerThinkingMode,
             fileParsing = if (fileParsing >= 0) fileParsing == 1 else providerFileParsing,
         )

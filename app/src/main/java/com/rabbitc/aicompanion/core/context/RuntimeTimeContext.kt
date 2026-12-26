@@ -33,8 +33,15 @@ object RuntimeTimeContext {
      * @param now 采样时刻（毫秒）
      * @param zoneId 用户设备时区
      * @param lastMessageAt 上一条模型可见消息的时间；null = 本次对话第一条
+     * @param companionMode 陪伴模式是否生效；开启时**完全不注入经过时长**，
+     *   从源头断掉「隔了几天」这类让模型责怪用户的素材（仅陪伴类型生效，由调用方判定）。
      */
-    fun render(now: Long, zoneId: ZoneId, lastMessageAt: Long?): String {
+    fun render(
+        now: Long,
+        zoneId: ZoneId,
+        lastMessageAt: Long?,
+        companionMode: Boolean = false,
+    ): String {
         val time = ZonedDateTime.ofInstant(Instant.ofEpochMilli(now), zoneId)
         val weekday = time.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.CHINA)
         return PromptTemplates.render(
@@ -43,7 +50,7 @@ object RuntimeTimeContext {
                 "iso" to time.format(ISO),
                 "zone" to zoneId.id,
                 "weekday" to weekday,
-                "elapsed" to elapsedText(now, lastMessageAt),
+                "elapsed" to if (companionMode) "" else elapsedText(now, lastMessageAt),
             ),
         ).trim()
     }

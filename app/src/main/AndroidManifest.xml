@@ -227,12 +227,7 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 自定义性格标签：内置只读，自定义长按进独立编辑页 -->
-        <activity
-            android:name=".ui.settings.CustomTraitsActivity"
-            android:exported="false"
-            android:screenOrientation="portrait" />
-
+        <!-- 自定义性格标签编辑页：从聊天设置页进入，内置只读、自定义可编辑 -->
         <activity
             android:name=".ui.settings.CustomTraitEditActivity"
             android:exported="false"

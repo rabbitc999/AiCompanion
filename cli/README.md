@@ -20,9 +20,10 @@
 ## 特性
 
 - **单聊完整移植**：人格四类标签 + 五个强度滑块、11 种关系类型（含自定义、可锁定）、文字扮演资料、二维情绪（惰性衰减 + 评价 + 沉默）、滚动聊天记忆——全部与手机端同一套 schema 和口径。
+- **角色定位与军师模式**：同一角色可在「陪伴角色」与「私人沟通策略顾问（军师）」间切换，军师走独立稳定区模板与建议型 JSON 契约，并支持角色级情绪/关系开关与场景/语气/常驻背景资料；与手机端 `PersonaSettings` 同键同默认值。
 - **提示词一致**：`prompts/*.tmpl` 直接从手机端复制，编译期嵌进二进制；稳定区/动态区分离、`<system-reminder>` 快照、时间块、按轮压缩，行为与手机端 `DshContext`（DSH）逐条对齐。
 - **图片落盘**：模型 JSON `image` 数组里的 svg/html 自动保存到该角色的 `images/` 目录，正文只留占位，源码不进上下文。
-- **JSON Output 协议**：模型按手机端 `{text,image,file,relation,mood}` 格式回复；带容错（围栏/前后解释/截断/非法转义）。
+- **JSON Output 协议**：模型按手机端 `{text,image,file,tool_calls}` + 角色级开关门控的 `relation`/`mood` 格式回复（军师只输出 `{text,image,file,tool_calls}`）；带容错（围栏/前后解释/截断/非法转义）。
 - **流式 + function calling**：边生成边打印；同时支持 OpenAI 工具调用和手机端 JSON `tool_calls`，都桥接到 Lua 插件，最多 8 轮防死循环。
 - **Lua 插件**：`manifest.json` 声明权限与能力，`main.lua` 实现 hook / 工具；脚本报错被隔离，不会拖垮 CLI。
 - **权限门控**：没在清单里声明的权限，对应的 `host_*` 函数根本不注册进 Lua 环境。
@@ -92,13 +93,18 @@ plugin_paths = ["../plugins"]
 | `/mbti [类型]` | 人格类型：16 型 / `无` / 自定义文字（如 `3w5`、`INTP 5w4`）；无参列出候选与当前值 |
 | `/roleplay <文本>` | 文字扮演资料 `longDoc`（空=清除；老版本「补充设定」升级/导入时自动并入这里） |
 | `/gender self\|other <男\|女\|自定义:…\|秘密>` | 角色/对方性别 |
+| `/persona [companion\|advisor]` | 查看/首次选择角色定位（仅新建角色未选时可设一次；老角色 / 类型为空自动陪伴并锁定） |
+| `/persona mood\|relation [on\|off]` | 角色级情绪/关系开关（无参查看，默认开；严格只认 JSON bool） |
+| `/persona companion-mode [on\|off]` | 陪伴模式（仅陪伴类型：默认开，久未回复不责怪；军师拒绝设置） |
+| `/persona relation-lock [on\|off]` | 不让 Ta 修改关系（仅陪伴类型：角色级锁定，取代旧 `/lock`） |
+| `/persona scene\|tone\|profile [值]` | 军师场景 / 语气 / 常驻背景资料（无参查看；值可含空格，空参只读） |
 | `/relation <类型> [自定义文字]` | 关系类型（LOVER/BESTIE/BRO/…/CUSTOM） |
-| `/lock on\|off` / `/ai-kind on\|off` | 锁定关系 / 是否允许 AI 改关系类型 |
+| `/ai-kind on\|off` | 是否允许 AI 改关系类型（旧 `/lock`、`/set lock` 已移除） |
 | `/mood` | 查看当前心情与情绪状态 |
 | `/summary [show\|edit]` | 查看/改写聊天记忆（固定全局启用） |
 | `/summary-thinking [on\|off]` | 角色专属「压缩时开启思考」，默认关；无参查看当前值 |
 | `/images` | 列出已保存的图片 |
-| `/set <mood\|voice> <on\|off>` | 全局开关 |
+| `/set <mood\|voice> <on\|off>` | 全局开关；`/set mood` 仅保留为旧全局兼容，**聊天情绪以角色级 `/persona mood` 为准** |
 | `/plugins` `/model <名字>` `/tokens` `/settings` `/clear` `/exit` | 其它（`/set care on|off` 开关「减少关心频率」，默认开） |
 
 ## 数据存哪
@@ -111,10 +117,27 @@ plugin_paths = ["../plugins"]
 ├── session.json           # 消息 + summary + summary_cursor
 ├── mood_events.json       # append-only 情绪事件
 └── images/                # svg/html 图片（按消息落盘）
-.data/settings.json        # 昵称/性别/锁定/开关/自定义标签目录
+.data/settings.json        # 昵称/性别/开关/自定义标签目录
 ```
 
 角色档案用的是手机端同一套 `personalityJson` schema（`relationKind`/`longDoc`/`styles`/`sliders`/`mbti`/…），可以对照手机端备份理解，也方便迁移。老角色的 `customNote` 与 `affinity` 等字段在读取 / 导入时会自动迁移：`customNote` 并入 `longDoc`，旧字段清掉。
+
+### 角色定位与角色级开关（军师模式）
+
+与手机端 `PersonaSettings.kt` 同键同默认值，全部存在 `personalityJson` 里；载入 / 新建 / 导入导出时按「读 → 改 → 写回」幂等补齐缺失键，不覆盖已有值，老角色无需迁移即保持原行为：
+
+| 键 | 类型 | 默认值 | 作用与边界 |
+| --- | --- | --- | --- |
+| `personaKind` | String | 老角色 / 类型为空自动 `"COMPANION"` | `"COMPANION"`（陪伴）或 `"ADVISOR"`（军师）；**只允许选一次，选定后不可二次修改**；新建角色落库前留空选一次，不选则自动补陪伴 |
+| `moodEnabled` | bool | `true` | 角色级情绪权限：关闭后不注入情绪 prompt、不演化、不保存 `mood_events`、不算关心次数；**严格只认 JSON 布尔字面量**，`"true"` / `1` 按默认开启处理；军师定位下自动关闭并禁用，不可开启 |
+| `relationEnabled` | bool | `true` | 角色级关系权限：关闭后不注入关系档案 / `relation` 指令 / 关心次数、不演化关系；同样严格布尔；军师定位下自动关闭并禁用，不可开启 |
+| `advisorScene` | String | `""` | 军师场景（回老板 / 回情侣 / 回 HR / 自定义）；仅 `ADVISOR` 进稳定区 |
+| `advisorTone` | String | `""` | 军师语气（稳妥 / 高情商 / 直率 / 有边界感）；仅 `ADVISOR` 进稳定区 |
+| `advisorProfile` | String | `""` | 军师常驻背景资料（简历要点 / 求职状态 / 对方偏好）；**只进动态区**，改资料不打穿稳定 system 前缀缓存 |
+| `companionMode` | bool | `true` | 陪伴模式：开启后无论隔多久不联系都不责怪用户、不注入经过时长、主动消息不催问；**仅 `COMPANION` 生效**，严格只认 JSON 布尔字面量 |
+| `relationLocked` | bool | `false` | 不让 Ta 修改关系：角色级关系锁定，取代旧全局 `settings.relation_locked`；**仅 `COMPANION` 生效**，严格只认 JSON 布尔字面量 |
+
+军师角色（`system_advisor.tmpl`）不再扮演伴侣或对方，只给沟通策略与措辞建议，输出契约切到 `rules_advisor_json.tmpl`（不输出 `relation` / `mood` / `silent`）；陪伴角色仍逐字沿用原模板。滚动聊天摘要固定全局启用，不受这两个开关影响；`/set mood` 保留为旧全局兼容开关，聊天链路以角色级 `moodEnabled` 为准（老角色缺省 `true`）。
 
 ### MBTI 人格类型
 
@@ -319,7 +342,7 @@ end
 cargo test
 ```
 
-194 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include）**、**人格/关系编解码、旧档案迁移（customNote 并入 longDoc）、升格降格规则、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
+220 项单测覆盖：配置解析与校验、手机备份同步服务（文件名清洗 / 同名去重 / 最新备份选择）、OpenAI 协议序列化、SSE/工具调用解析、**模板引擎（变量/if/for/include、军师模板与角色级开关条件渲染）**、**角色定位与角色级开关（严格布尔/未知值回落/幂等补默认键/REPL 命令与导入导出保真）**、**人格/关系编解码、旧档案迁移（customNote 并入 longDoc）、升格降格规则、自定义关系保护**、**情绪衰减/档位/评价兜底/沉默判定**、**关心次数统计与「减少关心频率」动态区开关（默认开启，与 App 端同类别表）**、**角色导入导出（统一 JSON、带记忆/继承关系/继承名字选项、自定义性格定义比对与自动新建 咸鱼2/咸鱼3）**、**开机自启动（启动脚本渲染 / 安装卸载）**、**JSON 回复解析（围栏/截断/容错/连发拆分/裸 SVG 兜底）**、**DSH 上下文（完整轮/按轮压缩/动态快照）**、**滚动摘要（shouldRoll/sanitize/transcript）**、**角色/会话/图片文件持久化**、会话裁剪、manifest 解析、JSON 模块、域名白名单、权限门控、路径逃逸防护、on_prompt 兼容、**QQ 协议层（token / 网关 mock / RESUME / 流式帧 / 媒体请求体）**、**QQ 业务层（模板克隆与会话隔离 / 重置 / 被动回复限额与降级 / 显示策略 / 速率限制 / 群管理命令 / SVG→JPG 四档画面）**、**本地 API（鉴权 / Host 校验 / 角色 CRUD / WS 事件 / 扫码登录会话）**、**扫码绑定解密**、**入站文件识别（docx/xlsx 解压扫 XML、GBK 文本、PDF 文本层、截断）**、**图片下载/SSRF 校验/微信 CDN AES-128-ECB 解密/多模态请求体/消息附件落盘**。
 
 端到端冒烟（本地 mock，不联网）：
 

@@ -140,7 +140,6 @@ class ForwardSummarizer(
         val t = transcript(messages)
         if (t.isBlank()) return Digest(people = "", relationship = "", events = "（那段会话没有可读内容）")
         val cheap = endpoint.copy(
-            streaming = false,
             maxOutputTokens = MAX_OUTPUT_TOKENS,
             thinkingMode = 1, // 关思考：摘要不需要思维链
         )

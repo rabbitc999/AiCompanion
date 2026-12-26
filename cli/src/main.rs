@@ -23,6 +23,7 @@ use companion_core::chat::CompanionEngine;
 use companion_core::companion;
 use companion_core::config::Config;
 use companion_core::mood;
+use companion_core::persona;
 use companion_core::plugin::PluginManager;
 use companion_core::service::CompanionService;
 use companion_core::storage::{CompanionProfile, GlobalSettings, Store};
@@ -460,9 +461,14 @@ fn handle_command(
   /mbti [类型]             人格类型：16型/无/自定义（无参=列出候选与当前值）\n\
   /roleplay <文本>         设置文字扮演资料（空=清除）\n\
   /gender self|other <男|女|自定义:…|秘密>\n\
+角色定位与军师（角色级，与 App 端同 schema）：\n\
+  /persona [companion|advisor]       查看/首次选择角色定位（选定后不可更改）\n\
+  /persona mood|relation [on|off]    角色级情绪/关系开关（无参查看，默认开）\n\
+  /persona companion-mode [on|off]   陪伴模式（仅陪伴类型：默认开，久未回复不责怪）\n\
+  /persona relation-lock [on|off]    不让 Ta 修改关系（仅陪伴类型：角色级锁定）\n\
+  /persona scene|tone|profile [值]   军师场景/语气/常驻背景资料（无参查看）\n\
 关系：\n\
   /relation <类型> [自定义文字]   设置关系（LOVER/BESTIE/…/CUSTOM）\n\
-  /lock on|off             锁定关系（AI 不能再改类型）\n\
   /ai-kind on|off          是否允许 AI 改关系类型\n\
 状态：\n\
   /mood                    查看当前心情与情绪状态\n\
@@ -473,7 +479,7 @@ fn handle_command(
   /plugins  列出插件   /model <名字>  切换模型   /tokens  估算 token\n\
   /export [角色] [--memory] [--no-relation] [--no-name] [--out 文件]  导出角色 JSON\n\
   /import <文件>           导入角色 JSON（自动处理自定义性格冲突）\n\
-  /settings 查看全局开关   /set <键> <值>  改开关\n\
+  /settings 查看全局开关   /set <键> <值>  改开关（/set mood 仅全局兼容，角色级 /persona mood 优先）\n\
   /clear    清空会话   /exit  退出");
         }
         "/new" => {
@@ -560,6 +566,7 @@ fn handle_command(
             store.save_companion(companion)?;
             println!("文字扮演资料已更新");
         }
+        "/persona" => handle_persona(&rest, companion, store)?,
         "/gender" => {
             let parts: Vec<&str> = rest.splitn(2, ' ').collect();
             if parts.len() != 2 || !matches!(parts[0], "self" | "other") {
@@ -582,9 +589,7 @@ fn handle_command(
             println!("关系已设为 {}", companion::RelationKind::from_key(&encoded).label());
         }
         "/lock" => {
-            settings.relation_locked = parse_bool(&rest)?;
-            store.save_settings(settings)?;
-            println!("关系锁定：{}", if settings.relation_locked { "开" } else { "关" });
+            anyhow::bail!("「不让 Ta 修改关系」已改为角色级设置：/persona relation-lock [on|off]（仅陪伴类型）");
         }
         "/ai-kind" => {
             settings.allow_kind_change = parse_bool(&rest)?;
@@ -662,10 +667,11 @@ fn handle_command(
             println!("当前会话约 {count} tokens / {} 条消息", session.messages.len());
         }
         "/settings" => {
-            println!("关系锁定={}  AI改类型={}  情绪={}  语音={}  减少关心={}",
-                settings.relation_locked, settings.allow_kind_change, settings.mood_enabled,
+            println!("AI改类型={}  情绪={}  语音={}  减少关心={}",
+                settings.allow_kind_change, settings.mood_enabled,
                 settings.voice_enabled, settings.reduce_care_frequency);
             println!("用户昵称={}  性别={}  位置={}", settings.user_nickname, settings.user_gender, settings.user_location);
+            println!("（关系锁定已改为角色级，见 /persona relation-lock；情绪聊天以角色级 /persona mood 优先）");
         }
         "/set" => {
             let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -675,12 +681,15 @@ fn handle_command(
                 "mood" => settings.mood_enabled = b,
                 "voice" => settings.voice_enabled = b,
                 "care" => settings.reduce_care_frequency = b,
-                "lock" => settings.relation_locked = b,
+                "lock" => anyhow::bail!("「不让 Ta 修改关系」已改为角色级：/persona relation-lock [on|off]（仅陪伴类型）"),
                 "ai-kind" => settings.allow_kind_change = b,
                 _ => anyhow::bail!("未知开关：{}", parts[0]),
             }
             store.save_settings(settings)?;
             println!("已设置 {} = {}", parts[0], b);
+            if parts[0] == "mood" {
+                println!("提示：仅全局兼容开关，聊天情绪由角色级 /persona mood 决定（缺省开）");
+            }
         }
         "/export" => {
             // /export [角色] [--memory] [--no-relation] [--no-name] [--out 文件]
@@ -761,6 +770,120 @@ fn normalize_gender(raw: &str) -> String {
     }
 }
 
+// ---- 角色定位与军师参数 REPL 命令 ----
+
+/// 处理 `/persona` 子命令：查看/首次选择角色定位、角色级情绪/关系开关、陪伴模式与军师参数。
+///
+/// 与手机端 `PersonaSettings` 同键同默认值：所有写入都落在 `personalityJson`，
+/// 保留未知键，并立即 `store.save_companion` 落盘；无参只读不写。
+/// 角色类型只允许选择一次，选定后再执行 `/persona companion|advisor` 一律拒绝。
+/// 参数 `rest` 为 `/persona` 后的参数串，`companion` 为当前角色档案，`store` 为存储。
+fn handle_persona(rest: &str, companion: &mut CompanionProfile, store: &Store) -> Result<()> {
+    let mut split = rest.splitn(2, char::is_whitespace);
+    let sub = split.next().unwrap_or("").trim();
+    let value = split.next().unwrap_or("").trim();
+    match sub {
+        // 无参：打印角色定位与全部角色级开关/军师参数，不写盘
+        "" => show_persona(companion),
+        "companion" | "advisor" => {
+            let kind = if sub == "advisor" { persona::PersonaKind::Advisor } else { persona::PersonaKind::Companion };
+            if let Some(existing) = persona::selected_kind_of(&companion.personality) {
+                if existing != kind {
+                    anyhow::bail!("角色类型已选定为 {}，不可二次修改", existing.as_key());
+                }
+                println!("角色类型已是 {}，不可二次修改", existing.as_key());
+                return Ok(());
+            }
+            companion.personality.insert(persona::KEY_PERSONA_KIND.into(), serde_json::json!(kind.as_key()));
+            // 与手机端一致：首次选军师即关闭并禁用情绪 / 关系两项能力
+            if kind.is_advisor() {
+                companion.personality.insert(persona::KEY_MOOD_ENABLED.into(), serde_json::json!(false));
+                companion.personality.insert(persona::KEY_RELATION_ENABLED.into(), serde_json::json!(false));
+            }
+            store.save_companion(companion)?;
+            println!("角色定位已设为 {}（{}），选定后不可更改", kind.as_key(), if kind.is_advisor() { "沟通策略顾问" } else { "陪伴角色" });
+        }
+        // 角色级权限开关：写入严格 JSON bool（parse_bool 只用于解析终端输入，不落字符串）
+        "mood" | "relation" => {
+            let key = if sub == "mood" { persona::KEY_MOOD_ENABLED } else { persona::KEY_RELATION_ENABLED };
+            if value.is_empty() {
+                let enabled = if sub == "mood" {
+                    persona::mood_enabled_of(&companion.personality)
+                } else {
+                    persona::relation_enabled_of(&companion.personality)
+                };
+                println!("{key} = {}（缺省 true，严格只认 JSON bool）", enabled);
+            } else {
+                if persona::is_advisor(&companion.personality) {
+                    anyhow::bail!("军师角色已禁用情绪系统和关系系统，不可开启 {key}");
+                }
+                let b = parse_bool(value)?;
+                companion.personality.insert(key.into(), serde_json::json!(b));
+                store.save_companion(companion)?;
+                println!("已设置 {key} = {b}");
+            }
+        }
+        // 陪伴模式与关系锁定：仅陪伴类型有效，军师一律拒绝写入
+        "companion-mode" | "relation-lock" => {
+            let key = if sub == "companion-mode" {
+                persona::KEY_COMPANION_MODE
+            } else {
+                persona::KEY_RELATION_LOCKED
+            };
+            let default = if sub == "companion-mode" {
+                persona::DEFAULT_COMPANION_MODE
+            } else {
+                persona::DEFAULT_RELATION_LOCKED
+            };
+            if value.is_empty() {
+                let stored = companion.personality.get(key)
+                    .and_then(serde_json::Value::as_bool).unwrap_or(default);
+                println!("{key} = {}（仅陪伴类型有效，当前角色：{}）", stored, persona::kind_of(&companion.personality).as_key());
+            } else {
+                if persona::is_advisor(&companion.personality) {
+                    anyhow::bail!("{key} 仅对陪伴类型有效，军师角色不可设置");
+                }
+                let b = parse_bool(value)?;
+                companion.personality.insert(key.into(), serde_json::json!(b));
+                store.save_companion(companion)?;
+                println!("已设置 {key} = {b}");
+            }
+        }
+        // 军师场景 / 语气 / 常驻背景资料：值可含空格，空参查看，写入时 trim
+        "scene" | "tone" | "profile" => {
+            let (key, label) = match sub {
+                "scene" => (persona::KEY_ADVISOR_SCENE, "军师场景"),
+                "tone" => (persona::KEY_ADVISOR_TONE, "军师语气"),
+                _ => (persona::KEY_ADVISOR_PROFILE, "军师常驻背景资料"),
+            };
+            if value.is_empty() {
+                let current = companion.personality.get(key).and_then(|v| v.as_str()).unwrap_or("").trim();
+                println!("{label}（{key}）：{}", if current.is_empty() { "（未设置）" } else { current });
+            } else {
+                companion.personality.insert(key.into(), serde_json::json!(value));
+                store.save_companion(companion)?;
+                println!("已设置 {label} = {value}");
+            }
+        }
+        other => anyhow::bail!("未知 /persona 子命令：{other}；用法见 /help"),
+    }
+    Ok(())
+}
+
+/// 打印当前角色定位、角色级开关与军师参数（只读，供 `/persona` 无参使用）。
+/// 参数 `companion` 为当前角色档案。
+fn show_persona(companion: &CompanionProfile) {
+    let p = persona::parse_persona(&companion.personality);
+    println!("角色定位：{}（{}）", p.kind.as_key(), if p.kind.is_advisor() { "沟通策略顾问" } else { "陪伴角色" });
+    println!("  {}={}  {}={}", persona::KEY_MOOD_ENABLED, p.mood_enabled, persona::KEY_RELATION_ENABLED, p.relation_enabled);
+    println!("  {}={}  {}={}（均仅陪伴类型有效）",
+        persona::KEY_COMPANION_MODE, p.companion_mode_applies(),
+        persona::KEY_RELATION_LOCKED, p.relation_lock_applies());
+    println!("  军师场景：{}", if p.advisor_scene.is_empty() { "（未设置）" } else { &p.advisor_scene });
+    println!("  军师语气：{}", if p.advisor_tone.is_empty() { "（未设置）" } else { &p.advisor_tone });
+    println!("  常驻背景资料：{}", if p.advisor_profile.is_empty() { "（未设置）" } else { &p.advisor_profile });
+}
+
 /// 打印当前角色的人格与关系概览。
 fn show_companion(
     companion: &CompanionProfile,
@@ -768,6 +891,7 @@ fn show_companion(
 ) -> Result<()> {
     let p = companion::parse_personality(&companion.personality);
     let r = companion::parse_relation(&companion.personality);
+    let ps = persona::parse_persona(&companion.personality);
     println!("角色：{}", companion.name);
     println!("  互动风格：{}", if p.styles.is_empty() { "（无）".into() } else { p.styles.join("、") });
     println!("  关系动态：{}", if p.dynamics.is_empty() { "（无）".into() } else { p.dynamics.join("、") });
@@ -781,7 +905,13 @@ fn show_companion(
     if !p.long_doc.is_empty() { println!("  文字扮演资料：{}", p.long_doc); }
     println!("  关系：{}", r.display_kind_label());
     println!("  性别：角色={}  对方={}", if r.companion_gender.is_empty() { "秘密" } else { &r.companion_gender }, if r.user_gender.is_empty() { "秘密" } else { &r.user_gender });
-    println!("  关系锁定：{}  AI改类型：{}", settings.relation_locked, settings.allow_kind_change);
+    println!("  角色定位：{}  情绪={}  关系系统={}",
+        ps.kind.as_key(), ps.mood_enabled, ps.relation_enabled);
+    if !ps.advisor_scene.is_empty() { println!("  军师场景：{}", ps.advisor_scene); }
+    if !ps.advisor_tone.is_empty() { println!("  军师语气：{}", ps.advisor_tone); }
+    if !ps.advisor_profile.is_empty() { println!("  军师常驻背景资料：{}", ps.advisor_profile); }
+    println!("  陪伴模式：{}  不让 Ta 修改关系：{}  AI改类型：{}",
+        ps.companion_mode_applies(), ps.relation_lock_applies(), settings.allow_kind_change);
     Ok(())
 }
 
@@ -809,5 +939,67 @@ mod tests {
             assert!(Cli::try_parse_from(["ai-reply-cli", flag]).is_err(), "{flag} 应已移除");
             assert!(Cli::try_parse_from(["ai-reply-cli", "--serve", flag]).is_err(), "{flag} 应已移除");
         }
+    }
+
+    // ---- /persona 命令的读写与持久化 ----
+
+    /// 验证 /persona 首次选择定位、角色级开关与军师参数，写入立即落盘且保留未知键。
+    #[test]
+    fn persona_command_reads_and_persists_role_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut profile = CompanionProfile::default();
+        profile.name = "小雪".into();
+        profile.personality.insert("futureKey".into(), serde_json::json!("保留我"));
+        store.save_companion(&profile).unwrap();
+
+        handle_persona("", &mut profile, &store).unwrap();
+        handle_persona("mood off", &mut profile, &store).unwrap();
+        handle_persona("relation off", &mut profile, &store).unwrap();
+        handle_persona("companion-mode off", &mut profile, &store).unwrap();
+        handle_persona("relation-lock on", &mut profile, &store).unwrap();
+        handle_persona("advisor", &mut profile, &store).unwrap();
+        // 选定后不可二次修改：改回陪伴必须被拒绝，且磁盘记录不变
+        assert!(handle_persona("companion", &mut profile, &store).is_err());
+        handle_persona("advisor", &mut profile, &store).unwrap();
+        // 军师定位下两项能力禁用，不可再开启
+        assert!(handle_persona("mood on", &mut profile, &store).is_err());
+        assert!(handle_persona("relation on", &mut profile, &store).is_err());
+        assert!(handle_persona("companion-mode on", &mut profile, &store).is_err());
+        assert!(handle_persona("relation-lock on", &mut profile, &store).is_err());
+        handle_persona("scene 回老板 谈加薪", &mut profile, &store).unwrap();
+        handle_persona("tone 稳妥", &mut profile, &store).unwrap();
+        handle_persona("profile 三年经验", &mut profile, &store).unwrap();
+        handle_persona("scene", &mut profile, &store).unwrap();
+        assert!(handle_persona("unknown", &mut profile, &store).is_err());
+
+        let loaded = store.load_companion("小雪").unwrap();
+        assert_eq!(loaded.personality["personaKind"], serde_json::json!("ADVISOR"));
+        assert_eq!(loaded.personality["moodEnabled"], serde_json::json!(false));
+        assert_eq!(loaded.personality["relationEnabled"], serde_json::json!(false));
+        assert_eq!(loaded.personality["advisorScene"], serde_json::json!("回老板 谈加薪"));
+        assert_eq!(loaded.personality["advisorTone"], serde_json::json!("稳妥"));
+        assert_eq!(loaded.personality["advisorProfile"], serde_json::json!("三年经验"));
+        assert_eq!(loaded.personality["companionMode"], serde_json::json!(false));
+        assert_eq!(loaded.personality["relationLocked"], serde_json::json!(true));
+        assert_eq!(loaded.personality["futureKey"], serde_json::json!("保留我"));
+        // 存储值保留，但军师定位下两项一律不生效
+        let p = persona::parse_persona(&loaded.personality);
+        assert!(!p.companion_mode_applies());
+        assert!(!p.relation_lock_applies());
+
+        // 另一个尚未选择类型的角色，首次选陪伴可成功，随后 locked
+        let mut other = CompanionProfile::default();
+        other.name = "小满".into();
+        store.save_companion(&other).unwrap();
+        handle_persona("companion", &mut other, &store).unwrap();
+        assert_eq!(store.load_companion("小满").unwrap().personality["personaKind"], serde_json::json!("COMPANION"));
+        assert!(handle_persona("advisor", &mut other, &store).is_err());
+        handle_persona("companion-mode", &mut other, &store).unwrap();
+        handle_persona("relation-lock on", &mut other, &store).unwrap();
+        let other_loaded = store.load_companion("小满").unwrap();
+        let other_p = persona::parse_persona(&other_loaded.personality);
+        assert!(other_p.companion_mode_applies());
+        assert!(other_p.relation_lock_applies());
     }
 }

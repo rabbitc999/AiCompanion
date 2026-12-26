@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.export
 
 import android.content.Context
+import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
 import com.rabbitc.aicompanion.core.companion.CustomConflict
 import com.rabbitc.aicompanion.core.companion.CustomTrait
 import com.rabbitc.aicompanion.core.companion.CustomTraitCatalog
@@ -441,7 +442,7 @@ object CharacterTransfer {
             name = name,
             personalityJson = LegacyPersonalityMigration.migrate(personalityJson),
             aiOverrideEnabled = file.character.aiOverrideEnabled,
-            aiTemperature = file.character.aiTemperature.coerceIn(-1.0, 1.2),
+            aiTemperature = file.character.aiTemperature.coerceIn(-1.0, OpenAiCompatibleClient.MAX_TEMPERATURE),
             aiThinkingMode = file.character.aiThinkingMode,
             aiFileParsingOverride = file.character.aiFileParsingOverride,
             createdAt = now,

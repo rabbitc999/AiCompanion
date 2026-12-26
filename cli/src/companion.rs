@@ -1,4 +1,4 @@
-//! 角色设定数据模型：人格标签 / 强度滑块 / 自定义标签 / 性别 / 关系档案 / 情绪档案。
+//! 角色设定数据模型：人格标签 / 强度滑块 / 自定义标签 / 性别 / 关系档案 / 情绪档案 / 角色定位开关。
 //!
 //! 移植自手机端 `core/companion` + `core/relation` + `core/mood/MoodProfile`。
 //! 关键设计：**所有设定都折叠进一个 personalityJson 对象**（与手机端 CompanionEntity 一致），
@@ -8,13 +8,22 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
+// ---- 角色定位与角色级开关：复用 persona.rs 纯函数 ----
+
+/// 角色定位解析入口：与手机端 `PersonaSettings` 同键同默认值。
+/// 重新导出方便调用方从角色设定模块统一取用，避免两处 schema 漂移。
+pub use crate::persona::{parse_persona, PersonaKind, PersonaSettings};
+
 /// 默认角色名：没指定角色 / 首次创建的 QQ、微信模板都用这个名字。
 pub const DEFAULT_NAME: &str = "糖糖";
 
 /// 默认角色人格（糖糖，取自手机端备份角色「糖果」）：
 /// 标签 / 滑块 / 关系初始值，用作 CLI 新建角色、QQ/微信默认模板的人物设置，不含任何会话记忆。
+/// 末尾用 `persona::fill_defaults` 补齐 6 个角色定位/开关键；
+/// `personaKind` 显式留空表示新建角色尚未选择类型（首次 `/persona` 选一次后锁定），
+/// 不填则退出后自动补陪伴；其余默认「情绪开 + 关系开」，行为与老角色一致。
 pub fn default_personality_json() -> Map<String, Value> {
-    json!({
+    let mut obj = json!({
         "styles": ["黏人", "傲娇", "慢热"],
         "dynamics": ["保护欲", "恋人式陪伴"],
         "emotions": ["乐观"],
@@ -22,7 +31,11 @@ pub fn default_personality_json() -> Map<String, Value> {
         "sliders": {"主动程度": 100, "黏人程度": 100, "占有强度": 75, "毒舌程度": 0, "服从倾向": 0},
         "relationKind": "LOVER",
         "companionGender": "FEMALE"
-    }).as_object().cloned().unwrap_or_default()
+    }).as_object().cloned().unwrap_or_default();
+    crate::persona::fill_defaults(&mut obj);
+    // 新建角色尚未选择类型：留空，首次 /persona 可选一次；不选则按陪伴处理。
+    obj.insert(crate::persona::KEY_PERSONA_KIND.into(), Value::String(String::new()));
+    obj
 }
 
 // ---------- 人格：四类多选标签 + 强度滑块 ----------
@@ -753,5 +766,44 @@ mod tests {
         // 旧档案无 mbti 字段 → 默认空串（无）
         let old = json!({"styles": ["温柔"]}).as_object().unwrap().clone();
         assert_eq!(parse_personality(&old).mbti, "");
+    }
+
+    // ---- 默认人格与角色定位读改写 ----
+
+    /// 验证默认人格含 6 个角色定位/开关键，且 parse_persona 读出陪伴+双开。
+    #[test]
+    fn default_personality_includes_persona_keys() {
+        let obj = default_personality_json();
+        assert_eq!(obj["personaKind"], json!(""), "缺省 personaKind 为空 = 尚未选择，保住一次性选择边界");
+        assert_eq!(crate::persona::selected_kind_of(&obj), None);
+        assert_eq!(obj["moodEnabled"], json!(true));
+        assert_eq!(obj["relationEnabled"], json!(true));
+        assert_eq!(obj["advisorScene"], json!(""));
+        assert_eq!(obj["advisorTone"], json!(""));
+        assert_eq!(obj["advisorProfile"], json!(""));
+        let p = parse_persona(&obj);
+        assert_eq!(p.kind, PersonaKind::Companion);
+        assert!(p.mood_enabled && p.relation_enabled);
+    }
+
+    /// 验证读 → 改 → 写回模式：改角色定位键不影响未知键与其它人格字段。
+    #[test]
+    fn persona_read_modify_write_preserves_unknown_keys() {
+        let mut obj = json!({
+            "styles": ["稳重"],
+            "futureKey": "保留我",
+            "moodEnabled": false,
+        }).as_object().unwrap().clone();
+        crate::persona::fill_defaults(&mut obj);
+        obj.insert("personaKind".into(), json!("ADVISOR"));
+        obj.insert("advisorScene".into(), json!("回老板"));
+        assert_eq!(obj["futureKey"], json!("保留我"));
+        assert_eq!(obj["styles"], json!(["稳重"]));
+        assert_eq!(obj["moodEnabled"], json!(false));
+        let p = parse_persona(&obj);
+        assert_eq!(p.kind, PersonaKind::Advisor);
+        assert_eq!(p.advisor_scene, "回老板");
+        assert!(!p.mood_enabled);
+        assert!(p.relation_enabled);
     }
 }

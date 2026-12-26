@@ -14,6 +14,7 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -134,8 +135,12 @@ class ChatSettingsActivity : AppCompatActivity() {
             val snap = withContext(Dispatchers.IO) {
                 val comp = db.companionDao().getById(companionId)
                 val conv = db.conversationDao().getLatest(companionId)
-                // 心情卡被设置页关掉时不必读事件，情绪系统本身照常运行
-                val events = if (comp == null || !UserPrefs.showChatMood(this@ChatSettingsActivity)) {
+                // 心情卡被全局开关关掉，或本角色关闭情绪系统时都不必读事件；
+                // 这里只省一次查询，已有 mood_events 保留，重新开启后可恢复。
+                val showMood = comp != null &&
+                    UserPrefs.showChatMood(this@ChatSettingsActivity) &&
+                    PersonaSettings.moodEnabledOf(comp.personalityJson)
+                val events = if (!showMood) {
                     emptyList()
                 } else {
                     db.moodEventDao().getByCompanion(companionId)
@@ -162,8 +167,12 @@ class ChatSettingsActivity : AppCompatActivity() {
      */
     private fun render() {
         binding.rowCompanionEdit.root.isVisible = true
-        // 心情卡是否展示由全局设置页「聊天设置显示 Ta 的心情」开关控制
-        binding.cardMood.root.isVisible = UserPrefs.showChatMood(this)
+        // ---- 心情卡双层门控 ----
+        // 全局「聊天设置显示 Ta 的心情」必须开着，且本角色启用情绪系统；
+        // 军师或手动关掉情绪的角色不展示曲线，避免给「不会情绪化」的顾问画心情脸。
+        val roleMoodEnabled = companion
+            ?.let { PersonaSettings.moodEnabledOf(it.personalityJson) } ?: false
+        binding.cardMood.root.isVisible = UserPrefs.showChatMood(this) && roleMoodEnabled
         binding.rowCopy.root.isVisible = true
         binding.dividerCopy.isVisible = true
         binding.btnDeleteCompanion.isVisible = true
@@ -183,11 +192,13 @@ class ChatSettingsActivity : AppCompatActivity() {
      * 圆脸按三档 [com.rabbitc.aicompanion.core.mood.MoodGrade] 画表情，文字则取 [MoodBadge.detail] 的具体心情词
      * （如「雀跃」「有点在意」「闷住了」），比「好 / 平静 / 差」更贴近当下状态；
      * 提示词仍读三档 [MoodBadge.label]，UI 文案与模型口径互不牵动。
-     * 默认显示，但可在「设置 → 聊天显示」里关掉；曲线无事件时整条隐藏，
+     * 默认显示，但可在「设置 → 聊天显示」里关掉；叠加角色级 `moodEnabled` 门控后，
+     * 军师或关闭情绪的角色连卡片都不展示。曲线无事件时整条隐藏，
      * 不占版面、也不补空状态说明；数值与曲线都只在这一页呈现。
      */
     private fun renderMoodCard() {
         val c = companion ?: return
+        if (!PersonaSettings.moodEnabledOf(c.personalityJson)) return
         val now = System.currentTimeMillis()
         val profile = MoodProfile.from(c.personalityJson)
         val badge = MoodBadge.of(MoodDynamics.at(moodEvents, profile, now))

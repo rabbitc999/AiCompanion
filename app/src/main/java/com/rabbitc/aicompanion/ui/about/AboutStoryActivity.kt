@@ -146,7 +146,6 @@ class AboutStoryActivity : AppCompatActivity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(30) }
         }
         row.addView(text(num, 15f, accentDeep, bold = true))
         row.addView(View(this).apply {

@@ -68,7 +68,6 @@ class ForwardMockServerTest {
                 model = "mock-chat",
                 temperature = 0.8,
                 maxOutputTokens = 400,
-                streaming = false,
                 apiKey = "sk-mock",
             ),
             sourceLabel = "和小林的会话",

@@ -302,7 +302,6 @@ object SingleChatSummarizer {
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(
-                    streaming = false,
                     maxOutputTokens = target * 2,
                     thinkingMode = thinkingMode,
                 ),
@@ -347,7 +346,6 @@ object SingleChatSummarizer {
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(
-                    streaming = false,
                     maxOutputTokens = target * 2,
                     thinkingMode = thinkingMode,
                 ),
@@ -393,7 +391,6 @@ object SingleChatSummarizer {
         val raw = withContext(Dispatchers.IO) {
             client.completeChat(
                 endpoint.copy(
-                    streaming = false,
                     maxOutputTokens = SUMMARY_LIMIT * 2,
                     thinkingMode = thinkingMode,
                 ),

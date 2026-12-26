@@ -19,7 +19,7 @@
         <TextView
             android:id="@+id/storyTitle"
             style="@style/QqHeadTitle"
-            android:text="作者的故事" />
+            android:text="关于 Ta 的故事" />
     </LinearLayout>
 
     <ScrollView

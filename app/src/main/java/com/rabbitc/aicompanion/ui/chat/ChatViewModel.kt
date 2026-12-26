@@ -8,6 +8,7 @@ import com.rabbitc.aicompanion.core.ai.AiEndpointConfig
 import com.rabbitc.aicompanion.core.ai.AiException
 import com.rabbitc.aicompanion.core.ai.AiFailurePolicy
 import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
@@ -227,11 +228,6 @@ class ChatViewModel(
         val generating: Boolean = false,
         /** 模型正在输出思维链（思考模式）。 */
         val thinking: Boolean = false,
-        /**
-         * 流式上屏的临时气泡正文（按空行分段），只活在 UI 层、不入库。
-         * id 由渲染层按 -1、-2… 生成；落库后清空，用正式消息替换。
-         */
-        val streamBubbles: List<String> = emptyList(),
         val error: String = "",
     )
 
@@ -303,9 +299,11 @@ class ChatViewModel(
         input: String,
         msgs: List<MessageEntity>,
     ): PreviewTokenCounter.Breakdown = withContext(Dispatchers.IO) {
-        // 长期记忆 / 灵魂画像功能已移除：聊天摘要固定全局启用，这里只统计它
+        // 长期记忆 / 灵魂画像功能已移除：聊天摘要固定全局启用；
+        // 军师常驻背景资料每轮都进动态区，按 buildPayload 的同一口径计入预览，避免少报。
         val summary = db.conversationDao().getLatest(companion.id)?.summary.orEmpty()
-        PreviewTokenCounter.count(summary = summary)
+        val advisorProfile = PersonaSettings.advisorProfileOf(companion.personalityJson)
+        PreviewTokenCounter.count(summary = summary, advisorProfile = advisorProfile)
     }
 
     private var sendJob: Job? = null
@@ -347,7 +345,12 @@ class ChatViewModel(
      * @param companion 角色
      */
     private suspend fun refreshMood(companion: CompanionEntity) {
-        // 情绪系统固定全局启用：始终重算状态，不再读旧开关键
+        // 角色级情绪开关关闭：清空内存态并跳过 MoodDynamics.at，避免切角色后残留上一位的情绪；
+        // 历史 mood_events 不删，重新打开开关后状态仍可恢复。
+        if (!PersonaSettings.moodEnabledOf(companion.personalityJson)) {
+            _moodState.value = null
+            return
+        }
         val events = db.moodEventDao().getByCompanion(companion.id)
         val profile = MoodProfile.from(companion.personalityJson)
         _moodState.value = MoodDynamics.at(events, profile, System.currentTimeMillis())
@@ -767,7 +770,7 @@ class ChatViewModel(
 
                 android.util.Log.d(
                     TAG,
-                    "发送请求: model=${endpoint.model} streaming=${endpoint.streaming} " +
+                    "发送请求: model=${endpoint.model} " +
                         "fileParsing=${endpoint.supportsFileParsing} messages=${payload.size}",
                 )
                 // 联网搜索已改成 web-search 插件：服务端 deepseek_web_search 与 JSON Output
@@ -849,9 +852,17 @@ class ChatViewModel(
                 }
             }
         }.getOrDefault("")
+        // ---- 角色级能力开关与军师常驻资料 ----
+        // 开关只认人格 JSON 里的布尔字面量，老角色缺省全开，行为与旧版逐字节一致。
+        val moodEnabled = PersonaSettings.moodEnabledOf(companion.personalityJson)
+        val relationEnabled = PersonaSettings.relationEnabledOf(companion.personalityJson)
+        val advisorProfile = PersonaSettings.advisorProfileOf(companion.personalityJson)
+        // 「不让 Ta 修改关系」已改为角色级设置，且仅对陪伴类型生效，不再读聊天全局偏好
+        val relationLocked = PersonaSettings.relationLockAppliesOf(companion.personalityJson)
+        val companionMode = PersonaSettings.companionModeAppliesOf(companion.personalityJson)
         return DshContext.assemble(
             companion = companion,
-            relationLocked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
+            relationLocked = relationLocked,
             userGender = userGender,
             // 角色叫我的昵称。只进动态快照，改一次不会打穿缓存前缀
             userNickname = UserPrefs.nickname(appContext),
@@ -876,10 +887,16 @@ class ChatViewModel(
             attachmentLabels = hints.labels,
             attachmentFileIds = hints.fileIds,
             extraContext = extraContext,
-            moodState = _moodState.value,
+            // 情绪关闭时连内存态一并屏蔽，防止切换开关的瞬间把旧状态注入动态区
+            moodState = if (moodEnabled) _moodState.value else null,
             moodProfile = MoodProfile.from(companion.personalityJson),
-            // 情绪系统固定全局启用，DshContext 的 moodEnabled 保持默认 true
-            moodEnabled = true,
+            // 角色级门控：DshContext 据此决定是否注入 careContext / relation_directive / mood
+            moodEnabled = moodEnabled,
+            relationEnabled = relationEnabled,
+            // 军师背景资料只进动态区，改资料不打穿稳定 system 前缀缓存
+            advisorProfile = advisorProfile,
+            // 陪伴模式：隐藏经过时长并禁止责怪久未回复，仅陪伴类型生效
+            companionMode = companionMode,
         ).messages
     }
 
@@ -1261,13 +1278,9 @@ class ChatViewModel(
          * @return String 类型结果
          */
         suspend fun call(list: List<ChatMessage>, json: Boolean): String =
-            if (endpoint.streaming) {
-                streamReply(conversationId, endpoint, list, jsonOutput = json, webSearch = webSearch)
-            } else {
-                client.completeChat(
-                    endpoint, list, allowTools = true, jsonOutput = json, webSearch = webSearch,
-                )
-            }
+            client.completeChat(
+                endpoint, list, allowTools = true, jsonOutput = json, webSearch = webSearch,
+            )
 
         /**
          * blank相关处理。
@@ -1411,43 +1424,6 @@ class ChatViewModel(
         }
     }
 
-    /** 流式只负责上屏；落库交给 [afterReply]，因为要先决定这轮是不是沉默。 */
-    private suspend fun streamReply(
-        conversationId: Long,
-        endpoint: AiEndpointConfig,
-        payload: List<ChatMessage>,
-        jsonOutput: Boolean = true,
-        webSearch: Boolean = false,
-    ): String {
-        var raw = ""
-        var fullText = ""
-        client.streamChat(
-            endpoint, payload, allowTools = true, jsonOutput = jsonOutput, webSearch = webSearch,
-        ).collect { event ->
-            when (event) {
-                is OpenAiCompatibleClient.StreamEvent.Delta -> {
-                    raw += event.text
-                    // 从增量 JSON 里只抠出 text 正文（没解析出正文前上屏为空，绝不把 JSON 露给用户），
-                    // 再按空行切成多条临时气泡。整段 raw 每次重算，BubbleSplitter 的已定段保持稳定，
-                    // 只有最后一段随字增长；落库后这些 id<0 的气泡会被正式消息替换。
-                    val body = ChatReply.streamPreview(raw)
-                    val bubbles = BubbleSplitter.split(body)
-                    _generation.value = _generation.value.copy(
-                        thinking = false,
-                        streamBubbles = bubbles,
-                    )
-                }
-                is OpenAiCompatibleClient.StreamEvent.ReasoningDelta -> {
-                    _generation.value = _generation.value.copy(thinking = true)
-                }
-                is OpenAiCompatibleClient.StreamEvent.Completed -> {
-                    fullText = event.fullText.ifBlank { raw }
-                }
-            }
-        }
-        return fullText
-    }
-
     /**
      * 一次调用拆出的多条气泡：正文里的空行（双换行）就是一次连发。
      * 第一条立刻落（带附件），后面每条隔约 0.9 秒再落，像真人连着发微信。
@@ -1480,12 +1456,6 @@ class ChatViewModel(
             }
         }
         db.conversationDao().touch(conversationId)
-
-        // 第一条正式消息已经落库：此刻撤掉流式临时气泡，让 Room 的正式气泡无缝接上。
-        // 放在落库之后而不是解析之后，是为了避免出现「临时气泡没了、正式气泡还没到」的空窗。
-        if (_generation.value.streamBubbles.isNotEmpty()) {
-            _generation.value = _generation.value.copy(streamBubbles = emptyList())
-        }
 
         // 用户已经退出这个会话时，消息算未读并给一条系统通知；还在聊天页就不打扰。
         // 用本轮自己的 companion，不读 activeCompanion：后台生成期间可能已经切到别的角色。
@@ -1572,7 +1542,8 @@ class ChatViewModel(
     ): Boolean {
         val fresh = db.companionDao().getById(companion.id) ?: return false
         val current = RelationCodec.read(fresh.personalityJson)
-        val locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
+        // 角色级「不让 Ta 修改关系」：仅陪伴类型生效，军师无关系演化
+        val locked = PersonaSettings.relationLockAppliesOf(fresh.personalityJson)
         // 升格 / 降格都要看用户近期表态：用本轮自己的会话，不受后台期间切换角色影响
         val recentUserTexts = db.messageDao().getLatest(conversationId, RECENT_RELATION_TEXTS)
             .asReversed()
@@ -1587,9 +1558,11 @@ class ChatViewModel(
     }
 
     /**
-     * 回复落库后的后台任务：情绪落表 → 沉默判定 → 关系演化 → 滚动摘要。
+     * 回复落库后的后台任务：情绪落表（角色级开关）→ 关系演化（角色级开关）→ 滚动摘要（全局固定）。
      *
      * 转发背景那一轮只落正文：它不是「我」和当前角色之间发生的事。
+     * 情绪 / 关系开关关闭时分别跳过各自的评价与演化，但**绝不跳过** [persistReply]
+     * 与 [SingleChatSummarizer.rollIfDue]——摘要压缩是全局机制，不受角色定位影响。
      */
     private suspend fun afterReply(
         companion: CompanionEntity,
@@ -1610,19 +1583,20 @@ class ChatViewModel(
         if (reply.displayText.isBlank() && reply.files.isEmpty()) {
             android.util.Log.e(TAG, "解析后正文为空，原始回复=${rawReply.take(1500)}")
         }
-        // 注意：这里不清 streamBubbles。临时气泡要一直留在屏幕上，
-        // 直到 persistReply 第一条正式消息落库后再撤掉，避免出现「空白空窗」。
-        // 生成态的 generating/thinking 也保留到 persistReply 之后统一收尾。
+        // 生成态的 generating/thinking 保留到 persistReply 之后统一收尾。
 
-        /** 挂在气泡下的情绪变化提示；空 = 这一轮没有明显变化。 */
+        // ---- 角色级机制开关 ----
+        // moodHint 只在情绪开启且真的记了事件时才有值；军师 / 关情绪角色不留情绪提示。
         var moodHint = ""
+        val moodEnabled = PersonaSettings.moodEnabledOf(companion.personalityJson)
+        val relationEnabled = PersonaSettings.relationEnabledOf(companion.personalityJson)
 
-        if (!skipBackgroundLearning) {
+        if (!skipBackgroundLearning && moodEnabled) {
             val now = System.currentTimeMillis()
             val events = db.moodEventDao().getByCompanion(companion.id)
             val profile = MoodProfile.from(companion.personalityJson)
 
-            // 情绪系统固定全局启用：伤害/道歉评价与模型 directive 照常落库
+            // 伤害/道歉评价与模型 directive 照常落库；跳过场景只是不读事件表、不写 mood_events
             val state = MoodDynamics.at(events, profile, now)
             // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议。
             // 命中则本轮只记这一条，跳过模型 directive，避免同一轮双重计入。
@@ -1641,7 +1615,11 @@ class ChatViewModel(
         persistReply(companion, conversationId, reply, moodHint)
         if (skipBackgroundLearning) return
 
-        applyRelationDirective(companion, conversationId, reply.relation)
+        // 关系演化同样受角色级开关约束：军师或关闭关系的角色不解析/提交 relation 指令
+        if (relationEnabled) {
+            applyRelationDirective(companion, conversationId, reply.relation)
+        }
+        // 内部按 moodEnabled 门控，关闭时只清内存态、不跑 MoodDynamics.at
         refreshMood(companion)
 
         // 单聊滚动摘要：固定全局启用，每溢出推荐轮数更新一次；失败静默，不打断聊天。

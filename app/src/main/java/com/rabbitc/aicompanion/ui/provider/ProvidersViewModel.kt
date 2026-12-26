@@ -76,7 +76,6 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
      * @param apiKey 服务商密钥（留空表示沿用已有配置）
      * @param temperature temperature
      * @param maxTokens maxTokens
-     * @param streaming streaming
      * @param vision vision
      * @param webSearch web搜索
      * @param fileParsing 文件Parsing
@@ -89,7 +88,6 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
         apiKey: String,
         temperature: Double,
         maxTokens: Int,
-        streaming: Boolean,
         vision: Boolean,
         webSearch: Boolean,
         fileParsing: Boolean,
@@ -108,7 +106,8 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
                 model = model.trim(),
                 temperature = temperature,
                 maxOutputTokens = maxTokens,
-                streaming = streaming,
+                // 流式输出已整体移除：保留列以兼容旧库 / 备份，保存时恒为 false
+                streaming = false,
                 supportsVision = vision,
                 supportsWebSearch = webSearch,
                 supportsFileParsing = fileParsing,
@@ -216,7 +215,6 @@ class ProvidersViewModel(private val db: AppDatabase) : ViewModel() {
                 model = provider.model,
                 temperature = provider.temperature,
                 maxOutputTokens = 64,
-                streaming = false,
                 apiKey = key,
                 thinkingMode = provider.thinkingMode,
                 supportsVision = provider.supportsVision,

@@ -167,7 +167,7 @@
 
                 <TextView
                     style="@style/QqCardTitle"
-                    android:text="作者的故事"
+                    android:text="关于 Ta 的故事"
                     app:drawableStartCompat="@drawable/ic_text"
                     app:drawableTint="?attr/mcAccentDeep" />
 

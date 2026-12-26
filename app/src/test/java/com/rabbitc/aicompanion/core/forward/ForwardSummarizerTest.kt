@@ -82,7 +82,7 @@ class ForwardSummarizerTest {
         val summarizer = ForwardSummarizer { _, _ -> "这不是 JSON" }
         val digest = summarizer.summarize(
             endpoint = AiEndpointConfig(baseUrl = "http://x", model = "m", temperature = 0.5,
-                maxOutputTokens = 100, streaming = false, apiKey = ""),
+                maxOutputTokens = 100, apiKey = ""),
             sourceLabel = "和甲的会话",
             messages = listOf(msg(1, "user", original)),
         )
@@ -111,12 +111,11 @@ class ForwardSummarizerTest {
         }
         summarizer.summarize(
             endpoint = AiEndpointConfig(baseUrl = "http://x", model = "m", temperature = 0.9,
-                maxOutputTokens = 8000, streaming = true, apiKey = "", thinkingMode = 2),
+                maxOutputTokens = 8000, apiKey = "", thinkingMode = 2),
             sourceLabel = "和甲的会话",
             messages = listOf(msg(1, "user", "周末去哪")),
         )
         assertNotNull(seen)
-        assertFalse(seen!!.streaming)
         assertEquals(ForwardSummarizer.MAX_OUTPUT_TOKENS, seen!!.maxOutputTokens)
         assertEquals(1, seen!!.thinkingMode)
         assertEquals(1, seenMessages!!.size)

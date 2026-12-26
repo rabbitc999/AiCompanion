@@ -729,4 +729,38 @@ mod tests {
         assert_eq!(p.personality["relationKind"], json!("STRANGER"));
         assert!(store2.load_session("新名字").unwrap().messages.is_empty());
     }
+
+    // ---- 角色定位与开关在导入 / 导出中的保真 ----
+
+    /// 验证导出/导入不会丢掉 6 个角色定位/开关键，也不会把显式 false 改回默认 true。
+    #[test]
+    fn export_import_preserves_persona_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut personality = Map::new();
+        personality.insert("personaKind".into(), json!("ADVISOR"));
+        personality.insert("moodEnabled".into(), json!(false));
+        personality.insert("relationEnabled".into(), json!(false));
+        personality.insert("advisorScene".into(), json!("回老板"));
+        personality.insert("advisorTone".into(), json!("稳妥"));
+        personality.insert("advisorProfile".into(), json!("简历要点"));
+        personality.insert("companionMode".into(), json!(false));
+        personality.insert("relationLocked".into(), json!(true));
+        store.save_companion(&CompanionProfile { name: "军师".into(), personality, ..Default::default() }).unwrap();
+
+        let file = export_file(&store, &GlobalSettings::default(), "军师", &ExportOptions::default()).unwrap();
+        let dir2 = tempfile::tempdir().unwrap();
+        let store2 = Store::new(dir2.path().to_path_buf());
+        let mut settings2 = GlobalSettings::default();
+        import_file(&store2, &mut settings2, &file, None).unwrap();
+        let p = store2.load_companion("军师").unwrap().personality;
+        assert_eq!(p["personaKind"], json!("ADVISOR"));
+        assert_eq!(p["moodEnabled"], json!(false));
+        assert_eq!(p["relationEnabled"], json!(false));
+        assert_eq!(p["advisorScene"], json!("回老板"));
+        assert_eq!(p["advisorTone"], json!("稳妥"));
+        assert_eq!(p["advisorProfile"], json!("简历要点"));
+        assert_eq!(p["companionMode"], json!(false));
+        assert_eq!(p["relationLocked"], json!(true));
+    }
 }

@@ -14,7 +14,10 @@
 use serde_json::Value;
 
 /// 全部模板在编译期嵌入。新增模板时在这里加一行即可。
+/// 军师角色新增 4 个模板与手机端 `app/src/main/resources/prompts/` 逐字同步：
+/// `system_advisor` / `rules_advisor_boundary` / `rules_advisor_json` / `advisor_profile`。
 static TEMPLATES: &[(&str, &str)] = &[
+    ("advisor_profile", include_str!("../prompts/advisor_profile.tmpl")),
     ("care_note", include_str!("../prompts/care_note.tmpl")),
     ("custom_traits", include_str!("../prompts/custom_traits.tmpl")),
     ("mood_volatile", include_str!("../prompts/mood_volatile.tmpl")),
@@ -22,6 +25,8 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("relation_directive", include_str!("../prompts/relation_directive.tmpl")),
     ("relation_stable", include_str!("../prompts/relation_stable.tmpl")),
     ("roleplay_block", include_str!("../prompts/roleplay_block.tmpl")),
+    ("rules_advisor_boundary", include_str!("../prompts/rules_advisor_boundary.tmpl")),
+    ("rules_advisor_json", include_str!("../prompts/rules_advisor_json.tmpl")),
     ("rules_boundary", include_str!("../prompts/rules_boundary.tmpl")),
     ("rules_deai", include_str!("../prompts/rules_deai.tmpl")),
     ("rules_drawing", include_str!("../prompts/rules_drawing.tmpl")),
@@ -39,6 +44,7 @@ static TEMPLATES: &[(&str, &str)] = &[
     ("summary_roll_system", include_str!("../prompts/summary_roll_system.tmpl")),
     ("summary_roll_user", include_str!("../prompts/summary_roll_user.tmpl")),
     ("summary_shape", include_str!("../prompts/summary_shape.tmpl")),
+    ("system_advisor", include_str!("../prompts/system_advisor.tmpl")),
     ("system_single", include_str!("../prompts/system_single.tmpl")),
     ("volatile_single", include_str!("../prompts/volatile_single.tmpl")),
     ("weather_block", include_str!("../prompts/weather_block.tmpl")),
@@ -347,5 +353,48 @@ mod tests {
         }));
         assert!(out.contains("明天：多云"));
         assert!(out.contains("后天：小雨"));
+    }
+
+    // ---- 军师模板与角色级开关条件渲染 ----
+
+    /// 验证军师稳定区走独立边界/JSON 契约，不 include 陪伴角色的 rules_json。
+    #[test]
+    fn advisor_system_uses_own_contract() {
+        let out = render("system_advisor", &json!({
+            "companion": {"name": "阿策"},
+            "advisor": true,
+            "advisorScene": "回老板",
+            "advisorTone": "稳妥",
+            "json": true,
+            "moodEnabled": false,
+            "relationEnabled": false,
+        }));
+        assert!(out.starts_with("你是「阿策」，用户的私人沟通策略顾问（军师）"));
+        assert!(out.contains("当前场景：回老板。"));
+        assert!(out.contains("建议语气：稳妥。"));
+        assert!(out.contains("只提供沟通策略与措辞建议"));
+        assert!(out.contains("不要输出 relation / mood / silent 字段"));
+        assert!(!out.contains("只放要说的话"));
+        assert!(!out.contains("{{"));
+    }
+
+    /// 验证角色级开关关闭时，rules_json 与 volatile_single 的条件段整块略过。
+    #[test]
+    fn persona_switches_gate_json_and_volatile_sections() {
+        let off = render("rules_json", &json!({"moodEnabled": false, "relationEnabled": false}));
+        assert!(!off.contains("\"relation\""));
+        assert!(!off.contains("\"mood\""));
+        assert!(!off.contains("- relation 可选"));
+        assert!(!off.contains("- mood 可选"));
+        let on = render("rules_json", &json!({"moodEnabled": true, "relationEnabled": true}));
+        assert!(on.contains("\"relation\": null"));
+        assert!(on.contains("\"mood\": null"));
+
+        let volatile = render("volatile_single", &json!({
+            "advisor_profile": "\n我的背景资料（分析回复时作为事实依据，不要逐字照搬进建议）：\n简历要点",
+            "moodEnabled": false, "relationEnabled": false,
+        }));
+        assert!(volatile.contains("简历要点"));
+        assert!(!volatile.contains("【你此刻的状态与分寸】"));
     }
 }

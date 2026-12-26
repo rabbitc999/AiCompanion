@@ -12,6 +12,7 @@ import androidx.work.WorkerParameters
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
 import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.ai.AiClient
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.ConversationEntity
@@ -57,6 +58,14 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         if (!isTest && inQuietHours(quietStart, quietEnd)) return Result.success()
 
         val companion = db.companionDao().getAll().firstOrNull() ?: return Result.success()
+        // ---- 角色级主动消息边界 ----
+        // 军师只做「用户来问、我来分析」的顾问，不应主动发「想你了」这类伴侣开场白；
+        // 关系系统关闭的角色同理不参与关系化主动关怀。
+        // 在取角色处早退：连模型请求、插消息与通知都不会发生（调试触发也守这条边界）。
+        val personality = companion.personalityJson
+        if (PersonaSettings.isAdvisor(personality) || !PersonaSettings.relationEnabledOf(personality)) {
+            return Result.success()
+        }
         val lastMessageTime = db.messageDao().lastMessageTime(companion.id) ?: return Result.success()
         val idleSeconds = if (isTest) overrideSeconds else (System.currentTimeMillis() - lastMessageTime) / 1000
         val thresholdSeconds = if (isTest) overrideSeconds else idleMinutes * 60L
@@ -93,7 +102,13 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
         }
     }
 
-    /** 让模型写一句自然的开场白；失败就返回空串，用兜底文案。 */
+    /**
+     * 让模型写一句自然的开场白；失败就返回空串，用兜底文案。
+     *
+     * 只会在非军师且关系开启的角色上调用；情绪开关按角色传入，
+     * 避免关掉情绪的陪伴角色仍在主动消息里带情绪 prompt。
+     * 陪伴模式生效时，系统提示不注入空闲时长，也不允许催问或责怪。
+     */
     private suspend fun composeMessage(db: AppDatabase, companion: CompanionEntity, idleSeconds: Long): String {
         return runCatching {
             val endpoint = AiServiceResolver(db).resolve(companion)
@@ -101,16 +116,27 @@ class ProactiveWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 companion,
                 // 主动消息也要叫对：「我的信息」里的昵称只进可变区
                 userNickname = com.rabbitc.aicompanion.core.user.UserPrefs.nickname(applicationContext),
+                moodEnabled = PersonaSettings.moodEnabledOf(companion.personalityJson),
             )
-            val nudge = ChatMessage(
-                "user",
-                "（系统提示：对方已经有 ${describeIdle(idleSeconds)} 没有说话了。请主动发一条很短的消息，1～2 句，" +
-                    "像平时发微信那样自然，可以带一点语气或小动作，不要提到这是系统提醒。）",
-            )
+            // 陪伴模式开启时不把「多久没说话」喂给模型，避免主动消息变成催促或责怪；
+            // 未开陪伴模式才保留原先的空闲时长描述。
+            val nudge = if (PersonaSettings.companionModeAppliesOf(companion.personalityJson)) {
+                ChatMessage(
+                    "user",
+                    "（系统提示：请主动发一条很短的消息，1～2 句，像平时发微信那样自然，" +
+                        "可以带一点语气或小动作；不要提到隔了多久，也不要催问或责怪对方，" +
+                        "不要提到这是系统提醒。）",
+                )
+            } else {
+                ChatMessage(
+                    "user",
+                    "（系统提示：对方已经有 ${describeIdle(idleSeconds)} 没有说话了。请主动发一条很短的消息，1～2 句，" +
+                        "像平时发微信那样自然，可以带一点语气或小动作，不要提到这是系统提醒。）",
+                )
+            }
             AiClient()
                 .completeChat(
                     endpoint.copy(
-                        streaming = false,
                         maxOutputTokens = minOf(endpoint.maxOutputTokens, 160),
                     ),
                     listOf(ChatMessage("system", system), nudge),

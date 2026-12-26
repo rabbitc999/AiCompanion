@@ -44,6 +44,18 @@ class RuntimeTimeContextTest {
     }
 
     @Test
+    fun `companion mode hides long elapsed time`() {
+        val now = millis(2026, 12, 7, 11, 49, 11)
+        val text = RuntimeTimeContext.render(now, zone, now - 30L * 24 * 3_600_000, companionMode = true)
+
+        assertTrue(text.startsWith(RuntimeTimeContext.HEADER))
+        assertTrue(text.endsWith(RuntimeTimeContext.FOOTER))
+        assertTrue(text.contains("当前时间：2026-12-07T11:49:11+08:00"))
+        assertFalse("陪伴模式不能把 30 天间隔喂给模型", text.contains("距上一条消息"))
+        assertFalse(text.contains("30 天"))
+    }
+
+    @Test
     fun `first message reports first message instead of elapsed`() {
         val text = RuntimeTimeContext.render(millis(2026, 12, 7, 9, 0, 0), zone, null)
 

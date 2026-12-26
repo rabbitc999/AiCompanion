@@ -1,6 +1,7 @@
 package com.rabbitc.aicompanion.core.context
 
 import com.rabbitc.aicompanion.core.ai.ChatMessage
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.files.FileDoc
@@ -109,7 +110,14 @@ object DshContext {
         /** 情绪状态只进动态快照，和称呼 / 关系类型说明一起放在历史之后。 */
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
+        /** 角色级情绪系统开关；关闭后不注入情绪块。 */
         moodEnabled: Boolean = true,
+        /** 角色级关系系统开关；关闭后不注入关系指令与关心次数块。 */
+        relationEnabled: Boolean = true,
+        /** 军师常驻背景资料（简历要点 / 求职状态）；只进动态快照，绝不进稳定 system。 */
+        advisorProfile: String = "",
+        /** 陪伴模式是否生效（仅陪伴类型 + 开关开）：隐藏经过时长并禁止责怪久未回复。 */
+        companionMode: Boolean = false,
         maxTurns: Int = MAX_TURNS,
         maxContextChars: Int = MAX_CONTEXT_CHARS,
         /** 采样时刻 / 设备时区；测试传入固定值，生产走系统默认。 */
@@ -119,6 +127,8 @@ object DshContext {
         val system = PromptAssembler.buildStableSystemPrompt(
             companion, relationLocked, userGender, toolCatalog = toolCatalog,
         )
+        // 陪伴模式仅对陪伴类型有效：即使调用方误传 true，军师也不隐藏经过时长
+        val effectiveCompanionMode = companionMode && !PersonaSettings.isAdvisor(companion.personalityJson)
         // 用户常「先转发一段记录、紧接着问一句」。转发那条进 history，问句是当前消息；
         // 若只走完整轮组装，转发会因没有回复被丢掉。这里把紧邻当前的转发材料拼进当前轮，
         // 保证模型读得到；更早的转发由 completeTurns 正常处理。
@@ -147,8 +157,11 @@ object DshContext {
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,
-            // 关心次数属于动态区（不稳定区）：固定全局启用，每轮从历史统计，绝不进稳定 system。
-            careContext = CareFrequency.note(history),
+            relationEnabled = relationEnabled,
+            advisorProfile = advisorProfile,
+            companionMode = effectiveCompanionMode,
+            // 关心次数属于动态区：随角色关系开关门控，每轮从历史统计，绝不进稳定 system。
+            careContext = if (moodEnabled && relationEnabled) CareFrequency.note(history) else "",
         )
         // 插件片段拼在可变区末尾：顺序由 PluginManager 按 id 排好，这里不再重排。
         val allVolatile = listOf(volatile, pluginContext).filter { it.isNotBlank() }
@@ -165,7 +178,7 @@ object DshContext {
             turn.replies.lastOrNull()?.createdAt ?: turn.user.createdAt
         }
         val time = if (currentWithForward != null) {
-            RuntimeTimeContext.render(now, zoneId, lastVisibleAt)
+            RuntimeTimeContext.render(now, zoneId, lastVisibleAt, companionMode = effectiveCompanionMode)
         } else {
             ""
         }

@@ -4,16 +4,21 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import kotlinx.coroutines.Dispatchers
 import androidx.lifecycle.viewModelScope
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-@Serializable
 /**
- * PersonalityDraft 类。
+ * 角色编辑页落库用的人格草稿；序列化后直接写入 `CompanionEntity.personalityJson`。
+ *
+ * 这里必须完整覆盖 [PersonaSettings] 的全部键：编辑页每次保存都会按本 DTO 重建整份 JSON，
+ * 漏掉任何字段（尤其是军师设定与角色级能力开关）都会把用户已保存的配置悄悄抹掉。
+ * 缺省值与 [PersonaSettings] 保持一致，老角色缺键时也能正常解码并回落默认行为。
  */
+@Serializable
 data class PersonalityDraft(
     val styles: List<String> = emptyList(),
     val dynamics: List<String> = emptyList(),
@@ -26,6 +31,23 @@ data class PersonalityDraft(
     val longDoc: String = "",
     /** 压缩聊天记忆时是否开启思考：角色级专属，默认关闭（只影响摘要，不影响聊天）。 */
     val summaryThinking: Boolean = false,
+    // ---- 角色定位、能力开关与军师设定：与 PersonaSettings 键名一一对应 ----
+    /** 角色定位：`COMPANION` / `ADVISOR`；老角色或类型为空时自动选陪伴（一次选定后不可改）。 */
+    val personaKind: String = PersonaSettings.DEFAULT_PERSONA_KIND,
+    /** 角色级情绪系统开关，缺省开启；关闭后不写 mood_events、不注入情绪 prompt。 */
+    val moodEnabled: Boolean = PersonaSettings.DEFAULT_MOOD_ENABLED,
+    /** 角色级关系系统开关，缺省开启；关闭后不注入关系档案、不演化关系类型。 */
+    val relationEnabled: Boolean = PersonaSettings.DEFAULT_RELATION_ENABLED,
+    /** 军师场景（回老板 / 回情侣 / 回 HR / 谈判 / 自定义文本），仅军师生效。 */
+    val advisorScene: String = "",
+    /** 军师建议语气（稳妥 / 高情商 / 直率 / 有边界感），仅军师生效。 */
+    val advisorTone: String = "",
+    /** 军师常驻背景资料（简历要点 / 求职状态 / 对方偏好），只进动态区不进稳定 system。 */
+    val advisorProfile: String = "",
+    /** 陪伴模式：默认开，开启后无论隔多久不联系都不责怪用户；仅陪伴类型生效。 */
+    val companionMode: Boolean = PersonaSettings.DEFAULT_COMPANION_MODE,
+    /** 不让 Ta 修改关系：角色级锁定，取代旧聊天全局设置；仅陪伴类型生效。 */
+    val relationLocked: Boolean = PersonaSettings.DEFAULT_RELATION_LOCKED,
 )
 
 /**

@@ -47,7 +47,7 @@
                 <TextView
                     android:layout_marginTop="0dp"
                     style="@style/QqFormLabel"
-                    android:text="我的头像" />
+                    android:text="我的形象" />
 
                 <LinearLayout
                     android:id="@+id/avatarRow"
@@ -72,36 +72,16 @@
                         android:layout_marginStart="@dimen/gap_12"
                         android:layout_weight="1"
                         android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/avatarState"
-                            style="@style/QqBody"
-                            android:layout_width="match_parent"
-                            android:text="默认头像" />
+                        <EditText
+                            android:id="@+id/userNickname"
+                            style="@style/QqInput"
+                            android:hint="可以使用“小笨蛋”等自定义昵称"
+                            android:importantForAutofill="no"
+                            android:inputType="text"
+                            android:maxLength="12"
+                            android:singleLine="true" />
                     </LinearLayout>
-
-                    <TextView
-                        android:id="@+id/btnResetAvatar"
-                        style="@style/QqLinkText.Muted"
-                        android:layout_width="wrap_content"
-                        android:layout_marginStart="@dimen/gap_8"
-                        android:text="恢复默认"
-                        android:visibility="gone" />
                 </LinearLayout>
-
-                <!-- 昵称：角色叫我的方式。只进「可变消息区」，不碰稳定 prompt -->
-                <TextView
-                    style="@style/QqFormLabel"
-                    android:text="我的昵称" />
-
-                <EditText
-                    android:id="@+id/userNickname"
-                    style="@style/QqInput"
-                    android:hint="可以使用“小笨蛋”等自定义昵称"
-                    android:importantForAutofill="no"
-                    android:inputType="text"
-                    android:maxLength="12"
-                    android:singleLine="true" />
 
                 <!-- 性别：只影响角色对「我」的称呼，不影响任何关系类型 -->
                 <TextView
@@ -134,162 +114,7 @@
                 android:layout_height="wrap_content"
                 android:text="系统设置" />
 
-            <LinearLayout
-                android:id="@+id/rowThemeStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:layout_marginTop="@dimen/gap_8">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_palette"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="配色样式"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="换一套界面颜色与气泡风格"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
-            <View
-                style="@style/QqRowDivider"
-                android:layout_marginTop="@dimen/gap_8" />
-
-            <!-- AI 服务：独立入口卡 -->
-            <LinearLayout
-                android:id="@+id/rowAiService"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:layout_marginTop="@dimen/gap_8">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_robot"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="AI 服务"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="配 Key、选模型"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
-            <View
-                style="@style/QqRowDivider"
-                android:layout_marginTop="@dimen/gap_8" />
-
-            <!-- 自定义性格标签：管理内置标签之外的标签 / 滑杆 -->
-            <LinearLayout
-                android:id="@+id/rowCustomTraits"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:layout_marginTop="@dimen/gap_8">
-
-                <ImageView
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:contentDescription="@null"
-                    android:padding="8dp"
-                    android:src="@drawable/ic_edit"
-                    android:tint="?attr/mcAccentDeep" />
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/gap_12"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="match_parent"
-                        android:text="自定义性格标签"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        style="@style/QqMuted"
-                        android:layout_width="match_parent"
-                        android:paddingTop="2dp"
-                        android:text="添加标签 / 滑杆、解释与矛盾性格"
-                        android:textSize="12sp" />
-                </LinearLayout>
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_chevron_right"
-                    android:tint="@color/qq_muted" />
-            </LinearLayout>
-
-
-            <View
-                style="@style/QqRowDivider"
-                android:layout_marginTop="@dimen/gap_8" />
-            <!-- 聊天设置：入口卡，聊天显示 / 主动消息在 ProactiveSettingsActivity -->
+            <!-- 聊天设置：入口卡，聊天显示 / 主动消息 / 自定义性格标签在 ProactiveSettingsActivity -->
             <LinearLayout
                 android:id="@+id/rowProactive"
                 android:layout_width="match_parent"
@@ -325,7 +150,7 @@
                         style="@style/QqMuted"
                         android:layout_width="match_parent"
                         android:paddingTop="2dp"
-                        android:text="聊天显示、主动消息与免打扰"
+                        android:text="聊天显示、主动消息与自定义性格标签"
                         android:textSize="12sp" />
                 </LinearLayout>
 
@@ -370,7 +195,7 @@
                     <TextView
                         style="@style/QqBody"
                         android:layout_width="match_parent"
-                        android:text="插件"
+                        android:text="插件管理"
                         android:textStyle="bold" />
 
                     <TextView
@@ -437,6 +262,109 @@
                 <ImageView
                     android:layout_width="16dp"
                     android:layout_height="16dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
+
+            <!-- AI 服务：独立入口卡 -->
+            <LinearLayout
+                android:id="@+id/rowAiService"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_robot"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="AI 服务"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="配 Key、选模型"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_chevron_right"
+                    android:tint="@color/qq_muted" />
+            </LinearLayout>
+            <View
+                style="@style/QqRowDivider"
+                android:layout_marginTop="@dimen/gap_8" />
+
+            <LinearLayout
+                android:id="@+id/rowThemeStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:layout_marginTop="@dimen/gap_8">
+
+                <ImageView
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:contentDescription="@null"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_palette"
+                    android:tint="?attr/mcAccentDeep" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/gap_12"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/QqBody"
+                        android:layout_width="match_parent"
+                        android:text="配色样式"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        style="@style/QqMuted"
+                        android:layout_width="match_parent"
+                        android:paddingTop="2dp"
+                        android:text="换一套界面颜色与气泡风格"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:contentDescription="@null"
                     android:src="@drawable/ic_chevron_right"
                     android:tint="@color/qq_muted" />

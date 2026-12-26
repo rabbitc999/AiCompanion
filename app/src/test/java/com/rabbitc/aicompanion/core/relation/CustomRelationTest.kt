@@ -133,7 +133,7 @@ class CustomRelationTest {
             temperature = 9.9, thinkingMode = 0, fileParsing = 0,
             providerTemperature = 0.8, providerThinkingMode = 0, providerFileParsing = true,
         )
-        assertEquals(1.2, r.temperature, 0.0001)
+        assertEquals(2.0, r.temperature, 0.0001)
     }
 
     // ---------- 最大输出 k 单位 ----------

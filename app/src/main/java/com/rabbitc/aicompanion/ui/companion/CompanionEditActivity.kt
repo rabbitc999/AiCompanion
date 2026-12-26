@@ -19,13 +19,14 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.core.relation.RelationCodec
 import com.rabbitc.aicompanion.core.relation.RelationKind
-import com.rabbitc.aicompanion.core.relation.RelationPolicy
 import com.rabbitc.aicompanion.core.relation.RelationProfile
 import android.widget.LinearLayout
 import com.rabbitc.aicompanion.ui.avatar.Gender
 import com.rabbitc.aicompanion.ui.avatar.GenderPicker
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
 import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
@@ -42,16 +43,20 @@ import com.rabbitc.aicompanion.ui.avatar.AvatarLoader
 import com.rabbitc.aicompanion.ui.avatar.AvatarPresets
 import com.rabbitc.aicompanion.ui.avatar.AvatarSlotView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
  * 角色创建 / 编辑页。
  *
- * 这是一个长表单（基础信息 + 性格 + 文字扮演资料 + 关系 + 角色专属记忆压缩思考 + 预览 + 绑定服务），
- * 放在独立 Activity 里整屏滚动，不设「保存」按钮：改动任意输入或选项即自动落库，
- * 退出页面时补写最后一笔，列表页由 Room 的 Flow 自动刷新，无需回调。
+ * 这是一个长表单（基础信息 + 角色定位与能力 + 军师设定 + 性格 + 文字扮演资料 + 关系 +
+ * 角色专属记忆压缩思考 + 预览 + 绑定服务），
+ * 放在独立 Activity 里整屏滚动，不设「保存」按钮：已有角色改动任意输入或选项即自动落库；
+ * 新建角色只在退出本 Activity 时一次性创建（填完名字不会提前建库），
+ * 列表页由 Room 的 Flow 自动刷新，无需回调。
  */
 class CompanionEditActivity : AppCompatActivity() {
 
@@ -59,9 +64,11 @@ class CompanionEditActivity : AppCompatActivity() {
     private lateinit var db: AppDatabase
     private val json = Json
 
-    /** 0 表示新建；首次自动保存拿到 id 后回填，后续改动都更新同一条记录。 */
+    /** 0 表示新建；退出本页完成创建后回填 id，不再反复新建角色。 */
     private var companionId = 0L
     private var existing: CompanionEntity? = null
+    /** 本页是否已经对应一条落库角色；新建角色在退出前一直为 false。 */
+    private val hasSavedRole: Boolean get() = companionId > 0L || existing != null
 
     // ---- 自动保存状态 ----
     /** 回填数据期间关掉自动保存，避免程序化 setText 提前建出空角色。 */
@@ -70,7 +77,13 @@ class CompanionEditActivity : AppCompatActivity() {
     private var saving = false
     /** 落库期间又改了输入时置位；当前写完后补跑一次，防止最后一次改动被并发保护丢弃。 */
     private var saveAgain = false
-    private val autoSave = AutoSaveText(lifecycleScope, enabled = { !loading && !saving }) {
+    /** 正在退出：屏蔽防抖自动保存，由 [finish] 统一补最后一笔，避免重复落库。 */
+    private var exiting = false
+    /** 新建角色只在退出时落库，填完名字或中途进子页面都不提前创建。 */
+    private val autoSave = AutoSaveText(
+        lifecycleScope,
+        enabled = { !loading && !saving && !exiting && hasSavedRole },
+    ) {
         save()
     }
 
@@ -106,6 +119,32 @@ class CompanionEditActivity : AppCompatActivity() {
     private var longDoc: String = ""
     /** 角色专属「压缩时开启思考」：默认关，只影响本角色摘要归纳，不进全局设置。 */
     private var summaryThinking: Boolean = ChatSummarySettings.DEFAULT_THINKING
+
+    // ---- 角色定位、能力开关与军师设定：与 PersonaSettings 的键一一对应 ----
+    /** 角色定位：`COMPANION` / `ADVISOR`，空串 = 尚未选择；选定一次后即锁定，不可二次修改。 */
+    private var personaKind: String = ""
+    /** 角色类型是否已锁定：非空即代表已明确选过，芯片只展示当前类型且不再响应点击。 */
+    private val personaKindLocked: Boolean get() = personaKind.isNotEmpty()
+    /** 角色级情绪系统开关，缺省开启；军师默认关掉，仍可在「角色能力」里手动打开。 */
+    private var moodEnabled: Boolean = PersonaSettings.DEFAULT_MOOD_ENABLED
+    /** 角色级关系系统开关，缺省开启；军师默认关掉，避免输出关系称谓与关系演化。 */
+    private var relationEnabled: Boolean = PersonaSettings.DEFAULT_RELATION_ENABLED
+    /** 陪伴模式：默认开，开启后无论多久不联系都不责怪用户；仅陪伴类型有效。 */
+    private var companionMode: Boolean = PersonaSettings.DEFAULT_COMPANION_MODE
+    /** 不让 Ta 修改关系：角色级关系锁定，默认关；仅陪伴类型有效。 */
+    private var relationLocked: Boolean = PersonaSettings.DEFAULT_RELATION_LOCKED
+    /** 军师场景：预设标签文字或自定义文本；空 = 不限制场景。 */
+    private var advisorScene: String = ""
+    /** 场景是否选中「自定义」；为 true 时显示输入框，并由输入框驱动 [advisorScene]。 */
+    private var advisorSceneIsCustom = false
+    /** 自定义场景文本缓存：切回预设时不清空，避免来回切换丢字。 */
+    private var advisorSceneCustom: String = ""
+    /** 军师建议语气；空 = 不指定，重复点同一颗芯片可取消。 */
+    private var advisorTone: String = ""
+    /** 军师常驻背景资料（简历要点 / 求职状态 / 对方偏好）。 */
+    private var advisorProfile: String = ""
+    /** 本次编辑是否已就「切军师自动关情绪 / 关系」提示过一次，避免反复切档刷 Toast。 */
+    private var advisorDisableHintShown = false
 
     /** 选中的头像预设下标；null 表示交给角色 id 自动分配。 */
     private var avatarRef: String? = null
@@ -201,14 +240,43 @@ class CompanionEditActivity : AppCompatActivity() {
             summaryThinking = checked
             autoSave.trigger()
         }
-        // 锁定关系是全局开关（与全局设置页同一键）， toggled 即写 app_settings
+        // ---- 角色能力与军师文本输入 ----
+        // 情绪 / 关系两项为本角色级权限开关：缺省开启，改动即时落库，不影响其他角色。
+        binding.moodEnabledSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            moodEnabled = checked
+            autoSave.trigger()
+        }
+        binding.relationEnabledSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            relationEnabled = checked
+            autoSave.trigger()
+        }
+        // 陪伴模式：仅陪伴类型有效，军师定位下置灰禁用；改动走角色草稿自动保存
+        binding.companionModeSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            companionMode = checked
+            autoSave.trigger()
+        }
+        // 自定义场景与背景资料都是防抖自动保存；回填期间由 loading 屏蔽，避免半填状态落库。
+        binding.advisorSceneInput.doAfterTextChanged { editable ->
+            if (loading) return@doAfterTextChanged
+            val text = editable?.toString().orEmpty().trim()
+            advisorSceneCustom = text
+            if (advisorSceneIsCustom) advisorScene = text
+            autoSave.trigger()
+        }
+        binding.advisorProfileInput.doAfterTextChanged { editable ->
+            if (loading) return@doAfterTextChanged
+            advisorProfile = editable?.toString().orEmpty()
+            autoSave.trigger()
+        }
+        // 「不让 Ta 修改关系」已改为角色级设置（存 personalityJson），
+        // 仅陪伴类型可见，聊天全局设置页与 app_settings 不再读写旧锁键。
         binding.relationLockSwitch.setOnCheckedChangeListener { _, checked ->
             if (loading) return@setOnCheckedChangeListener
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    db.appSettingsDao().setBool(RelationPolicy.KEY_LOCKED, checked)
-                }
-            }
+            relationLocked = checked
+            autoSave.trigger()
         }
 
         customCatalog = com.rabbitc.aicompanion.core.companion.CustomTraitsStore.load(this)
@@ -239,12 +307,39 @@ class CompanionEditActivity : AppCompatActivity() {
     }
 
     /**
-     * 退出前把还没到防抖时机的改动补写进库：onPause 后 lifecycleScope 会被取消，
-     * 必须靠 [AutoSaveText.flush] 的独立作用域把最后一笔写完。
+     * 临时离开（切后台 / 进子页面）时补写还没到防抖时机的改动。
+     *
+     * onPause 后 lifecycleScope 会被取消，必须靠 [AutoSaveText.flush] 的独立作用域把最后一笔写完；
+     * 新建角色由 [autoSave] 的 `hasSavedRole` 门控，这里不会提前建库，真正创建只在 [finish]。
      */
     override fun onPause() {
         autoSave.flush()
         super.onPause()
+    }
+
+    /**
+     * 退出本页时完成最后一笔落库；**新建角色只在这一刻才真正创建**。
+     *
+     * 为什么不用防抖自动保存：填完名字就立刻写库会让用户误以为「已经建好了」，
+     * 后面还没选角色类型 / 填军师资料就退出也来不及补；改成退出时一次性落库，
+     * 既能保证所有字段一起保存，也能在用户放弃（名字为空直接返回）时不留脏角色。
+     *
+     * 用 `runBlocking` 等本地 Room 写入完成再调 `super.finish()`：
+     * - `setResult(RESULT_CREATED)` 必须在 finish 之前设置，否则调用方收不到新角色 id；
+     * - [saving] 为真时先等在途自动保存结束，避免最后一次改动被并发保护丢弃。
+     */
+    override fun finish() {
+        if (exiting) {
+            super.finish()
+            return
+        }
+        exiting = true
+        runBlocking {
+            while (saving) delay(20L)
+            save()
+            while (saving) delay(20L)
+        }
+        super.finish()
     }
 
     // ---- 加载回填 ----
@@ -281,11 +376,33 @@ class CompanionEditActivity : AppCompatActivity() {
             mbti = p.mbti
             longDoc = p.longDoc
             summaryThinking = ChatSummarySettings.thinkingOf(c.personalityJson)
+            // 角色定位 / 能力 / 军师设定统一走 PersonaSettings 读取，老角色缺键自动回落默认。
+            // 老角色（已落库）缺 personaKind 时自动归为陪伴并锁定；
+            // 只有新建角色才保留「未选」状态，供本页首次选择一次。
+            personaKind = if (companionId > 0L) {
+                PersonaSettings.kindOf(c.personalityJson)
+            } else {
+                PersonaSettings.selectedKindOf(c.personalityJson).orEmpty()
+            }
+            moodEnabled = PersonaSettings.moodEnabledOf(c.personalityJson)
+            relationEnabled = PersonaSettings.relationEnabledOf(c.personalityJson)
+            companionMode = PersonaSettings.companionModeOf(c.personalityJson)
+            relationLocked = PersonaSettings.relationLockedOf(c.personalityJson)
+            advisorScene = PersonaSettings.advisorSceneOf(c.personalityJson)
+            advisorTone = PersonaSettings.advisorToneOf(c.personalityJson)
+            advisorProfile = PersonaSettings.advisorProfileOf(c.personalityJson)
+            // 场景既是预设也是自由文本：命中预设就勾预设，否则归到「自定义」并把原文填进输入框。
+            advisorSceneIsCustom = advisorScene.isNotBlank() && advisorScene !in advisorScenePresets
+            advisorSceneCustom = if (advisorSceneIsCustom) advisorScene else ""
         }
         binding.summaryThinkingSwitch.isChecked = summaryThinking
-        binding.relationLockSwitch.isChecked = withContext(Dispatchers.IO) {
-            db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false)
-        }
+        // 回填在 loading=true 期间完成，开关监听器不会触发自动保存。
+        binding.moodEnabledSwitch.isChecked = moodEnabled
+        binding.relationEnabledSwitch.isChecked = relationEnabled
+        binding.companionModeSwitch.isChecked = companionMode
+        binding.relationLockSwitch.isChecked = relationLocked
+        binding.advisorSceneInput.setText(advisorSceneCustom)
+        binding.advisorProfileInput.setText(advisorProfile)
 
         // 芯片已经在 onCreate 里铺好，这里只把读到的选中项同步上去，不再整组重建。
         syncChipSelections()
@@ -330,6 +447,11 @@ class CompanionEditActivity : AppCompatActivity() {
             expressions,
         )
         fillMbti()
+        // 角色定位与军师设定的芯片首帧先按默认值铺好，load() 读完档案再同步选中态。
+        fillPersonaKind()
+        fillAdvisorSceneChips()
+        fillAdvisorToneChips()
+        renderPersonaSections()
         configureRelationSection()
         // 性别芯片放进这里而不是只在 onCreate 铺一次：onCreate 时角色还没读出来，
         // 芯片会按默认值选中「秘密」，等档案加载完却没人重铺——老角色一进来性别就显示错了。
@@ -357,6 +479,10 @@ class CompanionEditActivity : AppCompatActivity() {
         syncMulti(binding.dynamicsGroup, dynamics)
         syncMulti(binding.emotionGroup, emotions)
         syncMulti(binding.expressionGroup, expressions)
+        fillPersonaKind()
+        fillAdvisorSceneChips()
+        fillAdvisorToneChips()
+        renderPersonaSections()
         fillRelationKinds()
     }
 
@@ -512,6 +638,157 @@ class CompanionEditActivity : AppCompatActivity() {
             .show()
     }
 
+    // ---------- 角色定位与军师设定 ----------
+
+    /**
+     * 角色定位单选芯片：陪伴 / 军师，**只允许选择一次**，选定后不可二次修改。
+     *
+     * 复用 [newChip] 的 `chip_qq` 样式，和性别 / MBTI / 关系类型保持一致；
+     * 用 `setOnClickListener` 而不是选中监听，避免回填 `isChecked` 时误触发保存。
+     * 已锁定时只铺当前类型的禁用芯片并显示说明，避免给「能点」的错觉。
+     */
+    private fun fillPersonaKind() {
+        binding.personaKindGroup.removeAllViews()
+        val allOptions = listOf(
+            "陪伴" to PersonaSettings.KIND_COMPANION,
+            "军师" to PersonaSettings.KIND_ADVISOR,
+        )
+        val options = if (personaKindLocked) {
+            allOptions.filter { it.second == personaKind }
+        } else {
+            allOptions
+        }
+        options.forEach { (label, kind) ->
+            val chip = newChip(binding.personaKindGroup, label)
+            chip.tag = kind
+            chip.isChecked = kind == personaKind
+            if (personaKindLocked) {
+                chip.isEnabled = false
+            } else {
+                chip.setOnClickListener {
+                    // 回填期间或首帧铺芯片时的程序化点击不落库。
+                    if (loading) return@setOnClickListener
+                    applyPersonaKind(kind)
+                }
+            }
+            binding.personaKindGroup.addView(chip)
+        }
+    }
+
+    /**
+     * 应用首次角色定位选择。
+     *
+     * 边界：
+     * - [personaKindLocked] 为真时直接返回：角色类型一旦选定就不可二次修改，
+     *   避免陪伴 / 军师来回切换导致同一会话里 Prompt 契约与关系档案前后矛盾；
+     * - 切到军师时自动把情绪 / 关系两项能力关掉，并把陪伴模式与关系锁定复位到缺省
+     *   （军师只给沟通建议，不演情绪、不演化关系、不演久别重逢），
+     *   用一次 Toast 说明来源，不弹确认框（这是首次设定，不属高风险操作）；
+     * - 军师定位下「角色能力」三项开关置灰禁用，不再允许手动打开情绪 / 关系 / 陪伴模式。
+     */
+    private fun applyPersonaKind(kind: String) {
+        if (personaKindLocked || kind == personaKind) return
+        personaKind = kind
+        // 选定即锁定：重铺芯片，只保留当前类型且不可再点。
+        fillPersonaKind()
+        if (kind == PersonaSettings.KIND_ADVISOR) {
+            moodEnabled = false
+            relationEnabled = false
+            companionMode = PersonaSettings.DEFAULT_COMPANION_MODE
+            relationLocked = PersonaSettings.DEFAULT_RELATION_LOCKED
+            // 程序化 isChecked 会走开关监听器，那里同样会触发 autoSave；这里写状态保证一致性。
+            binding.moodEnabledSwitch.isChecked = false
+            binding.relationEnabledSwitch.isChecked = false
+            binding.companionModeSwitch.isChecked = companionMode
+            binding.relationLockSwitch.isChecked = relationLocked
+            if (!advisorDisableHintShown) {
+                advisorDisableHintShown = true
+                Toast.makeText(
+                    this,
+                    "军师角色已关闭并禁用情绪系统和关系系统",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+        renderPersonaSections()
+        autoSave.trigger()
+    }
+
+    /**
+     * 按角色定位同步表单卡片的显隐。
+     *
+     * 军师只给沟通策略与措辞建议，不扮演角色本身：
+     * - 显示「军师设定」卡（场景 / 语气 / 常驻背景资料），自定义场景输入框仅在选中「自定义」时展开；
+     * - 整张隐藏「性格」「文字扮演资料」「你们的关系」「人格预览」四张陪伴专属卡，
+     *   避免给顾问摆出伴侣人格、关系称谓与示例回复，也省掉无意义的预览调用；
+     * - 禁用「情绪系统」「关系系统」「陪伴模式」三项开关（置灰不可点），
+     *   军师只做沟通建议，不演情绪、不演化关系、不演「久别重逢」；
+     * - 「不让 Ta 修改关系」位于陪伴专属卡片内，军师定位下随卡片整张 gone。
+     *
+     * 隐藏只作用于界面：已有档案里的性格 / 扮演资料 / 关系字段原样保留，不丢数据；
+     * 角色类型选定后不可二次修改，因此不会切回陪伴。
+     */
+    private fun renderPersonaSections() {
+        val advisor = personaKind == PersonaSettings.KIND_ADVISOR
+        binding.advisorBlock.isVisible = advisor
+        binding.advisorSceneInput.isVisible = advisor && advisorSceneIsCustom
+        // ---- 陪伴专属卡片：军师定位下整张 gone，不占空间 ----
+        val companionVisible = !advisor
+        binding.companionTraitsCard.isVisible = companionVisible
+        binding.companionPreviewCard.isVisible = companionVisible
+        // ---- 军师不演情绪也不演化关系：三项能力开关置灰禁用，保留可见以便说明当前状态 ----
+        binding.moodEnabledSwitch.isEnabled = companionVisible
+        binding.relationEnabledSwitch.isEnabled = companionVisible
+        binding.companionModeSwitch.isEnabled = companionVisible
+    }
+
+    /**
+     * 军师场景芯片：四个预设 + 「自定义」，单选即生效。
+     *
+     * 选中预设时把标签本身写进 [advisorScene]（模板按 `当前场景：xxx` 直接渲染）；
+     * 选中「自定义」时显示输入框并由它提供 [advisorScene]，切走预设再切回来仍保留上次输入的文字。
+     */
+    private fun fillAdvisorSceneChips() {
+        val options = advisorScenePresets + ADVISOR_SCENE_CUSTOM
+        binding.advisorSceneGroup.removeAllViews()
+        options.forEach { label ->
+            val chip = newChip(binding.advisorSceneGroup, label)
+            chip.isChecked = if (label == ADVISOR_SCENE_CUSTOM) {
+                advisorSceneIsCustom
+            } else {
+                !advisorSceneIsCustom && advisorScene == label
+            }
+            chip.setOnClickListener {
+                // 回填期间不响应用户以外的变更。
+                if (loading) return@setOnClickListener
+                advisorSceneIsCustom = label == ADVISOR_SCENE_CUSTOM
+                advisorScene = if (advisorSceneIsCustom) advisorSceneCustom else label
+                fillAdvisorSceneChips()
+                renderPersonaSections()
+                autoSave.trigger()
+            }
+            binding.advisorSceneGroup.addView(chip)
+        }
+    }
+
+    /**
+     * 军师语气芯片：单选即生效；再点一次已选中的芯片可清空，因为语气是可选项。
+     */
+    private fun fillAdvisorToneChips() {
+        binding.advisorToneGroup.removeAllViews()
+        advisorTones.forEach { label ->
+            val chip = newChip(binding.advisorToneGroup, label)
+            chip.isChecked = advisorTone == label
+            chip.setOnClickListener {
+                if (loading) return@setOnClickListener
+                advisorTone = if (advisorTone == label) "" else label
+                fillAdvisorToneChips()
+                autoSave.trigger()
+            }
+            binding.advisorToneGroup.addView(chip)
+        }
+    }
+
     // ---------- 角色级 AI 属性覆盖 ----------
 
     /**
@@ -519,37 +796,32 @@ class CompanionEditActivity : AppCompatActivity() {
      *
      * 总开关只控制这一块显隐：打开后这个角色的温度 / 深度思考 / 文件解析覆盖所绑定的
      * AI 服务配置，在 AiServiceResolver.resolve 里应用。
-     * 深度思考用两档（关 / 开），对应服务层的 0 / 2。
+     * 深度思考用 MaterialSwitch：勾选写 2（开启）、取消写 0（关闭），与 OpenAiCompatibleClient
+     * 的服务层编码保持一致；总开关关闭时三项统一按 -1（跟随服务）落库。
      */
     private fun buildAiOverrideControls() {
         binding.aiOverrideSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
             binding.aiOverrideBlock.isVisible = checked
             aiOverrideEnabled = checked
             autoSave.trigger()
         }
+        // 温度行与性格强度一致：左标题、中滑杆、右实时数值（隐藏 Slider 自带气泡）
         binding.aiTempSlider.addOnChangeListener { _, value, fromUser ->
             aiTemperature = value.toDouble()
-            binding.aiTempLabel.text = "温度 ${"%.2f".format(value)}"
+            binding.aiTempValue.text = "%.2f".format(value)
             if (fromUser) autoSave.trigger()
         }
         binding.aiFileParsingSwitch.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
             aiFileParsing = checked
             autoSave.trigger()
         }
-        val modes = listOf(0 to "关闭", 2 to "开启")
-        modes.forEach { (value, label) ->
-            val chip = newChip(binding.aiThinkingGroup, label)
-            chip.tag = value
-            chip.isChecked = aiThinkingMode == value
-            chip.setOnClickListener {
-                for (i in 0 until binding.aiThinkingGroup.childCount) {
-                    (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.isChecked =
-                        binding.aiThinkingGroup.getChildAt(i) === chip
-                }
-                aiThinkingMode = value
-                autoSave.trigger()
-            }
-            binding.aiThinkingGroup.addView(chip)
+        // ---- 深度思考开关：勾选 = 开启(2)，取消 = 关闭(0)；回填期间忽略程序化赋值 ----
+        binding.aiThinkingGroup.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            aiThinkingMode = if (checked) 2 else 0
+            autoSave.trigger()
         }
     }
 
@@ -559,13 +831,10 @@ class CompanionEditActivity : AppCompatActivity() {
         binding.aiOverrideSwitch.isChecked = c.aiOverrideEnabled
         binding.aiOverrideBlock.isVisible = c.aiOverrideEnabled
         aiTemperature = if (c.aiTemperature >= 0) c.aiTemperature else 0.8
-        binding.aiTempSlider.value = aiTemperature.coerceIn(0.0, 1.2).toFloat()
-        binding.aiTempLabel.text = "温度 ${"%.2f".format(aiTemperature)}"
+        binding.aiTempSlider.value = aiTemperature.coerceIn(0.0, OpenAiCompatibleClient.MAX_TEMPERATURE).toFloat()
+        binding.aiTempValue.text = "%.2f".format(aiTemperature)
         aiThinkingMode = if (c.aiThinkingMode >= 0) c.aiThinkingMode else 0
-        for (i in 0 until binding.aiThinkingGroup.childCount) {
-            (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.isChecked =
-                (binding.aiThinkingGroup.getChildAt(i) as? Chip)?.tag == aiThinkingMode
-        }
+        binding.aiThinkingGroup.isChecked = aiThinkingMode == 2
         aiFileParsing = c.aiFileParsingOverride == 1
         binding.aiFileParsingSwitch.isChecked = aiFileParsing
     }
@@ -707,16 +976,10 @@ class CompanionEditActivity : AppCompatActivity() {
                 when {
                     firstLine == null -> "已填写 ${doc.length} 字"
                     firstLine.length > 60 -> firstLine.take(60) + "..."
-                    else -> firstLine
+                    else -> firstLine + "..."
                 }
             }
             .orEmpty()
-        binding.docHint.text = if (longDoc.isEmpty()) {
-            "点下面的条目进入独立页：可看全文、编辑，也能从 txt / md / json 导入、另存为文件。"
-        } else {
-            val tokens = com.rabbitc.aicompanion.core.summary.TokenEstimator.count(longDoc)
-            "已保存 ${longDoc.length} 字（上限 ${CompanionsViewModel.LONG_DOC_LIMIT} 字）· 约 $tokens Token"
-        }
     }
 
     // ---------- 形象（按性别筛选的预设 + 上传） ----------
@@ -872,14 +1135,14 @@ class CompanionEditActivity : AppCompatActivity() {
     // ---- 自动保存落库 ----
 
     /**
-     * 自动保存数据到持久层。
+     * 把当前表单落库（已有角色由防抖自动保存调用；新建角色只在 [finish] 退出时调用一次）。
      *
-     * 不 finish：用户继续编辑同一页；首次落库后把新 id 回填 [companionId] / [existing]，
-     * 后续修改都更新这条记录，退出时由 [AutoSaveText.flush] 补写最后一笔。
+     * 首次落库后把新 id 回填 [companionId] / [existing]，后续修改都更新同一条记录，
+     * 不会反复新建角色；名字为空时静默返回，不建出脏记录。
      */
     private suspend fun save() {
         val name = binding.nameInput.text.toString().trim()
-        // 名字为空时静默等待：新建角色还没有 id，不能用空名字建出一条脏记录。
+        // 名字为空时静默等待 / 放弃创建：不能用空名字建出一条脏记录。
         if (name.isEmpty()) return
         // 并发兜底：正在落库时不另起写事务，只置 saveAgain，本轮结束后补写最新表单。
         if (saving) {
@@ -888,6 +1151,8 @@ class CompanionEditActivity : AppCompatActivity() {
         }
         saving = true
         try {
+            // 类型为空时一律自动补陪伴：老角色在 load() 已锁定，新建角色若没选类型直接退出也自动归陪伴。
+            val savedPersonaKind = personaKind.ifEmpty { PersonaSettings.KIND_COMPANION }
             val draft = PersonalityDraft(
                 styles = styles.toList(),
                 dynamics = dynamics.toList(),
@@ -898,12 +1163,27 @@ class CompanionEditActivity : AppCompatActivity() {
                 mbti = mbti,
                 longDoc = longDoc,
                 summaryThinking = summaryThinking,
+                // 六个角色定位 / 军师字段必须一起写回，否则每次自动保存都会抹掉既有配置；
+                // 类型为空时落陪伴，保证「不选类型直接退出」自动按陪伴创建。
+                personaKind = savedPersonaKind,
+                moodEnabled = moodEnabled,
+                relationEnabled = relationEnabled,
+                // 陪伴模式默认开、关系锁定默认关；两者都只写在角色档案里，仅陪伴类型生效。
+                companionMode = companionMode,
+                relationLocked = relationLocked,
+                advisorScene = advisorScene.trim(),
+                advisorTone = advisorTone,
+                advisorProfile = advisorProfile,
             )
             val payload = json.encodeToString(PersonalityDraft.serializer(), draft)
             val current = existing
             val created = current == null
             // 总开关关闭时把三项写成 -1（跟随服务）；打开时用界面上的具体值
-            val savedTemp = if (aiOverrideEnabled) aiTemperature.coerceIn(0.0, 1.2) else -1.0
+            val savedTemp = if (aiOverrideEnabled) {
+                aiTemperature.coerceIn(0.0, OpenAiCompatibleClient.MAX_TEMPERATURE)
+            } else {
+                -1.0
+            }
             val savedThinking = if (aiOverrideEnabled) aiThinkingMode else -1
             val savedFileParsing = if (aiOverrideEnabled) (if (aiFileParsing) 1 else 0) else -1
             val base = if (current == null) {
@@ -963,6 +1243,15 @@ class CompanionEditActivity : AppCompatActivity() {
 
     companion object {
         private const val EXTRA_COMPANION_ID = "companion_id"
+
+        /** 军师场景预设档；不属于预设的非空场景一律归为「自定义」并原样落库。 */
+        val advisorScenePresets: List<String> = listOf("回老板", "回情侣", "回 HR", "谈判")
+
+        /** 场景芯片里的自定义档标签（与预设档互斥）。 */
+        const val ADVISOR_SCENE_CUSTOM = "自定义"
+
+        /** 军师语气预设档；留空表示不指定语气。 */
+        val advisorTones: List<String> = listOf("稳妥", "高情商", "直率", "有边界感")
 
         /** 新建完成：回传新角色 id。 */
         const val RESULT_CREATED = RESULT_FIRST_USER + 1

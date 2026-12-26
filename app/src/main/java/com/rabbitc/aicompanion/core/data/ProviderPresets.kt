@@ -30,4 +30,25 @@ object ProviderPresets {
         ProviderPreset("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
         ProviderPreset("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
     )
+
+    /** 非预设 Base URL 的兜底选项：不填地址与模型，只用于 UI 标记「自定义服务」。 */
+    const val OTHER_NAME = "其他"
+    val other = ProviderPreset(OTHER_NAME, "", "")
+
+    /** 预设芯片的完整顺序：官方预设在前，「其他」兜底在后。 */
+    val choices: List<ProviderPreset> = all + other
+
+    /**
+     * 按 Base URL 匹配预设芯片；不在官方清单里的地址（含空串）一律归「其他」。
+     *
+     * 只比较规范化后的 Base URL（去首尾空白与末尾斜杠），不按服务名猜，
+     * 避免用户改了名字后仍误高亮旧预设。
+     */
+    fun matchByBaseUrl(baseUrl: String): ProviderPreset {
+        val normalized = baseUrl.trim().trimEnd('/')
+        if (normalized.isEmpty()) return other
+        return all.firstOrNull {
+            it.baseUrl.trim().trimEnd('/').equals(normalized, ignoreCase = true)
+        } ?: other
+    }
 }

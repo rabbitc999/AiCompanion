@@ -30,6 +30,7 @@ pub mod files;
 pub mod intent;
 pub mod mood;
 pub mod outbox;
+pub mod persona;
 pub mod plugin;
 pub mod qqbot;
 pub mod qr;

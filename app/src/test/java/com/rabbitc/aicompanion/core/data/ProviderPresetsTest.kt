@@ -33,4 +33,18 @@ class ProviderPresetsTest {
             )
         }
     }
+
+    @Test
+    fun `other choice matches any non preset base url`() {
+        assertEquals(ProviderPresets.all.size + 1, ProviderPresets.choices.size)
+        assertEquals(ProviderPresets.OTHER_NAME, ProviderPresets.choices.last().name)
+
+        assertEquals("DeepSeek", ProviderPresets.matchByBaseUrl("https://api.deepseek.com/").name)
+        assertEquals("OpenAI", ProviderPresets.matchByBaseUrl(" https://api.openai.com/v1 ").name)
+        assertEquals(ProviderPresets.OTHER_NAME, ProviderPresets.matchByBaseUrl("").name)
+        assertEquals(
+            ProviderPresets.OTHER_NAME,
+            ProviderPresets.matchByBaseUrl("https://proxy.example.com/v1").name,
+        )
+    }
 }

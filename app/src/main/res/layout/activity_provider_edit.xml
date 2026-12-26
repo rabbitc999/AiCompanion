@@ -149,7 +149,7 @@
                     android:layout_height="wrap_content"
                     android:stepSize="0.05"
                     android:valueFrom="0"
-                    android:valueTo="1.2" />
+                    android:valueTo="2.0" />
 
                 <TextView
                     android:id="@+id/tokensLabel"
@@ -174,11 +174,11 @@
                     android:text="能力" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/streamingCheck"
+                    android:id="@+id/thinkingCheck"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="启用流式输出"
+                    android:text="深度思考"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
@@ -187,7 +187,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持图片理解"
+                    android:text="图片理解"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
@@ -196,7 +196,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持文件解析"
+                    android:text="文件解析"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
 
@@ -205,25 +205,9 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/list_row_min_height"
-                    android:text="支持联网搜索"
+                    android:text="联网搜索"
                     android:textColor="@color/qq_text"
                     android:textSize="14sp" />
-            </LinearLayout>
-
-            <!-- ===== 思考模式 ===== -->
-            <LinearLayout style="@style/QqCard">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="思考模式" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/thinkingGroup"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:chipSpacingHorizontal="@dimen/gap_6"
-                    app:chipSpacingVertical="@dimen/gap_6"
-                    app:singleSelection="true" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

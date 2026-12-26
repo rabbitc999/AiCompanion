@@ -10,12 +10,14 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.rabbitc.aicompanion.R
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
+import com.rabbitc.aicompanion.core.ai.OpenAiCompatibleClient
 import com.rabbitc.aicompanion.core.ai.RemoteModel
 import com.rabbitc.aicompanion.core.data.ProviderPresets
 import com.rabbitc.aicompanion.core.data.db.AiProviderEntity
@@ -86,7 +88,7 @@ class ProviderEditActivity : AppCompatActivity() {
 
         buildPresets()
         buildSliders()
-        buildThinkingGroup()
+        bindThinkingSwitch()
 
         vm.load(providerId) { loaded ->
             existing = loaded
@@ -98,9 +100,12 @@ class ProviderEditActivity : AppCompatActivity() {
         autoSave.watch(
             binding.nameInput, binding.baseUrlInput, binding.modelInput, binding.apiKeyInput,
         )
+        // Base URL 一旦改得不在预设清单里，就自动把预设芯片切到「其他」
+        binding.baseUrlInput.doAfterTextChanged { editable ->
+            if (!loading) syncPresetByBaseUrl(editable?.toString().orEmpty())
+        }
         listOf(
-            binding.streamingCheck, binding.visionCheck,
-            binding.webSearchCheck, binding.fileParsingCheck,
+            binding.visionCheck, binding.webSearchCheck, binding.fileParsingCheck,
         ).forEach { check ->
             check.setOnCheckedChangeListener { _, _ ->
                 if (!loading) autoSave.trigger()
@@ -120,22 +125,23 @@ class ProviderEditActivity : AppCompatActivity() {
     // ---------- 预设 ----------
 
     /**
-     * 构建Presets。
+     * 铺开预设芯片：官方预设点击后回填名称 / Base URL / 默认模型；
+     * 「其他」只切换选中态、不覆写用户已填内容，留给用户自由输入自定义地址。
      */
     private fun buildPresets() {
         val chips = mutableListOf<Chip>()
-        ProviderPresets.all.forEach { preset ->
+        ProviderPresets.choices.forEach { preset ->
             // 和角色编辑页的性别标签同一套 chip_qq 样式：可点的按钮，不是单选列表。
             val chip = layoutInflater.inflate(R.layout.chip_qq, binding.presetGroup, false) as Chip
             chip.id = View.generateViewId()
             chip.text = preset.name
             chip.setOnClickListener {
-                chips.forEach { it.isChecked = false }
-                chip.isChecked = true
-                binding.nameInput.setText(preset.name)
-                binding.baseUrlInput.setText(preset.baseUrl)
-                binding.modelInput.setText(preset.defaultModel)
-                markPreset(preset.name, preset.baseUrl)
+                if (preset.name != ProviderPresets.OTHER_NAME) {
+                    binding.nameInput.setText(preset.name)
+                    binding.baseUrlInput.setText(preset.baseUrl)
+                    binding.modelInput.setText(preset.defaultModel)
+                }
+                selectPresetChip(preset.name)
                 autoSave.trigger()
             }
             binding.presetGroup.addView(chip)
@@ -144,16 +150,16 @@ class ProviderEditActivity : AppCompatActivity() {
         presetChips = chips
     }
 
-    /**
-     * 标记预设相关处理。
-     *
-     * @param name name
-     * @param baseUrl baseUrl
-     */
-    private fun markPreset(name: String, baseUrl: String) {
-        presetChips.forEach { it.isChecked = false }
-        val index = ProviderPresets.all.indexOfFirst { it.name == name && it.baseUrl == baseUrl }
-        presetChips.getOrNull(index)?.isChecked = true
+    /** 按名字高亮唯一一颗预设芯片。 */
+    private fun selectPresetChip(name: String) {
+        presetChips.forEach { chip ->
+            chip.isChecked = chip.text.toString() == name
+        }
+    }
+
+    /** 按当前 Base URL 同步预设芯片：命中官方预设就选它，否则一律选「其他」。 */
+    private fun syncPresetByBaseUrl(baseUrl: String) {
+        selectPresetChip(ProviderPresets.matchByBaseUrl(baseUrl).name)
     }
 
     // ---------- 滑块 ----------
@@ -175,41 +181,30 @@ class ProviderEditActivity : AppCompatActivity() {
         }
     }
 
-    // ---------- 思考模式 ----------
+    // ---------- 深度思考开关 ----------
 
     /**
-     * 构建ThinkingGroup。
+     * 绑定深度思考 switch：勾选写 2（发送 `thinking: enabled`），取消写 0（跟随服务商默认）。
+     *
+     * 老数据里的 1（显式关闭）按未勾选展示，用户不动就原样保留；只有主动切换时才收敛成 0 / 2，
+     * 与角色编辑页「深度思考」开关的语义保持一致，也避免给不支持 thinking 字段的服务误发禁用指令。
      */
-    private fun buildThinkingGroup() {
-        val modes = listOf(0 to "跟随默认", 1 to "关闭", 2 to "开启")
-        modes.forEach { (value, label) ->
-            val chip = layoutInflater.inflate(R.layout.chip_qq, binding.thinkingGroup, false) as Chip
-            chip.id = View.generateViewId()
-            chip.text = label
-            chip.isChecked = thinkingMode == value
-            chip.setOnClickListener {
-                for (i in 0 until binding.thinkingGroup.childCount) {
-                    (binding.thinkingGroup.getChildAt(i) as? Chip)?.isChecked =
-                        binding.thinkingGroup.getChildAt(i) === chip
-                }
-                thinkingMode = value
-                autoSave.trigger()
-            }
-            binding.thinkingGroup.addView(chip)
+    private fun bindThinkingSwitch() {
+        binding.thinkingCheck.setOnCheckedChangeListener { _, checked ->
+            if (loading) return@setOnCheckedChangeListener
+            thinkingMode = if (checked) 2 else 0
+            autoSave.trigger()
         }
     }
 
     /**
-     * 选择ThinkingMode。
+     * 回填深度思考开关状态；回填期间由 [loading] 屏蔽监听，避免程序化赋值触发自动保存。
      *
-     * @param value 值
+     * @param value 服务层思考模式（0=跟随默认，1=关闭，2=开启）
      */
     private fun selectThinkingMode(value: Int) {
         thinkingMode = value
-        val modes = listOf(0, 1, 2)
-        for (i in 0 until binding.thinkingGroup.childCount) {
-            (binding.thinkingGroup.getChildAt(i) as? Chip)?.isChecked = modes.getOrNull(i) == value
-        }
+        binding.thinkingCheck.isChecked = value == 2
     }
 
     // ---- 加载回填 ----
@@ -228,12 +223,12 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.baseUrlInput.setText(item?.baseUrl ?: first.baseUrl)
         binding.modelInput.setText(item?.model ?: first.defaultModel)
         binding.apiKeyInput.hint = if (item == null) "" else "留空保持不变"
-        binding.streamingCheck.isChecked = item?.streaming ?: true
         binding.visionCheck.isChecked = item?.supportsVision ?: false
         binding.webSearchCheck.isChecked = item?.supportsWebSearch ?: false
         binding.fileParsingCheck.isChecked = item?.supportsFileParsing ?: false
 
-        val temp = (item?.temperature ?: 0.8).toFloat().coerceIn(0f, 1.2f)
+        val temp = (item?.temperature ?: 0.8).toFloat()
+            .coerceIn(0f, OpenAiCompatibleClient.MAX_TEMPERATURE.toFloat())
         binding.tempSlider.value = temp
         binding.tempLabel.text = "温度：${"%.2f".format(temp)}"
 
@@ -242,11 +237,8 @@ class ProviderEditActivity : AppCompatActivity() {
         binding.tokensLabel.text = "最大输出：${formatTokens(tokens)}"
 
         selectThinkingMode(item?.thinkingMode ?: 0)
-        if (item == null) {
-            markPreset(first.name, first.baseUrl)
-        } else {
-            markPreset(item.name, item.baseUrl)
-        }
+        // 回填后按 Base URL 决定高亮哪颗预设芯片；自定义地址会自动落到「其他」
+        syncPresetByBaseUrl(binding.baseUrlInput.text.toString())
         loading = false
     }
 
@@ -347,7 +339,6 @@ class ProviderEditActivity : AppCompatActivity() {
             apiKey = apiKey,
             temperature = binding.tempSlider.value.toDouble(),
             maxTokens = binding.tokensSlider.value.toInt(),
-            streaming = binding.streamingCheck.isChecked,
             vision = binding.visionCheck.isChecked,
             webSearch = binding.webSearchCheck.isChecked,
             fileParsing = binding.fileParsingCheck.isChecked,

@@ -185,6 +185,9 @@ impl Store {
             .and_then(|v| v.as_str()).unwrap_or("").to_string();
         crate::companion::migrate_legacy_personality(&mut profile.personality, &stage);
         profile.personality.remove("relationshipStage");
+        // 角色定位与角色级开关幂等补默认键：只补缺失键，绝不覆盖显式 false 或新字段，
+        // 因此老角色无需数据库迁移也能安全获得「陪伴 + 情绪开 + 关系开」的默认行为。
+        crate::persona::fill_defaults(&mut profile.personality);
         Ok(profile)
     }
 
@@ -348,6 +351,59 @@ mod tests {
         assert!(loaded.personality.get("customNote").is_none());
         assert!(loaded.personality.get("affinity").is_none());
         assert_eq!(store.list_characters().unwrap(), vec!["小雪"]);
+    }
+
+    // ---- 角色定位开关的幂等补齐 ----
+
+    /// 验证 load_companion 幂等补 6 个默认键，不覆盖显式 false / ADVISOR / 未知键。
+    #[test]
+    fn load_companion_fills_persona_defaults_idempotently() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut profile = CompanionProfile::default();
+        profile.name = "小雪".to_string();
+        profile.personality.insert("personaKind".into(), json!("ADVISOR"));
+        profile.personality.insert("moodEnabled".into(), json!(false));
+        profile.personality.insert("relationEnabled".into(), json!(false));
+        profile.personality.insert("advisorScene".into(), json!("回 HR"));
+        profile.personality.insert("futureKey".into(), json!("保留"));
+        store.save_companion(&profile).unwrap();
+
+        let first = store.load_companion("小雪").unwrap();
+        let second = store.load_companion("小雪").unwrap();
+        assert_eq!(first.personality, second.personality, "重复载入应幂等");
+        assert_eq!(first.personality["personaKind"], json!("ADVISOR"));
+        assert_eq!(first.personality["moodEnabled"], json!(false));
+        assert_eq!(first.personality["relationEnabled"], json!(false));
+        assert_eq!(first.personality["advisorScene"], json!("回 HR"));
+        assert_eq!(first.personality["advisorTone"], json!(""));
+        assert_eq!(first.personality["advisorProfile"], json!(""));
+        assert_eq!(first.personality["futureKey"], json!("保留"));
+        // 磁盘上的原档未被改写：补默认键只发生在载入返回的内存对象里
+        let on_disk = std::fs::read_to_string(dir.path().join("characters").join("小雪").join("profile.json")).unwrap();
+        assert!(!on_disk.contains("advisorTone"));
+    }
+
+    /// 验证老角色缺 personaKind 时自动选陪伴并锁定，而新建角色显式空串保留一次选择机会。
+    #[test]
+    fn load_companion_defaults_legacy_persona_kind_to_companion() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path().to_path_buf());
+        let mut legacy = CompanionProfile::default();
+        legacy.name = "老角色".into();
+        store.save_companion(&legacy).unwrap();
+        let loaded = store.load_companion("老角色").unwrap();
+        assert_eq!(loaded.personality["personaKind"], json!("COMPANION"));
+        assert_eq!(crate::persona::selected_kind_of(&loaded.personality),
+            Some(crate::persona::PersonaKind::Companion));
+
+        let mut fresh = CompanionProfile::default();
+        fresh.name = "新角色".into();
+        fresh.personality.insert("personaKind".into(), json!(""));
+        store.save_companion(&fresh).unwrap();
+        let loaded = store.load_companion("新角色").unwrap();
+        assert_eq!(loaded.personality["personaKind"], json!(""));
+        assert_eq!(crate::persona::selected_kind_of(&loaded.personality), None);
     }
 
     /// 验证会话数据的保存与读取往返一致。

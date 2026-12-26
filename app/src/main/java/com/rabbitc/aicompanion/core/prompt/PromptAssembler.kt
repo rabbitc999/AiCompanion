@@ -4,6 +4,7 @@ import com.rabbitc.aicompanion.core.ai.ChatMessage
 import com.rabbitc.aicompanion.core.companion.PersonalitySliders
 import com.rabbitc.aicompanion.core.companion.Mbti
 import com.rabbitc.aicompanion.core.companion.CustomTraits
+import com.rabbitc.aicompanion.core.companion.PersonaSettings
 import com.rabbitc.aicompanion.core.companion.CustomTraitsStore
 import com.rabbitc.aicompanion.core.data.db.CompanionEntity
 import com.rabbitc.aicompanion.core.relation.RelationCodec
@@ -37,6 +38,22 @@ object PromptAssembler {
         val mbti: String = "",
         /** 文字扮演资料：用户导入的长文本角色设定，也是补充设定迁移的落点。 */
         val longDoc: String = "",
+        /** 角色定位：COMPANION（默认）/ ADVISOR（军师），决定稳定区模板与输出契约。 */
+        val personaKind: String = PersonaSettings.DEFAULT_PERSONA_KIND,
+        /** 角色级情绪系统开关；关闭后不注入情绪 prompt、不演化情绪。 */
+        val moodEnabled: Boolean = PersonaSettings.DEFAULT_MOOD_ENABLED,
+        /** 角色级关系系统开关；关闭后不注入关系档案与 relation 指令、不演化关系。 */
+        val relationEnabled: Boolean = PersonaSettings.DEFAULT_RELATION_ENABLED,
+        /** 军师场景（回老板 / 回情侣 / 回 HR / 自定义）。 */
+        val advisorScene: String = "",
+        /** 军师语气（稳妥 / 高情商 / 直率 / 有边界感）。 */
+        val advisorTone: String = "",
+        /** 军师常驻背景资料（简历要点 / 求职状态 / 对方偏好等）。 */
+        val advisorProfile: String = "",
+        /** 陪伴模式：开启后无论隔多久不联系都不责怪用户；仅陪伴类型生效。 */
+        val companionMode: Boolean = PersonaSettings.DEFAULT_COMPANION_MODE,
+        /** 不让 Ta 修改关系：角色级锁定；仅陪伴类型生效。 */
+        val relationLocked: Boolean = PersonaSettings.DEFAULT_RELATION_LOCKED,
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -109,6 +126,18 @@ object PromptAssembler {
     }
 
     /**
+     * 军师常驻背景资料单独成块，放在动态区最前。
+     *
+     * 简历要点 / 求职状态会被用户随时修改，放进稳定 system 会打穿前缀缓存；
+     * 与扮演长文本同理，只在动态区提供事实依据，绝不进稳定区。
+     */
+    private fun advisorProfileBlock(profile: String): String {
+        val text = profile.trim()
+        if (text.isBlank()) return ""
+        return "\n" + PromptTemplates.render("advisor_profile", mapOf("advisor_profile" to text))
+    }
+
+    /**
      * DSH 口径的稳定 system prompt：只放同一角色每次请求都不变的内容。
      *
      * 情绪、聊天记忆与 `relation` 字段说明由 [buildVolatileContext] 单独生成，
@@ -123,8 +152,14 @@ object PromptAssembler {
     ): String {
         val p = parsePersonality(companion.personalityJson)
         val relation = relationBlock(companion, userGender)
+        // 角色定位是稳定设定：军师走独立模板与输出契约，陪伴角色保持原模板逐字节不变
+        val template = if (PersonaSettings.isAdvisor(companion.personalityJson)) {
+            "system_advisor"
+        } else {
+            "system_single"
+        }
         return PromptTemplates.render(
-            "system_single",
+            template,
             singleSystemModel(companion, relation, p, json = true, toolCatalog = toolCatalog),
         ).trim()
     }
@@ -138,7 +173,13 @@ object PromptAssembler {
         toolCatalog: String = "",
     ): Map<String, Any?> = mapOf(
         "companion" to mapOf("name" to companion.name),
-        "relation_stable" to RelationCodec.stablePartOfPrompt(relation),
+        // 角色定位与军师参数属稳定区：同一角色每次请求一致，不破坏前缀缓存
+        "advisor" to PersonaSettings.isAdvisor(companion.personalityJson),
+        "advisorScene" to personality.advisorScene,
+        "advisorTone" to personality.advisorTone,
+        "moodEnabled" to personality.moodEnabled,
+        "relationEnabled" to personality.relationEnabled,
+        "relation_stable" to if (personality.relationEnabled) RelationCodec.stablePartOfPrompt(relation) else "",
         "styles" to personality.styles.joinToString("、"),
         "dynamics" to personality.dynamics.joinToString("、"),
         "emotions" to personality.emotions.joinToString("、"),
@@ -183,26 +224,42 @@ object PromptAssembler {
         /** 读取时惰性算出的情绪状态；绝不进稳定 system。 */
         moodState: MoodState? = null,
         moodProfile: MoodProfile? = null,
+        /** 角色级情绪系统开关；关闭后不注入情绪块。 */
         moodEnabled: Boolean = true,
+        /** 角色级关系系统开关；关闭后不注入关系指令与关心次数块。 */
+        relationEnabled: Boolean = true,
+        /** 军师常驻背景资料（简历要点 / 求职状态）；空 = 未填写，只进动态区。 */
+        advisorProfile: String = "",
         /** 天气块（实况 + 3 天预报）；空 = 天气关闭或没取到。只进动态区，别放稳定 system。 */
         weatherContext: String = "",
         /** 单聊滚动摘要：更早（掉出最近 20 轮）的对话。只进动态区。 */
         historySummary: String = "",
         /** 用户开了语音播报：ta 能真正听到模型的声音，提示模型自然使用「听」。 */
         voiceEnabled: Boolean = false,
-        /** 动态区的「关心次数」块（由 [CareFrequency.note] 渲染，固定全局启用）。 */
+        /** 动态区的「关心次数」块（由 [CareFrequency.note] 渲染，随角色关系开关门控）。 */
         careContext: String = "",
+        /** 陪伴模式是否生效：仅陪伴类型 + 开关打开为真；开启时禁止责怪久未回复。 */
+        companionMode: Boolean = false,
     ): String {
         val relation = relationBlock(companion, userGender)
         val personality = parsePersonality(companion.personalityJson)
         val model = mapOf(
+            "advisor_profile" to advisorProfileBlock(advisorProfile),
             "roleplay" to roleplayBlock(personality.longDoc),
             "nickname" to nicknameBlock(userNickname),
             "location" to if (userLocation.isNotBlank()) "\n用户当前所在位置：$userLocation\n" else "",
             "weather" to if (weatherContext.isNotBlank()) "\n${weatherContext.trim()}\n" else "",
-            "relation_directive" to RelationCodec.directiveInstruction(
-                RelationPolicy(locked = relationLocked),
-            ),
+            "moodEnabled" to moodEnabled,
+            "relationEnabled" to relationEnabled,
+            // 陪伴模式仅对陪伴类型有效：即使调用方误传 true，军师也不渲染该规则
+            "companionMode" to (companionMode && !PersonaSettings.isAdvisor(companion.personalityJson)),
+            "relation_directive" to if (relationEnabled) {
+                RelationCodec.directiveInstruction(
+                    RelationPolicy(locked = relationLocked || PersonaSettings.relationLockAppliesOf(companion.personalityJson)),
+                )
+            } else {
+                ""
+            },
             "mood" to MoodPrompt.volatilePart(
                 state = moodState,
                 profile = moodProfile ?: MoodProfile.from(companion.personalityJson),
@@ -218,7 +275,7 @@ object PromptAssembler {
             } else {
                 ""
             },
-            "care" to careContext,
+            "care" to if (relationEnabled) careContext else "",
             "voice" to voiceEnabled,
         )
         return PromptTemplates.render("volatile_single", model).trim()
@@ -272,6 +329,7 @@ object PromptAssembler {
             moodState = moodState,
             moodProfile = moodProfile,
             moodEnabled = moodEnabled,
+            companionMode = PersonaSettings.companionModeAppliesOf(companion.personalityJson),
         )
         return (stable + "\n" + volatile).trim()
     }
@@ -288,10 +346,14 @@ object PromptAssembler {
         return PromptTemplates.render(
             "volatile_single",
             mapOf(
+                "advisor_profile" to "",
                 "roleplay" to "",
                 "nickname" to nicknameBlock(userNickname),
                 "location" to "",
                 "weather" to "",
+                "moodEnabled" to true,
+                "relationEnabled" to true,
+                "companionMode" to false,
                 "relation_directive" to RelationCodec.directiveInstruction(RelationPolicy()),
                 "mood" to "",
                 "summary" to "",

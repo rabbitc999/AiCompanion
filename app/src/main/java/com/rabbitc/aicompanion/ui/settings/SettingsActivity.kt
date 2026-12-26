@@ -119,9 +119,6 @@ class SettingsActivity : AppCompatActivity() {
         binding.rowThemeStyle.setOnClickListener {
             startActivity(Intent(this, ThemeStyleActivity::class.java))
         }
-        binding.rowCustomTraits.setOnClickListener {
-            startActivity(CustomTraitsActivity.intent(this))
-        }
         binding.rowProactive.setOnClickListener {
             startActivity(Intent(this, ProactiveSettingsActivity::class.java))
         }
@@ -137,10 +134,6 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.avatarRow.setOnClickListener {
             avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        }
-        binding.btnResetAvatar.setOnClickListener {
-            UserAvatarStore.reset(this)
-            renderAvatar()
         }
 
         binding.aboutSubtitle.text = "版本、更新与作者"
@@ -202,9 +195,6 @@ class SettingsActivity : AppCompatActivity() {
      */
     private fun renderAvatar() {
         val ctx = this
-        val custom = UserAvatarStore.hasCustom(ctx)
         UserAvatarStore.bind(binding.userAvatar, ctx)
-        binding.avatarState.text = if (custom) "自定义头像" else "默认头像"
-        binding.btnResetAvatar.isVisible = custom
     }
 }

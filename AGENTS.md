@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.9.7**；App 单测 728 项、CLI 199 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.8**；App 单测 744 项、CLI 220 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
@@ -19,9 +19,9 @@ JAVA_HOME="C:/Program Files/Android/Android Studio/jbr" ./gradlew :app:testDebug
 
 - 三个根页平级 `MainActivity` / `ContactsActivity` / `SettingsActivity`，共用 `view_bottom_nav.xml` + `BottomNav.bind()`；二级页独立 Activity、系统返回栈、最多两层。**别引 Fragment / Navigation，别给根页加返回箭头。**
 - 所有 Activity 清单 `screenOrientation="portrait"`；拼音 A-Z / # 用 `PinyinIndex`，不用 `Collator`。
-- 聊天设置入口在聊天页「≡ / ⋮」：角色与关系设置 / 聊天记忆 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；关系类型、自定义称谓与「锁定关系」都在 `CompanionEditActivity`（与全局设置页共用同一锁键），不单独建关系页。
+- 聊天设置入口在聊天页「≡ / ⋮」：角色与关系设置 / 聊天记忆 / 背景 / 导出 / 置顶 / 隐藏 / 删记录 / 删角色；关系类型、自定义称谓与「不让 Ta 修改关系」都在 `CompanionEditActivity`（角色级 `personalityJson.relationLocked`，聊天全局设置页不再提供），不单独建关系页。
 - 二级页骨架 `headBar` → `ScrollView` → 纵向 `LinearLayout` → `QqCard`，每张卡首项 `QqSectionTitle`，卡间距只靠 `QqCard.layout_marginBottom`。行类型四种：入口行 / 选择行（勾选即生效，无图标副标题箭头 tagline）/ 开关行（`MaterialSwitch`）/ 动作行（50dp 居中，危险红字）。白卡不叠白卡，复用卡底行 `background = null`，次级用 `QqInnerCard`。
-- 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存；聊天背景全局共用 `chat_bg`。长文本编辑框吃剩余高度；表单改动即自动保存、退出补写，不设「保存」按钮（另存 / 复制 / 导出 / 导入保留）。
+- 配色样式页两张平级卡（主题配色 / 聊天背景）本页直接选；主题行只留色点 + 名称 + 勾，无 tagline / 保存；聊天背景全局共用 `chat_bg`。长文本编辑框吃剩余高度；表单改动即自动保存、退出补写，不设「保存」按钮（另存 / 复制 / 导出 / 导入保留）；**新建角色例外**：`CompanionEditActivity` 只在 `finish()` 退出时一次性创建，填完名字或临时切子页都不提前建库，名字为空直接退出不创建。
 
 ## 2. 硬规则（不可违反）
 
@@ -58,7 +58,7 @@ forward = 一次性背景（extraContext），只在转发轮出现
 current = 当前 user + 当前图片
 ```
 
-- 稳定 system 放身份 / 关系称谓 / 性别 / 风格 / 规范 / 画图 / 边界；动态区顺序：扮演长文本（`longDoc`）→ 称呼 → relation 字段说明 → 情绪 → 聊天摘要 → 语音。长文本与情绪 / 心情 / 天气 / 画像绝不进稳定区（防打穿缓存前缀）。
+- 稳定 system 放身份 / 关系称谓 / 性别 / 风格 / 规范 / 画图 / 边界（军师走 `system_advisor.tmpl`）；动态区顺序：军师背景资料（`advisorProfile`）→ 扮演长文本（`longDoc`）→ 称呼 → relation 字段说明 → 情绪 → 聊天摘要 → 语音。军师背景资料、长文本与情绪 / 心情 / 天气 / 画像绝不进稳定区（防打穿缓存前缀）。
 - 只发完整轮，半截 user / 孤儿 assistant 丢弃；历史图片只留 `[图片]`，当前轮带 data-url；按整轮压缩（20 轮 / 24k 字符）。`buildMessages()` 为旧兼容入口。
 - 滚动摘要 `SingleChatSummarizer`：**固定全局启用、不可关闭**（「启用聊天摘要」开关已删除，旧键 `chat_summary_enabled` 不再读取）；「压缩时开启思考」是**角色级专属设置**，存 `personalityJson.summaryThinking`（`ChatSummarySettings`），入口在 `CompanionEditActivity`「聊天记忆」卡，手动压缩与自动滚动都按 `companion.personalityJson` 推导 `thinkingMode`（1=关 / 2=开），旧全局键 `chat_summary_thinking` 不再读取；CLI 同步（`summary.rs` + `/summary-thinking`，摘要固定全局启用），`conversations.summary` 存 20 轮外旧对话（≤1200 Token），每溢出 8 轮更新，输出「当前仍成立…过往…核心信息点…」一行；`SummarySections` 负责 UI 三段、`compose()` 拼回。手动改 / 删摘要＝改写记忆：不调模型、只落库、危险色 + 确认、保留 `summaryCursor`；`guardMemoryEdit()` 键 `memory_edit_warning_hidden_single`。
 - 工具失败轮 `sanitizeHistorySummary()` 剥失败句、`completeTurns()` 过滤兜底句，`RepeatFolder` 输入输出各折叠一次；工具灰字按工具名去重（`recordToolBubble()`），成功覆盖失败，别用 `工具名|fail`/`|ok` 当 key。
@@ -67,19 +67,21 @@ current = 当前 user + 当前图片
 
 ## 5. 情绪、关系、心情
 
-- 情绪与关系两套独立：**情绪系统固定全局启用、不可关闭**（「启用情绪系统」开关已删除，旧键 `mood_enabled` 不再读取），append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；情绪照常算并写进 `messages.moodHint`，但**气泡下方固定隐藏心情变化提示、不提供开关**（原「隐藏心情变化」开关已删除，全局隐藏、不可设置）。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
+- 情绪与关系两套独立、均为**角色级能力开关**（`personalityJson.moodEnabled` / `relationEnabled`，见 `core/companion/PersonaSettings.kt` 与 CLI `cli/src/persona.rs`；老角色缺省 `true`，严格只认 JSON 布尔字面量，旧全局键 `mood_enabled` 不再读取）：任一关闭则不注入对应 prompt / 契约字段、不写 `mood_events`、不演化关系，主动消息也不发；`mood_events` 历史不删，重新打开后状态仍可恢复。append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；情绪照常算并写进 `messages.moodHint`，但**气泡下方固定隐藏心情变化提示、不提供开关**（原「隐藏心情变化」开关已删除，全局隐藏、不可设置）。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
+- 角色定位 `personaKind`（`COMPANION` 陪伴 / `ADVISOR` 军师，存 `personalityJson`；**只允许选一次，选定后不可二次修改**；老角色 / 类型为空时自动选 `COMPANION` 并锁定，新建角色落库前可首次选一次、不选则退出自动补陪伴；`PersonaSettings.selectedKindOf` / CLI `persona::selected_kind_of` 区分「已选」与「未选」）：军师走 `system_advisor.tmpl` + `rules_advisor_json.tmpl`，复用 `ChatReply` 的 `text`/`image`/`file`/`tool_calls`，不输出 `relation` / `mood` / `silent`；正文给「判断 → 2~3 个回法（适用场景与风险）→ 推荐」，纯文本编号与空行分段便于长按单条复制；include 插件工具目录，可调用导航 / 天气 / 联网搜索估算通勤；合规边界见 `rules_advisor_boundary.tmpl`（禁欺骗 / 冒充 / 诱导转账，敏感场景注明「仅供参考，非法律意见」）。三个军师参数 `advisorScene`（回老板 / 回情侣 / 回 HR / 谈判 / 自定义）、`advisorTone`（稳妥 / 高情商 / 直率 / 有边界感）、`advisorProfile`（简历要点 / 求职状态 / 对方偏好）存 `personalityJson`；前两者进稳定区，`advisorProfile` 只进动态区并同步计入 `PreviewTokenCounter`。角色编辑页首次选军师自动关情绪 / 关系并**禁用三项开关**（情绪 / 关系 / 陪伴模式，置灰不可点，CLI `/persona mood|relation` 与 `patch_character` 同样拒绝开启），Toast 提示一次，选定后芯片置灰；军师定位下整张隐藏「性格」「文字扮演资料」「你们的关系」「人格预览」四张陪伴专属卡（数据保留）；`ChatActivity.renderHeader()` 军师显示场景替代关系称谓；`ProactiveWorker` 对军师或 `relationEnabled=false` 早退；CLI 对应 `/persona` 与 `patch_character` 同样拒绝二次修改。
+- **陪伴模式与关系锁定（仅陪伴类型有效）**：`personalityJson.companionMode`（默认 `true`）与 `relationLocked`（默认 `false`），严格只认 JSON 布尔字面量；军师角色一律不生效（`PersonaSettings.companionModeAppliesOf` / `relationLockAppliesOf`，CLI `persona::companion_mode_applies_of` / `relation_lock_applies_of`）。陪伴模式开启时 `RuntimeTimeContext.render()` 不注入经过时长，`volatile_single.tmpl` 的「【陪伴模式】」禁止提起隔了多久 / 责怪 / 追问，`ProactiveWorker` 主动消息也不报空闲时长；关闭后恢复原行为。「不让 Ta 修改关系」取代旧聊天全局锁（`app_settings.relationLocked` 不再写入/读取），由 `ChatViewModel` / CLI `chat.rs` 按角色读 `relationLocked` 喂给 `RelationPolicy(locked=...)`。角色编辑页「能力」区提供「陪伴模式」开关（军师置灰），「你们的关系」卡提供「不让 Ta 修改关系」开关（军师随卡隐藏）；CLI 对应 `/persona companion-mode` 与 `/persona relation-lock`，旧 `/lock`、`/set lock` 已移除并提示改用角色级命令。
 - 关系类型升降级：升格要用户近期明确表态，降格要用户明确分手 / 绝交，亲近组（情侣 / 闺蜜 / 死党 / 基友）有理由即可互转；角色设置页改已有角色的类型先二次确认，取消回滚选中态。
-- 减少关心频率 `CareFrequency.note()` 固定全局启用、不可关闭（「减少关心频率」开关已删除，旧键 `reduce_care_frequency` 不再读取），统计最近 160 条助手消息里的关心类别，无条件注入动态区。
-- 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
+- 减少关心频率 `CareFrequency.note()` 固定全局启用、不可关闭（「减少关心频率」开关已删除，旧键 `reduce_care_frequency` 不再读取），统计最近 160 条助手消息里的关心类别；`DshContext.assemble()` 仅在 `moodEnabled && relationEnabled` 时注入动态区。
+- 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于角色级 `relationLocked`）；`kinds` 候选排除 CUSTOM。
 - 心情 UI 只在聊天设置：`cardMood` 档位与 24h 曲线不另设详情页；显隐由「设置 → 聊天设置」页（`ProactiveSettingsActivity`）「聊天全局开关」卡的 `UserPrefs.KEY_SHOW_CHAT_MOOD` 开关控制（**默认 false**，用户主动打开才显示，只影响界面不影响情绪系统），**用户打开该开关时**弹与主动消息同款的确认框（标题「打开心情显示前请确认」+「此刻的心情只是天气，不是给你的评分。」+ 确定 / 取消，取消回滚开关，不带「不再提示」），进本页或恢复勾选状态都不弹；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。点「聊天记忆」入口前弹「你知道得有点太多了，偶尔装作不知道也是一种温柔。」确认框，「同意」或「不再提示」才跳转 `ChatSummaryActivity`，「不看了」留在本页；「不再提示」写 `MindReadingHint.KEY_MEMORY`，页内不再重复提示。
 - 老角色设定迁移（Room v19→v20、`.bak` 导入、角色文件导入、复制共用 `LegacyPersonalityMigration.migrate()`）：`customNote`（补充设定）与更早的 `roleplay` 依次并入 `longDoc` 文字扮演资料，清掉 `affinity` / `relationStability` / `relationCooldown*`；极老角色按旧 `relationshipStage` 补 `relationKind`。
 - 关系与情绪判定统一走意图评价层（`core/intent/IntentAppraisal.kt` / `cli/src/intent.rs`，纯函数、不额外调 API）：`BREAKUP` 只认指向当前对话关系的明确表态，「我和前女友分手了」等第三人称 / 引用不误判；单轮张力回落系数由 FNV-1a 确定性种子扰动（`IntentAppraisal.jitter`，与 CLI 同算法）按角色 `variability` 调制，夹在 0.78..0.96，同种子可复现而用户摸不出配方；近期表态窗口最多 5 条 / 10 分钟。已读不回功能已整体移除：不再有沉默事件、修复证据、`[INTENT:]` 前缀、已读占位与开关；旧库残留的 `[INTENT:]` 前缀与 `[[SILENCE]]` 消息只读兼容剥离，不生成新的。
-- 自定义性格：`CustomTraitsStore` 存 SharedPreferences JSON（`custom_traits` / `catalog_v1`）；内置在 `SystemTraits`（`BUILTIN_CONFIGS`，id 不带 `sys-`），自定义 id 用 UUID；`CustomTraitsActivity` 五组卡内置只读、自定义可编辑 / 删除（规则 10），角色只存标签名。`TraitConflictsActivity` 列表点条编辑、底部新增，只单选对方标签（排除自己和已占用）+ 原因，JSON 随 Intent 往返，只读内置页不挂点击。解释 / 示例 / 矛盾经 `CustomTraits.guide()` → `trait_guide` 注入稳定区（内置解释不注入）、`conflictRules()` → `personalityConflicts()`（两标签同时选中才报警）；`CompanionApp.onCreate` 灌缓存。
+- 自定义性格：`CustomTraitsStore` 存 SharedPreferences JSON（`custom_traits` / `catalog_v1`）；内置在 `SystemTraits`（`BUILTIN_CONFIGS`，id 不带 `sys-`），自定义 id 用 UUID；五组卡已由原 `CustomTraitsActivity` 并入「设置 → 聊天设置」页（`ProactiveSettingsActivity`），内置只读、自定义可编辑 / 删除（规则 10），角色只存标签名。`TraitConflictsActivity` 列表点条编辑、底部新增，只单选对方标签（排除自己和已占用）+ 原因，JSON 随 Intent 往返，只读内置页不挂点击。解释 / 示例 / 矛盾经 `CustomTraits.guide()` → `trait_guide` 注入稳定区（内置解释不注入）、`conflictRules()` → `personalityConflicts()`（两标签同时选中才报警）；`CompanionApp.onCreate` 灌缓存。
 
 ## 6. Prompt、文件、插件、其它
 
-- 提示词全在 `app/src/main/resources/prompts/*.tmpl`，`TemplateEngine` 渲染；`PromptAssembler` 只塞数据，别把成段提示词写回 Kotlin。`{% if %}` 独占行多换行，相邻条件块写 `{% endif %}{% if x %}`。温度夹 `0.0..1.2`，`frequency_penalty=0.3`、`presence_penalty=0.2`；402＝`AiException.Balance` 不重试。角色级 AI 覆盖（`aiOverrideEnabled` 打开后 3 项覆盖服务，-1=跟随）统一在 `AiServiceResolver.resolve()` 应用（Room v18，纯计算 `AiPropertyOverride`）；最大输出 400000（`TOKENS_MAX`），显示 >1000 用 k。
-- 主聊天永远带 `response_format=json_object`（后台不带）；空内容重试一次，再降级 JSON→text→关 response_format。JSON `{text,image[],file[],relation,mood,tool_calls}`；裸 SVG/HTML 由 `BareImageJson`、裸 `{name,content}` 由 `BareFileJson` 识别；解析不出返回空让重试。不主动报百分比 / 概率数字；括号只放客观可见动作；AI 每轮都正常回复，不再有 `silent` 字段与已读占位；公式走 `.md` 文件通道，正文不放 Markdown。`PlaceholderEcho.isEcho()` 命中重生成，仍无效关 response_format，都失败抛 `AiException.EmptyOutput` 不落库。
+- 提示词全在 `app/src/main/resources/prompts/*.tmpl`，`TemplateEngine` 渲染；`PromptAssembler` 只塞数据，别把成段提示词写回 Kotlin。`{% if %}` 独占行多换行，相邻条件块写 `{% endif %}{% if x %}`。温度夹 `0.0..2.0`（`OpenAiCompatibleClient.MAX_TEMPERATURE`，与 CLI 一致），`frequency_penalty=0.3`、`presence_penalty=0.2`；402＝`AiException.Balance` 不重试。角色级 AI 覆盖（`aiOverrideEnabled` 打开后 3 项覆盖服务，-1=跟随）统一在 `AiServiceResolver.resolve()` 应用（Room v18，纯计算 `AiPropertyOverride`）；最大输出 400000（`TOKENS_MAX`），显示 >1000 用 k。
+- 主聊天永远带 `response_format=json_object`（后台不带）；空内容重试一次，再降级 JSON→text→关 response_format。JSON `{text,image[],file[],tool_calls}` + 按角色级开关门控的 `relation?` / `mood?`（`rules_json.tmpl` 按 `relationEnabled` / `moodEnabled` 条件输出，军师走 `rules_advisor_json.tmpl` 完全不含两者）；裸 SVG/HTML 由 `BareImageJson`、裸 `{name,content}` 由 `BareFileJson` 识别；解析不出返回空让重试。不主动报百分比 / 概率数字；括号只放客观可见动作；AI 每轮都正常回复，不再有 `silent` 字段与已读占位；公式走 `.md` 文件通道，正文不放 Markdown。`PlaceholderEcho.isEcho()` 命中重生成，仍无效关 response_format，都失败抛 `AiException.EmptyOutput` 不落库。
 - 文件只读不写：docx/xlsx/txt/md 抽文本，PDF 转图 ≤10 页；正文只进当前轮，历史留占位，6000 字截断；附件走 `FileCards`，PDF 用 `ZoomableImageView`，md 用 Markwon + `LatexInlineNormalizer`。转发 `sendWithBackground()`：摘要背景一次性 user 消息、不落库，`analyzed=true`、`afterReply(skipBackgroundLearning=true)`，解析失败 fail-closed。语音播报默认关、只读之后新回复、系统 TTS；`SpeechBaseline` 判基线，`SpeechText.clean()` 剥源码；`tts_default_synth` 为空要重绑服务。
 - 位置天气插件化：内置 `location-weather`（`city_weather` 工具），权限插件启用走权限申请 + `LocationRepository.setEnabled(true)`。Kotlin 侧**只采集缓存 GPS**（`LocationRepository.refresh()`，失败退避 5 分钟、数据 24h），坐标→城市/区县由插件离线近邻反查（`modules/geo.lua`）；天气由 `on_timer`（30 分钟）按位移>5km 或 TTL 2h 拉 Open-Meteo 写 `host_kv`（`modules/weather.lua`），`on_prompt` 只读 KV 零网络，`host_weather()` 恒空。
 - 备份 `.bak`（两端统一，不兼容旧 `.aibackup`）：`BackupEnvelope` v2 全量角色 / 会话 / 消息 + 心情 / 收藏 / 附件 / 设置 / 自定义标签；**AI 服务配置不导出**（Key 不落盘）。导入按 `ImportStrategy` 重映射 id，MERGE 不覆盖本机同名；「覆盖全部」需规则 10 确认；旧 v1 可读（`groupMembers` 忽略）。`CustomTraitsStore` 目录由 ViewModel 读写，`BackupManager` 无 Context。电脑备份 `PcBackupClient` + CLI `--sync`（`cli/src/backup.rs`，TCP 28302），`UPLOAD\t<size>\t<name>\n` / `DOWNLOAD\n` + 加密字节；改一端同步另一端和 `PcBackupClientTest`。相机 `TakePicture` + `FileProvider`，照片落 `filesDir/camera/`，不申请 CAMERA 权限；相册多选带 UUID。
@@ -102,7 +104,7 @@ python tools/release.py --tag vX.Y.Z --notes-file ... --dry-run   # 先 dry-run
 
 - **发布前必须过一遍 CI 门禁**：本地跑 `python tools/ci_gate.py` 全绿（GitHub Actions `.github/workflows/ci.yml` 用 `--online` 跑同一脚本：密钥扫描、版本文档一致、CLI 单测、Lua JNI 冒烟、插件测试与 release 字节码编译、App 单测）；`tools/release.py` 默认会先自动跑一遍，失败直接停止，只有紧急情况才允许 `--skip-gate`。别跳过门禁直接发版。
 - 改 JNI / 插件脚本先跑 `tools/test_lua_stack.py`；改模板 / 上下文跑 `PromptAssemblerTest`、`TemplateEngineTest`、`DshContextRegressionTest`。
-- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢关流式；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判查 `IntentAppraisal`（改一端须同步 `cli/src/intent.rs`）。
+- 已知坑：上下文 UI 没变查 `DshContext`；空回复查 Key 解密；回复慢换更快的模型 / 服务；缓存前缀失效查 `MoodPrompt` 误进稳定 system；情绪哨兵漏进气泡走 `RelationDirective.parseAndStrip()`；转发背景误进记忆查 `analyzed=true`；分手误判查 `IntentAppraisal`（改一端须同步 `cli/src/intent.rs`）。
 - 文档只留当前用法；历史看 `git log`。
 
 ## 文档与提交规范
