@@ -10,7 +10,6 @@ import com.rabbitc.aicompanion.core.ai.AiFailurePolicy
 import com.rabbitc.aicompanion.core.ai.WebSearchTrigger
 import com.rabbitc.aicompanion.core.permission.SystemPermissionRequester
 import com.rabbitc.aicompanion.core.ai.AiServiceResolver
-import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.summary.SingleChatSummarizer
 import com.rabbitc.aicompanion.core.ai.DocumentUploader
 import com.rabbitc.aicompanion.core.ai.ChatMessage
@@ -55,7 +54,6 @@ import com.rabbitc.aicompanion.core.data.db.MessageEntity
 import com.rabbitc.aicompanion.core.data.db.QuoteSnapshot
 import com.rabbitc.aicompanion.core.memory.PreviewTokenCounter
 import com.rabbitc.aicompanion.core.context.DshContext
-import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
 import com.rabbitc.aicompanion.core.forward.forwardSummarizer
 import com.rabbitc.aicompanion.core.chat.ChatDrafts
@@ -305,7 +303,7 @@ class ChatViewModel(
         _composingText.value = text
     }
 
-    /** 摘要开关变化后刷新预览（设置页返回时调用）。 */
+    /** 从聊天记忆页返回后刷新预览（手动改写 / 删除记忆会改变注入内容）。 */
     fun refreshAttachedTokens() {
         _previewRefresh.value++
     }
@@ -316,13 +314,8 @@ class ChatViewModel(
         input: String,
         msgs: List<MessageEntity>,
     ): PreviewTokenCounter.Breakdown = withContext(Dispatchers.IO) {
-        // 长期记忆 / 灵魂画像功能已移除：这里只统计聊天摘要
-        val summary = if (db.appSettingsDao().getBool(
-                ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
-            )
-        ) {
-            db.conversationDao().getLatest(companion.id)?.summary.orEmpty()
-        } else ""
+        // 长期记忆 / 灵魂画像功能已移除：聊天摘要固定全局启用，这里只统计它
+        val summary = db.conversationDao().getLatest(companion.id)?.summary.orEmpty()
         PreviewTokenCounter.count(summary = summary)
     }
 
@@ -365,14 +358,7 @@ class ChatViewModel(
      * @param companion 角色
      */
     private suspend fun refreshMood(companion: CompanionEntity) {
-        val moodEnabled = db.appSettingsDao().getBool(
-            ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-        )
-        if (!moodEnabled) {
-            _moodState.value = null
-            _silenceActive.value = false
-            return
-        }
+        // 情绪系统固定全局启用：始终重算状态，不再读旧开关键
         val events = db.moodEventDao().getByCompanion(companion.id)
         val profile = MoodProfile.from(companion.personalityJson)
         val state = MoodDynamics.at(events, profile, System.currentTimeMillis())
@@ -861,9 +847,6 @@ class ChatViewModel(
         // 长期记忆 / 灵魂画像功能已移除：不再读候选表、也不再传空列表占位，
         // 只由滚动摘要（historySummary）给模型补更早对话的背景。
         val userGender = UserPrefs.gender(appContext)
-        val moodEnabled = db.appSettingsDao().getBool(
-            ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-        )
         val hints = attachmentHints(history + current)
         // 插件增强：只让 kind 含 prompt 的插件参与，且片段只进动态区。
         // 组装失败绝不能挡住聊天，所以整个调用包在 runCatching 里。
@@ -898,14 +881,8 @@ class ChatViewModel(
             // 避免同一份数据注入两遍（DshContext 里 pluginContext 已含这两段）。
             userLocation = "",
             weatherContext = "",
-            // 单聊滚动摘要：最近 20 轮之外的旧对话，掉出窗口后靠它保持连续；开关关闭时不注入
-            historySummary = if (db.appSettingsDao()
-                    .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
-            ) {
-                db.conversationDao().getById(conversationId)?.summary.orEmpty()
-            } else {
-                ""
-            },
+            // 单聊滚动摘要：最近 20 轮之外的旧对话，固定全局注入
+            historySummary = db.conversationDao().getById(conversationId)?.summary.orEmpty(),
             pluginContext = pluginContext,
             // 工具短目录进稳定区：插件开关不变时逐字节稳定，不会打穿缓存前缀。
             toolCatalog = if (ChatToolGate.ENABLED) pluginManager()?.toolCatalog().orEmpty() else "",
@@ -920,12 +897,10 @@ class ChatViewModel(
             attachmentLabels = hints.labels,
             attachmentFileIds = hints.fileIds,
             extraContext = extraContext,
-            moodState = if (moodEnabled) _moodState.value else null,
+            moodState = _moodState.value,
             moodProfile = MoodProfile.from(companion.personalityJson),
-            moodEnabled = moodEnabled,
-            reduceCareFrequency = db.appSettingsDao().getBool(
-                CareFrequency.KEY_ENABLED, CareFrequency.DEFAULT_ENABLED,
-            ),
+            // 情绪系统固定全局启用，DshContext 的 moodEnabled 保持默认 true
+            moodEnabled = true,
         ).messages
     }
 
@@ -1754,9 +1729,6 @@ class ChatViewModel(
         var moodHint = ""
 
         if (!skipBackgroundLearning) {
-            val moodEnabled = db.appSettingsDao().getBool(
-                ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-            )
             val silenceEnabled = db.appSettingsDao().getBool(
                 ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
             )
@@ -1764,40 +1736,39 @@ class ChatViewModel(
             var events = db.moodEventDao().getByCompanion(companion.id)
             val profile = MoodProfile.from(companion.personalityJson)
 
-            if (moodEnabled) {
-                val state = MoodDynamics.at(events, profile, now)
-                // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议
-                // （实测 246 轮只中 1 次，导致沉默系统形同虚设）。命中则本轮只记这一条，
-                // 跳过模型 directive，避免同一轮双重计入。
-                val appraised = MoodDynamics.appraiseInput(state, userInput, profile, now)
+            // 情绪系统固定全局启用：伤害/道歉评价与模型 directive 照常落库
+            val state = MoodDynamics.at(events, profile, now)
+            // 客户端评价兜底：用户明确伤害/道歉时直接记事件，不等模型自愿填协议
+            // （实测 246 轮只中 1 次，导致沉默系统形同虚设）。命中则本轮只记这一条，
+            // 跳过模型 directive，避免同一轮双重计入。
+            val appraised = MoodDynamics.appraiseInput(state, userInput, profile, now)
+                ?.copy(companionId = companion.id)
+            val directive = reply.mood
+            val event = appraised ?: directive?.let { d ->
+                MoodDynamics.applyDirective(state, d, profile, now, events)
                     ?.copy(companionId = companion.id)
-                val directive = reply.mood
-                val event = appraised ?: directive?.let { d ->
-                    MoodDynamics.applyDirective(state, d, profile, now, events)
-                        ?.copy(companionId = companion.id)
-                }
-                if (event != null) {
-                    db.moodEventDao().insert(event)
-                    events = events + event
-                    val after = MoodDynamics.at(events, profile, now)
-                    // 沉默判定：客户端评价命中时 synthesize 一个等价 directive；
-                    // 否则用模型 directive。两者都为空时不会走到这里（event==null）。
-                    val forSilence = directive ?: MoodDirective(
-                        v = event.v, a = event.a, cause = event.cause, why = event.why,
+            }
+            if (event != null) {
+                db.moodEventDao().insert(event)
+                events = events + event
+                val after = MoodDynamics.at(events, profile, now)
+                // 沉默判定：客户端评价命中时 synthesize 一个等价 directive；
+                // 否则用模型 directive。两者都为空时不会走到这里（event==null）。
+                val forSilence = directive ?: MoodDirective(
+                    v = event.v, a = event.a, cause = event.cause, why = event.why,
+                )
+                moodHint = after.label
+                if (SilenceController.shouldStart(
+                        after, forSilence, profile, companion.id, events, now, silenceEnabled,
+                    )) {
+                    db.moodEventDao().insert(
+                        MoodDynamics.startSilence(
+                            after, now, SilenceController.severity(after),
+                        ).copy(companionId = companion.id),
                     )
-                    moodHint = after.label
-                    if (SilenceController.shouldStart(
-                            after, forSilence, profile, companion.id, events, now, silenceEnabled,
-                        )) {
-                        db.moodEventDao().insert(
-                            MoodDynamics.startSilence(
-                                after, now, SilenceController.severity(after),
-                            ).copy(companionId = companion.id),
-                        )
-                        insertSilencePlaceholder(conversationId, "她现在不想说话")
-                        refreshMood(companion)
-                        return
-                    }
+                    insertSilencePlaceholder(conversationId, "她现在不想说话")
+                    refreshMood(companion)
+                    return
                 }
             }
         }
@@ -1808,14 +1779,10 @@ class ChatViewModel(
         applyRelationDirective(companion, conversationId, reply.relation)
         refreshMood(companion)
 
-        // 单聊滚动摘要：每 10 轮溢出更新一次；开关关闭时跳过，失败静默，不打断聊天。
-        if (db.appSettingsDao()
-                .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
-        ) {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    SingleChatSummarizer.rollIfDue(db, resolver, companion, conversationId)
-                }
+        // 单聊滚动摘要：固定全局启用，每溢出推荐轮数更新一次；失败静默，不打断聊天。
+        runCatching {
+            withContext(Dispatchers.IO) {
+                SingleChatSummarizer.rollIfDue(db, resolver, companion, conversationId)
             }
         }
     }
@@ -1826,9 +1793,6 @@ class ChatViewModel(
         val conversationId = selectedConversationId.value
         if (conversationId <= 0L) return
         viewModelScope.launch {
-            val enabled = db.appSettingsDao()
-                .getBool(ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED)
-            if (!enabled) return@launch
             runCatching {
                 withContext(Dispatchers.IO) {
                     SingleChatSummarizer.rollIfDue(db, resolver, companion, conversationId)

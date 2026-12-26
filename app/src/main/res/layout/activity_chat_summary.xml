@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 聊天记忆独立页：可开关自动更新，也能看全文记忆。 -->
+<!-- 聊天记忆独立页：自动更新固定全局启用，可看全文记忆并手动压缩 / 改写 / 删除。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -42,24 +42,7 @@
                 android:paddingTop="@dimen/gap_4"
                 android:paddingBottom="@dimen/gap_4">
 
-                <LinearLayout
-                    android:id="@+id/switchRow"
-                    style="@style/QqRow">
-
-                    <TextView
-                        android:id="@+id/title"
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="自动更新聊天记忆" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/summarySwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
-
-                <!-- 摘要压缩思考模式：默认关；开着归纳更细但更慢更费 -->
+                <!-- 摘要压缩思考模式：默认关；开着归纳更细但更慢更费；自动更新本身固定全局启用 -->
                 <LinearLayout
                     android:id="@+id/thinkingRow"
                     style="@style/QqRow"
@@ -76,12 +59,6 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content" />
                 </LinearLayout>
-
-                <View
-                    android:id="@+id/spline"
-                    android:layout_width="match_parent"
-                    android:layout_height="1dp"
-                    android:background="@color/qq_line" />
 
                 <!-- 单聊三段式记忆：当前仍成立 / 过往 / 核心信息点，各自成块，别再挤成一大段 -->
                 <LinearLayout

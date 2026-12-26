@@ -190,7 +190,7 @@ object PromptAssembler {
         historySummary: String = "",
         /** 用户开了语音播报：ta 能真正听到模型的声音，提示模型自然使用「听」。 */
         voiceEnabled: Boolean = false,
-        /** 动态区的「关心次数」块（由 [CareFrequency.note] 渲染）；空 = 关闭该功能。 */
+        /** 动态区的「关心次数」块（由 [CareFrequency.note] 渲染，固定全局启用）。 */
         careContext: String = "",
     ): String {
         val relation = relationBlock(companion, userGender)

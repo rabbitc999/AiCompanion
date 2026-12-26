@@ -11,7 +11,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 「减少关心频率」：清楚统计关心次数，只进动态区（不稳定区），开关默认开。 */
+/** 「减少关心频率」：清楚统计关心次数，只进动态区（不稳定区），固定全局启用。 */
 class CareFrequencyTest {
 
     private fun msg(id: Long, role: String, content: String) =
@@ -52,7 +52,7 @@ class CareFrequencyTest {
     }
 
     @Test
-    fun `note carries count and enough branch, and is empty when disabled`() {
+    fun `note carries count and enough branch`() {
         val history = listOf(
             msg(1, "user", "在吗"),
             msg(2, "assistant", "早点睡。"),
@@ -61,12 +61,11 @@ class CareFrequencyTest {
             msg(5, "user", "好"),
             msg(6, "assistant", "路上小心。"),
         )
-        val on = CareFrequency.note(history, true)
-        assertTrue(on.contains("3 次"))
-        assertTrue(on.contains("已经够多了"))
-        assertEquals("", CareFrequency.note(history, false))
+        val note = CareFrequency.note(history)
+        assertTrue(note.contains("3 次"))
+        assertTrue(note.contains("已经够多了"))
 
-        val low = CareFrequency.note(history.take(2), true)
+        val low = CareFrequency.note(history.take(2))
         assertTrue(low.contains("1 次"))
         assertFalse(low.contains("已经够多了"))
     }
@@ -80,28 +79,14 @@ class CareFrequencyTest {
             msg(4, "assistant", "记得多喝水。"),
             msg(5, "user", "睡不着"),
         )
-        val companion = companion()
-        val on = DshContext.assemble(
-            companion = companion,
+        val plan = DshContext.assemble(
+            companion = companion(),
             relationLocked = false,
             history = history,
             current = null,
-            reduceCareFrequency = true,
         )
-        assertFalse("关心次数不能进稳定 system（会打穿缓存前缀）", on.system.contains("关心次数"))
-        assertTrue(on.dynamicContext.contains("关心次数"))
-        assertTrue(on.dynamicContext.contains("2 次"))
-
-        val off = DshContext.assemble(
-            companion = companion,
-            relationLocked = false,
-            history = history,
-            current = null,
-            reduceCareFrequency = false,
-        )
-        assertFalse(off.system.contains("关心次数"))
-        assertFalse(off.dynamicContext.contains("关心次数"))
-        // 关闭开关后稳定区不受影响
-        assertEquals(on.system, off.system)
+        assertFalse("关心次数不能进稳定 system（会打穿缓存前缀）", plan.system.contains("关心次数"))
+        assertTrue(plan.dynamicContext.contains("关心次数"))
+        assertTrue(plan.dynamicContext.contains("2 次"))
     }
 }

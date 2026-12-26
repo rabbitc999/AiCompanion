@@ -4,7 +4,7 @@
 
 ## 0. 基本盘
 
-- 版本 **1.9.3**；App 单测 727 项、CLI 198 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
+- 版本 **1.9.4**；App 单测 727 项、CLI 198 项全过。Kotlin + XML / ViewBinding（无 Compose / Fragment / Navigation），Room + 本机文件，API Key 用 Keystore 加密。不上架商店，只发 GitHub Releases APK；release 无 keystore 回落 debug 签名，覆盖安装保数据。
 - **AI 不操作手机**：只允许 `adb install`，禁止点击 / 滑动 / 输入 / UI dump / `am start` / 截图验收。
 - Windows / Git Bash：`JAVA_HOME` 指 JDK 根目录，adb 加 `MSYS_NO_PATHCONV=1`，路径用 `D:/...`；cargo 临时目录不可写时设 `TMP` / `TEMP` 到工作区。
 - 插件真相源根 `plugins/`；`app/src/main/assets/plugins/` 是 `tools/build_plugins.py` 产物（git 排除）：debug 复制源码，release 用 `android-lua/target/release/luac54` **只编入口** `main.lua` → `main.luac` 并改 manifest.entry（require 模块走文本，字节码过 UTF-8 会损坏；校验字节 `0x54`）。即时编译 `LuaState.compile()` → `LuaBytecodeCache` 按源码+chunk 名 SHA-256 缓存，与 luac54 同格式走 `evalBytes()`；zip 导入失败降级源码。改 `android-lua/src/lib.rs` 须 `bash android-lua/build.sh` 重编两 ABI `.so`，JNI 验收 `bash android-lua/host-test/run.sh`（61 项）；只有一份 `LuaState.java`。
@@ -60,15 +60,16 @@ current = 当前 user + 当前图片
 
 - 稳定 system 放身份 / 关系称谓 / 性别 / 风格 / 规范 / 画图 / 边界；动态区顺序：扮演长文本（`longDoc`）→ 称呼 → relation 字段说明 → 情绪 → 聊天摘要 → 语音。长文本与情绪 / 心情 / 天气 / 画像绝不进稳定区（防打穿缓存前缀）。
 - 只发完整轮，半截 user / 孤儿 assistant 丢弃；历史图片只留 `[图片]`，当前轮带 data-url；按整轮压缩（20 轮 / 24k 字符）。`buildMessages()` 为旧兼容入口。
-- 滚动摘要 `SingleChatSummarizer`：`conversations.summary` 存 20 轮外旧对话（≤1200 Token），每溢出 8 轮更新，输出「当前仍成立…过往…核心信息点…」一行；`SummarySections` 负责 UI 三段、`compose()` 拼回。手动改 / 删摘要＝改写记忆：不调模型、只落库、危险色 + 确认、保留 `summaryCursor`；`guardMemoryEdit()` 键 `memory_edit_warning_hidden_single`。
+- 滚动摘要 `SingleChatSummarizer`：**固定全局启用、不可关闭**（「启用聊天摘要」开关已删除，旧键 `chat_summary_enabled` 不再读取），`conversations.summary` 存 20 轮外旧对话（≤1200 Token），每溢出 8 轮更新，输出「当前仍成立…过往…核心信息点…」一行；`SummarySections` 负责 UI 三段、`compose()` 拼回。手动改 / 删摘要＝改写记忆：不调模型、只落库、危险色 + 确认、保留 `summaryCursor`；`guardMemoryEdit()` 键 `memory_edit_warning_hidden_single`。
 - 工具失败轮 `sanitizeHistorySummary()` 剥失败句、`completeTurns()` 过滤兜底句，`RepeatFolder` 输入输出各折叠一次；工具灰字按工具名去重（`recordToolBubble()`），成功覆盖失败，别用 `工具名|fail`/`|ok` 当 key。
 - 发送：写 user → `getLatest(160).asReversed()` → DSH → stream/complete → Completed 后写 assistant → `afterReply()` 关系演化。`stop()` 只客户端取消，服务端可能仍计费。
 - 失败重生成 `AiFailurePolicy`：网络 / 服务端 / 限流 / 解析 / 空输出可重试一次，认证 / 余额 / 参数不重试；仍失败发临时 `role=system` 气泡，不落库 / 不进 prompt / 不进摘要。
 
 ## 5. 情绪、关系、心情
 
-- 情绪与关系两套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；情绪照常算并写进 `messages.moodHint`，但**气泡下方固定隐藏心情变化提示、不提供开关**（原「隐藏心情变化」开关已删除，全局隐藏、不可设置）。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
+- 情绪与关系两套独立：**情绪系统固定全局启用、不可关闭**（「启用情绪系统」开关已删除，旧键 `mood_enabled` 不再读取），append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；情绪照常算并写进 `messages.moodHint`，但**气泡下方固定隐藏心情变化提示、不提供开关**（原「隐藏心情变化」开关已删除，全局隐藏、不可设置）。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
 - 关系类型升降级：升格要用户近期明确表态，降格要用户明确分手 / 绝交，亲近组（情侣 / 闺蜜 / 死党 / 基友）有理由即可互转；角色设置页改已有角色的类型先二次确认，取消回滚选中态。
+- 减少关心频率 `CareFrequency.note()` 固定全局启用、不可关闭（「减少关心频率」开关已删除，旧键 `reduce_care_frequency` 不再读取），统计最近 160 条助手消息里的关心类别，无条件注入动态区。
 - 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
 - 心情 UI 只在聊天设置：`cardMood` 档位与 24h 曲线不另设详情页；显隐由「设置 → 聊天设置」页（`ProactiveSettingsActivity`）「聊天全局开关」卡的 `UserPrefs.KEY_SHOW_CHAT_MOOD` 开关控制（**默认 false**，用户主动打开才显示，只影响界面不影响情绪系统），**用户打开该开关时**弹与主动消息同款的确认框（标题「打开心情显示前请确认」+「此刻的心情只是天气，不是给你的评分。」+ 确定 / 取消，取消回滚开关，不带「不再提示」），进本页或恢复勾选状态都不弹；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。点「聊天记忆」入口前弹「你知道得有点太多了，偶尔装作不知道也是一种温柔。」确认框，「同意」或「不再提示」才跳转 `ChatSummaryActivity`，「不看了」留在本页；「不再提示」写 `MindReadingHint.KEY_MEMORY`，页内不再重复提示。
 - 老角色设定迁移（Room v19→v20、`.bak` 导入、角色文件导入、复制共用 `LegacyPersonalityMigration.migrate()`）：`customNote`（补充设定）与更早的 `roleplay` 依次并入 `longDoc` 文字扮演资料，清掉 `affinity` / `relationStability` / `relationCooldown*`；极老角色按旧 `relationshipStage` 补 `relationKind`。

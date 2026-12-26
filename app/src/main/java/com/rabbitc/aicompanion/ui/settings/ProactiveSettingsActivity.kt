@@ -19,9 +19,7 @@ import com.rabbitc.aicompanion.core.data.db.AppDatabase
 import com.rabbitc.aicompanion.core.data.db.getBool
 import com.rabbitc.aicompanion.core.data.db.setBool
 import com.rabbitc.aicompanion.core.mood.ProactivePolicy
-import com.rabbitc.aicompanion.core.prompt.CareFrequency
 import com.rabbitc.aicompanion.core.relation.RelationPolicy
-import com.rabbitc.aicompanion.core.summary.ChatSummarySettings
 import com.rabbitc.aicompanion.core.theme.ThemeStyle
 import com.rabbitc.aicompanion.core.user.UserPrefs
 import com.rabbitc.aicompanion.databinding.ActivityProactiveSettingsBinding
@@ -121,24 +119,9 @@ class ProactiveSettingsActivity : AppCompatActivity() {
             ChatDisplayPolicy.KEY_STRIP_TRAILING_PUNCTUATION,
             ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
         )
-        bindDisplaySwitch(binding.moodSwitch, ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD)
         bindDisplaySwitch(binding.lockSwitch, RelationPolicy.KEY_LOCKED, false)
         bindDisplaySwitch(binding.silenceSwitch, ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE)
-        bindDisplaySwitch(
-            binding.reduceCareSwitch,
-            CareFrequency.KEY_ENABLED,
-            CareFrequency.DEFAULT_ENABLED,
-        )
-        bindDisplaySwitch(
-            binding.chatSummarySwitch,
-            ChatSummarySettings.KEY_ENABLED,
-            ChatSummarySettings.DEFAULT_ENABLED,
-        )
-        bindDisplaySwitch(
-            binding.chatSummaryThinkingSwitch,
-            ChatSummarySettings.KEY_THINKING,
-            ChatSummarySettings.DEFAULT_THINKING,
-        )
+        // 情绪系统、聊天摘要与减少关心频率固定全局启用、不可设置，不再读写旧开关键
         loadDisplaySettings()
         // 心情卡显隐开关：只有用户主动「打开」时才弹确认框，取消则回滚开关，进本页不弹
         binding.showChatMoodSwitch.isChecked = UserPrefs.showChatMood(this)
@@ -206,33 +189,16 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                         ChatDisplayPolicy.KEY_STRIP_TRAILING_PUNCTUATION,
                         ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION,
                     ),
-                    moodEnabled = db.appSettingsDao().getBool(
-                        ProactivePolicy.KEY_MOOD_ENABLED, ProactivePolicy.DEFAULT_MOOD,
-                    ),
                     locked = db.appSettingsDao().getBool(RelationPolicy.KEY_LOCKED, false),
                     silenceEnabled = db.appSettingsDao().getBool(
                         ProactivePolicy.KEY_SILENCE_ENABLED, ProactivePolicy.DEFAULT_SILENCE,
-                    ),
-                    reduceCare = db.appSettingsDao().getBool(
-                        CareFrequency.KEY_ENABLED,
-                        CareFrequency.DEFAULT_ENABLED,
-                    ),
-                    summary = db.appSettingsDao().getBool(
-                        ChatSummarySettings.KEY_ENABLED, ChatSummarySettings.DEFAULT_ENABLED,
-                    ),
-                    summaryThinking = db.appSettingsDao().getBool(
-                        ChatSummarySettings.KEY_THINKING, ChatSummarySettings.DEFAULT_THINKING,
                     ),
                 )
             }
             binding.showRelationKindSwitch.isChecked = s.kind
             binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
-            binding.moodSwitch.isChecked = s.moodEnabled
             binding.lockSwitch.isChecked = s.locked
             binding.silenceSwitch.isChecked = s.silenceEnabled
-            binding.reduceCareSwitch.isChecked = s.reduceCare
-            binding.chatSummarySwitch.isChecked = s.summary
-            binding.chatSummaryThinkingSwitch.isChecked = s.summaryThinking
         }
     }
 
@@ -242,12 +208,8 @@ class ProactiveSettingsActivity : AppCompatActivity() {
     private data class DisplaySettings(
         val kind: Boolean,
         val stripPunctuation: Boolean,
-        val moodEnabled: Boolean,
         val locked: Boolean,
         val silenceEnabled: Boolean,
-        val reduceCare: Boolean,
-        val summary: Boolean,
-        val summaryThinking: Boolean,
     )
 
     /**

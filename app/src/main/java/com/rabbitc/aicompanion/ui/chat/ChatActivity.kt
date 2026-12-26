@@ -378,7 +378,7 @@ class ChatActivity : AppCompatActivity() {
         }
         // 沉默有 3–15 分钟上限：回到聊天页时重算一次，已读状态才会按时消失
         lifecycleScope.launch { vm.refreshMood() }
-        // 设置页可能刚改过记忆 / 画像 / 摘要开关，回来立刻重算附加 Token 预览
+        // 聊天记忆页可能刚改过摘要，回来立刻重算附加 Token 预览
         vm.refreshAttachedTokens()
         // 聊天摘要：关着 app 期间如果攒够了轮数，回聊天页时补一次
         vm.maybeRollSummary()

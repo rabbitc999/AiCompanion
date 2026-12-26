@@ -45,7 +45,7 @@
                     android:id="@+id/showRelationKindSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="显示关系类型" />
+                    android:text="显示 Ta 的关系" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/showChatMoodSwitch"
@@ -54,48 +54,29 @@
                     android:text="显示 Ta 的心情" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/stripTrailingPunctuationSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="去掉消息末尾标点" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/moodSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="启用情绪系统" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/lockSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="不让Ta修改关系" />
+                    android:text="不让 Ta 修改关系" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/silenceSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="开启已读不回" />
+                    android:text="允许 Ta 已读不回" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/reduceCareSwitch"
+                    android:id="@+id/stripTrailingPunctuationSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="减少关心频率" />
+                    android:text="去掉 Ta 发送消息的末尾标点" />
 
-                <LinearLayout style="@style/QqRow">
-
-                    <TextView
-                        style="@style/QqBody"
-                        android:layout_width="0dp"
-                        android:layout_weight="1"
-                        android:text="开启主动消息" />
-
-                    <com.google.android.material.materialswitch.MaterialSwitch
-                        android:id="@+id/proactiveSwitch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content" />
-                </LinearLayout>
+                <!-- 情绪系统、聊天摘要与减少关心频率固定全局启用、不可设置，这里只留显示与交互类开关 -->
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/proactiveSwitch"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="允许 Ta 主动发起消息" />
 
                 <LinearLayout
                     android:id="@+id/proactiveBox"
@@ -168,28 +149,6 @@
                         android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
-            </LinearLayout>
-
-            <!-- 聊天摘要：全局开关，和聊天摘要页共用同一份设置 -->
-            <LinearLayout
-                style="@style/QqCard"
-                android:layout_marginBottom="@dimen/gap_12">
-
-                <TextView
-                    style="@style/QqSectionTitle"
-                    android:text="聊天摘要" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/chatSummarySwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="启用聊天摘要" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/chatSummaryThinkingSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="压缩时开启思考" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>

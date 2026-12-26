@@ -7,13 +7,11 @@ import com.rabbitc.aicompanion.core.prompt.template.PromptTemplates
  * 「减少关心频率」：统计本段对话里助手已经关心 / 叮嘱过对方多少次，并把次数放进动态上下文。
  *
  * 只进动态区（不稳定区），每轮随对话变化，绝不进稳定 system（否则会打穿缓存前缀）。
- * 开关默认开启，可在聊天设置里关闭；关闭时不注入该块，提示词与旧版一致。
+ * 固定全局启用、不可关闭（「减少关心频率」开关已删除，旧键 `reduce_care_frequency` 不再读取）。
  * 统计口径是启发式的：只看最近 [WINDOW_MESSAGES] 条里的助手消息，一条命中任一关心类别算一次；
  * 与 CLI 的 `cli/src/care.rs` 保持同一份类别表和窗口，两边不要单独改。
  */
 object CareFrequency {
-    const val KEY_ENABLED = "reduce_care_frequency"
-    const val DEFAULT_ENABLED = true
 
     /** 达到这个次数后提示词直接告诉模型「已经够多了」。 */
     const val ENOUGH_COUNT = 3
@@ -81,12 +79,11 @@ object CareFrequency {
     }
 
     /**
-     * 渲染动态区的「关心次数」块（带前后换行）；开关关闭返回空串，不占提示词。
+     * 渲染动态区的「关心次数」块（带前后换行）；固定全局注入。
+     *
      * @param history 时间正序的历史消息
-     * @param enabled 设置项 `reduce_care_frequency`
      */
-    fun note(history: List<MessageEntity>, enabled: Boolean): String {
-        if (!enabled) return ""
+    fun note(history: List<MessageEntity>): String {
         val s = stats(history)
         val rendered = PromptTemplates.render(
             "care_note",

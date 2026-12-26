@@ -207,7 +207,7 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
-        <!-- 聊天摘要（开关 / 预览 / 手动改写） -->
+        <!-- 聊天记忆（预览 / 手动改写；自动更新固定全局启用） -->
         <activity
             android:name=".ui.chat.ChatSummaryActivity"
             android:exported="false"

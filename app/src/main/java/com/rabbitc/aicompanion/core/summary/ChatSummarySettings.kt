@@ -1,16 +1,13 @@
 package com.rabbitc.aicompanion.core.summary
 
 /**
- * 单聊滚动摘要的开关。
+ * 单聊滚动摘要的辅助设置。
  *
- * 摘要是 20 轮窗口之外内容的浓缩，能显著改善长聊的连续性，但每次更新会多一次模型调用，
- * 所以给用户一个开关；默认开启。关闭后既不更新也不注入，已生成的摘要保留在本机，
- * 重新打开时继续使用。
+ * 摘要是 20 轮窗口之外内容的浓缩，能显著改善长聊的连续性：系统固定全局启用、不可关闭，
+ * 自动更新与 prompt 注入都不再读开关。老版本遗留的 `chat_summary_enabled` 键不再读取，
+ * 留着也不影响行为。
  */
 object ChatSummarySettings {
-
-    const val KEY_ENABLED = "chat_summary_enabled"
-    const val DEFAULT_ENABLED = true
 
     /**
      * 摘要压缩时是否开思考模式。默认关闭：摘要是把旧事压短，不需要思维链，
