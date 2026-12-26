@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 应用私有目录的临时授权白名单：相机落点 + 更新 APK 落点。
-     只开放这两个目录，不共享整个 filesDir，更不碰外部存储；
-     系统相机 / 安装器通过 FileProvider 临时授权访问，用完授权即失效。 -->
+<!-- 应用私有目录的临时授权白名单：只开放相机落点。
+     不共享整个 filesDir，更不碰外部存储；
+     系统相机通过 FileProvider 临时授权访问，用完授权即失效。 -->
 <paths>
     <files-path
         name="camera"
         path="camera/" />
-    <files-path
-        name="updates"
-        path="updates/" />
 </paths>

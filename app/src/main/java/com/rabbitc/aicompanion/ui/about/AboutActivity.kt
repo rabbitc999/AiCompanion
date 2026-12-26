@@ -24,7 +24,7 @@ import com.rabbitc.aicompanion.ui.MetroInsets
  * 独立 Activity 而不是弹窗：这一页里有一篇两千多字的文章，塞进 AlertDialog 里读不下去，
  * 而且它和设置页是「同一层级的说明」，不是一次需要确认的操作。
  *
- * 「自动更新」开关控制每次启动时是否静默检查并提醒新版本；本页不设手动检查入口。
+ * 「自动更新」开关控制每个应用进程是否静默检查并提醒新版本；本页不设手动检查入口。
  */
 class AboutActivity : AppCompatActivity() {
 
@@ -70,8 +70,8 @@ class AboutActivity : AppCompatActivity() {
     }
 
     /**
-     * 更新开关：打开时每次启动检查新版本并弹窗（下载 / 跳过此版本 / 关闭），
-     * 关闭则启动时不检查；页面不另设手动检查按钮。
+     * 更新开关：打开时每个进程检查一次新版本并弹窗（去 GitHub 下载 / 跳过此版本 / 关闭），
+     * 关闭则不检查；页面不另设手动检查按钮。
      */
     private fun bindUpdate() {
         binding.updateAutoSwitch.isChecked = UpdateChecker.isEnabled(this)
