@@ -384,26 +384,22 @@ class ChatActivity : AppCompatActivity() {
         vm.maybeRollSummary()
         // 从聊天背景页选完回来，这里重读一次才生效（背景存在 app_settings 里）
         loadBackground()
-        // 全局设置改完「隐藏心情变化」回来要立刻生效：读设置后由 setter 全量重绑历史气泡
+        // 全局设置改完气泡标点 / 关系类型回来要立刻生效：读设置后重绑历史气泡
         lifecycleScope.launch {
-            // 四项偏好一次读完：原来三次 withContext(IO) 要做三次主↔IO 往返，
+            // 两项偏好一次读完：两次 withContext(IO) 会做两次主↔IO 往返，
             // 每次往返都会推迟下面的 setter / renderHeader。这里合并成一次 IO 连续查完，
             // 再按整理好的顺序回到主线程依次赋值——读取无依赖，顺序不变、结果不变。
+            // （气泡下方的「心情变化」提示已固定隐藏，不再读旧开关。）
             /**
              * Prefs 类。
              */
             data class Prefs(
-                val hideMood: Boolean,
                 val showRelation: Boolean,
                 val strip: Boolean,
             )
             val p = withContext(Dispatchers.IO) {
                 val dao = db.appSettingsDao()
                 Prefs(
-                    hideMood = dao.getBool(
-                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
-                    ),
                     showRelation = dao.getBool(
                         ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
                         ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
@@ -414,7 +410,7 @@ class ChatActivity : AppCompatActivity() {
                     ),
                 )
             }
-            adapter.applyDisplayPrefs(p.hideMood, p.strip)
+            adapter.stripTrailingPunctuation = p.strip
             showRelationKind = p.showRelation
             // 标题栏最后渲染，避免前面 setter 的重绑打断标题栏样式（用户定稿顺序）
             renderHeader()

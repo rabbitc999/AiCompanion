@@ -42,12 +42,6 @@
                     android:text="聊天全局开关" />
 
                 <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/hideMoodHintsSwitch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="隐藏心情变化" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
                     android:id="@+id/showRelationKindSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

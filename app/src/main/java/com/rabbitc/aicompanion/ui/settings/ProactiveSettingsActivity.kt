@@ -112,11 +112,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         }
 
         bindDisplaySwitch(
-            binding.hideMoodHintsSwitch,
-            ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-            ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
-        )
-        bindDisplaySwitch(
             binding.showRelationKindSwitch,
             ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
             ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
@@ -203,10 +198,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             val s = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 DisplaySettings(
-                    mood = db.appSettingsDao().getBool(
-                        ChatDisplayPolicy.KEY_HIDE_MOOD_HINTS,
-                        ChatDisplayPolicy.DEFAULT_HIDE_MOOD_HINTS,
-                    ),
                     kind = db.appSettingsDao().getBool(
                         ChatDisplayPolicy.KEY_SHOW_RELATION_KIND,
                         ChatDisplayPolicy.DEFAULT_SHOW_RELATION_KIND,
@@ -234,7 +225,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
                     ),
                 )
             }
-            binding.hideMoodHintsSwitch.isChecked = s.mood
             binding.showRelationKindSwitch.isChecked = s.kind
             binding.stripTrailingPunctuationSwitch.isChecked = s.stripPunctuation
             binding.moodSwitch.isChecked = s.moodEnabled
@@ -250,7 +240,6 @@ class ProactiveSettingsActivity : AppCompatActivity() {
      * DisplaySettings 类。
      */
     private data class DisplaySettings(
-        val mood: Boolean,
         val kind: Boolean,
         val stripPunctuation: Boolean,
         val moodEnabled: Boolean,

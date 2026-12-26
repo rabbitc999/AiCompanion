@@ -67,7 +67,7 @@ current = 当前 user + 当前图片
 
 ## 5. 情绪、关系、心情
 
-- 情绪与关系两套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；气泡下只显档位短句、不显数字。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
+- 情绪与关系两套独立：情绪 append-only `mood_events` 惰性衰减，`MoodDynamics.appraiseInput()` 对明确伤害 / 道歉直接记事件并跳过模型 directive；情绪照常算并写进 `messages.moodHint`，但**气泡下方固定隐藏心情变化提示、不提供开关**（原「隐藏心情变化」开关已删除，全局隐藏、不可设置）。**无好感度 / 稳定度 / 冷静期 / `relation_history`**；`relation` JSON 协议只有 `kind` 与 `reason`，AI 改类型必须给理由，未锁定时生效，锁定后一律忽略。
 - 关系类型升降级：升格要用户近期明确表态，降格要用户明确分手 / 绝交，亲近组（情侣 / 闺蜜 / 死党 / 基友）有理由即可互转；角色设置页改已有角色的类型先二次确认，取消回滚选中态。
 - 自定义关系 `RelationKind.CUSTOM` 用 `CUSTOM:文字`（≤10 字）存 `KEY_KIND`，`customLabel` / `displayKindLabel` 展示；AI 不许改类型（区别于全局 `locked`）；`kinds` 候选排除 CUSTOM。
 - 心情 UI 只在聊天设置：`cardMood` 档位与 24h 曲线不另设详情页；显隐由「设置 → 聊天设置」页（`ProactiveSettingsActivity`）「聊天全局开关」卡的 `UserPrefs.KEY_SHOW_CHAT_MOOD` 开关控制（**默认 false**，用户主动打开才显示，只影响界面不影响情绪系统），**用户打开该开关时**弹与主动消息同款的确认框（标题「打开心情显示前请确认」+「此刻的心情只是天气，不是给你的评分。」+ 确定 / 取消，取消回滚开关，不带「不再提示」），进本页或恢复勾选状态都不弹；角色设置页不放心情；`mood_volatile.tmpl` 无条件写「此刻心情：{{badge}}」。点「聊天记忆」入口前弹「你知道得有点太多了，偶尔装作不知道也是一种温柔。」确认框，「同意」或「不再提示」才跳转 `ChatSummaryActivity`，「不看了」留在本页；「不再提示」写 `MindReadingHint.KEY_MEMORY`，页内不再重复提示。

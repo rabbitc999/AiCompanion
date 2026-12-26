@@ -114,49 +114,13 @@ class MessageAdapter(
             notifyItemRangeChanged(0, itemCount)
         }
 
-    /** 批量应用显示偏好期间抑制逐个 setter 的重绑，最后统一刷一次（见 [applyDisplayPrefs]）。 */
-    private var batchingDisplayPrefs = false
-
-    /**
-     * onDisplayPrefsChanged相关处理。
-     */
-    private fun onDisplayPrefsChanged() {
-        if (!batchingDisplayPrefs) notifyItemRangeChanged(0, itemCount)
-    }
-
-    /** 隐藏气泡下方的心情变化提示；从设置页改完回到聊天页时由 Activity 重设。 */
-    var hideMoodHints: Boolean = true
-        set(value) {
-            if (field == value) return
-            field = value
-            onDisplayPrefsChanged()
-        }
-
     /** 显示时去掉正文末尾标点；数据库里的原文不动。setter 重绑历史气泡。 */
     var stripTrailingPunctuation: Boolean = ChatDisplayPolicy.DEFAULT_STRIP_TRAILING_PUNCTUATION
         set(value) {
             if (field == value) return
             field = value
-            onDisplayPrefsChanged()
+            notifyItemRangeChanged(0, itemCount)
         }
-
-    /**
-     * 一次应用两项显示偏好，整段只重绑一次列表。
-     *
-     * 从设置页改完开关回到聊天页时两项会一起重设；逐个 setter 各发一次
-     * `notifyItemRangeChanged(0, itemCount)`，历史一多就连续重绘几次、明显卡顿。
-     * 这里把两次合成一次；值全没变（多数 onResume）时连这一次也省掉。
-     */
-    fun applyDisplayPrefs(hideMood: Boolean, strip: Boolean) {
-        if (hideMoodHints == hideMood &&
-            stripTrailingPunctuation == strip
-        ) return
-        batchingDisplayPrefs = true
-        hideMoodHints = hideMood
-        stripTrailingPunctuation = strip
-        batchingDisplayPrefs = false
-        notifyItemRangeChanged(0, itemCount)
-    }
 
     /**
      * 创建列表项 ViewHolder 并加载条目布局。
@@ -254,7 +218,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.moodHint.isVisible = false
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
@@ -274,7 +237,6 @@ class MessageAdapter(
                 b.imageGrid.isVisible = false
                 b.fileCards.isVisible = false
                 b.codeContainer.isVisible = false
-                b.moodHint.isVisible = false
                 b.readReceipt.isVisible = false
                 b.avatarAi.isVisible = false
                 b.avatarUser.isVisible = false
@@ -382,9 +344,8 @@ class MessageAdapter(
             b.fileCards.requestLayout()
             b.codeContainer.requestLayout()
 
-            // 情绪提示只挂在 AI 气泡下；没有变化不占行
-            b.moodHint.isVisible = !isUser && !hideMoodHints && msg.moodHint.isNotBlank()
-            if (b.moodHint.isVisible) b.moodHint.text = msg.moodHint
+            // 气泡下方的「心情变化」提示固定隐藏（全局开启、不可设置）：
+            // 情绪仍照常计算并写进 messages.moodHint，只是不再在聊天页画出来。
 
             // 只落在列表提交方指定的那一条用户消息上（一般是最新一条真实用户消息）。
             // 目标 id 变化时 setter 会全量重绑，旧消息的已读标记随之清掉。
@@ -452,7 +413,6 @@ class MessageAdapter(
             b.imageGrid.isVisible = false
             b.fileCards.isVisible = false
             b.codeContainer.isVisible = false
-            b.moodHint.isVisible = false
             b.silenceText.isVisible = false
             b.toolCallChip.isVisible = false
             b.readReceipt.isVisible = false
